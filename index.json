@@ -20346,6 +20346,193 @@
       ]
     },
     {
+      "id": "lax-956329",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "A constant approximation gap for Independent Set at twin-width four",
+      "concepts": [
+        {
+          "id": "Lax956329.AffineExpansion",
+          "title": "Uniform expansion of the Margulis–Gabber–Galil permutations",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.Amplification",
+          "title": "Soundness through the amplification rounds",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.Approximation",
+          "title": "Consequences for polynomial-time approximation",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax956329.ConflictGraph",
+          "title": "Independent sets as consistent partial assignments",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.CoverPass",
+          "title": "A contraction pass across the sheets of an ordered cover",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.CoverTowers",
+          "title": "Constant subdivisions of towers of covers",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.EqualityTests",
+          "title": "Plurality rounding in an equality expander",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.GapHardness",
+          "title": "A constant approximation gap at twin-width 4",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax956329.Grid",
+          "title": "Initial constraint grid for a CNF formula",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.Hierarchy",
+          "title": "A constant constraint gap on a hierarchy of congruence classes",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.Instances",
+          "title": "Independent Set with a supplied 4-sequence",
+          "type": "definition"
+        },
+        {
+          "id": "Lax956329.LexicographicPower",
+          "title": "Lexicographic powers with a supplied contraction sequence",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.OccurrenceLayout",
+          "title": "Occurrence types and the enlarged hierarchy",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.OccurrenceReduction",
+          "title": "Degree reduction on padded occurrence squares",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.OneRound",
+          "title": "One amplification round on a fixed affine host",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.PermutationCovers",
+          "title": "Quotienting an owner by a level of its hierarchy",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.PortConstruction",
+          "title": "Embedding the port paths in a subcubic tower",
+          "type": "construction"
+        },
+        {
+          "id": "Lax956329.PortPaths",
+          "title": "Replacing each vertex by an odd path",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.QueryCircuit",
+          "title": "Binary constraints for a 22-query verdict",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.SheetPrefixes",
+          "title": "Neighbors of a sheet prefix across a matching",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.SolutionScheme",
+          "title": "A PTAS returning an independent set",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax956329.Subdivision",
+          "title": "Independence number of an even subdivision",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.SupportSequence",
+          "title": "Contractions of the support of a subdivided base",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.TestComposition",
+          "title": "Composing the powered tests on a uniform incidence pattern",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.TesterDistance",
+          "title": "A uniform distance bound for the assignment tester",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.UniversalTester",
+          "title": "A fixed tester for all relations on the powered alphabet",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax956329.WalkPower",
+          "title": "Gap amplification by walks on the permutation host",
+          "type": "lemma"
+        }
+      ],
+      "proofs": [
+        "Lax956329Proofs.AffineExpansion.poincare",
+        "Lax956329Proofs.Amplification.gap_reduction",
+        "Lax956329Proofs.Approximation.fixed_factor_gap",
+        "Lax956329Proofs.Approximation.ptas_implies_p_eq_np",
+        "Lax956329Proofs.Conflict.completeness",
+        "Lax956329Proofs.Conflict.soundness",
+        "Lax956329Proofs.CoverBottom.bottom",
+        "Lax956329Proofs.CoverDegree.degree",
+        "Lax956329Proofs.CoverPass.width",
+        "Lax956329Proofs.CoverSweep.lift",
+        "Lax956329Proofs.EqualityTests.plurality",
+        "Lax956329Proofs.Grid.initial",
+        "Lax956329Proofs.GridConstruction.reduction",
+        "Lax956329Proofs.Hardness.subcubic_gap",
+        "Lax956329Proofs.OccurrenceLayout.layout",
+        "Lax956329Proofs.OccurrenceReduction.reduce",
+        "Lax956329Proofs.OneRound.construct",
+        "Lax956329Proofs.OrderedWriter.sequence",
+        "Lax956329Proofs.Paths.independence",
+        "Lax956329Proofs.PermutationCovers.quotient",
+        "Lax956329Proofs.PortConstruction.layout",
+        "Lax956329Proofs.PortEmbedding.embedding",
+        "Lax956329Proofs.Power.independence",
+        "Lax956329Proofs.PowerConstruction.construct",
+        "Lax956329Proofs.QueryCircuit.realization",
+        "Lax956329Proofs.Restriction.restriction",
+        "Lax956329Proofs.RoundIteration.construction",
+        "Lax956329Proofs.SheetPrefixes.identity",
+        "Lax956329Proofs.SheetPrefixes.transposition",
+        "Lax956329Proofs.SheetPrefixes.updated",
+        "Lax956329Proofs.SolutionScheme.fixed_factor_implies_p_eq_np",
+        "Lax956329Proofs.SolutionScheme.ptas_implies_p_eq_np",
+        "Lax956329Proofs.Subdivision.independence",
+        "Lax956329Proofs.SubdivisionDegree.subcubic",
+        "Lax956329Proofs.SupportPullback.subgraph",
+        "Lax956329Proofs.TestComposition.reduction",
+        "Lax956329Proofs.TesterDistance.distance",
+        "Lax956329Proofs.TowerGraph.subdivision",
+        "Lax956329Proofs.TowerSupport.support",
+        "Lax956329Proofs.TowerWriter.sequence",
+        "Lax956329Proofs.UniversalTester.universal",
+        "Lax956329Proofs.WalkPower.power"
+      ]
+    },
+    {
       "id": "lax-965890",
       "state": "registered",
       "environment": "v4.33.0",
