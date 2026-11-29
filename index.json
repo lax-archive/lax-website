@@ -17910,6 +17910,11 @@
           "type": "lemma"
         },
         {
+          "id": "Lax793645.CharacterRefinement",
+          "title": "Refining a partition by linear characters",
+          "type": "lemma"
+        },
+        {
           "id": "Lax793645.ChromaticBound",
           "title": "The chromatic lower bound for independence number two",
           "type": "lemma"
@@ -17975,6 +17980,11 @@
           "type": "theorem"
         },
         {
+          "id": "Lax793645.FourSummands",
+          "title": "Four summands in a binary vector space",
+          "type": "lemma"
+        },
+        {
           "id": "Lax793645.FractionalColoring",
           "title": "Ordinary fractional coloring",
           "type": "lemma"
@@ -17991,7 +18001,7 @@
         },
         {
           "id": "Lax793645.FreshWitnessLists",
-          "title": "Seven generators with independent labels",
+          "title": "Four atoms per cross edge",
           "type": "lemma"
         },
         {
@@ -18003,16 +18013,6 @@
           "id": "Lax793645.Holes",
           "title": "The hole relation",
           "type": "definition"
-        },
-        {
-          "id": "Lax793645.LabelDeletion",
-          "title": "Deleting labels preserves the edge span",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax793645.LargeFrequencies",
-          "title": "Large Fourier coefficients of filtered queries",
-          "type": "lemma"
         },
         {
           "id": "Lax793645.MatchingExposure",
@@ -18145,6 +18145,16 @@
           "type": "definition"
         },
         {
+          "id": "Lax793645.StoredCertificates",
+          "title": "Choosing independent labels before solving the system",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax793645.SuperlevelOverlap",
+          "title": "Overlap on one superlevel set",
+          "type": "lemma"
+        },
+        {
           "id": "Lax793645.SupportScores",
           "title": "Suppression of large support scores",
           "type": "lemma"
@@ -18176,17 +18186,17 @@
         "Lax793645Proofs.Manuscript.AffinePointMatrices.mem_span_pointSquare_iff",
         "Lax793645Proofs.Manuscript.BaseQueryHits.one_base_product_hit_calendar",
         "Lax793645Proofs.Manuscript.BaseQueryHits.one_base_product_relative_hit",
+        "Lax793645Proofs.Manuscript.CharacterRefinement.linear_test_refinement",
         "Lax793645Proofs.Manuscript.ClosedPins.one_first_leaves",
         "Lax793645Proofs.Manuscript.CoordinateCompletion.coordinate_quadratic_extension",
         "Lax793645Proofs.Manuscript.Counterexample.arbitrarily_large_small_connected_matching",
         "Lax793645Proofs.Manuscript.FilteredQueryPartition.one_query_all_filters_linear_partition",
         "Lax793645Proofs.Manuscript.FourHoles.eventual_conflict_lower_bound",
         "Lax793645Proofs.Manuscript.FourierComparison.one_direct_capped_leaf_fourier",
+        "Lax793645Proofs.Manuscript.FourSummands.four_summands",
         "Lax793645Proofs.Manuscript.FrameRealization.one_reciprocal_realization",
-        "Lax793645Proofs.Manuscript.FreshWitnessLists.seven_list",
+        "Lax793645Proofs.Manuscript.FreshWitnessLists.four_lists_from_store",
         "Lax793645Proofs.Manuscript.FrozenConstraints.one_selected_obstructions",
-        "Lax793645Proofs.Manuscript.LabelDeletion.generic_status_band_stable",
-        "Lax793645Proofs.Manuscript.LargeFrequencies.filtered_large_spectrum",
         "Lax793645Proofs.Manuscript.MatchingExposure.transfer_scales",
         "Lax793645Proofs.Manuscript.MatchingNeighborhoods.hitting_all_neighborhoods",
         "Lax793645Proofs.Manuscript.MatchingNeighborhoods.hitting_list",
@@ -18199,6 +18209,7 @@
         "Lax793645Proofs.Manuscript.ProjectedOverlap.one_sided_projected_mend",
         "Lax793645Proofs.Manuscript.QuadraticFrameCounts.quadratic_column_mass",
         "Lax793645Proofs.Manuscript.QuadraticFrameCounts.quadratic_column_partner",
+        "Lax793645Proofs.Manuscript.QueryCollision.four_witness_slots",
         "Lax793645Proofs.Manuscript.QueryCollision.one_collision_calendar",
         "Lax793645Proofs.Manuscript.RankOfIndependentSums.no_cover_rank",
         "Lax793645Proofs.Manuscript.RareObstructions.witnessed_cost",
@@ -18216,6 +18227,9 @@
         "Lax793645Proofs.Manuscript.SevenPredictions.seven_prediction_pairs_card",
         "Lax793645Proofs.Manuscript.SharedFrequencies.shared_leaf_frequencies",
         "Lax793645Proofs.Manuscript.SolublePairs.no_out",
+        "Lax793645Proofs.Manuscript.StoredCertificates.store_fresh_certificates",
+        "Lax793645Proofs.Manuscript.SuperlevelOverlap.superlevel_overlap_lower",
+        "Lax793645Proofs.Manuscript.SuperlevelOverlap.superlevel_reference_mass",
         "Lax793645Proofs.Manuscript.SupportScores.one_generic_lightmap",
         "Lax793645Proofs.Manuscript.TriangleFreeHoles.one_hole_irrefl",
         "Lax793645Proofs.Manuscript.TriangleFreeHoles.one_hole_sym",
