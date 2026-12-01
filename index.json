@@ -18975,6 +18975,118 @@
       ]
     },
     {
+      "id": "lax-833301",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Constant-factor hardness for twin-width at bounded pathwidth",
+      "concepts": [
+        {
+          "id": "Lax833301.Amplification",
+          "title": "Load amplification",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax833301.Approximation",
+          "title": "A constant-factor approximation would imply P equals NP",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax833301.BaseSchedule",
+          "title": "Successful schedules and 3-partitions",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax833301.Constants",
+          "title": "Choosing the amplification depth and the fiber size",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax833301.ContractionBounds",
+          "title": "Reading and constructing contraction sequences",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax833301.Expansion",
+          "title": "Recursive replacement of probes",
+          "type": "definition"
+        },
+        {
+          "id": "Lax833301.FiberObservation",
+          "title": "Partitions at the first compressed fibers",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax833301.GapHardness",
+          "title": "Constant-factor hardness at bounded pathwidth",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax833301.GraphOutput",
+          "title": "Polynomial construction with a supplied decomposition",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax833301.Instances",
+          "title": "Graphs supplied with a path decomposition",
+          "type": "definition"
+        },
+        {
+          "id": "Lax833301.PathBags",
+          "title": "Lifting the bags of the expanded skeleton",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax833301.Realization",
+          "title": "The graph of an expanded schedule",
+          "type": "definition"
+        },
+        {
+          "id": "Lax833301.RedCounting",
+          "title": "Counting red neighbors by binary projections",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax833301.Schedules",
+          "title": "Blockers, probes, and precedence",
+          "type": "definition"
+        },
+        {
+          "id": "Lax833301.SerialOrder",
+          "title": "The serial order of a positive instance",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax833301.SkeletonOutput",
+          "title": "Writing the expanded skeleton and its bag lift",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax833301.ThreePartition",
+          "title": "Unary 3-Partition",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax833301.Tracks",
+          "title": "The item, name, and size tracks",
+          "type": "definition"
+        }
+      ],
+      "proofs": [
+        "Lax833301Proofs.Amplification.peak",
+        "Lax833301Proofs.Approximation.fixed_factor",
+        "Lax833301Proofs.Constants.depth",
+        "Lax833301Proofs.Constants.fiber",
+        "Lax833301Proofs.GraphOutput.write",
+        "Lax833301Proofs.Hardness.hardness",
+        "Lax833301Proofs.PathBags.lift",
+        "Lax833301Proofs.PathBags.size",
+        "Lax833301Proofs.Reading.read",
+        "Lax833301Proofs.RedCounting.bound",
+        "Lax833301Proofs.RedCounting.projection",
+        "Lax833301Proofs.SerialOrder.bounds"
+      ]
+    },
+    {
       "id": "lax-834858",
       "state": "registered",
       "environment": "v4.33.0",
