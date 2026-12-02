@@ -19078,6 +19078,7 @@
         "Lax833301Proofs.BaseSoundness.unpack",
         "Lax833301Proofs.Constants.depth",
         "Lax833301Proofs.Constants.fiber",
+        "Lax833301Proofs.ContractionBounds.contract",
         "Lax833301Proofs.ExpandedBags.bounded_bags",
         "Lax833301Proofs.FiberObservation.observe",
         "Lax833301Proofs.GraphOutput.write",
@@ -19087,7 +19088,9 @@
         "Lax833301Proofs.Reading.read",
         "Lax833301Proofs.RedCounting.bound",
         "Lax833301Proofs.RedCounting.projection",
-        "Lax833301Proofs.SerialOrder.bounds"
+        "Lax833301Proofs.SerialOrder.bounds",
+        "Lax833301Proofs.SkeletonOutput.encode_graph",
+        "Lax833301Proofs.ThreePartition.hardness"
       ]
     },
     {
