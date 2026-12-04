@@ -2662,6 +2662,29 @@
       ]
     },
     {
+      "id": "lax-142682",
+      "state": "registered",
+      "environment": "v4.33.0",
+      "title": "Principalization and monomialization on analytic manifolds",
+      "concepts": [
+        {
+          "id": "Lax142682.HypersurfaceResolution",
+          "title": "Resolution of an analytic hypersurface near a compact set",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax142682.Monomialization",
+          "title": "Simultaneous monomialization of analytic functions",
+          "type": "theorem"
+        }
+      ],
+      "proofs": [
+        "Lax142682Proofs.HypersurfaceResolution.exists_resolution",
+        "Lax142682Proofs.Monomialization.simultaneous_monomialization_on_manifold",
+        "Lax142682Proofs.Submanifolds.induced_structure"
+      ]
+    },
+    {
       "id": "lax-146103",
       "state": "registered",
       "environment": "v4.33.0",
