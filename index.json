@@ -15260,6 +15260,22 @@
       ]
     },
     {
+      "id": "lax-537589",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "A global discriminant bound for the C19 lattice Green function",
+      "concepts": [
+        {
+          "id": "Lax537589.GreenSlice",
+          "title": "A global bound for the C19 Green discriminant",
+          "type": "theorem"
+        }
+      ],
+      "proofs": [
+        "Lax537589Proofs.GreenSlice.c19_slice_discriminant_lower_proof"
+      ]
+    },
+    {
       "id": "lax-560391",
       "state": "draft",
       "environment": "v4.33.0",
