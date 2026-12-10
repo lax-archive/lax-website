@@ -19266,6 +19266,22 @@
       ]
     },
     {
+      "id": "lax-853056",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Finite-time error accumulation for the C19 Klein-Gordon evolution",
+      "concepts": [
+        {
+          "id": "Lax853056.FiniteTime",
+          "title": "Finite-time C19 evolution error envelope",
+          "type": "theorem"
+        }
+      ],
+      "proofs": [
+        "Lax853056Proofs.FiniteTime.iterationError_finite_time_bound_proof"
+      ]
+    },
+    {
       "id": "lax-859101",
       "state": "registered",
       "environment": "v4.33.0",
