@@ -1366,6 +1366,7 @@ a.submission-meta-id:is(:hover, :focus-visible),
   z-index: 10000;
   padding: 0.3rem;
   max-width: calc(100vw - 16px);
+  overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--surface);
@@ -1374,6 +1375,7 @@ a.submission-meta-id:is(:hover, :focus-visible),
   line-height: 1.5;
 }
 .lean-declaration-menu[hidden]{ display: none; }
+.lean-cone-warning{ max-width: 28rem; margin: 0.45rem 0.65rem; overflow-wrap: anywhere; }
 .lean-declaration-menu a{ display: block; padding: 0.45rem 0.65rem; border-radius: 3px; color: var(--text); text-decoration: none; }
 .lean-declaration-menu a:hover,
 .lean-declaration-menu a:focus-visible{ background: var(--bg); color: var(--link); outline: 2px solid var(--link); outline-offset: -2px; }

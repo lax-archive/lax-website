@@ -6,13 +6,17 @@
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", "Dependency cone");
   menu.hidden = true;
+  const warning = document.createElement("p");
+  warning.id = "lean-cone-warning";
+  warning.className = "lean-cone-warning";
+  warning.hidden = true;
   const download = document.createElement("a"), live = document.createElement("a");
   download.setAttribute("role", "menuitem");
   download.textContent = "Download dependency cone";
   live.setAttribute("role", "menuitem");
   live.textContent = "Open dependency cone in live-lean";
   live.target = "_blank"; live.rel = "noopener noreferrer";
-  menu.append(download, live); document.body.append(menu);
+  menu.append(warning, download, live); document.body.append(menu);
   let active;
   const close = (restore = false) => {
     const previous = active;
@@ -29,12 +33,19 @@
     const width = viewport?.width ?? innerWidth, height = viewport?.height ?? innerHeight;
     if (!box.width || !box.height || box.bottom < top || box.top > top + height) return close();
     menu.style.maxWidth = `${width - 2 * edge}px`;
+    menu.style.maxHeight = `${height - 2 * edge}px`;
     menu.style.left = `${Math.max(left + edge, Math.min(box.left, left + width - menu.offsetWidth - edge))}px`;
     menu.style.top = `${box.bottom + edge + menu.offsetHeight <= top + height - edge
       ? box.bottom + edge : Math.max(top + edge, box.top - menu.offsetHeight - edge)}px`;
   };
   const open = (node, focus = false) => {
     close(); active = node;
+    warning.textContent = node.dataset.coneWarning ?? "";
+    warning.hidden = !warning.textContent;
+    for (const element of [menu, download, live]) {
+      if (warning.hidden) element.removeAttribute("aria-describedby");
+      else element.setAttribute("aria-describedby", warning.id);
+    }
     download.href = node.href; download.download = node.download;
     const destination = new URL("https://live.lean-lang.org/");
     destination.hash = new URLSearchParams({ project: "MathlibDemo", url: node.href }).toString();

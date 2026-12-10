@@ -22,7 +22,7 @@ export interface ConeModule {
   exports?: { name: string; digest: string }[];
   exportVersion?: number;
 }
-export interface DeclarationAction extends SourceRange { name: string; href: string }
+export interface DeclarationAction extends SourceRange { name: string; href: string; warning?: string }
 
 export const CONE_VERSION = 1;
 export const CONE_EXTRACTION_VERSION = 3;
@@ -140,12 +140,34 @@ export function coneDeclarations(data: ConeModule, source: string): ConeDeclarat
 export function declarationActions(model: SiteModel, module: string, rootRel: string): DeclarationAction[] {
   const home = model.conceptHome.get(module), data = model.leanCode.get(module)?.cones;
   if (!home || !data?.exports) return [];
+  const warning = initializationWarning(model, module);
   const exports = new Map(data.exports.map(e => [e.name, e.digest]));
   return coneDeclarations(data, home.concept.sourceText).flatMap(d => {
     const digest = exports.get(d.name);
     return digest ? [{ ...d.selection!, name: d.name,
-      href: `${rootRel}${home.output.id}/cones/${digest}.lean` }] : [];
+      href: `${rootRel}${home.output.id}/cones/${digest}.lean`, ...(warning ? { warning } : {}) }] : [];
   });
+}
+
+const moduleInitialization = new WeakMap<ConeModule, boolean>();
+
+/** Initializers run at module import time. Flattening their import context
+ * can change elaboration even when the resulting file still compiles. Reuse
+ * the recorded command kinds; this notice must not invalidate checked cones
+ * or require another Lean pass. Include transitive imports conservatively. */
+function initializationWarning(model: SiteModel, module: string): string | undefined {
+  const modules = [module, ...model.upstreamClosure(module).map(home => home.concept.id)].filter(id => {
+    const data = model.leanCode.get(id)?.cones;
+    if (!data) return false;
+    let initializes = moduleInitialization.get(data);
+    if (initializes === undefined) {
+      initializes = data.commands.some(command => /^Lean\.Parser\.Command\.(?:builtin_)?initialize$/.test(command.kind));
+      moduleInitialization.set(data, initializes);
+    }
+    return initializes;
+  }).sort();
+  if (!modules.length) return;
+  return `Warning: module initialization in ${modules.join(", ")} may not be fully reproduced in this dependency cone, even though it compiles.`;
 }
 
 /** Preserve source commands, using checked expansions for custom commands

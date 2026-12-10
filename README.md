@@ -184,6 +184,13 @@ bytes therefore differ from production's, deterministically per flag set).
   environment. Those pins appear in the file header; live-lean opens it in
   its hosted Mathlib project, whose version may differ. Without JavaScript,
   clicking a declaration downloads the file directly.
+  If a concept or a transitive archive import contains a module initializer,
+  the two-action menu warns that the cone may not reproduce all elaboration
+  context, even though it compiles, and names the affected modules. The warning
+  also appears in the declaration's accessible description and hover title.
+  This conservative notice uses existing command metadata; it adds no Lean
+  validation pass and does not invalidate prepared cones. Unflagged cones are
+  not a guarantee of semantic equivalence.
   Imported archive module names link
   to their concept pages; Mathlib import names in the Lean source link to their
   module documentation. Archive namespaces in `open` commands link to their
