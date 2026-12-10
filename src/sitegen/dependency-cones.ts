@@ -27,7 +27,7 @@ export interface DeclarationAction extends SourceRange { name: string; href: str
 
 export const CONE_VERSION = 1;
 export const CONE_EXTRACTION_VERSION = 3;
-export const CONE_EXPORT_VERSION = 6;
+export const CONE_EXPORT_VERSION = 7;
 const SHA256 = /^[0-9a-f]{64}$/;
 export const coneDigest = (source: string): string => createHash("sha256").update(source).digest("hex");
 export const coneCacheFile = (cache: string, digest: string): string => {
@@ -42,7 +42,7 @@ const commandExpansion = (command: ConeCommand): string | undefined =>
 
 const sourceInventories = new WeakMap<SiteModel, Map<string, {
   source: string; namespaces: Set<string>; declaredNamespaces: Set<string>; identifiers: Map<number, number>;
-  instanceCommands: Set<number>; leanImports: Set<string>;
+  instanceCommands: Set<number>; leanImports: Set<string>; namespaceOpens: Map<number, string[]>;
 }>>();
 
 /** A module can contain thousands of roots. Scan its source once, not once
@@ -63,11 +63,19 @@ function sourceInventory(model: SiteModel, module: string, source: string) {
       leanImports.add(token.text);
     }
   }
+  const data = model.leanCode.get(module)?.cones;
+  const namespaceOpens = new Map<number, string[]>();
+  let namespaceCommand = 0;
   leanDeclarations(scanned, undefined, ref => {
     if (ref.kind === "namespace") namespaces.add(nameKey(ref.namespace));
+    if (!data || (ref.kind !== "open" && ref.kind !== "scoped")) return;
+    while (data.commands[namespaceCommand] && data.commands[namespaceCommand]!.end <= ref.token.start) namespaceCommand++;
+    const command = data.commands[namespaceCommand];
+    if (!command || command.start > ref.token.start) return;
+    const opened = namespaceOpens.get(namespaceCommand) ?? [];
+    opened.push(nameKey(ref.token.name!)); namespaceOpens.set(namespaceCommand, opened);
   });
   const declaredNamespaces = new Set(namespaces);
-  const data = model.leanCode.get(module)?.cones;
   if (data) for (const declaration of coneDeclarations(data, source)) {
     if (declaration.name.startsWith("_private.")) continue;
     const parts = nameParts(declaration.name);
@@ -96,7 +104,7 @@ function sourceInventory(model: SiteModel, module: string, source: string) {
       }
     }
   }
-  inventory = { source, namespaces, declaredNamespaces, identifiers, instanceCommands, leanImports };
+  inventory = { source, namespaces, declaredNamespaces, identifiers, instanceCommands, leanImports, namespaceOpens };
   modules.set(module, inventory); return inventory;
 }
 
@@ -239,6 +247,17 @@ export function dependencyCone(model: SiteModel, rootModule: string, rootName: s
     if (found) select(found.module, found.declaration.command);
     else if (/^(?:_private\.)?Lax\d+\./.test(name)) throw new Error(`unresolved archive declaration ${name}`);
   }
+  // An omitted declaration can still supply a namespace used by a retained
+  // `open`, including one in a downstream module or inside a declaration.
+  // Do not recreate every omitted declaration's namespace unconditionally.
+  const openedNamespaces = new Set<string>();
+  for (const [module, selected] of included) {
+    const source = model.conceptHome.get(module)!.concept.sourceText;
+    const data = model.leanCode.get(module)!.cones!;
+    for (const [index, opened] of sourceInventory(model, module, source).namespaceOpens)
+      if (selected.has(index) && !commandExpansion(data.commands[index]!))
+        opened.forEach(name => openedNamespaces.add(name));
+  }
   const imports = new Set<string>();
   const bodies: string[] = [];
   // Kernel expansions do not carry the separate runtime implementations Lean
@@ -265,10 +284,13 @@ export function dependencyCone(model: SiteModel, rootModule: string, rootName: s
       }
     }
     // Namespace stubs come from written names, never compiler-generated
-    // helper namespaces (which can contain process-specific source paths).
+    // helpers. Match relative opens by suffix: their prefix can come from
+    // either the enclosing namespace or another opened namespace.
     const namespaces = data.namespaces.filter(n => {
-      const key = nameKey(nameParts(n));
-      return inventory.declaredNamespaces.has(key) && !provided.has(key);
+      const parts = nameParts(n), key = nameKey(parts);
+      return inventory.declaredNamespaces.has(key) && !provided.has(key) &&
+        (openedNamespaces.has(nameKey(["_root_", ...parts])) ||
+          parts.some((_, i) => openedNamespaces.has(nameKey(parts.slice(i)))));
     })
       .map(n => `namespace ${n}\nend ${n}`);
     const commands = [...selected ?? []].sort((a, b) => a - b).map(i => {

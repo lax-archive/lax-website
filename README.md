@@ -178,6 +178,8 @@ bytes therefore differ from production's, deterministically per flag set).
   same `.lean` file, with the declaration and its recursive archive dependencies
   in source order; Lean and Mathlib remain imports. Structures and mutual
   declarations stay together, with their source notation, instances and scope context.
+  Empty namespace placeholders are included only for retained `open` commands
+  that can refer to otherwise omitted declarations.
   Definitions produced by custom commands are expanded into ordinary Lean
   declarations, so their elaborators do not need to initialize across file boundaries.
   Explicit Lean and standard-library imports are retained. If a custom
