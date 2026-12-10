@@ -341,8 +341,11 @@ export async function prepareLeanEnvironment(model: SiteModel, options: {
               // Prefer the smaller cone. Some source-level coercions need
               // instances that reduced away from the kernel dependencies.
               // Reuse checked files for every variant before invoking Lean.
-              for (const [qualify, instances] of [[false, false], [true, false], [false, true], [true, true]]) {
-                const candidate = !qualify && !instances ? text : dependencyCone(model, id, declaration.name, qualify, instances);
+              for (const [qualify, instances, deriving] of [
+                [false, false, false], [true, false, false], [false, true, false], [true, true, false],
+                [false, true, true], [true, true, true],
+              ]) {
+                const candidate = !qualify && !instances && !deriving ? text : dependencyCone(model, id, declaration.name, qualify, instances, deriving);
                 const candidateDigest = coneDigest(candidate);
                 if (attempted.has(candidateDigest)) continue;
                 attempted.add(candidateDigest);

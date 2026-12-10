@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { SiteModel } from "./model.js";
 import { leanDeclarations, nameKey, nameParts, scanLeanSource, type SourceRange } from "./lean-source.js";
+import { coneDerivers, inlineConeDeriving } from "./cone-deriving.js";
 
 /** Compiler commands are indivisible: a structure, mutual block, or command
  * macro can define several constants, including generated helpers. */
@@ -41,7 +42,7 @@ const commandExpansion = (command: ConeCommand): string | undefined =>
 
 const sourceInventories = new WeakMap<SiteModel, Map<string, {
   source: string; namespaces: Set<string>; declaredNamespaces: Set<string>; identifiers: Map<number, number>;
-  instanceCommands: Set<number>;
+  instanceCommands: Set<number>; leanImports: Set<string>;
 }>>();
 
 /** A module can contain thousands of roots. Scan its source once, not once
@@ -52,6 +53,16 @@ function sourceInventory(model: SiteModel, module: string, source: string) {
   let inventory = modules.get(module);
   if (inventory?.source === source) return inventory;
   const scanned = scanLeanSource(source), namespaces = new Set<string>();
+  const leanImports = new Set<string>();
+  for (let i = 0; i < scanned.tokens.length; i++) {
+    if (scanned.tokens[i]!.text !== "import") continue;
+    for (let j = i + 1; j < scanned.tokens.length; j++) {
+      const token = scanned.tokens[j]!;
+      if (token.text === "all") continue;
+      if (!token.name || !/^(?:Lean|Init|Std)(?:\.|$)/.test(token.text)) break;
+      leanImports.add(token.text);
+    }
+  }
   leanDeclarations(scanned, undefined, ref => {
     if (ref.kind === "namespace") namespaces.add(nameKey(ref.namespace));
   });
@@ -85,7 +96,7 @@ function sourceInventory(model: SiteModel, module: string, source: string) {
       }
     }
   }
-  inventory = { source, namespaces, declaredNamespaces, identifiers, instanceCommands };
+  inventory = { source, namespaces, declaredNamespaces, identifiers, instanceCommands, leanImports };
   modules.set(module, inventory); return inventory;
 }
 
@@ -172,7 +183,7 @@ function initializationWarning(model: SiteModel, module: string): string | undef
 
 /** Preserve source commands, using checked expansions for custom commands
  * whose elaborators may rely on separate module initialization. */
-export function dependencyCone(model: SiteModel, rootModule: string, rootName: string, qualify = false, retainInstances = false): string {
+export function dependencyCone(model: SiteModel, rootModule: string, rootName: string, qualify = false, retainInstances = false, inlineDeriving = false): string {
   const ordered: string[] = [], modules = new Set<string>();
   const visitModule = (id: string) => {
     if (modules.has(id)) return;
@@ -182,6 +193,8 @@ export function dependencyCone(model: SiteModel, rootModule: string, rootName: s
     home.concept.imports.forEach(visitModule); ordered.push(id);
   };
   visitModule(rootModule);
+  const handlers = inlineDeriving ? ordered.flatMap(module =>
+    coneDerivers(model.leanCode.get(module)!.cones!, model.conceptHome.get(module)!.concept.sourceText)) : [];
   const names = new Map<string, { module: string; declaration: ConeDeclaration }>();
   const units = new Map<string, Map<number, ConeDeclaration[]>>();
   for (const module of ordered) {
@@ -241,6 +254,9 @@ export function dependencyCone(model: SiteModel, rootModule: string, rootName: s
     // `open A` is valid even if none of A's declarations are needed. Preserve
     // the namespace without pulling otherwise unrelated declarations in.
     const inventory = sourceInventory(model, module, concept.sourceText);
+    // Archive metadata lists Mathlib imports separately; explicit Lean/Std
+    // imports (including deriving utilities) still come from the source.
+    for (const imported of inventory.leanImports) imports.add(imported);
     const provided = new Set(selected ? inventory.namespaces : []);
     if (selected) {
       for (const decl of data.declarations) if (selected.has(decl.command)) {
@@ -259,14 +275,16 @@ export function dependencyCone(model: SiteModel, rootModule: string, rootName: s
       const command = data.commands[i]!;
       const expanded = commandExpansion(command);
       if (expanded) return `-- Expanded from ${command.kind}\n${expanded}`;
-      let text = concept.sourceText.slice(command.start, command.end);
+      const derived = inlineConeDeriving(data, concept.sourceText, i, handlers);
+      let text = derived ? [concept.sourceText.slice(command.start, derived.start).trimEnd(), derived.text].filter(Boolean).join("\n\n") :
+        concept.sourceText.slice(command.start, command.end);
       // Combining import environments can change resolution of a bare name
       // (e.g. FirstOrder.Language versus the global language-of-words type).
       // On validation failure, retry using the compiler's original names.
       if (qualify && !environmentCommand(command.kind)) {
         const refs = new Map<number, { end: number; name: string }>();
         for (const ref of data.references ?? []) {
-          if (ref.start < command.start || ref.end > command.end || names.has(ref.name) ||
+          if (ref.start < command.start || ref.end > (derived?.start ?? command.end) || names.has(ref.name) ||
               ref.name.startsWith("_private.") || ref.name.startsWith("Lean.Parser.Category.")) continue;
           if (nameParts(ref.name).at(-1) !== nameParts(concept.sourceText.slice(ref.start, ref.end)).at(-1)) continue;
           if (inventory.identifiers.get(ref.start) === ref.end && concept.sourceText[ref.start - 1] !== ".") refs.set(ref.start, ref);

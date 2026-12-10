@@ -180,6 +180,11 @@ bytes therefore differ from production's, deterministically per flag set).
   declarations stay together, with their source notation, instances and scope context.
   Definitions produced by custom commands are expanded into ordinary Lean
   declarations, so their elaborators do not need to initialize across file boundaries.
+  Explicit Lean and standard-library imports are retained. If a custom
+  `deriving` clause cannot run without its import-time registration, a checked
+  fallback invokes the original handler directly for the same target types.
+  This handles direct `registerDerivingHandler` initializers without replaying
+  arbitrary initialization code or changing Lean's global initialization flags.
   Each export is checked against the submission's pinned Lean/Mathlib
   environment. Those pins appear in the file header; live-lean opens it in
   its hosted Mathlib project, whose version may differ. Without JavaScript,
