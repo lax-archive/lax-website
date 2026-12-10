@@ -1,0 +1,439 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Lean.Elab.Deriving.Basic
+import Lean.Elab.Deriving.Util
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Data.ENat.Basic
+import Mathlib.Data.Fin.Tuple.Basic
+import Mathlib.Data.Finset.Sort
+import Mathlib.Data.List.Basic
+import Mathlib.Data.List.Lex
+import Mathlib.Data.Nat.Notation
+import Mathlib.Data.Rat.Defs
+import Mathlib.Data.Real.Basic
+
+-- Lax185574.Encoding
+section
+namespace Lax185574.Encoding
+
+universe u
+
+/-- An encoding of the values of `α` as lists of natural numbers. -/
+class Encode (α : Type u) where
+  /-- The list of numbers encoding a value. -/
+  encode : α → List ℕ
+
+export Encode (encode)
+
+section Deriving
+
+open Lean Elab Command Meta Term Deriving
+
+open Lean.Parser.Term
+
+/-- The match expression of the derived encoding function: one
+alternative per constructor, whose right-hand side is the constructor
+number (if there are several constructors) followed by the encodings of
+the explicit arguments that are not proofs. Recursive arguments are
+encoded by a recursive call. -/
+def mkEncodeMatch (ctx : Deriving.Context) (header : Header) (indVal : InductiveVal) :
+    TermElabM Term := do
+  let discrs ← mkDiscrs header indVal
+  if indVal.ctors.isEmpty then
+    return ← `(nomatch $(mkIdent header.targetNames[0]!):ident)
+  let mut alts : Array (TSyntax ``matchAlt) := #[]
+  for ctorName in indVal.ctors, ctorIdx in [0:indVal.ctors.length] do
+    let ctorInfo ← getConstInfoCtor ctorName
+    let alt : TSyntax ``matchAlt ← forallTelescopeReducing ctorInfo.type fun xs resultType => do
+      let mut patterns : Array Term := #[]
+      for _ in [0:indVal.numIndices] do
+        patterns := patterns.push (← `(_))
+      let mut ctorArgs : Array Term := #[]
+      for _ in [0:indVal.numParams] do
+        ctorArgs := ctorArgs.push (← `(_))
+      let mut parts : Array Term := #[]
+      if indVal.ctors.length > 1 then
+        parts := parts.push (← `([$(quote ctorIdx)]))
+      for i in [0:ctorInfo.numFields] do
+        let x := xs[indVal.numParams + i]!
+        let a := mkIdent (← mkFreshUserName `a)
+        ctorArgs := ctorArgs.push a
+        let decl ← x.fvarId!.getDecl
+        let xTy ← whnf decl.type
+        if ← isProp decl.type then
+          continue
+        unless decl.binderInfo.isExplicit do
+          unless resultType.containsFVar x.fvarId! do
+            throwError "deriving Encode: the implicit argument {decl.userName} of \
+              {ctorName} is not determined by the type of the constructor"
+          continue
+        match xTy.getAppFn with
+        | .const declName .. =>
+          if declName == indVal.name then
+            parts := parts.push (← `($(mkIdent ctx.auxFunNames[0]!) $a:ident))
+          else
+            parts := parts.push (← `(Encode.encode $a:ident))
+        | _ => parts := parts.push (← `(Encode.encode $a:ident))
+      patterns := patterns.push (← `(@$(mkIdent ctorName):ident $ctorArgs:term*))
+      let rhs : Term ← if parts.isEmpty then `(([] : List Nat))
+        else parts[1:].foldlM (fun acc p => `($acc ++ $p)) parts[0]!
+      `(matchAltExpr| | $[$patterns:term],* => $rhs:term)
+    alts := alts.push alt
+  `(match $[$discrs],* with $alts:matchAlt*)
+
+/-- The commands defining the encoding function of the inductive type
+`declName` and its `Encode` instance. -/
+def mkEncodeInstanceCmds (declName : Name) : TermElabM (Array Syntax) := do
+  let ctx ← mkContext ``Encode "encode" declName
+  if ctx.usePartial then
+    throwError "deriving Encode: mutual and nested inductive types are not supported"
+  let indVal := ctx.typeInfos[0]!
+  let header ← mkHeader ``Encode 1 indVal
+  let body ← mkEncodeMatch ctx header indVal
+  let fn ← `(def $(mkIdent ctx.auxFunNames[0]!):ident $(header.binders):bracketedBinder* :
+      List Nat := $body:term)
+  return #[fn] ++ (← mkInstanceCmds ctx ``Encode #[declName])
+
+/-- The deriving handler for `Encode`. -/
+def mkEncodeHandler (declNames : Array Name) : CommandElabM Bool := do
+  unless ← declNames.allM isInductive do
+    return false
+  for declName in declNames do
+    let cmds ← liftTermElabM <| mkEncodeInstanceCmds declName
+    cmds.forM elabCommand
+  return true
+
+initialize registerDerivingHandler ``Encode mkEncodeHandler
+
+end Deriving
+
+end Lax185574.Encoding
+end
+
+-- Lax185574.Graphs
+section
+namespace Lax185574.Graphs
+
+/-- A graph on the vertices `0, 1, …, n - 1`. -/
+structure Graph where
+  /-- The number of vertices. -/
+  n : ℕ
+  /-- The adjacency relation. -/
+  Adj : Fin n → Fin n → Prop
+  /-- Adjacency is symmetric. -/
+  symm : ∀ u v, Adj u v → Adj v u
+  /-- No vertex is adjacent to itself. -/
+  loopless : ∀ v, ¬ Adj v v
+
+end Lax185574.Graphs
+end
+
+-- Lax185574.FirstOrderLogic
+section
+namespace Lax185574.FirstOrderLogic
+
+open Lax185574.Graphs
+
+/-- First-order formulas on graphs with colors from `K`, whose free
+variables are among `x₀, …, x_{n-1}`. -/
+inductive Formula (K : Type) : ℕ → Type
+  /-- `xᵢ` and `xⱼ` are adjacent. -/
+  | adj {n : ℕ} (i j : Fin n) : Formula K n
+  /-- `xᵢ` and `xⱼ` are equal. -/
+  | eq {n : ℕ} (i j : Fin n) : Formula K n
+  /-- Negation. -/
+  | not {n : ℕ} (φ : Formula K n) : Formula K n
+  /-- Conjunction. -/
+  | and {n : ℕ} (φ ψ : Formula K n) : Formula K n
+  /-- `∃ xₙ φ`: some vertex can be assigned to `xₙ` so that `φ` holds. -/
+  | ex {n : ℕ} (φ : Formula K (n + 1)) : Formula K n
+  /-- `xᵢ` has the color `c`. -/
+  | color {n : ℕ} (c : K) (i : Fin n) : Formula K n
+
+/-- The formula `φ` holds in the graph `G` with the coloring `col`, when
+the free variable `xᵢ` is assigned the vertex `a i`. -/
+def Formula.Holds {K : Type} (G : Graph) (col : K → Set (Fin G.n)) :
+    {n : ℕ} → Formula K n → (Fin n → Fin G.n) → Prop
+  | _, .adj i j, a => G.Adj (a i) (a j)
+  | _, .eq i j, a => a i = a j
+  | _, .not φ, a => ¬ φ.Holds G col a
+  | _, .and φ ψ, a => φ.Holds G col a ∧ ψ.Holds G col a
+  | _, .ex φ, a => ∃ v : Fin G.n, φ.Holds G col (Fin.snoc a v)
+  | _, .color c i, a => a i ∈ col c
+
+/-- A sentence: a formula without colors and without free variables. -/
+abbrev Sentence : Type := Formula Empty 0
+
+/-- The sentence `φ` holds in the graph `G`. -/
+def Models (G : Graph) (φ : Sentence) : Prop :=
+  φ.Holds G Empty.elim Fin.elim0
+
+@[inherit_doc] scoped infix:50 " ⊨ " => Models
+
+end Lax185574.FirstOrderLogic
+end
+
+-- Lax3.FirstOrder
+section
+namespace Lax3
+end Lax3
+
+namespace Lax3.FirstOrder
+end Lax3.FirstOrder
+
+namespace Lax3.FirstOrder.FO
+end Lax3.FirstOrder.FO
+
+namespace Lax3.FirstOrder.Sat
+end Lax3.FirstOrder.Sat
+
+namespace Lax3.FirstOrder.rank
+end Lax3.FirstOrder.rank
+
+namespace Lax3.FirstOrder.FO.adj
+end Lax3.FirstOrder.FO.adj
+
+namespace Lax3.FirstOrder.FO.and
+end Lax3.FirstOrder.FO.and
+
+namespace Lax3.FirstOrder.FO.eq
+end Lax3.FirstOrder.FO.eq
+
+namespace Lax3.FirstOrder.FO.ex
+end Lax3.FirstOrder.FO.ex
+
+namespace Lax3.FirstOrder.FO.not
+end Lax3.FirstOrder.FO.not
+end
+
+-- Lax185574.Encodings
+section
+namespace Lax185574.Encodings
+end Lax185574.Encodings
+end
+
+-- Lax808846.Ram
+section
+namespace Lax808846.Ram
+
+/-- An instruction. Every number naming a cell is read, except that
+the first one names the destination for instructions that write a cell,
+and the cell holding the destination address for `store`. `set` carries
+a literal value; `jump`, `jzero`, and `jeof` carry program labels,
+which are not data-memory addresses. -/
+inductive Instr
+  /-- Set cell `a` to the literal `n`. -/
+  | set (a n : ℕ)
+  /-- Set cell `a` to the contents of the cell whose address cell `b`
+  holds. -/
+  | load (a b : ℕ)
+  /-- Set the cell whose address cell `a` holds to the contents of cell
+  `b`. -/
+  | store (a b : ℕ)
+  /-- Set cell `a` to the sum of cells `b` and `c`, wrapping around
+  modulo `2 ^ w`. -/
+  | add (a b c : ℕ)
+  /-- Set cell `a` to the difference of cells `b` and `c`, truncated at
+  zero rather than wrapping around. -/
+  | sub (a b c : ℕ)
+  /-- Set cell `a` to the product of cells `b` and `c`, wrapping around
+  modulo `2 ^ w`. -/
+  | mul (a b c : ℕ)
+  /-- Set cell `a` to the quotient of cells `b` and `c`, rounding
+  towards zero; division by zero yields zero. -/
+  | div (a b c : ℕ)
+  /-- Set cell `a` to the bitwise conjunction of cells `b` and `c`. -/
+  | and (a b c : ℕ)
+  /-- Set cell `a` to cell `b` shifted left by the number of bits cell
+  `c` holds, wrapping around modulo `2 ^ w`; a shift by `w` or more
+  yields zero. -/
+  | shiftl (a b c : ℕ)
+  /-- Set cell `a` to the bitwise complement `2 ^ w - 1 - m[b]` of cell
+  `b` within the word length. -/
+  | not (a b : ℕ)
+  /-- Continue at instruction `l`. -/
+  | jump (l : ℕ)
+  /-- Continue at instruction `l` if cell `a` is zero. -/
+  | jzero (a l : ℕ)
+  /-- Continue at instruction `l` exactly when the remaining input tape
+  is empty. This test does not consume input. -/
+  | jeof (l : ℕ)
+  /-- Write the original input length, reduced to a word, into cell `a`. -/
+  | inputLength (a : ℕ)
+  /-- Read original input at the word index in cell `b` into cell `a`,
+  returning zero outside the input. Read the index before writing `a`,
+  even when the two cell addresses coincide. Do not consume input. -/
+  | inputLoad (a b : ℕ)
+  /-- Halt. -/
+  | halt
+  /-- Read the next number of the input tape into cell `a`, or halt if
+  the tape is exhausted. -/
+  | read (a : ℕ)
+  /-- Append the contents of cell `a` to the output tape. -/
+  | write (a : ℕ)
+
+/-- A program: a finite sequence of instructions, numbered from `0`. -/
+abbrev Program : Type := List Instr
+
+/-- A machine state: the program counter, the contents of every memory
+cell, the immutable original input array, the remaining sequential input
+tape, and the output tape written so far. -/
+structure State where
+  /-- The number of the instruction to be executed next. -/
+  pc : ℕ
+  /-- The contents of the memory cells; only the cells with number below
+  `2 ^ w` are ever addressed. -/
+  mem : ℕ → ℕ
+  /-- The original read-only input, unchanged by every instruction. -/
+  input : List ℕ
+  /-- The numbers still to be read from the input tape. -/
+  inp : List ℕ
+  /-- The numbers written to the output tape so far. -/
+  out : List ℕ
+
+/-- The memory `m` with cell `a` set to `v`, at word length `w`: the
+address and the value written are both taken modulo `2 ^ w`. -/
+def setCell (w : ℕ) (m : ℕ → ℕ) (a v : ℕ) : ℕ → ℕ :=
+  fun b => if b = a % 2 ^ w then v % 2 ^ w else m b
+
+/-- The effect of one instruction on the state at word length `w`, or
+`none` if it halts the machine, which a `halt` instruction and a read
+from an exhausted input tape do. Data values, input indices, and
+data-memory addresses are reduced modulo `2 ^ w`; program labels and
+the counter are not. -/
+def Instr.effect (w : ℕ) : Instr → State → Option State
+  | set a n, s => some { s with pc := s.pc + 1, mem := setCell w s.mem a n }
+  | load a b, s =>
+      some
+        { s with
+          pc := s.pc + 1
+          mem := setCell w s.mem a (s.mem (s.mem (b % 2 ^ w) % 2 ^ w)) }
+  | store a b, s =>
+      some
+        { s with
+          pc := s.pc + 1
+          mem := setCell w s.mem (s.mem (a % 2 ^ w)) (s.mem (b % 2 ^ w)) }
+  | add a b c, s =>
+      some
+        { s with
+          pc := s.pc + 1
+          mem := setCell w s.mem a (s.mem (b % 2 ^ w) + s.mem (c % 2 ^ w)) }
+  | sub a b c, s =>
+      some
+        { s with
+          pc := s.pc + 1
+          mem := setCell w s.mem a (s.mem (b % 2 ^ w) - s.mem (c % 2 ^ w)) }
+  | mul a b c, s =>
+      some
+        { s with
+          pc := s.pc + 1
+          mem := setCell w s.mem a (s.mem (b % 2 ^ w) * s.mem (c % 2 ^ w)) }
+  | div a b c, s =>
+      some
+        { s with
+          pc := s.pc + 1
+          mem := setCell w s.mem a (s.mem (b % 2 ^ w) / s.mem (c % 2 ^ w)) }
+  | and a b c, s =>
+      some
+        { s with
+          pc := s.pc + 1
+          mem := setCell w s.mem a (Nat.land (s.mem (b % 2 ^ w)) (s.mem (c % 2 ^ w))) }
+  | shiftl a b c, s =>
+      some
+        { s with
+          pc := s.pc + 1
+          mem := setCell w s.mem a (s.mem (b % 2 ^ w) * 2 ^ s.mem (c % 2 ^ w)) }
+  | not a b, s =>
+      some
+        { s with
+          pc := s.pc + 1
+          mem := setCell w s.mem a (2 ^ w - 1 - s.mem (b % 2 ^ w)) }
+  | jump l, s => some { s with pc := l }
+  | jzero a l, s => some { s with pc := if s.mem (a % 2 ^ w) = 0 then l else s.pc + 1 }
+  | jeof l, s => some { s with pc := if s.inp.isEmpty then l else s.pc + 1 }
+  | inputLength a, s =>
+      some { s with pc := s.pc + 1, mem := setCell w s.mem a s.input.length }
+  | inputLoad a b, s =>
+      some { s with
+        pc := s.pc + 1
+        mem := setCell w s.mem a (s.input[s.mem (b % 2 ^ w) % 2 ^ w]?.getD 0) }
+  | halt, _ => none
+  | read a, s =>
+      s.inp.head?.map fun v =>
+        { s with pc := s.pc + 1, mem := setCell w s.mem a v, inp := s.inp.tail }
+  | write a, s =>
+      some { s with pc := s.pc + 1, out := s.out ++ [s.mem (a % 2 ^ w) % 2 ^ w] }
+
+/-- One step of the machine at word length `w`: fetch the instruction
+the program counter points at and execute it. The result is `none` if
+the machine has halted, which also happens when the program counter has
+run past the program. -/
+def step (w : ℕ) (p : Program) (s : State) : Option State :=
+  p[s.pc]?.bind fun i => i.effect w s
+
+/-- The state after `t` successful transitions at word length `w`, or
+`none` if one of those transitions terminates. This auxiliary count does
+not include a fetched terminal instruction; `RunsTo` charges that too. -/
+def run (w : ℕ) (p : Program) : ℕ → State → Option State
+  | 0, s => some s
+  | t + 1, s => (step w p s).bind (run w p t)
+
+/-- The initial state on input `x`: program counter zero, all memory
+cells zero, the original input array and its sequential tape both `x`,
+and the output tape empty. -/
+def initState (x : List ℕ) : State where
+  pc := 0
+  mem := fun _ => 0
+  input := x
+  inp := x
+  out := []
+
+/-- Cost of termination at `s`, when `step w p s = none`: a fetched
+terminal instruction costs one, while an out-of-range program counter
+costs zero because there is no instruction to execute. -/
+def terminalCost (p : Program) (s : State) : ℕ :=
+  if s.pc < p.length then 1 else 0
+
+/-- Started on input `x` at word length `w`, the machine executes
+exactly `t` instructions and then halts, having written the word `y` to
+its output tape. -/
+def RunsTo (w : ℕ) (p : Program) (x y : List ℕ) (t : ℕ) : Prop :=
+  ∃ (k : ℕ) (s : State), run w p k (initState x) = some s ∧
+    step w p s = none ∧ s.out = y ∧ t = k + terminalCost p s
+
+end Lax808846.Ram
+end
+
+-- Lax185574.Algorithms
+section
+namespace Lax185574.Algorithms
+
+open Lax808846.Ram Lax185574.Encoding
+
+/-- An algorithm: a word RAM program, together with the exponent `e`
+such that it needs words of `e · log₂ (N + Σ) + O(1)` bits on inputs of
+length `N` whose numbers sum to `Σ`. -/
+structure Algorithm where
+  /-- The program. -/
+  program : Program
+  /-- The exponent of the word length the algorithm needs. -/
+  wordExponent : ℕ
+
+/-- `A.Computes c a b T`: the algorithm `A` computes `b` from `a` in time
+`O(T)`, with the constant `c`. Let `x` be the encoding of `a`. At every
+word length `w` with `c · (|x| + Σx + 1)^e ≤ 2^w`, where `Σx` is the sum
+of the numbers of `x`,
+1. every halting run of `A` on `x` outputs the encoding of `b`, and
+2. if `c · T + c ≤ 2^w`, then `A` halts on `x` within `c · T + c` steps,
+   with the encoding of `b` as output. -/
+def Algorithm.Computes {α β : Type*} [Encode α] [Encode β]
+    (A : Algorithm) (c : ℕ) (a : α) (b : β) (T : ℝ) : Prop :=
+  ∀ w : ℕ, c * ((encode a).length + (encode a).sum + 1) ^ A.wordExponent ≤ 2 ^ w →
+    (∀ y t, RunsTo w A.program (encode a) y t → y = encode b) ∧
+    ((c : ℝ) * T + c ≤ 2 ^ w →
+      ∃ t : ℕ, (t : ℝ) ≤ c * T + c ∧ RunsTo w A.program (encode a) (encode b) t)
+
+end Lax185574.Algorithms
+end

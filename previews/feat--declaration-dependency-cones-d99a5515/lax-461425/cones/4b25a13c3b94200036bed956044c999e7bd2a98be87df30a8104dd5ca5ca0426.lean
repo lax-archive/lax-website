@@ -1,0 +1,38 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Combinatorics.SimpleGraph.Maps
+import Mathlib.Combinatorics.SimpleGraph.Subgraph
+import Mathlib.Data.Set.Card
+import Mathlib.Order.SetNotation
+
+-- Lax871432.GraphClasses
+section
+namespace Lax871432
+end Lax871432
+
+namespace Lax871432.GraphClasses
+end Lax871432.GraphClasses
+
+namespace Lax871432.GraphClasses.GraphClass
+end Lax871432.GraphClasses.GraphClass
+end
+
+-- Lax461425.Oddomorphisms
+section
+namespace Lax461425.Oddomorphisms.IsOddomorphism
+end Lax461425.Oddomorphisms.IsOddomorphism
+
+namespace Lax461425.Oddomorphisms
+
+open Lax871432.GraphClasses
+
+variable {V W : Type*} {F : SimpleGraph V} {G : SimpleGraph W}
+
+/-- The neighbours of `a` in `F` that `φ` maps to `x`, i.e. `N_F(a) ∩ φ⁻¹(x)`. -/
+def neighborsOver (φ : F →g G) (a : V) (x : W) : Set V :=
+  {b | F.Adj a b ∧ φ b = x}
+
+end Lax461425.Oddomorphisms
+end

@@ -1,0 +1,623 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Data.Fintype.EquivFin
+import Mathlib.Data.Fintype.Option
+import Mathlib.Data.Fintype.Prod
+import Mathlib.Data.Fintype.Sigma
+import Mathlib.Data.Fintype.Sum
+import Mathlib.Data.Quot
+import Mathlib.Data.Set.Finite.Basic
+import Mathlib.Logic.Relation
+import Mathlib.SetTheory.Cardinal.Finite
+
+-- Lax369799.RankedSystems
+section
+namespace Lax369799.RankedSystems.sum
+end Lax369799.RankedSystems.sum
+
+namespace Lax369799.RankedSystems
+
+abbrev RankedSet := ℕ → Type
+
+abbrev Symbol (A : RankedSet) := (n : ℕ) × A n
+
+abbrev RankedMap (A B : RankedSet) := ∀ n, A n → B n
+
+structure Presentation (A : RankedSet) (n : ℕ) (V : Type) where
+  label : V → Symbol A
+  initial : Set V
+  root : Set V
+  edge : V → ℕ → V ⊕ Fin n → Prop
+  direction_valid : ∀ v d t, edge v d t → d < (label v).1
+
+def Presentation.Step {A : RankedSet} {n : ℕ} {V : Type}
+    (S : Presentation A n V) (v w : V) : Prop :=
+  ∃ d, S.edge v d (.inl w)
+
+def Presentation.Reachable {A : RankedSet} {n : ℕ} {V : Type}
+    (S : Presentation A n V) (v : V) : Prop :=
+  ∃ r, (r ∈ S.initial ∨ r ∈ S.root) ∧ Relation.ReflTransGen S.Step r v
+
+structure SetSystem (A : RankedSet) (n : ℕ) where
+  size : ℕ
+  graph : Presentation A n (Fin size)
+  reachable : ∀ v, graph.Reachable v
+
+abbrev SetSystem.Vertex {A : RankedSet} {n : ℕ} (S : SetSystem A n) := Fin S.size
+
+/-- Restrict to reachable vertices and enumerate the resulting finite set. -/
+noncomputable def trim {A : RankedSet} {n : ℕ} {V : Type} [Fintype V]
+    (S : Presentation A n V) : SetSystem A n := by
+  classical
+  let W := {v : V // S.Reachable v}
+  let e : W ≃ Fin (Fintype.card W) := Fintype.equivFin W
+  let g : Fin (Fintype.card W) → V := fun v => (e.symm v).val
+  let G : Presentation A n (Fin (Fintype.card W)) := {
+    label := fun v => S.label (g v)
+    initial := fun v => S.initial (g v)
+    root := fun v => S.root (g v)
+    edge := fun v d t => S.edge (g v) d (Sum.map g id t)
+    direction_valid := fun v d t h => S.direction_valid (g v) d _ h }
+  refine ⟨Fintype.card W, G, ?_⟩
+  intro v
+  obtain ⟨r, hr, hp⟩ := (e.symm v).property
+  have rr : S.Reachable r := ⟨r, hr, .refl⟩
+  refine ⟨e ⟨r, rr⟩, ?_, ?_⟩
+  · change S.initial (g (e ⟨r, rr⟩)) ∨ S.root (g (e ⟨r, rr⟩))
+    simp only [g, Equiv.symm_apply_apply]
+    exact hr
+  · have liftPath : ∀ {a b : V} (h : Relation.ReflTransGen S.Step a b)
+        (ha : S.Reachable a) (hb : S.Reachable b),
+        Relation.ReflTransGen G.Step (e ⟨a, ha⟩) (e ⟨b, hb⟩) := by
+      intro a b h
+      induction h with
+      | refl => intro ha hb; exact .refl
+      | @tail b c h hbc ih =>
+        intro ha hc
+        have hb : S.Reachable b := by
+          obtain ⟨r, hr, hp⟩ := ha
+          exact ⟨r, hr, hp.trans h⟩
+        apply Relation.ReflTransGen.tail (ih ha hb)
+        obtain ⟨d, hd⟩ := hbc
+        exact ⟨d, by simpa [G, g] using hd⟩
+    simpa using liftPath hp rr (e.symm v).property
+
+def SetSystem.Deterministic {A : RankedSet} {n : ℕ} (S : SetSystem A n) : Prop :=
+  (∃ i, S.graph.initial = {i}) ∧ S.graph.root = ∅ ∧
+  ∀ v d, d < (S.graph.label v).1 → ∃! t, S.graph.edge v d t
+
+abbrev System (A : RankedSet) (n : ℕ) := {S : SetSystem A n // S.Deterministic}
+
+def relabel {A B : RankedSet} (f : RankedMap A B) {n : ℕ}
+    (S : SetSystem A n) : SetSystem B n where
+  size := S.size
+  graph := { S.graph with label := fun v => ⟨(S.graph.label v).1,
+    f _ (S.graph.label v).2⟩ }
+  reachable := S.reachable
+
+def plant {A : RankedSet} {n : ℕ} (S : SetSystem A n) : SetSystem A n where
+  size := S.size
+  graph := { S.graph with initial := ∅, root := S.graph.root ∪ S.graph.initial }
+  reachable := by
+    intro v
+    obtain ⟨r, hr, hp⟩ := S.reachable v
+    exact ⟨r, Or.inr (hr.elim Or.inr Or.inl), hp⟩
+
+end Lax369799.RankedSystems
+end
+
+-- Lax369799.FinitePresentations
+section
+namespace Lax369799.FinitePresentations.PresentationIso
+end Lax369799.FinitePresentations.PresentationIso
+
+namespace Lax369799.FinitePresentations.sumPresentation
+end Lax369799.FinitePresentations.sumPresentation
+
+namespace Lax369799.FinitePresentations
+
+open RankedSystems
+
+structure FiniteSystem (A : RankedSet) (n : ℕ) where
+  size : ℕ
+  graph : Presentation A n (Fin size)
+
+abbrev FiniteSystem.Vertex {A : RankedSet} {n : ℕ} (S : FiniteSystem A n) := Fin S.size
+
+def ofSetSystem {A : RankedSet} {n : ℕ} (S : SetSystem A n) : FiniteSystem A n :=
+  ⟨S.size, S.graph⟩
+
+end Lax369799.FinitePresentations
+end
+
+-- Lax369799.Flattening
+section
+namespace Lax369799.Flattening
+end Lax369799.Flattening
+
+namespace Lax369799.Flattening.SetContext
+end Lax369799.Flattening.SetContext
+
+namespace Lax369799.Flattening.substitution
+end Lax369799.Flattening.substitution
+end
+
+-- Lax369799.FiniteContexts
+section
+namespace Lax369799.FiniteContexts
+end Lax369799.FiniteContexts
+
+namespace Lax369799.FiniteContexts.Context
+end Lax369799.FiniteContexts.Context
+
+namespace Lax369799.FiniteContexts.substitution
+end Lax369799.FiniteContexts.substitution
+end
+
+-- Lax369799.FiniteContextualOrder
+section
+namespace Lax369799.FiniteContextualOrder
+end Lax369799.FiniteContextualOrder
+end
+
+-- Lax369799.FiniteSyntacticAlgebra
+section
+namespace Lax369799.FiniteSyntacticAlgebra
+end Lax369799.FiniteSyntacticAlgebra
+
+namespace Lax369799.FiniteSyntacticAlgebra.Algebra
+end Lax369799.FiniteSyntacticAlgebra.Algebra
+end
+
+-- Lax369799.Morphisms
+section
+namespace Lax369799.Morphisms
+end Lax369799.Morphisms
+
+namespace Lax369799.Morphisms.Morphism
+end Lax369799.Morphisms.Morphism
+end
+
+-- Lax369799.Algebras
+section
+namespace Lax369799.Algebras
+end Lax369799.Algebras
+
+namespace Lax369799.Algebras.Algebra
+end Lax369799.Algebras.Algebra
+
+namespace Lax369799.Algebras.AlgebraMorphism
+end Lax369799.Algebras.AlgebraMorphism
+end
+
+-- Lax369799.SetAlgebras
+section
+namespace Lax369799.SetAlgebras
+end Lax369799.SetAlgebras
+
+namespace Lax369799.SetAlgebras.SetAlgebra
+end Lax369799.SetAlgebras.SetAlgebra
+
+namespace Lax369799.SetAlgebras.SetAlgebraMorphism
+end Lax369799.SetAlgebras.SetAlgebraMorphism
+end
+
+-- Lax369799.SyntacticOrder
+section
+namespace Lax369799.SyntacticOrder
+end Lax369799.SyntacticOrder
+
+namespace Lax369799.SyntacticOrder.SyntacticAlgebra
+end Lax369799.SyntacticOrder.SyntacticAlgebra
+end
+
+-- Lax369799.FiniteAcceptance
+section
+namespace Lax369799.FiniteAcceptance
+end Lax369799.FiniteAcceptance
+end
+
+-- Lax369799.PresentationCovers
+section
+namespace Lax369799.PresentationCovers
+end Lax369799.PresentationCovers
+
+namespace Lax369799.PresentationCovers.Cover
+end Lax369799.PresentationCovers.Cover
+end
+
+-- Lax369799.FiniteMorphisms
+section
+namespace Lax369799.FiniteMorphisms
+
+open RankedSystems (RankedSet)
+
+open FinitePresentations FiniteContexts FiniteContextualOrder FiniteAcceptance
+
+structure Morphism {A : RankedSet} {n : ℕ} (S T : FiniteSystem A n) where
+  toFun : S.Vertex → T.Vertex
+  initial : ∀ v, S.graph.initial v → T.graph.initial (toFun v)
+  root : ∀ v, S.graph.root v → T.graph.root (toFun v)
+  label : ∀ v, T.graph.label (toFun v) = S.graph.label v
+  edge : ∀ v d t, S.graph.edge v d t → T.graph.edge (toFun v) d (Sum.map toFun id t)
+
+end Lax369799.FiniteMorphisms
+end
+
+-- Lax369799.Resolutions
+section
+namespace Lax369799.Resolutions.FlattenResolution
+end Lax369799.Resolutions.FlattenResolution
+
+namespace Lax369799.Resolutions
+
+open RankedSystems Morphisms Flattening Algebras
+
+def rename {A : RankedSet} {m n : ℕ} (σ : Fin m → Fin n)
+    (S : SetSystem A m) : SetSystem A n where
+  size := S.size
+  graph := {
+    label := S.graph.label
+    initial := S.graph.initial
+    root := S.graph.root
+    edge := fun v d t => ∃ s, S.graph.edge v d s ∧ t = Sum.map id σ s
+    direction_valid := by
+      rintro v d t ⟨s, hs, _⟩
+      exact S.graph.direction_valid v d s hs }
+  reachable := by
+    intro v
+    obtain ⟨r, hr, hp⟩ := S.reachable v
+    refine ⟨r, hr, Relation.ReflTransGen.mono ?_ r v hp⟩
+    rintro a b ⟨d, hd⟩
+    exact ⟨d, .inl b, hd, rfl⟩
+
+end Lax369799.Resolutions
+end
+
+-- Lax369799.SyntacticAlgebraTheorems
+section
+namespace Lax369799.SyntacticAlgebraTheorems
+end Lax369799.SyntacticAlgebraTheorems
+end
+
+-- Lax369799.FiniteProfiles
+section
+namespace Lax369799.FiniteProfiles
+end Lax369799.FiniteProfiles
+end
+
+-- Lax369799.BoundedProfileRefinement
+section
+namespace Lax369799.BoundedProfileRefinement
+end Lax369799.BoundedProfileRefinement
+end
+
+-- Lax369799.ResolutionFamilies
+section
+namespace Lax369799.ResolutionFamilies
+end Lax369799.ResolutionFamilies
+
+namespace Lax369799.ResolutionFamilies.Witness
+end Lax369799.ResolutionFamilies.Witness
+end
+
+-- Lax369799.FiniteResolutionNormalForms
+section
+namespace Lax369799.FiniteResolutionNormalForms
+end Lax369799.FiniteResolutionNormalForms
+
+namespace Lax369799.FiniteResolutionNormalForms.Component
+end Lax369799.FiniteResolutionNormalForms.Component
+end
+
+-- Lax369799.FlatteningTheorems
+section
+namespace Lax369799.FlatteningTheorems
+end Lax369799.FlatteningTheorems
+end
+
+-- Lax369799.Renaming
+section
+namespace Lax369799.Renaming
+
+open RankedSystems Morphisms Resolutions
+
+def renameSystem {A : RankedSet} {m n : ℕ} (σ : Fin m → Fin n) (S : System A m) : System A n :=
+  ⟨rename σ S.val, S.property.1, S.property.2.1, by
+    intro v d hd
+    obtain ⟨t, ht, hu⟩ := S.property.2.2 v d hd
+    refine ⟨Sum.map id σ t, ⟨t, ht, rfl⟩, ?_⟩
+    rintro u ⟨s, hs, rfl⟩
+    exact congrArg (Sum.map id σ) (hu s hs)⟩
+
+end Lax369799.Renaming
+end
+
+-- Lax369799.SystemEvaluation
+section
+namespace Lax369799.SystemEvaluation
+end Lax369799.SystemEvaluation
+
+namespace Lax369799.SystemEvaluation.fillLetter
+end Lax369799.SystemEvaluation.fillLetter
+end
+
+-- Lax369799.ContextRelabelling
+section
+namespace Lax369799.ContextRelabelling
+end Lax369799.ContextRelabelling
+end
+
+-- Lax369799.ContextDecomposition
+section
+namespace Lax369799.ContextDecomposition
+end Lax369799.ContextDecomposition
+
+namespace Lax369799.ContextDecomposition.Boundary
+end Lax369799.ContextDecomposition.Boundary
+
+namespace Lax369799.ContextDecomposition.piece
+end Lax369799.ContextDecomposition.piece
+
+namespace Lax369799.ContextDecomposition.recomposePresentation
+end Lax369799.ContextDecomposition.recomposePresentation
+end
+
+-- Lax369799.AutomatonProperty
+section
+namespace Lax369799.AutomatonProperty
+end Lax369799.AutomatonProperty
+end
+
+-- Lax369799.ExtremalContexts
+section
+namespace Lax369799.ExtremalContexts
+end Lax369799.ExtremalContexts
+
+namespace Lax369799.ExtremalContexts.Boundary
+end Lax369799.ExtremalContexts.Boundary
+end
+
+-- Lax369799.AlgebraicDecomposition
+section
+namespace Lax369799.AlgebraicDecomposition
+end Lax369799.AlgebraicDecomposition
+end
+
+-- Lax369799.VariableCompression
+section
+namespace Lax369799.VariableCompression
+end Lax369799.VariableCompression
+end
+
+-- Lax369799.DeterministicPieces
+section
+namespace Lax369799.DeterministicPieces
+end Lax369799.DeterministicPieces
+end
+
+-- Lax369799.DeterministicNormalForms
+section
+namespace Lax369799.DeterministicNormalForms
+end Lax369799.DeterministicNormalForms
+
+namespace Lax369799.DeterministicNormalForms.label
+end Lax369799.DeterministicNormalForms.label
+end
+
+-- Lax369799.ContextSmallification
+section
+namespace Lax369799.ContextSmallification
+end Lax369799.ContextSmallification
+end
+
+-- Lax369799.ResolutionCompression
+section
+namespace Lax369799.ResolutionCompression
+end Lax369799.ResolutionCompression
+end
+
+-- Lax369799.OptimalResolutions
+section
+namespace Lax369799.OptimalResolutions
+end Lax369799.OptimalResolutions
+end
+
+-- Lax369799.ProfileSubstitution
+section
+namespace Lax369799.ProfileSubstitution
+end Lax369799.ProfileSubstitution
+end
+
+-- Lax369799.FiniteResolutionApproximation
+section
+namespace Lax369799.FiniteResolutionApproximation
+end Lax369799.FiniteResolutionApproximation
+end
+
+-- Lax369799.RootExpansion
+section
+namespace Lax369799.RootExpansion
+end Lax369799.RootExpansion
+end
+
+-- Lax369799.PresentationObservations
+section
+namespace Lax369799.PresentationObservations
+end Lax369799.PresentationObservations
+end
+
+-- Lax369799.ObservedSubstitution
+section
+namespace Lax369799.ObservedSubstitution
+end Lax369799.ObservedSubstitution
+end
+
+-- Lax369799.RootResolutionApproximation
+section
+namespace Lax369799.RootResolutionApproximation
+end Lax369799.RootResolutionApproximation
+end
+
+-- Lax369799.InitialResolutionApproximation
+section
+namespace Lax369799.InitialResolutionApproximation
+end Lax369799.InitialResolutionApproximation
+end
+
+-- Lax369799.ContextResolutionApproximation
+section
+namespace Lax369799.ContextResolutionApproximation
+end Lax369799.ContextResolutionApproximation
+end
+
+-- Lax369799.YieldContinuity
+section
+namespace Lax369799.YieldContinuity
+
+open RankedSystems Morphisms Flattening
+
+def sumGraph {A : RankedSet} {n : ℕ} {I : Type} (F : I → SetSystem A n) :
+    Presentation A n ((i : I) × (F i).Vertex) where
+  label := fun v => (F v.1).graph.label v.2
+  initial := fun v => (F v.1).graph.initial v.2
+  root := fun v => (F v.1).graph.root v.2
+  edge := fun v d t => ∃ s, (F v.1).graph.edge v.2 d s ∧ t = Sum.map (Sigma.mk v.1) id s
+  direction_valid := by rintro v d t ⟨s, hs, _⟩; exact (F v.1).graph.direction_valid v.2 d s hs
+
+noncomputable def finiteSum {A : RankedSet} {n : ℕ} {I : Type} [Fintype I]
+    (F : I → SetSystem A n) : SetSystem A n := trim (sumGraph F)
+
+end Lax369799.YieldContinuity
+end
+
+-- Lax369799.FiniteYieldContinuity
+section
+namespace Lax369799.FiniteYieldContinuity
+end Lax369799.FiniteYieldContinuity
+end
+
+-- Lax369799.FiniteStructureTheorems
+section
+namespace Lax369799.FiniteStructureTheorems
+
+open RankedSystems FinitePresentations FiniteMorphisms
+
+def LocallySurjective {A : RankedSet} {n : ℕ} {S T : FiniteSystem A n}
+    (f : Morphism S T) : Prop :=
+  (∀ w, T.graph.initial w → ∃ v, S.graph.initial v ∧ f.toFun v = w) ∧
+  (∀ w, T.graph.root w → ∃ v, S.graph.root v ∧ f.toFun v = w) ∧
+  ∀ v d t, T.graph.edge (f.toFun v) d t →
+    ∃ s, S.graph.edge v d s ∧ Sum.map f.toFun id s = t
+
+def Folding {A : RankedSet} {n : ℕ} {S T : FiniteSystem A n}
+    (f : Morphism S T) : Prop := LocallySurjective f ∧ Function.Surjective f.toFun
+
+end Lax369799.FiniteStructureTheorems
+end
+
+-- Lax369799.FiniteRenaming
+section
+namespace Lax369799.FiniteRenaming
+
+open RankedSystems FinitePresentations FiniteMorphisms FiniteStructureTheorems
+
+def push {A : RankedSet} {m n : ℕ} (σ : Fin m → Fin n) (S : FiniteSystem A m) :
+    FiniteSystem A n where
+  size := S.size
+  graph := {
+    label := S.graph.label, initial := S.graph.initial, root := S.graph.root
+    edge := fun v d t => ∃ s, S.graph.edge v d s ∧ t = Sum.map id σ s
+    direction_valid := by rintro v d t ⟨s,hs,_⟩; exact S.graph.direction_valid v d s hs }
+
+end Lax369799.FiniteRenaming
+end
+
+-- Lax369799.ResolutionLifting
+section
+namespace Lax369799.ResolutionLifting
+end Lax369799.ResolutionLifting
+end
+
+-- Lax369799.SupportedSystems
+section
+namespace Lax369799.SupportedSystems
+
+open RankedSystems (RankedSet RankedMap)
+
+open FinitePresentations
+
+def FullySupported {A : RankedSet} {n : ℕ} (S : RankedSystems.System A n) : Prop :=
+  ∀ i : Fin n, ∃ v d, S.val.graph.edge v d (.inr i)
+
+abbrev System (A : RankedSet) (n : ℕ) := {S : RankedSystems.System A n // FullySupported S}
+
+end Lax369799.SupportedSystems
+end
+
+-- Lax369799.SupportedMorphisms
+section
+namespace Lax369799.SupportedMorphisms
+
+open RankedSystems (RankedSet)
+
+open FinitePresentations FiniteMorphisms FiniteStructureTheorems
+
+def presentation {A : RankedSet} {n : ℕ} (S : SupportedSystems.System A n) : FiniteSystem A n :=
+  ofSetSystem S.val.val
+
+end Lax369799.SupportedMorphisms
+end
+
+-- Lax369799.SupportedYields
+section
+namespace Lax369799.SupportedYields
+
+open RankedSystems (RankedSet)
+
+open FinitePresentations FiniteMorphisms FiniteStructureTheorems
+
+open SupportedMorphisms FiniteRenaming
+
+def uproot {A : RankedSet} {n : ℕ} (S : FiniteSystem A n) : FiniteSystem A n :=
+  ⟨S.size,{S.graph with initial := S.graph.root,root := ∅}⟩
+
+def InitialYield {A : RankedSet} {m n : ℕ} (S : FiniteSystem A n)
+    (T : SupportedSystems.System A m) (σ : Fin m → Fin n) : Prop :=
+  ∃ (U : SupportedSystems.System A m) (_a : Morphism (push σ (presentation U)) S)
+    (b : Morphism (presentation U) (presentation T)), Folding b
+
+def RootYield {A : RankedSet} {m n : ℕ} (S : FiniteSystem A n)
+    (T : SupportedSystems.System A m) (σ : Fin m → Fin n) : Prop :=
+  InitialYield (uproot S) T σ
+
+end Lax369799.SupportedYields
+end
+
+-- Lax369799.SupportedYieldContinuity
+section
+namespace Lax369799.SupportedYieldContinuity
+
+open RankedSystems FinitePresentations SupportedMorphisms SupportedYields
+
+structure Component {A : RankedSet} {n : ℕ} (S : FiniteSystem A n) where
+  arity : ℕ
+  system : SupportedSystems.System A arity
+  variableMap : Fin arity → Fin n
+  rooted : Bool
+  yields : if rooted then RootYield S system variableMap else InitialYield S system variableMap
+
+def Component.realize {A : RankedSet} {n : ℕ} {S : FiniteSystem A n} (c : Component S) : SetSystem A n :=
+  if c.rooted then RankedSystems.plant (Renaming.renameSystem c.variableMap c.system.val).val
+    else (Renaming.renameSystem c.variableMap c.system.val).val
+
+noncomputable def realizationSum {A : RankedSet} {n m : ℕ} {S : FiniteSystem A n}
+    (F : Fin m → Component S) : FiniteSystem A n :=
+  ofSetSystem (YieldContinuity.finiteSum (fun i => (F i).realize))
+
+open FiniteContexts
+
+end Lax369799.SupportedYieldContinuity
+end
