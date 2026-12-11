@@ -1,0 +1,68 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Lean.Elab.Tactic.Omega
+import Mathlib.Algebra.Field.ZMod
+import Mathlib.Data.Finset.Powerset
+import Mathlib.Data.Fintype.Powerset
+import Mathlib.Data.ZMod.Basic
+import Mathlib.LinearAlgebra.BilinearForm.Basic
+import Mathlib.LinearAlgebra.BilinearForm.Properties
+import Mathlib.LinearAlgebra.Dimension.Finite
+import Mathlib.LinearAlgebra.Dual.Lemmas
+import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
+import Mathlib.LinearAlgebra.Finsupp.LSum
+import Mathlib.LinearAlgebra.Matrix.BilinearForm
+import Mathlib.LinearAlgebra.Matrix.Rank
+import Mathlib.LinearAlgebra.Matrix.ToLin
+import Mathlib.LinearAlgebra.Pi
+
+-- Lax342547.MomentSpace
+section
+namespace Lax342547.MomentSpace
+
+abbrev Binary := ZMod 2
+
+variable {Label Coord Base : Type}
+
+end Lax342547.MomentSpace
+end
+
+-- Lax342547.SparsePins
+section
+namespace Lax342547.SparsePins
+end Lax342547.SparsePins
+end
+
+-- Lax342547.ConcreteGeometry
+section
+namespace Lax342547.ConcreteGeometry
+end Lax342547.ConcreteGeometry
+end
+
+-- Lax342547.TensorAnnihilators
+section
+namespace Lax342547.TensorAnnihilators
+end Lax342547.TensorAnnihilators
+end
+
+-- Lax342547.TensorBlocks
+section
+namespace Lax342547.TensorBlocks
+
+open Lax342547.MomentSpace Lax342547.SparsePins Lax342547.ConcreteGeometry
+
+open Lax342547.TensorAnnihilators
+
+def block {Label Coord Base : Type} (p : Label → Coord → Binary) (s : Label) :
+    Matrix Base Base Binary →ₗ[Binary] Matrix (Coord × Base) (Coord × Base) Binary where
+  toFun Z i j := p s i.1 * p s j.1 * Z i.2 j.2
+  map_add' Z W := by ext i j; exact mul_add _ _ _
+  map_smul' c Z := by
+    ext i j
+    change p s i.1 * p s j.1 * (c * Z i.2 j.2) = c * (p s i.1 * p s j.1 * Z i.2 j.2)
+    ring
+
+end Lax342547.TensorBlocks
+end

@@ -1,0 +1,121 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib
+
+-- Lax330177.Representations
+section
+namespace Lax330177.Representations
+
+noncomputable section
+
+attribute [local instance] Classical.propDecidable
+
+/-- A finite temporal graph with exactly `n` vertices. -/
+structure Graph (n : ℕ) where
+  lifetime : ℕ
+  edge : Fin lifetime → Fin n → Fin n → Prop
+  loopless : ∀ t u, ¬ edge t u u
+
+inductive TraversalMode where
+  | strict | nonstrict
+  deriving DecidableEq
+
+def TimeLE (mode : TraversalMode) (a b : ℕ) : Prop :=
+  match mode with
+  | .strict => a < b
+  | .nonstrict => a ≤ b
+
+end
+
+end Lax330177.Representations
+end
+
+-- Lax330177.Settings
+section
+namespace Lax330177.Settings
+
+open Lax330177.Representations
+
+noncomputable section
+
+attribute [local instance] Classical.propDecidable
+
+end
+
+end Lax330177.Settings
+end
+
+-- Lax330177.Paths
+section
+namespace Lax330177.Paths
+
+open Lax330177.Representations
+
+open Lax330177.Settings
+
+noncomputable section
+
+attribute [local instance] Classical.propDecidable
+
+structure Walk {n : ℕ} (G : Graph n) (mode : TraversalMode) (k : ℕ) where
+  vertex : Fin (k + 1) → Fin n
+  time : Fin k → Fin G.lifetime
+  available : ∀ i, G.edge (time i) (vertex i.castSucc) (vertex i.succ)
+  ordered : ∀ i j, i < j → TimeLE mode (time i).val (time j).val
+
+namespace Walk
+
+variable {n k : ℕ} {G : Graph n} {mode : TraversalMode}
+
+def IsPath (w : Walk G mode k) : Prop := Function.Injective w.vertex
+
+end Walk
+
+abbrev TemporalPath {n} (G : Graph n) (m : TraversalMode) (k : ℕ) := {w : Walk G m k // w.IsPath}
+
+end
+
+end Lax330177.Paths
+end
+
+-- Lax330177.Durations
+section
+namespace Lax330177.Durations
+
+open Lax330177.Representations
+
+open Lax330177.Paths
+
+noncomputable section
+
+attribute [local instance] Classical.propDecidable
+
+def Feasible {k : ℕ} (time duration : Fin k → ℕ) : Prop :=
+  ∀ i j, i < j → time i + duration i ≤ time j
+
+def DurationPath {n k} (G : Graph n) (δ : Fin G.lifetime → Fin n → Fin n → ℕ)
+    (x : Fin (k+1) → Fin n) (t : Fin k → Fin G.lifetime) : Prop :=
+  Function.Injective x ∧ (∀ i, G.edge (t i) (x i.castSucc) (x i.succ)) ∧
+    Feasible (fun i => (t i).val) (fun i => δ (t i) (x i.castSucc) (x i.succ))
+
+end
+
+end Lax330177.Durations
+end
+
+-- Lax330177.UniformPaths
+section
+namespace Lax330177.UniformPaths
+
+open Lax330177.Representations
+
+open Lax330177.Paths
+
+open Lax330177.Durations
+
+axiom uniform_paths {n k} (G : Graph n) (m : TraversalMode) (x : Fin (k+1) → Fin n) (t : Fin k → Fin G.lifetime) : DurationPath G (fun _ _ _ => if m = .strict then 1 else 0) x t ↔ ∃ w : TemporalPath G m k, w.val.vertex = x ∧ w.val.time = t
+
+end Lax330177.UniformPaths
+end

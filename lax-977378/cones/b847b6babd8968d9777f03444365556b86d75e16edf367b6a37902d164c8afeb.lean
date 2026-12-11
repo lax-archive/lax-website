@@ -1,0 +1,15 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Data.Fintype.Card
+import Mathlib.Order.Basic
+
+-- Lax977378.Logic
+section
+namespace Lax977378.Logic
+
+abbrev Var := List Nat × Nat
+
+end Lax977378.Logic
+end

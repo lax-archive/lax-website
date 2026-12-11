@@ -1,0 +1,32 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Data.Fintype.Card
+import Mathlib.Order.Basic
+
+-- Lax977378.Logic
+section
+namespace Lax977378.Logic
+
+abbrev Var := List Nat × Nat
+
+inductive Formula (c : Nat)
+  | pred (p : Fin c) (x : Var)
+  | edge (x y : Var)
+  | eq (x y : Var)
+  | lt (x y : Var)
+  | neg (f : Formula c)
+  | disj (f g : Formula c)
+  | ex (x : Var) (f : Formula c)
+
+def Plain {c : Nat} (S : List Var) : Formula c → Prop
+  | .pred _ x => x ∈ S
+  | .edge x y | .eq x y => x ∈ S ∧ y ∈ S
+  | .lt _ _ => False
+  | .neg f => Plain S f
+  | .disj f g => Plain S f ∧ Plain S g
+  | .ex x f => Plain (x :: S) f
+
+end Lax977378.Logic
+end

@@ -1,0 +1,242 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Data.Fintype.EquivFin
+import Mathlib.Data.Fintype.Sigma
+import Mathlib.Data.Fintype.Sum
+import Mathlib.Data.Quot
+import Mathlib.Data.Set.Finite.Basic
+import Mathlib.Logic.Relation
+
+-- Lax369799.RankedSystems
+section
+namespace Lax369799.RankedSystems
+
+abbrev RankedSet := ℕ → Type
+
+abbrev Symbol (A : RankedSet) := (n : ℕ) × A n
+
+abbrev RankedMap (A B : RankedSet) := ∀ n, A n → B n
+
+structure Presentation (A : RankedSet) (n : ℕ) (V : Type) where
+  label : V → Symbol A
+  initial : Set V
+  root : Set V
+  edge : V → ℕ → V ⊕ Fin n → Prop
+  direction_valid : ∀ v d t, edge v d t → d < (label v).1
+
+def Presentation.Step {A : RankedSet} {n : ℕ} {V : Type}
+    (S : Presentation A n V) (v w : V) : Prop :=
+  ∃ d, S.edge v d (.inl w)
+
+def Presentation.Reachable {A : RankedSet} {n : ℕ} {V : Type}
+    (S : Presentation A n V) (v : V) : Prop :=
+  ∃ r, (r ∈ S.initial ∨ r ∈ S.root) ∧ Relation.ReflTransGen S.Step r v
+
+structure SetSystem (A : RankedSet) (n : ℕ) where
+  size : ℕ
+  graph : Presentation A n (Fin size)
+  reachable : ∀ v, graph.Reachable v
+
+abbrev SetSystem.Vertex {A : RankedSet} {n : ℕ} (S : SetSystem A n) := Fin S.size
+
+/-- Restrict to reachable vertices and enumerate the resulting finite set. -/
+noncomputable def trim {A : RankedSet} {n : ℕ} {V : Type} [Fintype V]
+    (S : Presentation A n V) : SetSystem A n := by
+  classical
+  let W := {v : V // S.Reachable v}
+  let e : W ≃ Fin (Fintype.card W) := Fintype.equivFin W
+  let g : Fin (Fintype.card W) → V := fun v => (e.symm v).val
+  let G : Presentation A n (Fin (Fintype.card W)) := {
+    label := fun v => S.label (g v)
+    initial := fun v => S.initial (g v)
+    root := fun v => S.root (g v)
+    edge := fun v d t => S.edge (g v) d (Sum.map g id t)
+    direction_valid := fun v d t h => S.direction_valid (g v) d _ h }
+  refine ⟨Fintype.card W, G, ?_⟩
+  intro v
+  obtain ⟨r, hr, hp⟩ := (e.symm v).property
+  have rr : S.Reachable r := ⟨r, hr, .refl⟩
+  refine ⟨e ⟨r, rr⟩, ?_, ?_⟩
+  · change S.initial (g (e ⟨r, rr⟩)) ∨ S.root (g (e ⟨r, rr⟩))
+    simp only [g, Equiv.symm_apply_apply]
+    exact hr
+  · have liftPath : ∀ {a b : V} (h : Relation.ReflTransGen S.Step a b)
+        (ha : S.Reachable a) (hb : S.Reachable b),
+        Relation.ReflTransGen G.Step (e ⟨a, ha⟩) (e ⟨b, hb⟩) := by
+      intro a b h
+      induction h with
+      | refl => intro ha hb; exact .refl
+      | @tail b c h hbc ih =>
+        intro ha hc
+        have hb : S.Reachable b := by
+          obtain ⟨r, hr, hp⟩ := ha
+          exact ⟨r, hr, hp.trans h⟩
+        apply Relation.ReflTransGen.tail (ih ha hb)
+        obtain ⟨d, hd⟩ := hbc
+        exact ⟨d, by simpa [G, g] using hd⟩
+    simpa using liftPath hp rr (e.symm v).property
+
+def SetSystem.Deterministic {A : RankedSet} {n : ℕ} (S : SetSystem A n) : Prop :=
+  (∃ i, S.graph.initial = {i}) ∧ S.graph.root = ∅ ∧
+  ∀ v d, d < (S.graph.label v).1 → ∃! t, S.graph.edge v d t
+
+abbrev System (A : RankedSet) (n : ℕ) := {S : SetSystem A n // S.Deterministic}
+
+def relabel {A B : RankedSet} (f : RankedMap A B) {n : ℕ}
+    (S : SetSystem A n) : SetSystem B n where
+  size := S.size
+  graph := { S.graph with label := fun v => ⟨(S.graph.label v).1,
+    f _ (S.graph.label v).2⟩ }
+  reachable := S.reachable
+
+noncomputable def uproot {A : RankedSet} {n : ℕ} (S : SetSystem A n) : SetSystem A n :=
+  trim { S.graph with initial := S.graph.root, root := ∅ }
+
+def plant {A : RankedSet} {n : ℕ} (S : SetSystem A n) : SetSystem A n where
+  size := S.size
+  graph := { S.graph with initial := ∅, root := S.graph.root ∪ S.graph.initial }
+  reachable := by
+    intro v
+    obtain ⟨r, hr, hp⟩ := S.reachable v
+    exact ⟨r, Or.inr (hr.elim Or.inr Or.inl), hp⟩
+
+end Lax369799.RankedSystems
+end
+
+-- Lax369799.FinitePresentations
+section
+namespace Lax369799.FinitePresentations
+
+open RankedSystems
+
+structure FiniteSystem (A : RankedSet) (n : ℕ) where
+  size : ℕ
+  graph : Presentation A n (Fin size)
+
+structure PresentationIso {A : RankedSet} {n : ℕ} {V W : Type}
+    (G : Presentation A n V) (H : Presentation A n W) where
+  vertex : V ≃ W
+  label : ∀ v, H.label (vertex v) = G.label v
+  initial : ∀ v, H.initial (vertex v) ↔ G.initial v
+  root : ∀ v, H.root (vertex v) ↔ G.root v
+  edge : ∀ v d t, H.edge (vertex v) d (Sum.map vertex id t) ↔ G.edge v d t
+
+def Isomorphic {A : RankedSet} {n : ℕ} (S T : FiniteSystem A n) : Prop :=
+  Nonempty (PresentationIso S.graph T.graph)
+
+end Lax369799.FinitePresentations
+end
+
+-- Lax369799.Flattening
+section
+namespace Lax369799.Flattening
+end Lax369799.Flattening
+end
+
+-- Lax369799.FiniteContexts
+section
+namespace Lax369799.FiniteContexts
+end Lax369799.FiniteContexts
+end
+
+-- Lax369799.FiniteContextualOrder
+section
+namespace Lax369799.FiniteContextualOrder
+
+open RankedSystems (RankedSet)
+
+open FinitePresentations FiniteContexts
+
+abbrev ClosedProperty (A : RankedSet) := Set (FiniteSystem A 0)
+
+def IsoInvariant {A : RankedSet} (F : ClosedProperty A) : Prop :=
+  ∀ S T, Isomorphic S T → (S ∈ F ↔ T ∈ F)
+
+end Lax369799.FiniteContextualOrder
+end
+
+-- Lax369799.Morphisms
+section
+namespace Lax369799.Morphisms
+
+open RankedSystems
+
+structure Morphism {A : RankedSet} {n : ℕ} (S T : SetSystem A n) where
+  toFun : S.Vertex → T.Vertex
+  initial : ∀ v, v ∈ S.graph.initial → toFun v ∈ T.graph.initial
+  root : ∀ v, v ∈ S.graph.root → toFun v ∈ T.graph.root
+  label : ∀ v, T.graph.label (toFun v) = S.graph.label v
+  edge : ∀ v d t, S.graph.edge v d t → T.graph.edge (toFun v) d (Sum.map toFun id t)
+
+def Morphism.LocallySurjective {A : RankedSet} {n : ℕ} {S T : SetSystem A n}
+    (f : Morphism S T) : Prop :=
+  (∀ w ∈ T.graph.initial, ∃ v ∈ S.graph.initial, f.toFun v = w) ∧
+  (∀ w ∈ T.graph.root, ∃ v ∈ S.graph.root, f.toFun v = w) ∧
+  ∀ v d t, T.graph.edge (f.toFun v) d t →
+    ∃ s, S.graph.edge v d s ∧ Sum.map f.toFun id s = t
+
+/-- `UnfoldsTo S T` means that T is an unfolding of S. -/
+def UnfoldsTo {A : RankedSet} {n : ℕ} (S T : SetSystem A n) : Prop :=
+  ∃ f : Morphism T S, f.LocallySurjective
+
+def DirectResolution {A : RankedSet} {n : ℕ} (S : SetSystem A n)
+    (T : System A n) : Prop := Nonempty (Morphism T.val S)
+
+def InitYield {A : RankedSet} {n : ℕ} (S : SetSystem A n)
+    (T : System A n) : Prop :=
+  ∃ D : System A n, DirectResolution S D ∧ UnfoldsTo T.val D.val
+
+def Yield {A : RankedSet} {n : ℕ} (S T : SetSystem A n) : Prop :=
+  (∃ U : System A n, InitYield S U ∧ T = U.val) ∨
+  (∃ U : System A n, InitYield (uproot S) U ∧ T = plant U.val)
+
+end Lax369799.Morphisms
+end
+
+-- Lax369799.Algebras
+section
+namespace Lax369799.Algebras
+
+open RankedSystems Morphisms Flattening
+
+abbrev Language (A : RankedSet) := Set (System A 0)
+
+end Lax369799.Algebras
+end
+
+-- Lax369799.SetAlgebras
+section
+namespace Lax369799.SetAlgebras
+end Lax369799.SetAlgebras
+end
+
+-- Lax369799.SyntacticOrder
+section
+namespace Lax369799.SyntacticOrder
+
+open RankedSystems Morphisms Flattening Algebras SetAlgebras
+
+def Accepting {A : RankedSet} (L : Language A) (S : SetSystem A 0) : Prop :=
+  ∀ T, Yield S T → ∃ U : System A 0, U ∈ L ∧ (T = U.val ∨ T = plant U.val)
+
+end Lax369799.SyntacticOrder
+end
+
+-- Lax369799.FiniteAcceptance
+section
+namespace Lax369799.FiniteAcceptance
+
+open RankedSystems (RankedSet)
+
+open FinitePresentations FiniteContextualOrder
+
+def Accepting {A : RankedSet} (L : Algebras.Language A) (S : FiniteSystem A 0) : Prop :=
+  SyntacticOrder.Accepting L (RankedSystems.trim S.graph)
+
+axiom accepting_isomorphic {A : RankedSet} (L : Algebras.Language A) :
+    IsoInvariant (Accepting L)
+
+end Lax369799.FiniteAcceptance
+end

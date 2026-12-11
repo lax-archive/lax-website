@@ -1,0 +1,109 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Data.Fintype.EquivFin
+import Mathlib.Data.Fintype.Sigma
+import Mathlib.Data.Fintype.Sum
+import Mathlib.Data.Set.Finite.Basic
+import Mathlib.Logic.Relation
+
+-- Lax369799.RankedSystems
+section
+namespace Lax369799.RankedSystems
+
+abbrev RankedSet := ℕ → Type
+
+abbrev Symbol (A : RankedSet) := (n : ℕ) × A n
+
+structure Presentation (A : RankedSet) (n : ℕ) (V : Type) where
+  label : V → Symbol A
+  initial : Set V
+  root : Set V
+  edge : V → ℕ → V ⊕ Fin n → Prop
+  direction_valid : ∀ v d t, edge v d t → d < (label v).1
+
+def Presentation.Step {A : RankedSet} {n : ℕ} {V : Type}
+    (S : Presentation A n V) (v w : V) : Prop :=
+  ∃ d, S.edge v d (.inl w)
+
+def Presentation.Reachable {A : RankedSet} {n : ℕ} {V : Type}
+    (S : Presentation A n V) (v : V) : Prop :=
+  ∃ r, (r ∈ S.initial ∨ r ∈ S.root) ∧ Relation.ReflTransGen S.Step r v
+
+structure SetSystem (A : RankedSet) (n : ℕ) where
+  size : ℕ
+  graph : Presentation A n (Fin size)
+  reachable : ∀ v, graph.Reachable v
+
+end Lax369799.RankedSystems
+end
+
+-- Lax369799.Flattening
+section
+namespace Lax369799.Flattening
+
+open RankedSystems
+
+abbrev WithHole (A : RankedSet) (k : ℕ) : RankedSet := fun n => A n ⊕ PLift (k = n)
+
+end Lax369799.Flattening
+end
+
+-- Lax369799.SetAlgebras
+section
+namespace Lax369799.SetAlgebras
+end Lax369799.SetAlgebras
+end
+
+-- Lax369799.AutomatonProperty
+section
+namespace Lax369799.AutomatonProperty
+end Lax369799.AutomatonProperty
+end
+
+-- Lax369799.ExtremalContexts
+section
+namespace Lax369799.ExtremalContexts
+
+open RankedSystems Flattening SetAlgebras AutomatonProperty
+
+structure Boundary (k : ℕ) where
+  root : Prop
+  loops : Set (Fin k)
+
+/-- The root piece has index zero; direction i uses piece i+1. -/
+def normalPresentation {A : RankedSet} {k : ℕ} (B : Boundary k)
+    (m : Fin (k + 1) → A 1) : Presentation (WithHole A k) 0 (Fin (k + 2)) where
+  label := Fin.cases ⟨k, Sum.inr ⟨rfl⟩⟩ (fun i => ⟨1, Sum.inl (m i)⟩)
+  initial := ∅
+  root := fun v => v = (0 : Fin (k + 1)).succ ∨ (v = 0 ∧ B.root)
+  edge := fun v d t => Fin.cases
+    ((∃ i : Fin k, d = i.val ∧ t = .inl i.succ.succ) ∨
+      (∃ i : Fin k, i ∈ B.loops ∧ d = i.val ∧ t = .inl 0))
+    (fun _ => d = 0 ∧ t = .inl 0) v
+  direction_valid := by
+    intro v d t
+    refine Fin.cases ?_ (fun i => ?_) v
+    · rintro (⟨i, rfl, _⟩ | ⟨i, _, rfl, _⟩) <;> exact i.isLt
+    · rintro ⟨rfl, _⟩; exact Nat.zero_lt_one
+
+def normalSystem {A : RankedSet} {k : ℕ} (B : Boundary k)
+    (m : Fin (k + 1) → A 1) : SetSystem (WithHole A k) 0 where
+  size := k + 2
+  graph := normalPresentation B m
+  reachable := by
+    let G := normalPresentation B m
+    have h1 : G.Reachable (0 : Fin (k + 1)).succ :=
+      ⟨_, Or.inr (Or.inl rfl), .refl⟩
+    have h0 : G.Reachable 0 := by
+      obtain ⟨r, hr, hp⟩ := h1
+      exact ⟨r, hr, hp.tail ⟨0, rfl, rfl⟩⟩
+    intro v
+    refine Fin.cases h0 (fun i => ?_) v
+    refine Fin.cases h1 (fun j => ?_) i
+    obtain ⟨r, hr, hp⟩ := h0
+    exact ⟨r, hr, hp.tail ⟨j.val, Or.inl ⟨j, rfl, rfl⟩⟩⟩
+
+end Lax369799.ExtremalContexts
+end

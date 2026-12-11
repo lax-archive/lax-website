@@ -1,0 +1,237 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Data.Fintype.EquivFin
+import Mathlib.Data.Fintype.Option
+import Mathlib.Data.Fintype.Prod
+import Mathlib.Data.Fintype.Sigma
+import Mathlib.Data.Fintype.Sum
+import Mathlib.Data.Quot
+import Mathlib.Data.Set.Finite.Basic
+import Mathlib.Logic.Relation
+import Mathlib.SetTheory.Cardinal.Finite
+
+-- Lax369799.RankedSystems
+section
+namespace Lax369799.RankedSystems
+
+abbrev RankedSet := ℕ → Type
+
+abbrev Symbol (A : RankedSet) := (n : ℕ) × A n
+
+structure Presentation (A : RankedSet) (n : ℕ) (V : Type) where
+  label : V → Symbol A
+  initial : Set V
+  root : Set V
+  edge : V → ℕ → V ⊕ Fin n → Prop
+  direction_valid : ∀ v d t, edge v d t → d < (label v).1
+
+def Presentation.Step {A : RankedSet} {n : ℕ} {V : Type}
+    (S : Presentation A n V) (v w : V) : Prop :=
+  ∃ d, S.edge v d (.inl w)
+
+def Presentation.Reachable {A : RankedSet} {n : ℕ} {V : Type}
+    (S : Presentation A n V) (v : V) : Prop :=
+  ∃ r, (r ∈ S.initial ∨ r ∈ S.root) ∧ Relation.ReflTransGen S.Step r v
+
+structure SetSystem (A : RankedSet) (n : ℕ) where
+  size : ℕ
+  graph : Presentation A n (Fin size)
+  reachable : ∀ v, graph.Reachable v
+
+abbrev SetSystem.Vertex {A : RankedSet} {n : ℕ} (S : SetSystem A n) := Fin S.size
+
+end Lax369799.RankedSystems
+end
+
+-- Lax369799.FinitePresentations
+section
+namespace Lax369799.FinitePresentations
+
+open RankedSystems
+
+structure FiniteSystem (A : RankedSet) (n : ℕ) where
+  size : ℕ
+  graph : Presentation A n (Fin size)
+
+abbrev FiniteSystem.Vertex {A : RankedSet} {n : ℕ} (S : FiniteSystem A n) := Fin S.size
+
+end Lax369799.FinitePresentations
+end
+
+-- Lax369799.Flattening
+section
+namespace Lax369799.Flattening
+
+open RankedSystems
+
+abbrev WithHole (A : RankedSet) (k : ℕ) : RankedSet := fun n => A n ⊕ PLift (k = n)
+
+def IsHole {A : RankedSet} {k : ℕ} (a : Symbol (WithHole A k)) : Prop :=
+  ∃ h, a.2 = Sum.inr h
+
+structure SetContext (A : RankedSet) (k n : ℕ) where
+  system : SetSystem (WithHole A k) n
+  one_hole : ∃! v, IsHole (system.graph.label v)
+
+end Lax369799.Flattening
+end
+
+-- Lax369799.FiniteContexts
+section
+namespace Lax369799.FiniteContexts
+
+open RankedSystems FinitePresentations
+
+open Flattening (WithHole IsHole)
+
+structure Context (A : RankedSet) (k n : ℕ) where
+  system : FiniteSystem (WithHole A k) n
+  one_hole : ∃! v, IsHole (system.graph.label v)
+
+end Lax369799.FiniteContexts
+end
+
+-- Lax369799.FiniteContextualOrder
+section
+namespace Lax369799.FiniteContextualOrder
+end Lax369799.FiniteContextualOrder
+end
+
+-- Lax369799.FiniteSyntacticAlgebra
+section
+namespace Lax369799.FiniteSyntacticAlgebra
+end Lax369799.FiniteSyntacticAlgebra
+end
+
+-- Lax369799.Morphisms
+section
+namespace Lax369799.Morphisms
+end Lax369799.Morphisms
+end
+
+-- Lax369799.FiniteAcceptance
+section
+namespace Lax369799.FiniteAcceptance
+end Lax369799.FiniteAcceptance
+end
+
+-- Lax369799.ContextDecomposition
+section
+namespace Lax369799.ContextDecomposition
+
+open RankedSystems Morphisms Flattening
+
+noncomputable def holeVertex {A : RankedSet} {k : ℕ} (C : SetContext A k 0) :
+    C.system.Vertex := Classical.choose C.one_hole
+
+abbrev BodyVertex {A : RankedSet} {k : ℕ} (C : SetContext A k 0) :=
+  {v : C.system.Vertex // v ≠ holeVertex C}
+
+structure Boundary (k : ℕ) where
+  initial : Prop
+  root : Prop
+  loops : Set (Fin k)
+
+noncomputable def piece {A : RankedSet} {k : ℕ} (C : SetContext A k 0)
+    (i : Fin (k + 1)) : Presentation (WithHole A k) 1 (BodyVertex C) where
+  label := fun v => C.system.graph.label v.val
+  initial := fun v => (i = 0 ∧ v.val ∈ C.system.graph.initial) ∨
+    ∃ d : Fin k, i = d.succ ∧ C.system.graph.edge (holeVertex C) d.val (.inl v.val)
+  root := fun v => v.val ∈ C.system.graph.root
+  edge := fun v d t => match t with
+    | .inl w => C.system.graph.edge v.val d (.inl w.val)
+    | .inr _ => C.system.graph.edge v.val d (.inl (holeVertex C))
+  direction_valid := by
+    intro v d t ht
+    cases t with
+    | inl w => exact C.system.graph.direction_valid v.val d _ ht
+    | inr i => exact C.system.graph.direction_valid v.val d _ ht
+
+abbrev CopyVertex (k : ℕ) (V : Type) := Option (Fin (k + 1) × V)
+
+/-- `none` is the new hole; `some (i,v)` is vertex v in piece i. -/
+def recomposePresentation {A : RankedSet} {k : ℕ} {V : Type}
+    (B : Boundary k) (P : Fin (k + 1) → Presentation (WithHole A k) 1 V) :
+    Presentation (WithHole A k) 0 (CopyVertex k V) where
+  label := fun v => match v with
+    | none => ⟨k, Sum.inr ⟨rfl⟩⟩
+    | some (i, v) => (P i).label v
+  initial := fun v => match v with
+    | none => B.initial
+    | some (i, v) => i = 0 ∧ v ∈ (P i).initial
+  root := fun v => match v with
+    | none => B.root
+    | some (i, v) => v ∈ (P i).root
+  edge := fun v d t => match t with
+    | .inr j => Fin.elim0 j
+    | .inl w => match v, w with
+      | none, none => ∃ i : Fin k, d = i.val ∧ i ∈ B.loops
+      | none, some (j, w) => ∃ i : Fin k, d = i.val ∧ j = i.succ ∧ w ∈ (P j).initial
+      | some (i, v), none => (P i).edge v d (.inr 0)
+      | some (i, v), some (j, w) => i = j ∧ (P i).edge v d (.inl w)
+  direction_valid := by
+    intro v d t ht
+    cases t with
+    | inr j => exact Fin.elim0 j
+    | inl w =>
+      cases v with
+      | none =>
+        cases w with
+        | none => obtain ⟨i, rfl, _⟩ := ht; exact i.isLt
+        | some w => obtain ⟨i, rfl, _, _⟩ := ht; exact i.isLt
+      | some v =>
+        cases w with
+        | none => exact (P v.1).direction_valid v.2 d _ ht
+        | some w => exact (P v.1).direction_valid v.2 d _ ht.2
+
+end Lax369799.ContextDecomposition
+end
+
+-- Lax369799.FiniteDecomposition
+section
+namespace Lax369799.FiniteDecomposition
+
+open RankedSystems (RankedSet Presentation)
+
+open Flattening (WithHole IsHole)
+
+open FinitePresentations FiniteContexts
+
+open ContextDecomposition (Boundary CopyVertex recomposePresentation)
+
+noncomputable def holeVertex {A : RankedSet} {k : ℕ} (C : Context A k 0) :
+    C.system.Vertex := Classical.choose C.one_hole
+
+end Lax369799.FiniteDecomposition
+end
+
+-- Lax369799.ExpandedSyntacticAlgebra
+section
+namespace Lax369799.ExpandedSyntacticAlgebra
+end Lax369799.ExpandedSyntacticAlgebra
+end
+
+-- Lax369799.ContextChoices
+section
+namespace Lax369799.ContextChoices
+
+open RankedSystems (RankedSet)
+
+open FinitePresentations FiniteContexts FiniteContextualOrder FiniteAcceptance
+
+open FiniteDecomposition FiniteSyntacticAlgebra ExpandedSyntacticAlgebra
+
+noncomputable def restrict {A : RankedSet} {k : ℕ} (C : Context A k 0)
+    (p : Set C.system.Vertex) : Context A k 0 where
+  system := {
+    size := C.system.size
+    graph := { C.system.graph with
+      edge := fun v d t => C.system.graph.edge v d t ∧
+        (v = holeVertex C → match t with | .inl w => p w | .inr _ => False)
+      direction_valid := fun v d t h => C.system.graph.direction_valid v d t h.1 } }
+  one_hole := C.one_hole
+
+end Lax369799.ContextChoices
+end

@@ -1,0 +1,310 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.Group.Nat.Even
+import Mathlib.Algebra.Ring.Parity
+import Mathlib.Data.Fin.Basic
+import Mathlib.Data.Fin.Tuple.Basic
+import Mathlib.Data.Finset.Lattice.Fold
+import Mathlib.Data.Fintype.Basic
+import Mathlib.Data.Fintype.EquivFin
+import Mathlib.Data.Fintype.Powerset
+import Mathlib.Data.Fintype.Sigma
+import Mathlib.Data.Fintype.Sum
+import Mathlib.Data.Set.Finite.Basic
+import Mathlib.Logic.Relation
+import Mathlib.Order.CompleteLattice.Basic
+import Mathlib.Order.FixedPoints
+
+-- Lax369799.RankedSystems
+section
+namespace Lax369799.RankedSystems
+
+abbrev RankedSet := ℕ → Type
+
+end Lax369799.RankedSystems
+end
+
+-- Lax369799.TransitionSystems
+section
+namespace Lax369799.TransitionSystems
+end Lax369799.TransitionSystems
+end
+
+-- Lax369799.ModalMuCalculus
+section
+namespace Lax369799.ModalMuCalculus
+
+open TransitionSystems
+
+inductive Formula (P : Type) : ℕ → Type
+  | top {n} : Formula P n
+  | bot {n} : Formula P n
+  | proposition {n} : P → Formula P n
+  | negProposition {n} : P → Formula P n
+  | variable {n} : Fin n → Formula P n
+  | conj {n} : Formula P n → Formula P n → Formula P n
+  | disj {n} : Formula P n → Formula P n → Formula P n
+  | diamond {n} : Formula P n → Formula P n
+  | box {n} : Formula P n → Formula P n
+  | mu {n} : Formula P (n + 1) → Formula P n
+  | nu {n} : Formula P (n + 1) → Formula P n
+
+abbrev Sentence (P : Type) := Formula P 0
+
+end Lax369799.ModalMuCalculus
+end
+
+-- Lax369799.MuSubstitution
+section
+namespace Lax369799.MuSubstitution
+
+open ModalMuCalculus TransitionSystems
+
+def lift {n m : ℕ} (f : Fin n → Fin m) : Fin (n + 1) → Fin (m + 1) :=
+  Fin.cases 0 (fun i => (f i).succ)
+
+def rename {P : Type} {n m : ℕ} (f : Fin n → Fin m) : Formula P n → Formula P m
+  | .top => .top
+  | .bot => .bot
+  | .proposition p => .proposition p
+  | .negProposition p => .negProposition p
+  | .variable i => .variable (f i)
+  | .conj φ ψ => .conj (rename f φ) (rename f ψ)
+  | .disj φ ψ => .disj (rename f φ) (rename f ψ)
+  | .diamond φ => .diamond (rename f φ)
+  | .box φ => .box (rename f φ)
+  | .mu φ => .mu (rename (lift f) φ)
+  | .nu φ => .nu (rename (lift f) φ)
+
+def liftSubstitution {P : Type} {n m : ℕ} (θ : Fin n → Formula P m) :
+    Fin (n + 1) → Formula P (m + 1) :=
+  Fin.cases (.variable 0) (fun i => rename Fin.succ (θ i))
+
+def substitute {P : Type} {n m : ℕ} (θ : Fin n → Formula P m) : Formula P n → Formula P m
+  | .top => .top
+  | .bot => .bot
+  | .proposition p => .proposition p
+  | .negProposition p => .negProposition p
+  | .variable i => θ i
+  | .conj φ ψ => .conj (substitute θ φ) (substitute θ ψ)
+  | .disj φ ψ => .disj (substitute θ φ) (substitute θ ψ)
+  | .diamond φ => .diamond (substitute θ φ)
+  | .box φ => .box (substitute θ φ)
+  | .mu φ => .mu (substitute (liftSubstitution θ) φ)
+  | .nu φ => .nu (substitute (liftSubstitution θ) φ)
+
+end Lax369799.MuSubstitution
+end
+
+-- Lax369799.FiniteMuEquations
+section
+namespace Lax369799.FiniteMuEquations
+
+open ModalMuCalculus TransitionSystems MuSubstitution
+
+inductive Binder where | least | greatest
+
+def bind {P : Type} {m : ℕ} : Binder → Formula P (m + 1) → Formula P m
+  | .least, φ => .mu φ
+  | .greatest, φ => .nu φ
+
+def move (n m : ℕ) : Fin ((n + 1) + m) → Fin (n + (m + 1)) :=
+  Fin.addCases (Fin.cases (Fin.natAdd n 0) (fun i => Fin.castAdd (m + 1) i))
+    (fun j => Fin.natAdd n j.succ)
+
+def solve {P : Type} (b : Binder) : {n m : ℕ} → (Fin n → Formula P (n + m)) → Fin n → Formula P m
+  | 0, _, _ => Fin.elim0
+  | n + 1, m, φ =>
+    let g := solve b (fun i : Fin n => rename (move n m) (φ i.succ))
+    let a := bind b (substitute
+      (Fin.addCases (Fin.cases (.variable 0) g) (fun j => .variable j.succ)) (φ 0))
+    Fin.cases a (fun i => substitute (Fin.cases a Formula.variable) (g i))
+
+end Lax369799.FiniteMuEquations
+end
+
+-- Lax369799.Morphisms
+section
+namespace Lax369799.Morphisms
+end Lax369799.Morphisms
+end
+
+-- Lax369799.TransitionEncoding
+section
+namespace Lax369799.TransitionEncoding
+
+open RankedSystems Morphisms TransitionSystems
+
+abbrev TransitionAlphabet (P : Type) : RankedSet := fun _ => Set P
+
+end Lax369799.TransitionEncoding
+end
+
+-- Lax369799.Algebras
+section
+namespace Lax369799.Algebras
+end Lax369799.Algebras
+end
+
+-- Lax369799.UnfoldAutomata
+section
+namespace Lax369799.UnfoldAutomata
+
+open RankedSystems Morphisms Algebras
+
+structure WordCondition (unary nullary : ℕ) where
+  states : ℕ
+  initial : Fin states
+  step : Fin states → (Fin unary ⊕ Fin nullary) → Fin states
+  priority : Fin states → ℕ
+  final : Set (Fin states)
+
+structure UnfoldAutomaton (A : RankedSet) where
+  unary : ℕ
+  nullary : ℕ
+  transition : ∀ n, A (n + 1) → Set (Fin (n + 1) → Fin unary)
+  leafTransition : A 0 → Set (Fin nullary)
+  condition : WordCondition unary nullary
+
+end Lax369799.UnfoldAutomata
+end
+
+-- Lax369799.ModalTransitions
+section
+namespace Lax369799.ModalTransitions
+
+open TransitionEncoding TransitionSystems UnfoldAutomata ModalMuCalculus
+
+def Realized {P : Type} (M : UnfoldAutomaton (TransitionAlphabet P))
+    (ν : Set P) (B : Set (Fin M.unary)) : Prop :=
+  ∃ (n : ℕ) (b : Fin (n + 1) → Fin M.unary), b ∈ M.transition n ν ∧ Set.range b = B
+
+def conjunction {P : Type} {n : ℕ} (l : List (Formula P n)) : Formula P n :=
+  l.foldr Formula.conj .top
+
+def disjunction {P : Type} {n : ℕ} (l : List (Formula P n)) : Formula P n :=
+  l.foldr Formula.disj .bot
+
+noncomputable def valuationFormula {P : Type} [Fintype P] {n : ℕ} (ν : Set P) : Formula P n := by
+  classical
+  exact conjunction (Finset.univ.toList.map (fun p =>
+    if p ∈ ν then .proposition p else .negProposition p))
+
+noncomputable def supportFormula {P : Type} (M : UnfoldAutomaton (TransitionAlphabet P))
+    (q : Fin M.condition.states) (B : Set (Fin M.unary)) : Formula P M.condition.states := by
+  classical
+  let bs := (Finset.univ.filter (fun b => b ∈ B)).toList
+  exact .conj
+    (conjunction (bs.map (fun b => .diamond (.variable (M.condition.step q (.inl b))))))
+    (.box (disjunction (bs.map (fun b => .variable (M.condition.step q (.inl b))))))
+
+noncomputable def transitionFormula {P : Type} [Fintype P]
+    (M : UnfoldAutomaton (TransitionAlphabet P)) (q : Fin M.condition.states) :
+    Formula P M.condition.states := by
+  classical
+  exact disjunction (Finset.univ.toList.map (fun ν : Set P =>
+    Formula.conj (valuationFormula ν) (.disj
+      (if ∃ a ∈ M.leafTransition ν, M.condition.step q (.inr a) ∈ M.condition.final
+        then .box .bot else .bot)
+      (disjunction ((Finset.univ.filter (Realized M ν)).toList.map (supportFormula M q))))))
+
+end Lax369799.ModalTransitions
+end
+
+-- Lax369799.FiniteParityGames
+section
+namespace Lax369799.FiniteParityGames
+end Lax369799.FiniteParityGames
+end
+
+-- Lax369799.ParityWinningRegions
+section
+namespace Lax369799.ParityWinningRegions
+end Lax369799.ParityWinningRegions
+end
+
+-- Lax369799.ParityFixedPoints
+section
+namespace Lax369799.ParityFixedPoints
+
+open FiniteParityGames ParityWinningRegions
+
+attribute [local instance] Classical.propDecidable
+
+end Lax369799.ParityFixedPoints
+end
+
+-- Lax369799.ParityGameEquations
+section
+namespace Lax369799.ParityGameEquations
+
+open FiniteParityGames ParityWinningRegions ParityFixedPoints
+
+attribute [local instance] Classical.propDecidable
+
+end Lax369799.ParityGameEquations
+end
+
+-- Lax369799.ModalAcceptanceGame
+section
+namespace Lax369799.ModalAcceptanceGame
+
+open TransitionEncoding TransitionSystems UnfoldAutomata ModalTransitions FiniteParityGames
+
+def ceiling {u z : ℕ} (D : WordCondition u z) : ℕ :=
+  2 * (Finset.univ.sup D.priority + 1)
+
+end Lax369799.ModalAcceptanceGame
+end
+
+-- Lax369799.ModalGameEquations
+section
+namespace Lax369799.ModalGameEquations
+
+open TransitionSystems TransitionEncoding UnfoldAutomata ModalTransitions ModalAcceptanceGame
+
+open FiniteParityGames ParityWinningRegions ParityFixedPoints
+
+attribute [local instance] Classical.propDecidable
+
+def statePriority {P : Type} (M : UnfoldAutomaton (TransitionAlphabet P))
+    (q : Fin M.condition.states) : ℕ := ceiling M.condition - M.condition.priority q
+
+end Lax369799.ModalGameEquations
+end
+
+-- Lax369799.ModalGameTranslation
+section
+namespace Lax369799.ModalGameTranslation
+
+open TransitionSystems TransitionEncoding UnfoldAutomata ModalTransitions ModalAcceptanceGame
+
+open ModalMuCalculus MuSubstitution
+
+open ModalGameEquations (statePriority)
+
+attribute [local instance] Classical.propDecidable
+
+noncomputable def bindBoundary {P : Type}
+    (M : UnfoldAutomaton (TransitionAlphabet P)) {m : ℕ}
+    (n : ℕ) (θ : ℕ → Fin M.condition.states → Formula P m) :
+    ℕ → Fin M.condition.states → Formula P (M.condition.states + m) :=
+  fun p q => if p = n then .variable (Fin.castAdd m q)
+    else rename (Fin.natAdd M.condition.states) (θ p q)
+
+noncomputable def formulas {P : Type} [Fintype P]
+    (M : UnfoldAutomaton (TransitionAlphabet P)) :
+    (n : ℕ) → {m : ℕ} → (ℕ → Fin M.condition.states → Formula P m) →
+      Fin M.condition.states → Formula P m
+  | 0, _, θ => fun q => substitute (θ (statePriority M q)) (transitionFormula M q)
+  | n + 1, _, θ => Lax369799.FiniteMuEquations.solve
+      (if Even n then .greatest else .least) (formulas M n (bindBoundary M n θ))
+
+noncomputable def sentence {P : Type} [Fintype P]
+    (M : UnfoldAutomaton (TransitionAlphabet P)) (q : Fin M.condition.states) : Sentence P :=
+  formulas M (ceiling M.condition + 1) (fun _ _ => .bot) q
+
+end Lax369799.ModalGameTranslation
+end

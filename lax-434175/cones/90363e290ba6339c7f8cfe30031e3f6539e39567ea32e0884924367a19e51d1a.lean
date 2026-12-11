@@ -1,0 +1,78 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+import Mathlib.Algebra.Order.Field.Rat
+import Mathlib.Algebra.Order.Ring.Rat
+import Mathlib.Data.ENat.Basic
+import Mathlib.Data.Finset.Card
+import Mathlib.Data.Finset.Image
+import Mathlib.Data.Finset.Lattice.Basic
+import Mathlib.Data.Finset.Lattice.Fold
+import Mathlib.Data.Fintype.Basic
+import Mathlib.Data.Fintype.BigOperators
+import Mathlib.Data.Fintype.Card
+import Mathlib.Data.NNRat.BigOperators
+import Mathlib.Data.NNRat.Defs
+import Mathlib.Logic.Relation
+
+-- Lax434175.Kernels
+section
+namespace Lax434175
+end Lax434175
+
+namespace Lax434175.Kernels
+end Lax434175.Kernels
+end
+
+-- Lax434175.Modules
+section
+namespace Lax434175.Modules
+end Lax434175.Modules
+end
+
+-- Lax434175.Problems
+section
+namespace Lax434175
+end Lax434175
+
+namespace Lax434175.Problems
+end Lax434175.Problems
+end
+
+-- Lax434175.Assembly
+section
+namespace Lax434175.Assembly
+end Lax434175.Assembly
+end
+
+-- Lax434175.Deadlines
+section
+namespace Lax434175.Deadlines
+
+open Lax434175.Kernels Lax434175.Modules
+
+inductive Value
+  | none
+  | common
+  | deadlines
+
+end Lax434175.Deadlines
+end
+
+-- Lax434175.DeadlineSteps
+section
+namespace Lax434175.DeadlineSteps
+
+open Lax434175.Problems Lax434175.Assembly
+
+open Lax434175
+
+/-- The value without deadlines. -/
+def noDeadlines : Deadlines.Value → Bool
+  | .none => true
+  | _ => false
+
+end Lax434175.DeadlineSteps
+end

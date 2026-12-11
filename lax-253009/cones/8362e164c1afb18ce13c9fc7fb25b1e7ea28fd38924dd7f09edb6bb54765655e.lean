@@ -1,0 +1,58 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.BigOperators.Expect
+import Mathlib.Algebra.Ring.Parity
+import Mathlib.Analysis.SpecialFunctions.Exp
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Combinatorics.SimpleGraph.Clique
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.Finset.Lattice.Fold
+import Mathlib.Data.Fintype.Card
+import Mathlib.Data.Fintype.Option
+import Mathlib.Data.Fintype.Pi
+import Mathlib.Data.Fintype.Sigma
+import Mathlib.Data.List.FinRange
+import Mathlib.Data.Real.Basic
+
+-- Lax253009.FiniteProbability
+section
+namespace Lax253009.FiniteProbability
+end Lax253009.FiniteProbability
+end
+
+-- Lax253009.LocalTests
+section
+namespace Lax253009.LocalTests
+
+abbrev Oracle (m : ℕ) := Fin m → Bool
+
+abbrev View (m : ℕ) := Fin m → Option Bool
+
+def Extends {m : ℕ} (π : Oracle m) (a : View m) : Prop :=
+  ∀ i b, a i = some b → π i = b
+
+structure System (r m : ℕ) where
+  accepting : Fin r → Finset (View m)
+
+end Lax253009.LocalTests
+end
+
+-- Lax253009.ConsistencyGraph
+section
+namespace Lax253009.ConsistencyGraph
+end Lax253009.ConsistencyGraph
+end
+
+-- Lax253009.TestSampling
+section
+namespace Lax253009.TestSampling
+
+open LocalTests FiniteProbability ConsistencyGraph
+
+def Passes {r m : ℕ} (C : System r m) (π : Oracle m) (seed : Fin r) : Prop :=
+  ∃ a ∈ C.accepting seed, Extends π a
+
+end Lax253009.TestSampling
+end

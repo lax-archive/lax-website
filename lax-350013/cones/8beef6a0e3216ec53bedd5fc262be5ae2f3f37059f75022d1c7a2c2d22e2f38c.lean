@@ -1,0 +1,121 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.MvPolynomial.Basic
+import Mathlib.Analysis.SpecialFunctions.Log.Base
+import Mathlib.Analysis.SpecialFunctions.Log.Basic
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Data.Finset.Sort
+import Mathlib.LinearAlgebra.Matrix.Notation
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.NumberTheory.PrimeCounting
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Tactic.DeriveFintype
+
+-- Lax350013.StructuredPrograms
+section
+namespace Lax350013.StructuredPrograms
+end Lax350013.StructuredPrograms
+end
+
+-- Lax350013.ProcedureContracts
+section
+namespace Lax350013.ProcedureContracts
+end Lax350013.ProcedureContracts
+end
+
+-- Lax350013.CallableProblems
+section
+namespace Lax350013.CallableProblems
+end Lax350013.CallableProblems
+end
+
+-- Lax350013.CallableAlgorithms
+section
+namespace Lax350013.CallableAlgorithms
+
+open Finset
+
+open Lax350013.StructuredPrograms
+
+open Lax350013.ProcedureContracts
+
+open Lax350013.CallableProblems
+
+open Filter Asymptotics
+
+/-- `log U`, read as `log 2` for `U < 2`, so that a bound with `log U` is positive at `U = 1` as
+well. It occurs in the bounds of Theorem 21(b) and in the overhead for copying in
+`ConditionalTimes.Claim.RectMinPlusFromSquare`. -/
+noncomputable def logU (u : ℝ) : ℝ := Real.log (max u 2)
+
+/-- Theorem 21(b): "with T(s)/s nondecreasing". -/
+def DivNondecreasing (T : ℕ → ℝ) : Prop :=
+  ∀ s₁ s₂ : ℕ, 1 ≤ s₁ → s₁ ≤ s₂ → T s₁ / s₁ ≤ T s₂ / s₂
+
+/-- Theorem 21(b): a running time "T(s) with T(s)/s nondecreasing", for every fixed bound
+`u` on the numbers.
+
+NOTE.  We also ask that `T(s) ≥ s² (1 + log u)`, which is an upper bound for the time to write down
+the `3s²` weights of an instance. The paper does not say this, but its bound
+`O(n² T(n^{1/3}) log² U)` leaves no room for writing down the instances otherwise.  The condition is
+a hypothesis on the running times that are fed into Theorem 21(b), so it makes the claims that use
+it weaker, not stronger. -/
+def GoodTime (T : ℕ → ℝ → ℝ) : Prop :=
+  (∀ (s : ℕ) (u : ℝ), 1 ≤ s → (s : ℝ) ^ 2 * (1 + logU u) ≤ T s u) ∧
+    ∀ u : ℝ, DivNondecreasing fun s => T s u
+
+/-- An interpretation of "a deterministic algorithm solves the problem in time T", for each problem
+of Sections 2 to 4. Each field is a predicate on running times.  The intended meaning of
+`M.problem T`: there is a deterministic algorithm that gives a correct answer on every input, and
+that takes time at most `T(parameters)` on every input with these parameters (sizes and `D` as
+given, at most `w` pairs, numbers at most `u`; sizes and `u` at least 1). -/
+structure DetTimeModel where
+  /-- Theorem 5: given `X ∈ ℤ^{N×D}`, `Y ∈ ℤ^{D×N}` with entries of absolute value at most
+  `u` and a set of at most `w` positions, compute the wanted entries of `XY` (`IsWantedEntries`).
+  The arguments of the time are `N D w u`. -/
+  thinProduct : (ℕ → ℕ → ℕ → ℝ → ℝ) → Prop
+  /-- #Lop-AE-SparseTri(n, D), Definition 14, with at most `w` query pairs
+  (`LopInstance.IsCountingAnswer`).  The arguments of the time are `n D w`. -/
+  lopCount : (ℕ → ℕ → ℕ → ℝ) → Prop
+  /-- Lop-AE-SparseTri(n, D), Definition 13, with at most `w` query pairs
+  (`LopInstance.IsDetectionAnswer`).  The arguments of the time are `n D w`. -/
+  lopDetect : (ℕ → ℕ → ℕ → ℝ) → Prop
+  /-- Exact Triangle on `n` vertices per part with integer weights of absolute value at most `u`
+  (`TriangleInstance.HasZeroTriangle`).  The arguments of the time are `n u`. -/
+  exactTriangle : (ℕ → ℝ → ℝ) → Prop
+  /-- Negative Triangle, decision (`TriangleInstance.HasNegativeTriangle`).  Arguments `n u`. -/
+  negativeTriangle : (ℕ → ℝ → ℝ) → Prop
+  /-- Convolution-3SUM on `N` integers of absolute value at most `u` (`Convolution3SUM`).  Arguments
+  `N u`. -/
+  convolution3SUM : (ℕ → ℝ → ℝ) → Prop
+  /-- 3SUM on `n` integers of absolute value at most `u` (`ThreeSum`).  Arguments `n u`. -/
+  threeSum : (ℕ → ℝ → ℝ) → Prop
+  /-- The (min,+)-product of two `n × n` integer matrices with entries of absolute value at most `u`
+  (`IsMinPlusProduct`). Arguments `n u`. -/
+  minPlusProduct : (ℕ → ℝ → ℝ) → Prop
+  /-- APSP on directed `n`-vertex graphs with integer weights of absolute value at most `u` and no
+  negative cycles (`IsDistanceMatrix`, `NoNegativeCycle`).  Arguments `n u`. -/
+  apsp : (ℕ → ℝ → ℝ) → Prop
+
+namespace Closure
+
+end Closure
+
+namespace Claim
+
+/-- CITED.  [VW13, Theorem 3.3]: whether an instance with weights in `[−U, U]` has a negative
+triangle is decided by asking `O(log U)` times whether there is a zero triangle, each time after
+changing the weights, edge by edge, to numbers of absolute value `O(U)`; so a time `T(s)` for Exact
+Triangle gives the time `O(T(s) log U)`.  (The constant is taken at least 2 so that the new running
+time again satisfies `GoodTime`.) -/
+def VW13_Theorem_3_3 (M : DetTimeModel) : Prop :=
+  ∃ c C : ℝ, 1 ≤ c ∧ 2 ≤ C ∧ ∀ T : ℕ → ℝ → ℝ, GoodTime T → M.exactTriangle T →
+    M.negativeTriangle fun s U => C * (T s (c * U) * logU U)
+
+end Claim
+
+end Lax350013.CallableAlgorithms
+end

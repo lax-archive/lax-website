@@ -1,0 +1,58 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.Polynomial.Eval.Defs
+import Mathlib.Combinatorics.SimpleGraph.Acyclic
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Combinatorics.SimpleGraph.Clique
+import Mathlib.Combinatorics.SimpleGraph.Finite
+import Mathlib.Data.Finset.Lattice.Fold
+import Mathlib.Data.Finset.Prod
+import Mathlib.Data.Fintype.Basic
+import Mathlib.Data.Fintype.Powerset
+import Mathlib.Data.List.Basic
+import Mathlib.Data.List.OfFn
+import Mathlib.Data.Nat.Bits
+import Mathlib.Data.Nat.Lattice
+import Mathlib.Data.Set.Card
+import Mathlib.Data.ZMod.Basic
+import Mathlib.LinearAlgebra.Matrix.Rank
+import Mathlib.Order.Lattice.Nat
+import Mathlib.Tactic.DeriveFintype
+
+-- Lax183560.BranchDecompositions
+section
+namespace Lax183560
+end Lax183560
+end
+
+-- Lax228581.TwinWidth
+section
+namespace Lax228581.TwinWidth
+end Lax228581.TwinWidth
+end
+
+-- Lax759944.RamPolytime
+section
+namespace Lax759944.RamPolytime
+end Lax759944.RamPolytime
+end
+
+-- Lax528502.AuxiliaryTree
+section
+namespace Lax528502.AuxiliaryTree
+
+open Lax183560 Lax228581.TwinWidth Lax759944.RamPolytime
+
+inductive Tree (V : Type)
+  | leaf (v : V)
+  | two (a b : Tree V)
+  | three (a b c : Tree V)
+  | four (a b c d : Tree V)
+  | five (a b c d e : Tree V)
+
+variable {V : Type}
+
+end Lax528502.AuxiliaryTree
+end

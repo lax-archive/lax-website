@@ -1,0 +1,35 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.List.FinRange
+import Mathlib.Data.Nat.Bits
+import Mathlib.Data.Real.Basic
+
+-- Lax434930.PolynomialTime
+section
+namespace Lax434930.PolynomialTime
+
+/-- A finite binary string. -/
+abbrev Word := List Bool
+
+end Lax434930.PolynomialTime
+end
+
+-- Lax391470.BinaryEncoding
+section
+namespace Lax391470.BinaryEncoding
+
+open Lax434930.PolynomialTime
+
+/-- A natural number as a binary word: its digits, least significant first, preceded by
+their number in unary. -/
+def encodeNat (n : ℕ) : Word :=
+  List.replicate n.bits.length true ++ [false] ++ n.bits
+
+/-- An integer as a binary word: one bit for the sign, then the absolute value. -/
+def encodeInt (z : ℤ) : Word := decide (z < 0) :: encodeNat z.natAbs
+
+end Lax391470.BinaryEncoding
+end

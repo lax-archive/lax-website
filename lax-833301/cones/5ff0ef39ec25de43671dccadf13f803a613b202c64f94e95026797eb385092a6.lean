@@ -1,0 +1,59 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.Nat.Lattice
+import Mathlib.Data.Real.Basic
+import Mathlib.Data.Set.Card
+
+-- Lax434930.PolynomialTime
+section
+namespace Lax434930.PolynomialTime
+end Lax434930.PolynomialTime
+end
+
+-- Lax429075.Encoding
+section
+namespace Lax429075.Encoding
+end Lax429075.Encoding
+end
+
+-- Lax434930.NondeterministicPolynomialTime
+section
+namespace Lax434930.NondeterministicPolynomialTime
+end Lax434930.NondeterministicPolynomialTime
+end
+
+-- Lax833301.Instances
+section
+namespace Lax833301.Instances
+end Lax833301.Instances
+end
+
+-- Lax833301.ThreePartition
+section
+namespace Lax833301.ThreePartition
+
+open Lax434930.PolynomialTime Lax434930.NondeterministicPolynomialTime
+
+open Lax429075.Encoding Instances
+
+structure Instance where
+  m : ℕ
+  b : ℕ
+  nonempty : 0 < m
+  size : Fin (3*m) → ℕ
+  small : ∀ i, 2 * size i < b
+  large : ∀ i, b < 4 * size i
+  total : ∑ i, size i = m * b
+
+def Instance.Positive (I : Instance) : Prop :=
+  ∃ bin : Fin (3*I.m) → Fin I.m, ∀ j,
+    (Finset.univ.filter fun i => bin i = j).card = 3 ∧
+    (∑ i ∈ Finset.univ.filter (fun i => bin i = j), I.size i) = I.b
+
+end Lax833301.ThreePartition
+end

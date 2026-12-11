@@ -1,0 +1,26 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.BigOperators.Field
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Max
+import Mathlib.Data.List.Sort
+import Mathlib.Data.Real.Basic
+import Mathlib.LinearAlgebra.BilinearForm.Properties
+import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
+import Mathlib.LinearAlgebra.Pi
+import Mathlib.Tactic
+
+-- Lax342547.ListTails
+section
+namespace Lax342547.ListTails
+
+open scoped BigOperators
+
+noncomputable def value (l : List ℝ) (t : ℕ) : ℝ := l[t]?.getD 0
+
+axiom sum_values (l : List ℝ) : (∑ t ∈ Finset.range l.length, value l t) = l.sum
+
+end Lax342547.ListTails
+end

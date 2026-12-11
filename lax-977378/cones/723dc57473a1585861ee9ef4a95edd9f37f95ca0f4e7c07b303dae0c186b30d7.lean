@@ -1,0 +1,116 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Data.Fintype.Card
+import Mathlib.Data.List.Basic
+import Mathlib.Order.Basic
+import Mathlib.Order.Monotone.Basic
+
+-- Lax977378.Logic
+section
+namespace Lax977378.Logic
+
+structure Graph (c : Nat) where
+  size : Nat
+  edge : Fin size → Fin size → Prop
+  symm : ∀ x y, edge x y → edge y x
+  loopless : ∀ x, ¬ edge x x
+  pred : Fin c → Fin size → Prop
+
+def Graph.Bounded {c : Nat} (G : Graph c) (d : Nat) : Prop :=
+  ∀ x, ∃ neighbours : List (Fin G.size), neighbours.Nodup ∧
+    neighbours.length ≤ d ∧ ∀ y, y ∈ neighbours ↔ G.edge x y
+
+end Lax977378.Logic
+end
+
+-- Lax977378.OuterContexts
+section
+namespace Lax977378.OuterContexts
+
+open Lax977378.Logic
+
+def within {c : Nat} (G : Graph c) : Nat → Fin G.size → Fin G.size → Prop
+  | 0, x, y => x = y
+  | i+1, x, y => within G i x y ∨ ∃ z, within G i x z ∧ G.edge z y
+
+end Lax977378.OuterContexts
+end
+
+-- Lax977378.RecordTests
+section
+namespace Lax977378.RecordTests
+
+open Lax977378.Logic Lax977378.OuterContexts
+
+def Diagram {c : Nat} (W G : Graph c) (y : Fin W.size → Fin G.size) : Prop :=
+  Function.Injective y ∧ (∀ i j, W.edge i j ↔ G.edge (y i) (y j)) ∧
+    ∀ p i, W.pred p i ↔ G.pred p (y i)
+
+def Window {c : Nat} (W G : Graph c) (r : Nat) (marked : Finset (Fin W.size))
+    (y : Fin W.size → Fin G.size) : Prop :=
+  Diagram W G y ∧ ∀ x, (∃ i, y i = x) ↔ ∃ i ∈ marked, within G r (y i) x
+
+structure Pointed (c : Nat) where
+  pattern : Graph c
+  center : Fin pattern.size
+
+def Occurs {c : Nat} (t : Pointed c) (r : Nat) (G : Graph c) (x : Fin G.size) : Prop :=
+  ∃ y, Window t.pattern G r {t.center} y ∧ y t.center = x
+
+end Lax977378.RecordTests
+end
+
+-- Lax977378.CountParameters
+section
+namespace Lax977378.CountParameters
+
+open Lax977378.Logic Lax977378.RecordTests
+
+noncomputable def locations {c} (t : Pointed c) (r : Nat) (G : Graph c) : Finset (Fin G.size) := by
+  classical exact Finset.univ.filter (Occurs t r G)
+
+end Lax977378.CountParameters
+end
+
+-- Lax977378.Planting
+section
+namespace Lax977378.Planting
+
+open Lax977378.Logic Lax977378.OuterContexts Lax977378.RecordTests Lax977378.CountParameters
+
+structure Request (c q : Nat) where
+  type : Pointed c
+  paint : Fin type.pattern.size → Fin q
+  inj : Function.Injective paint
+
+def Realised {c q} (s : Request c q) (G : Graph c) (r : Nat) (k : Fin G.size → Fin q)
+    (x : Fin G.size) : Prop :=
+  ∃ y, Window s.type.pattern G r {s.type.center} y ∧ y s.type.center = x ∧
+    ∀ i, k (y i) = s.paint i
+
+def ProperOn {c q} (G : Graph c) (p : Nat) (P : Finset (Fin G.size))
+    (k : Fin G.size → Fin q) : Prop :=
+  ∀ u ∈ P, ∀ v ∈ P, u ≠ v → within G p u v → k u ≠ k v
+
+end Lax977378.Planting
+end
+
+-- Lax977378.Reservoir
+section
+namespace Lax977378.Reservoir
+
+open Lax977378.Logic Lax977378.OuterContexts Lax977378.CountParameters Lax977378.Planting
+
+axiom reserve {c d q} (G : Graph c) (hd : G.Bounded d) (r p m : Nat)
+    (palette : (d+1)^p ≤ q) (P : Finset (Fin G.size)) (colour : Fin G.size → Fin q)
+    (proper : ProperOn G p P colour) (seeds : List (Request c q))
+    (enough : ∀ s ∈ seeds, (P.card + (seeds.length*m) * (d+1)^r) * (d+1)^(2*r+p) <
+      (locations s.type r G).card) :
+    ∃ k : Fin G.size → Fin q, (∀ u ∈ P, k u = colour u) ∧ ProperOn G p Finset.univ k ∧
+      ∀ s ∈ seeds, ∀ M : Finset (Fin G.size), M.card < m →
+        ∃ x ∉ M, Realised s G r k x ∧ ∀ u ∈ P, ¬ within G (2*r+p) u x
+
+end Lax977378.Reservoir
+end

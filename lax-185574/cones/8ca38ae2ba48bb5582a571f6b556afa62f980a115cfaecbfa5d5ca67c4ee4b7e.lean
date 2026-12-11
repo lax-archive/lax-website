@@ -1,0 +1,69 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Data.Fin.Tuple.Basic
+
+-- Lax185574.Graphs
+section
+namespace Lax185574.Graphs
+
+/-- A graph on the vertices `0, 1, …, n - 1`. -/
+structure Graph where
+  /-- The number of vertices. -/
+  n : ℕ
+  /-- The adjacency relation. -/
+  Adj : Fin n → Fin n → Prop
+  /-- Adjacency is symmetric. -/
+  symm : ∀ u v, Adj u v → Adj v u
+  /-- No vertex is adjacent to itself. -/
+  loopless : ∀ v, ¬ Adj v v
+
+end Lax185574.Graphs
+end
+
+-- Lax185574.FirstOrderLogic
+section
+namespace Lax185574.FirstOrderLogic
+
+open Lax185574.Graphs
+
+/-- First-order formulas on graphs with colors from `K`, whose free
+variables are among `x₀, …, x_{n-1}`. -/
+inductive Formula (K : Type) : ℕ → Type
+  /-- `xᵢ` and `xⱼ` are adjacent. -/
+  | adj {n : ℕ} (i j : Fin n) : Formula K n
+  /-- `xᵢ` and `xⱼ` are equal. -/
+  | eq {n : ℕ} (i j : Fin n) : Formula K n
+  /-- Negation. -/
+  | not {n : ℕ} (φ : Formula K n) : Formula K n
+  /-- Conjunction. -/
+  | and {n : ℕ} (φ ψ : Formula K n) : Formula K n
+  /-- `∃ xₙ φ`: some vertex can be assigned to `xₙ` so that `φ` holds. -/
+  | ex {n : ℕ} (φ : Formula K (n + 1)) : Formula K n
+  /-- `xᵢ` has the color `c`. -/
+  | color {n : ℕ} (c : K) (i : Fin n) : Formula K n
+
+/-- The formula `φ` holds in the graph `G` with the coloring `col`, when
+the free variable `xᵢ` is assigned the vertex `a i`. -/
+def Formula.Holds {K : Type} (G : Graph) (col : K → Set (Fin G.n)) :
+    {n : ℕ} → Formula K n → (Fin n → Fin G.n) → Prop
+  | _, .adj i j, a => G.Adj (a i) (a j)
+  | _, .eq i j, a => a i = a j
+  | _, .not φ, a => ¬ φ.Holds G col a
+  | _, .and φ ψ, a => φ.Holds G col a ∧ ψ.Holds G col a
+  | _, .ex φ, a => ∃ v : Fin G.n, φ.Holds G col (Fin.snoc a v)
+  | _, .color c i, a => a i ∈ col c
+
+/-- A sentence: a formula without colors and without free variables. -/
+abbrev Sentence : Type := Formula Empty 0
+
+/-- The sentence `φ` holds in the graph `G`. -/
+def Models (G : Graph) (φ : Sentence) : Prop :=
+  φ.Holds G Empty.elim Fin.elim0
+
+@[inherit_doc] scoped infix:50 " ⊨ " => Models
+
+end Lax185574.FirstOrderLogic
+end

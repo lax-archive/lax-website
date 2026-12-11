@@ -1,0 +1,21 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Combinatorics.SimpleGraph.Clique
+import Mathlib.Combinatorics.SimpleGraph.Maps
+import Mathlib.Data.Finset.Max
+import Mathlib.Data.Finset.Sigma
+import Mathlib.Data.Fintype.BigOperators
+import Mathlib.Data.Rat.Floor
+
+-- Lax263307.WeightRounding
+section
+namespace Lax263307.WeightRounding
+
+/-- Multiplicities at a specified positive weight unit. -/
+def roundedCopies {n : ℕ} (w : Fin n → ℚ) (τ : ℚ) : Fin n → ℕ :=
+  fun v => ⌊w v / τ⌋₊
+
+end Lax263307.WeightRounding
+end

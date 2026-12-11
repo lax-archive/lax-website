@@ -1,0 +1,38 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Data.Set.Card
+import Mathlib.ModelTheory.Graph
+import Mathlib.ModelTheory.Satisfiability
+
+-- Lax185574.FirstOrderTypes
+section
+namespace Lax185574.FirstOrderTypes
+end Lax185574.FirstOrderTypes
+end
+
+-- Lax185574.AtomicTypes
+section
+namespace Lax185574.AtomicTypes
+
+open FirstOrder FirstOrder.Language
+
+open Lax185574.FirstOrderTypes
+
+universe u
+
+variable {V : Type u}
+
+/-- The three atomic types of a pair of vertices in a graph, the set Π. -/
+inductive PairType
+  /-- The type `x = y`. -/
+  | eq
+  /-- The type `x ≠ y ∧ E(x, y)`. -/
+  | adj
+  /-- The type `x ≠ y ∧ ¬E(x, y)`. -/
+  | nonAdj
+  deriving DecidableEq
+
+end Lax185574.AtomicTypes
+end

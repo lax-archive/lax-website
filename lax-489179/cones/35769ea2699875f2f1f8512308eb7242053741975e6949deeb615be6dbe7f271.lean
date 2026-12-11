@@ -1,0 +1,20 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Data.Fintype.Pi
+import Mathlib.Data.Int.Basic
+import Mathlib.Data.List.Basic
+import Mathlib.Data.Nat.Log
+import Mathlib.SetTheory.Cardinal.Finite
+
+-- Lax489179.ThreeSUM
+section
+namespace Lax489179.ThreeSUM
+
+def Valid (input : List ℤ) : Prop :=
+  input.Nodup ∧ ∀ z ∈ input, z.natAbs ≤ input.length ^ 3
+
+end Lax489179.ThreeSUM
+end
