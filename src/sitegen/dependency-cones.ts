@@ -65,15 +65,8 @@ function sourceInventory(model: SiteModel, module: string, source: string) {
   }
   const data = model.leanCode.get(module)?.cones;
   const namespaceOpens = new Map<number, string[]>();
-  let namespaceCommand = 0;
   leanDeclarations(scanned, undefined, ref => {
     if (ref.kind === "namespace") namespaces.add(nameKey(ref.namespace));
-    if (!data || (ref.kind !== "open" && ref.kind !== "scoped")) return;
-    while (data.commands[namespaceCommand] && data.commands[namespaceCommand]!.end <= ref.token.start) namespaceCommand++;
-    const command = data.commands[namespaceCommand];
-    if (!command || command.start > ref.token.start) return;
-    const opened = namespaceOpens.get(namespaceCommand) ?? [];
-    opened.push(nameKey(ref.token.name!)); namespaceOpens.set(namespaceCommand, opened);
   });
   const declaredNamespaces = new Set(namespaces);
   if (data) for (const declaration of coneDeclarations(data, source)) {
@@ -97,11 +90,22 @@ function sourceInventory(model: SiteModel, module: string, source: string) {
     else {
       // Names in `open N (f)` are relative to N, not term references. For
       // `open N in ...`, the body after `in` remains eligible for qualification.
+      // Use compiler command boundaries for multiline opens: the indentation
+      // of a previous command's continuation is not a reliable stopping point.
+      const opened = namespaceOpens.get(command) ?? [];
+      let selectionDepth = 0, namespaceOperands = true;
       for (let j = i + 1; j < scanned.tokens.length; j++) {
         const next = scanned.tokens[j]!;
         if (next.start >= current.end || next.text === "in") break;
         identifiers.delete(next.start);
+        if (j === i + 1 && next.text === "scoped") continue;
+        if (next.text === "(") { selectionDepth++; continue; }
+        if (next.text === ")") { selectionDepth--; continue; }
+        if (selectionDepth) continue;
+        if (!next.name || next.text === "hiding" || next.text === "renaming") namespaceOperands = false;
+        if (namespaceOperands) opened.push(nameKey(next.name!));
       }
+      namespaceOpens.set(command, opened);
     }
   }
   inventory = { source, namespaces, declaredNamespaces, identifiers, instanceCommands, leanImports, namespaceOpens };
