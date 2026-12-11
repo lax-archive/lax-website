@@ -26,6 +26,7 @@ export function submissionLibrary(ctx: PageContext, options: SubmissionLibraryOp
   const concepts = listed.flatMap((submission) => submission.output!.concepts);
   const statements = concepts.flatMap((concept) => concept.statements);
   const provenStatements = statements.filter((statement) => model.network.proven.has(statement.id)).length;
+  const withAnnotatedPdf = new Set(listed.filter((submission) => submission.output?.paper && submission.paperFile));
   const tagIndex = submissionTagIndex(listed);
   const rows = listed.map((submission, order) => {
     const { record, output } = submission;
@@ -35,11 +36,12 @@ export function submissionLibrary(ctx: PageContext, options: SubmissionLibraryOp
     const authors = output!.manifest.anonymous === true && output!.manifest.authors.length
       ? anonymityPlaceholder("withheld during anonymous review", "anonymity-placeholder-inline")
       : output!.manifest.authors.map((author) => esc(author.name)).join(", ");
-    const counts = `${plural(output!.concepts.length, "concept")}, ${plural(output!.proofs.length, "proof")}`;
+    const counts = [plural(output!.concepts.length, "concept"), plural(output!.proofs.length, "proof")];
+    if (withAnnotatedPdf.has(submission)) counts.push("annotated PDF");
     return `<li ${submissionSearchAttributes(submission, order, tagIndex.bySubmission.get(record.id))}><a class="submissions-list-link" href="${attr(`${options.rootRel}${record.id}/index.html`)}">
 <span class="submissions-list-title"><span class="submission-find-alias" hidden="until-found" aria-hidden="true" data-submission-find-alias>${esc(record.id)}</span>${markdown.renderAuthorInline(output!.manifest.title, options.rootRel)}<span class="submissions-list-date">(${date})</span></span>
 ${authors ? `<span class="submissions-list-meta"><span class="formalized-label">formalized by</span> ${authors}</span>` : ""}
-<span class="submissions-list-counts">${counts} ${statePill(record.state)}</span>
+<span class="submissions-list-counts">${counts.join(", ")} ${statePill(record.state)}</span>
 </a></li>`;
   });
 
@@ -72,7 +74,7 @@ ${facetButtons.join("\n")}
   const standalone = options.standalone ? " submissions-page-library" : "";
   return `<section class="landing-action-panel submissions-library${standalone}" id="${attr(options.id)}" aria-labelledby="${attr(options.labelledBy)}">
 <div class="landing-action-panel-heading">
-<p class="stats-line">${plural(listed.length, "submission")} · ${plural(concepts.length, "concept")} · ${plural(statements.length, "statement")}, ${provenStatements} proven</p>
+<p class="stats-line">${plural(listed.length, "submission")} · ${plural(concepts.length, "concept")} · ${plural(statements.length, "statement")}, ${provenStatements} proven · ${plural(withAnnotatedPdf.size, "annotated PDF")}</p>
 <input id="submissions-search" class="filter-input submissions-library-search" type="search" placeholder="Search titles and concepts" aria-label="Search submissions" aria-controls="submissions-list">
 </div>
 ${tagBrowser}

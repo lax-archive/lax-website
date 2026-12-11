@@ -41,7 +41,7 @@
   const syncViewLinks = () => {
     for (const link of viewLinks) {
       const target = (link.getAttribute('href') || '').split('#')[0];
-      link.setAttribute('href', target + (/^#m\d+$/.test(location.hash) ? location.hash : ''));
+      link.setAttribute('href', target + (/^#(m\d+$|dest:)/.test(location.hash) ? location.hash : ''));
     }
   };
   syncViewLinks();
@@ -150,6 +150,98 @@
     state.el.prepend(canvas);
     state.el.classList.add('manuscript-page-rendered');
     state.rendered = true;
+    await renderLinks(state, viewport);
+  }
+
+  // ---- links ----
+
+  // The PDF's link annotations as anchors over the page. An internal link
+  // is a `#dest:<name>` fragment, so the browser's own history gives the
+  // reader Back to where they were, and a link can be opened or shared.
+  const DEST_HASH = /^#dest:(.+)$/;
+  const WEB_URL = /^(https?|mailto):/i;
+
+  function linkAnchor(annotation) {
+    const anchor = document.createElement('a');
+    anchor.className = 'manuscript-link';
+    if (annotation.url) {
+      if (!WEB_URL.test(annotation.url)) return null;
+      anchor.href = annotation.url;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      anchor.setAttribute('aria-label', annotation.url);
+      return anchor;
+    }
+    const dest = annotation.dest;
+    if (typeof dest === 'string') anchor.href = `#dest:${encodeURIComponent(dest)}`;
+    else if (Array.isArray(dest)) anchor.href = '#';
+    else return null;
+    anchor.setAttribute('aria-label', 'Go to the linked place in the paper');
+    anchor.addEventListener('click', (event) => {
+      // A fragment change is followed by the hashchange listener; only a
+      // repeat of the current fragment, or a destination without a name,
+      // needs following here.
+      if (typeof dest === 'string' && anchor.hash !== location.hash) return;
+      event.preventDefault();
+      followDestination(dest).catch((error) => console.error('link failed', error));
+    });
+    return anchor;
+  }
+
+  async function renderLinks(state, viewport) {
+    const annotations = await state.page.getAnnotations({ intent: 'display' });
+    if (state.viewport !== viewport || !state.rendered) return; // a resize won
+    const layer = document.createElement('div');
+    layer.className = 'manuscript-link-layer';
+    for (const annotation of annotations) {
+      if (annotation.subtype !== 'Link') continue;
+      const anchor = linkAnchor(annotation);
+      if (!anchor) continue;
+      const [left, top, right, bottom] = pdfjs.Util.normalizeRect(viewport.convertToViewportRectangle(annotation.rect));
+      anchor.style.left = `${left}px`;
+      anchor.style.top = `${top}px`;
+      anchor.style.width = `${right - left}px`;
+      anchor.style.height = `${bottom - top}px`;
+      layer.append(anchor);
+    }
+    if (layer.childElementCount > 0) state.el.append(layer);
+  }
+
+  // A PDF destination is [page, mode, ...]: the modes that name a height
+  // are XYZ (left, top, zoom) and FitH / FitBH (top); the rest mean the top
+  // of the page.
+  function destinationTop(mode, args) {
+    if (mode === 'XYZ') return args[1];
+    if (mode === 'FitH' || mode === 'FitBH') return args[0];
+    return null;
+  }
+
+  async function followDestination(dest) {
+    const explicit = typeof dest === 'string' ? await doc.getDestination(dest) : dest;
+    if (!Array.isArray(explicit)) return;
+    const [pageRef, mode, ...args] = explicit;
+    const index = typeof pageRef === 'number' ? pageRef : await doc.getPageIndex(pageRef);
+    const state = pageState[index];
+    if (!state) return;
+    const viewport = await viewportOf(state);
+    const top = destinationTop(mode && mode.name, args);
+    const y = typeof top === 'number' ? Math.max(0, viewport.convertToViewportPoint(0, top)[1]) : 0;
+    const box = state.el.getBoundingClientRect();
+    const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) || 0;
+    window.scrollTo({ top: window.scrollY + box.top + y - header * 16 - 24, behavior: 'auto' });
+    const marker = document.createElement('div');
+    marker.className = 'manuscript-dest-flash';
+    marker.style.top = `${y}px`;
+    state.el.append(marker);
+    setTimeout(() => marker.remove(), 1200);
+  }
+
+  function followHash() {
+    const match = DEST_HASH.exec(location.hash);
+    if (!match) return;
+    let name;
+    try { name = decodeURIComponent(match[1]); } catch { return; }
+    followDestination(name).catch((error) => console.error('link failed', error));
   }
 
   function clearPage(state) {
@@ -199,8 +291,23 @@
       for (const seg of segments) {
         const state = pageState[seg.page - 1];
         const viewport = await viewportOf(state);
-        const pageRight = Math.max(...state.analysed.blocks.map((block) => block.x1));
         for (const shape of place.segmentShapes(state.analysed, seg)) {
+          // If the final line ends in empty space, carry the right edge
+          // down to its bottom before joining the card. Keeping the inset
+          // here makes the ribbon stop a line above the passage's end.
+          // Preserve the inset when another passage follows on that line.
+          if (shape.points.length === 8) {
+            const endX = shape.points[4][0];
+            const lastTop = shape.points[3][1];
+            const occupied = state.analysed.items.some((it, i) =>
+              (i < seg.from || i > seg.to) && it.w > 0 && it.str.trim()
+              && it.x + it.w > endX + 0.5 && it.x < shape.columnRight
+              && it.y + it.h * 0.86 > shape.bot && it.y - it.h * 0.22 < lastTop);
+            if (!occupied) {
+              shape.points[3][0] = shape.columnRight;
+              shape.points[4][0] = shape.columnRight;
+            }
+          }
           let line = null;
           if (shape.points.length === 4) {
             const after = state.analysed.items.filter((it) => it.w > 0 && it.str.trim()
@@ -221,7 +328,11 @@
             left: viewport.convertToViewportPoint(shape.columnLeft, 0)[0],
             right: viewport.convertToViewportPoint(shape.columnRight, 0)[0],
             line,
-            connects: shape.columnRight >= pageRight - 1 });
+            // Overhanging headings and formulas do not create a new column.
+            // Only a separate text block to the right prevents a connection.
+            connects: !state.analysed.blocks.some((block) =>
+              block.x0 >= shape.columnRight + 8
+              && block.x1 - block.x0 > state.page.view[2] * 0.2) });
         }
       }
     }
@@ -253,21 +364,13 @@
     stack();
   }
 
-  // A card's height with its body closed: the room it takes in the rail
-  // unless pinned. A card opening under the pointer lies over the cards
-  // below it (the stylesheet raises it) rather than shoving them down.
-  function closedHeight(card) {
-    const body = card.el.querySelector('.manuscript-card-body');
-    if (!body || body.hidden) return card.el.offsetHeight;
-    return card.el.offsetHeight - body.offsetHeight - parseFloat(getComputedStyle(body).marginTop || '0');
-  }
 
   // The rail is always beside the pages (the body scrolls sideways where
   // the screen is narrower than the two together), so cards sit at their
   // passages' y from the first layout on.
   function stack() {
     railEl.classList.add('manuscript-rail-live');
-    const tops = place.stackCards(cards.map((card) => ({ want: card.want, height: card.pinned ? card.el.offsetHeight : closedHeight(card) })), CARD_GAP);
+    const tops = place.stackCards(cards.map((card) => ({ want: card.want, height: card.el.offsetHeight })), CARD_GAP);
     let bottom = 0;
     cards.forEach((card, index) => {
       card.el.style.top = `${tops[index]}px`;
@@ -308,13 +411,16 @@
       const xr = box.left - bodyBox.left + bodyEl.scrollLeft + 2;
       const ct = box.top - bodyBox.top + bodyEl.scrollTop;
       const cb = ct + box.height;
+      // A continuation on another page must not send a ribbon across the
+      // page break (or through intervening cards) to the original card.
+      const connectionRect = card.rects.find((rect) => rect.page === card.rects[0].page && rect.connects);
       const d = card.rects.map((rect) => {
         const page = pageState[rect.page - 1].el;
         const pageBox = page.getBoundingClientRect();
         const x = pageBox.left - bodyBox.left + bodyEl.scrollLeft + page.clientLeft;
         const y = pageBox.top - bodyBox.top + bodyEl.scrollTop + page.clientTop;
         const points = rect.points.map(([px, py]) => [x + px, y + py]);
-        const band = rect.connects ? regions.connection(points, x + rect.margin, xr, ct, cb,
+        const band = rect === connectionRect ? regions.connection(points, x + rect.margin, xr, ct, cb,
           rect.line && { ...rect.line, top: y + rect.line.top }) : null;
         if (band) card.bands.push(band);
         return regions.path(band?.points || points, band);
@@ -488,7 +594,7 @@
     });
     hoverSurface.addEventListener('mouseleave', () => hover(null));
     hoverSurface.addEventListener('click', (event) => {
-      if (event.target.closest('.manuscript-rail')) return;
+      if (event.target.closest('.manuscript-rail, .manuscript-link')) return;
       const best = cardAt(event) || cardAtRibbon(event);
       if (!best) return;
       const pinned = !best.pinned;
@@ -550,7 +656,9 @@
     setStatus(`${doc.numPages} page${doc.numPages === 1 ? '' : 's'} · ${located} of ${cards.length} passages located`);
     root.classList.add('manuscript-ready');
     openFromHash();
+    followHash();
     window.addEventListener('hashchange', openFromHash);
+    window.addEventListener('hashchange', followHash);
     window.addEventListener('resize', onResize);
     if ('ResizeObserver' in window) new ResizeObserver(onResize).observe(pagesEl);
     document.fonts?.ready.then(() => stack());

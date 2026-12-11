@@ -946,7 +946,7 @@ After the formula.`, "");
     expect(index).toContain("Which operating systems does Lax support?");
     expect(index).not.toContain('href="https://palomar-registry.org/"');
     expect(index.indexOf('id="landing-panel-read"')).toBeLessThan(index.indexOf('id="faq"'));
-    expect(index).toContain('href="workshop/"');
+    expect(index).not.toContain('href="workshop/"');
     expect(index).not.toMatch(/id="landing-panel-read"[^>]* hidden/);
     expect(index).toContain("contributing.html");
     expect(index).toMatch(/<script src="assets\/landing\.js\?v=[0-9a-f]{12}"><\/script>/);
@@ -1230,7 +1230,7 @@ After the formula.`, "");
     expect(index).toContain('<h3>Join the conversation</h3>');
     expect(index).toContain('<a href="https://discord.gg/hgWMN5ztca">Join the Lax\nDiscord</a>');
     expect(index).toContain('<a href="mailto:mail@laxarchive.org">mail@laxarchive.org</a>');
-    expect(index).toContain('<a href="workshop/">2nd Lax Online Meeting</a>');
+    expect(index).not.toContain('2nd Lax Online Meeting');
     expect(index.indexOf('id="landing-community-heading"')).toBeLessThan(index.indexOf('id="landing-foundations-heading"'));
     // The foundations: the listed definitions the archive holds, with how
     // many further submissions build on them.
