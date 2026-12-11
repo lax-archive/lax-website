@@ -162,7 +162,7 @@ function renderDecoratedLine(nodes: HastNode[], decorations: Decoration[]): stri
     const title = decoration.hover ? undefined : destination;
     const hover = decoration.hover ? ` data-lean-type="${attr(decoration.hover)}" aria-haspopup="dialog"${decoration.hoverLinks?.length ? ` data-lean-type-links="${attr(JSON.stringify(decoration.hoverLinks))}"` : ""}` : "";
     html.push(decoration.declaration
-      ? `<a class="lean-declaration" href="${attr(decoration.href!)}" download="${attr(declarationFilename(decoration.declaration))}" data-lean-declaration="${attr(decoration.declaration)}"${decoration.warning ? ` data-cone-warning="${attr(decoration.warning)}" title="${attr(decoration.warning)}" aria-description="${attr(decoration.warning)}"` : ""} aria-haspopup="menu" aria-expanded="false" aria-label="${attr(`Dependency cone for ${decoration.declaration}`)}">${content}</a>`
+      ? `<a class="lean-declaration" href="${attr(decoration.href!)}" download="${attr(declarationFilename(decoration.declaration))}" data-lean-declaration="${attr(decoration.declaration)}"${decoration.warning ? ` data-cone-warning="${attr(decoration.warning)}" aria-description="${attr(decoration.warning)}"` : ""} aria-haspopup="menu" aria-expanded="false" aria-label="${attr(`Dependency cone for ${decoration.declaration}`)}">${content}</a>`
       : decoration.href
       ? `<a class="lean-identifier-link" href="${attr(decoration.href)}"${hover}${decoration.hover && destination ? ` data-lean-destination="${attr(destination)}"` : ""}${title ? ` title="${attr(title)}"` : ""}>${content}</a>`
       : decoration.hover ? `<span class="lean-typed-identifier" role="button" tabindex="0"${hover}>${content}</span>`

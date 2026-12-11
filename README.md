@@ -190,12 +190,14 @@ bytes therefore differ from production's, deterministically per flag set).
   arbitrary initialization code or changing Lean's global initialization flags.
   Each export is checked against the submission's pinned Lean/Mathlib
   environment. Those pins appear in the file header; live-lean opens it in
-  its hosted Mathlib project, whose version may differ. Without JavaScript,
+  its hosted `mathlib-v4.33.0` project (Lean v4.33.0 with Mathlib). The submission
+  may use a different Lean version or Mathlib commit. Without JavaScript,
   clicking a declaration downloads the file directly.
   If a concept or a transitive archive import contains a module initializer,
   the two-action menu warns that the cone may not reproduce all elaboration
   context, even though it compiles, and names the affected modules. The warning
-  also appears in the declaration's accessible description and hover title.
+  also appears in the declaration's accessible description, without a hover
+  tooltip.
   This conservative notice uses existing command metadata; it adds no Lean
   validation pass and does not invalidate prepared cones. Unflagged cones are
   not a guarantee of semantic equivalence.
