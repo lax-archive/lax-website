@@ -489,6 +489,11 @@ it does not delete source branches, production content, or renderer archives.
 A failed or empty remote branch listing stops cleanup rather than deleting
 previews from an incomplete snapshot.
 
+After a fast-forward merge, a manual deployment from the merged feature branch
+can set `publish_main` to reuse that branch's compiler cache. Immediately before
+publishing, the workflow verifies that its commit exactly matches the current
+default branch; a mismatch fails without changing the published tree.
+
 To trigger an immediate rebuild from an authorized external workflow:
 
 ```sh
