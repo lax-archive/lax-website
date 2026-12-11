@@ -48,7 +48,7 @@
     }
     download.href = node.href; download.download = node.download;
     const destination = new URL("https://live.lean-lang.org/");
-    destination.hash = new URLSearchParams({ project: "MathlibDemo", url: node.href }).toString();
+    destination.hash = new URLSearchParams({ project: "mathlib-v4.33.0", url: node.href }).toString();
     live.href = destination.href;
     node.setAttribute("aria-expanded", "true"); node.setAttribute("aria-controls", menu.id);
     menu.hidden = false; place();

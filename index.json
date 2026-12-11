@@ -14934,6 +14934,30 @@
       ]
     },
     {
+      "id": "lax-516067",
+      "state": "registered",
+      "environment": "v4.33.0",
+      "title": "Congruent number curves: where the trace of Frobenius vanishes, and why its size does not depend on n",
+      "concepts": [
+        {
+          "id": "Lax516067.CongruentCurveTrace",
+          "title": "What the trace of the congruent number curves is at each prime, without the rank",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax516067.OddCharacterSum",
+          "title": "The quadratic character sum of an odd function vanishes when −1 is a non-square",
+          "type": "theorem"
+        }
+      ],
+      "proofs": [
+        "Lax516067Proofs.CongruentCurveTrace.a_p_eq_zero_of_dvd",
+        "Lax516067Proofs.CongruentCurveTrace.a_p_eq_zero_of_mod_four_eq_three",
+        "Lax516067Proofs.CongruentCurveTrace.a_p_sq_eq_a_p_one_sq",
+        "Lax516067Proofs.OddCharacterSum.sum_quadraticChar_comp_eq_zero_of_odd"
+      ]
+    },
+    {
       "id": "lax-523824",
       "state": "registered",
       "environment": "v4.33.0",
