@@ -172,7 +172,7 @@ bytes therefore differ from production's, deterministically per flag set).
   defining module at the submission's full Mathlib commit and caches whether
   it exists; a verified module gets a pinned GitHub source link. Missing
   modules remain plain. Local variables and other external libraries stay
-  plain. Declaration names at their definition sites open a two-item menu:
+  plain. Declaration names at their definition sites offer
   **Download dependency cone** and **Open dependency cone in live-lean**.
   This includes named definitions, statements, instances, constructors and
   structure fields, on concept pages and paper cards. Both actions use the
@@ -194,13 +194,27 @@ bytes therefore differ from production's, deterministically per flag set).
   may use a different Lean version or Mathlib commit. Without JavaScript,
   clicking a declaration downloads the file directly.
   If a concept or a transitive archive import contains a module initializer,
-  the two-action menu warns that the cone may not reproduce all elaboration
+  the action menu warns that the cone may not reproduce all elaboration
   context, even though it compiles, and names the affected modules. The warning
   also appears in the declaration's accessible description, without a hover
   tooltip.
   This conservative notice uses existing command metadata; it adds no Lean
   validation pass and does not invalidate prepared cones. Unflagged cones are
   not a guarantee of semantic equivalence.
+  Proved statements additionally offer **Download complete proof** and
+  **Open complete proof in live-lean**. A deterministic, acyclic choice of
+  archive proofs discharges every supporting Lax statement recursively.
+  These exports contain the actual kernel proof terms and required definitions,
+  encoded with sharing and compression to keep their size manageable. A decoder
+  in the same `.lean` file adds each declaration through Lean's kernel; it cannot add
+  axioms. The original statement becomes a theorem, importing only Lean,
+  Mathlib and Mathlib's libraries. Original tactic scripts remain available
+  through the proof pages' source links. The proof actions appear only when
+  every supporting statement has a proof and sealed inputs are available.
+  `lean:prepare` obtains checked compiled declarations from sealed captures
+  without running submission initializers, composes and checks the exports in
+  the pinned environment, and caches them in `data/lean-code/proofs/`.
+  This adds website preparation work, with no change to submission validation.
   Imported archive module names link
   to their concept pages; Mathlib import names in the Lean source link to their
   module documentation. Archive namespaces in `open` commands link to their

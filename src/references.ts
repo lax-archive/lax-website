@@ -40,7 +40,7 @@ function matchesDisplayed(bytes: Buffer, concept: ConceptEntry): boolean {
 }
 
 /** Validate the manifest before using its sizes to address the sealed tar. */
-function captureFiles(capture: CaptureEntry): Map<string, CaptureFile> {
+export function captureFiles(capture: CaptureEntry): Map<string, CaptureFile> {
   const address = BLOB_REFERENCE.exec(capture.registryBlob ?? "");
   if (capture.formatVersion !== 1 || !address || address[2] !== capture.digest ||
     !Array.isArray(capture.files) || capture.files.length > MAX_CAPTURE_FILES)
@@ -155,7 +155,7 @@ export function captureOffsets(files: Map<string, CaptureFile>): Map<string, num
   return offsets;
 }
 
-function member(bytes: Buffer, file: CaptureFile): Buffer {
+export function captureMember(bytes: Buffer, file: CaptureFile): Buffer {
   const header = bytes.subarray(0, 512);
   const string = (start: number, length: number): string => header.subarray(start, start + length).toString("utf8").replace(/\0.*$/su, "");
   const octal = (start: number, length: number): number => {
@@ -212,7 +212,7 @@ export async function fetchReferences(submissions: SiteSubmission[], directory: 
       const bytes = await downloadBlob(job.capture.registryBlob!, options.fetch ?? fetch, { start: first.start, end });
       for (const entry of group) {
         const start = entry.start - first.start;
-        const contents = member(bytes.subarray(start, start + 512 + entry.file.bytes), entry.file);
+        const contents = captureMember(bytes.subarray(start, start + 512 + entry.file.bytes), entry.file);
         entry.check(contents);
         const destination = entry.location;
         const temporary = `${destination}.${randomUUID()}.part`;

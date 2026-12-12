@@ -23,7 +23,7 @@ export interface ConeModule {
   exports?: { name: string; digest: string }[];
   exportVersion?: number;
 }
-export interface DeclarationAction extends SourceRange { name: string; href: string; warning?: string }
+export interface DeclarationAction extends SourceRange { name: string; href: string; warning?: string; proofHref?: string }
 
 export const CONE_VERSION = 1;
 export const CONE_EXTRACTION_VERSION = 3;
@@ -167,8 +167,10 @@ export function declarationActions(model: SiteModel, module: string, rootRel: st
   const exports = new Map(data.exports.map(e => [e.name, e.digest]));
   return coneDeclarations(data, home.concept.sourceText).flatMap(d => {
     const digest = exports.get(d.name);
+    const proof = model.proofExports.get(d.name);
     return digest ? [{ ...d.selection!, name: d.name,
-      href: `${rootRel}${home.output.id}/cones/${digest}.lean`, ...(warning ? { warning } : {}) }] : [];
+      href: `${rootRel}${home.output.id}/cones/${digest}.lean`, ...(warning ? { warning } : {}),
+      ...(proof ? { proofHref: `${rootRel}${home.output.id}/proofs/${proof.digest}.lean` } : {}) }] : [];
   });
 }
 

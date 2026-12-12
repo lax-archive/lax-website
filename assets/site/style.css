@@ -1374,7 +1374,8 @@ a.submission-meta-id:is(:hover, :focus-visible),
   font-size: 0.9rem;
   line-height: 1.5;
 }
-.lean-declaration-menu[hidden]{ display: none; }
+.lean-declaration-menu[hidden], .lean-declaration-menu [hidden]{ display: none; }
+.lean-declaration-menu hr{ border: 0; border-top: 1px solid var(--border); margin: 0.3rem; }
 .lean-cone-warning{
   max-width: 28rem;
   margin: 0.3rem 0.3rem 0.55rem;
