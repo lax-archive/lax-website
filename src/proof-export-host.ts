@@ -216,27 +216,34 @@ export async function prepareProofExports(prepared: Prepared, options: Options &
       fs.writeFileSync(file, text);
       return { file, original: entry.output, text, bytes: data.length };
     });
-    // Check the portable decoder and kernel terms in a separate process that
-    // cannot import any captured Lax modules. Reuse each exact set of Mathlib
-    // imports, then release it before loading another large environment.
+    // Check in a separate process without captured Lax modules. Share library
+    // imports across a batch; Lean also checks every external reference against
+    // the individual file's declared imports before checking its kernel terms.
     const packedRequest = path.join(options.work, "packed.json");
-    const checks = new Map<string, number[]>();
-    for (const [index, entry] of requests.entries()) if (packed[index]) {
-      const key = JSON.stringify(entry.baseModules);
-      checks.set(key, [...(checks.get(key) ?? []), index]);
-    }
-    for (const indices of checks.values()) {
+    const indices = requests.flatMap((_, index) => packed[index] ? [index] : []);
+    const check = async (indices: number[]) => {
       options.log?.(`checking ${indices.length} complete proof(s) from Lean/Mathlib: ${batch[indices[0]!]!.statement}`);
       fs.writeFileSync(packedRequest, JSON.stringify(indices.map(index => ({
         file: packed[index]!.file, original: packed[index]!.original, bytes: packed[index]!.bytes,
         root: requests[index]!.root, baseModules: requests[index]!.baseModules.map(nameParts),
       }))));
-      try {
-        const { stdout, stderr } = await run(prepared.runner, ["--check-proofs", packedRequest], {
-          cwd: options.work, env: checkEnv, timeout: 30 * 60_000, maxBuffer: 8 * 1024 * 1024,
-        });
-        if (/PANIC|\berror:/.test(stdout + stderr)) throw new Error(`Lean reported a proof error: ${stdout}${stderr}`);
-      } catch (cause) { failure ??= cause; break; }
+      const { stdout, stderr } = await run(prepared.runner, ["--check-proofs", packedRequest], {
+        cwd: options.work, env: checkEnv, timeout: 30 * 60_000, maxBuffer: 8 * 1024 * 1024,
+      });
+      if (/PANIC|\berror:/.test(stdout + stderr)) throw new Error(`Lean reported a proof error: ${stdout}${stderr}`);
+    };
+    if (indices.length) try { await check(indices); }
+    catch (cause) {
+      if (indices.length === 1) failure ??= cause;
+      else {
+        // An unrelated library import can clash with an archive declaration.
+        // Retry unfinished files with only their own imports, after releasing
+        // the shared environment. This also preserves progress on a timeout.
+        for (const index of indices) if (!fs.existsSync(`${requests[index]!.output}.checked`)) {
+          try { await check([index]); }
+          catch (cause) { failure ??= cause; break; }
+        }
+      }
     }
     for (const [index, input] of batch.entries()) {
       const output = requests[index]!.output;

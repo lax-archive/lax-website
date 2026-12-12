@@ -244,6 +244,26 @@ def checkProof (request : CheckRequest) (base : Environment) : IO Unit := do
   unless restored == (← IO.FS.readFile request.original) do
     throw <| IO.userError "compressed proof round trip failed"
   let declarations ← IO.ofExcept <| (Json.parse restored >>= decode)
+  -- A batch may share its imported environment. Check each file's own imports
+  -- against the trusted library's module ownership, so an extra batch import
+  -- cannot hide a missing import in that file. Include projection type names.
+  let imports := request.baseModules.foldl (fun ns m => ns.insert (nameFromParts m)) ({} : NameSet)
+  let checkExpr := fun e => do
+    for n in ((dependencies e).run ({}, {})).2.2.toArray do
+      if let some index := base.getModuleIdxFor? n then
+        let module := base.header.modules[index]!.module
+        unless imports.contains module do
+          throw <| IO.userError s!"missing declared import {module} for {n}"
+  for declaration in declarations do
+    match declaration with
+    | .thmDecl v => checkExpr v.type; checkExpr v.value
+    | .defnDecl v => checkExpr v.type; checkExpr v.value
+    | .opaqueDecl v => checkExpr v.type; checkExpr v.value
+    | .inductDecl _ _ types _ =>
+      for type in types do
+        checkExpr type.type
+        for ctor in type.ctors do checkExpr ctor.type
+    | _ => throw <| IO.userError "unsupported proof declaration"
   let opts := maxRecDepth.set (maxHeartbeats.set {} 0) (USize.size - 1)
   let mut checked := base.toKernelEnv
   for declaration in declarations do
@@ -256,11 +276,10 @@ def checkProof (request : CheckRequest) (base : Environment) : IO Unit := do
 
 unsafe def checkBatch (file : String) : IO Unit := do
   let requests : Array CheckRequest ← IO.ofExcept <| fromJson? (← readJson file)
-  let some first := requests[0]? | return
+  if requests.isEmpty then return
   initSearchPath (← findSysroot)
-  let modules := first.baseModules
-  unless requests.all (·.baseModules == modules) do throw <| IO.userError "mixed proof check environments"
-  let base ← importModules (modules.map fun m => { module := nameFromParts m }) {} (loadExts := false)
+  let modules := (requests.foldl (fun ns r => r.baseModules.foldl (fun ns m => ns.insert (nameFromParts m)) ns) ({} : NameSet)).toArray.qsort Name.lt
+  let base ← importModules (modules.map fun m => { module := m }) {} (loadExts := false)
   for request in requests do
     try checkProof request base
     catch error => throw <| IO.userError s!"{nameFromParts request.root}: {error}"
