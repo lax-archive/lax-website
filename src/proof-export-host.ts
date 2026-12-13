@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { deflateRawSync } from "node:zlib";
 import { captureFiles, captureMember, captureOffsets } from "./references.js";
@@ -68,6 +69,22 @@ function leanEnv(lean: string, leanPath?: string): NodeJS.ProcessEnv {
     ...(leanPath === undefined ? {} : { LEAN_PATH: leanPath }) };
 }
 
+// A cold build needs thousands of ranges. Retry transient registry errors
+// with a fresh token. Header and checksum failures are never retried.
+async function captureRange(blob: string, start: number, end: number, log: Options["log"]): Promise<Buffer> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await downloadBlob(blob, fetch, { start, end }); }
+    catch (error) {
+      const transient = error instanceof Error && (error.name === "TimeoutError" ||
+        /fetch failed|terminated|HTTP (?:408|429|5\d\d)\b/.test(error.message));
+      if (!transient || attempt >= 3) throw error;
+      const seconds = 2 ** (attempt + 1);
+      log?.(`temporary registry error fetching bytes ${start}–${end}, retrying in ${seconds}s`);
+      await delay(seconds * 1000);
+    }
+  }
+}
+
 /** Fetch only compiled Lean data; validate the manifest, tar header and SHA-256
  * before writing. Large members use bounded range requests. No tar extraction,
  * executable files, native libraries or captured initialization code. */
@@ -116,9 +133,8 @@ export async function prepareProofInputs(model: SiteModel, inputs: ProofExportIn
       }
       const parts: Buffer[] = [];
       for (let offset = first.start; offset < end; offset += 16 * 1024 * 1024) {
-        parts.push(await downloadBlob(capture.registryBlob!, fetch, {
-          start: offset, end: Math.min(offset + 16 * 1024 * 1024, end) - 1,
-        }));
+        parts.push(await captureRange(capture.registryBlob!, offset,
+          Math.min(offset + 16 * 1024 * 1024, end) - 1, options.log));
       }
       const bytes = Buffer.concat(parts);
       for (const entry of group) {
