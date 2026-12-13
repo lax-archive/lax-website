@@ -5474,6 +5474,98 @@
       ]
     },
     {
+      "id": "lax-278242",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Polynomial width for 6-blocking partitions of planar graphs",
+      "concepts": [
+        {
+          "id": "Lax278242.BandLemma",
+          "title": "Six-blocking partitions in a band",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax278242.Boundary",
+          "title": "A small extension of the prescribed set",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax278242.Closure",
+          "title": "Local size and displacement of a seven-edge closure",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax278242.Geometry",
+          "title": "Bands of layers and residual partitions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax278242.Graphs",
+          "title": "Connected blocking partitions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax278242.Lower",
+          "title": "A binary tree obstruction to one-blocking",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax278242.LowerBound",
+          "title": "A uniform 1-blocking width is impossible",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax278242.Pairs",
+          "title": "Two-blocking from bounded transversals",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax278242.Planar",
+          "title": "Three vertices per layer suffice for a planar transversal",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax278242.Result",
+          "title": "Polynomial width for 6-blocking partitions of planar graphs",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax278242.Separators",
+          "title": "Balanced separations and detached levels",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax278242.Sphere",
+          "title": "Finite planar graphs via sphere triangulations",
+          "type": "definition"
+        },
+        {
+          "id": "Lax278242.Transversal",
+          "title": "Intersecting connected sets and balanced separations",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax278242.Treewidth",
+          "title": "Polynomial width at bounded layered treewidth",
+          "type": "theorem"
+        }
+      ],
+      "proofs": [
+        "Lax278242Proofs.balanced",
+        "Lax278242Proofs.detached",
+        "Lax278242Proofs.layeredThree",
+        "Lax278242Proofs.lower",
+        "Lax278242Proofs.obstruction",
+        "Lax278242Proofs.PolynomialSix.closureBounds",
+        "Lax278242Proofs.PolynomialSix.combinedChecked",
+        "Lax278242Proofs.PolynomialSix.extendMarks",
+        "Lax278242Proofs.PolynomialSix.inBand",
+        "Lax278242Proofs.PolynomialSix.mainChecked",
+        "Lax278242Proofs.PolynomialSix.treewidthChecked",
+        "Lax278242Proofs.PolynomialSix.twoBlocking"
+      ]
+    },
+    {
       "id": "lax-280166",
       "state": "registered",
       "environment": "v4.33.0",
