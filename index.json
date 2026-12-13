@@ -3673,6 +3673,39 @@
       ]
     },
     {
+      "id": "lax-191628",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "A lower bound for the chromatic number of rectangle Delaunay graphs",
+      "concepts": [
+        {
+          "id": "Lax191628.Chromatic",
+          "title": "Chromatic number of the rectangle Delaunay graph",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax191628.Geometry",
+          "title": "Increasing covers and empty rectangles",
+          "type": "definition"
+        },
+        {
+          "id": "Lax191628.LowerBound",
+          "title": "Chromatic lower bound for rectangle Delaunay graphs",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax191628.Scale",
+          "title": "Small independent sets at dyadic scales",
+          "type": "theorem"
+        }
+      ],
+      "proofs": [
+        "Lax191628Proofs.chromatic",
+        "Lax191628Proofs.construction",
+        "Lax191628Proofs.lowerBound"
+      ]
+    },
+    {
       "id": "lax-194892",
       "state": "registered",
       "environment": "v4.33.0",
