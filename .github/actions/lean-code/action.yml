@@ -19,7 +19,9 @@ runs:
         echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
     - name: Prepare compiler types, dependency cones and complete proofs
       shell: bash
-      run: npm run lean:prepare -- --database data/lax-db
+      # Leave time to checkpoint completed exports before the runner's
+      # six-hour limit, even on a cold cache.
+      run: timeout --kill-after=1m 300m npm run lean:prepare -- --database data/lax-db
     # Each entry is validated independently. Preserve completed modules even
     # if a later module fails, so a retry can resume rather than start over.
     - uses: actions/cache/save@v4

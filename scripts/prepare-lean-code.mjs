@@ -8,7 +8,7 @@ import {loadSubmissions} from '../dist/database.js';
 import {SiteModel} from '../dist/sitegen/model.js';
 import {leanCodeInputs, parseLeanCode, requireCones} from '../dist/sitegen/lean-code.js';
 import {prepareLeanEnvironment} from '../dist/lean-code-host.js';
-import {missingProofExports, prepareProofInputs, prepareProofExports} from '../dist/proof-export-host.js';
+import {missingProofExports, prepareProofInputs, prepareProofExports, pruneProofCache} from '../dist/proof-export-host.js';
 import {landingLeanModel} from '../dist/sitegen/pages/index.js';
 
 const option = (name, fallback) => {
@@ -21,6 +21,7 @@ const cache = path.resolve(option('--cache', 'data/lean-code'));
 const jobs = Number(option('--jobs', '2'));
 if (!Number.isInteger(jobs) || jobs < 1 || jobs > 4) throw new Error('--jobs must be between 1 and 4');
 const model = new SiteModel([...loadSubmissions(option('--database', 'data/lax-db')), ...landingLeanModel().submissions]);
+if (process.env.GITHUB_ACTIONS === 'true') pruneProofCache(model, cache);
 const environments = new Map();
 for (const {output} of model.conceptHome.values()) {
   const {leanVersion, mathlibVersion} = output.manifest;

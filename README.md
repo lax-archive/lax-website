@@ -211,6 +211,10 @@ bytes therefore differ from production's, deterministically per flag set).
   Mathlib and Mathlib's libraries. Original tactic scripts remain available
   through the proof pages' source links. The proof actions appear only when
   every supporting statement has a proof and sealed inputs are available.
+  Statements of comparable size in a submission can share a standalone file
+  to avoid duplicating supporting proofs. Its header lists the statements
+  and the selected proofs, with a `#check` for each statement at the end.
+  Larger files can take several minutes to check.
   `lean:prepare` obtains checked compiled declarations from sealed captures
   without running submission initializers, composes and checks the exports in
   the pinned environment, and caches them in `data/lean-code/proofs/`.

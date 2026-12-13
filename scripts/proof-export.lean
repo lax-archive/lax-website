@@ -11,68 +11,101 @@ structure Encoding where
   nameIds : NameMap Nat := {}
   levels : Array Json := #[]
   levelIds : Std.HashMap Level Nat := {}
-  exprs : Array Json := #[]
+  exprs : ByteArray := {}
   exprIds : ExprMap Nat := {}
 
 abbrev EncodeM := StateT Encoding IO
 private def row (tag : String) (args : Array Json := #[]) : Json := .arr (#[toJson tag] ++ args)
 
-partial def encodeName (n : Name) : EncodeM Json := do
-  if n == .anonymous then return toJson (0 : Nat)
-  if let some id := (← get).nameIds.find? n then return toJson id
+partial def encodeName (n : Name) : EncodeM Nat := do
+  if n == .anonymous then return 0
+  if let some id := (← get).nameIds.find? n then return id
   let value ← match n with
-    | .str p s => pure <| row "s" #[← encodeName p, toJson s]
-    | .num p i => pure <| row "n" #[← encodeName p, toJson i]
+    | .str p s => pure <| row "s" #[toJson (← encodeName p), toJson s]
+    | .num p i => pure <| row "n" #[toJson (← encodeName p), toJson i]
     | .anonymous => throw <| IO.userError "unexpected anonymous name"
   let id := (← get).names.size + 1
   modify fun s => { s with names := s.names.push value, nameIds := s.nameIds.insert n id }
-  return toJson id
+  return id
 
 -- Several modules may use the same private user-facing name. In a single
 -- file Lean normalizes those names and reports a collision. Preserve their
 -- full identity under a non-private prefix, including constructor/recursor
 -- names and projection types. Imported Lean/Mathlib names remain unchanged.
-def encodeConstant (n : Name) : EncodeM Json := do
+def encodeConstant (n : Name) : EncodeM Nat := do
   encodeName (if isPrivateName n && (← get).copied.contains n then `LaxProofExport.Helpers ++ n else n)
 
-partial def encodeLevel (l : Level) : EncodeM Json := do
-  if let some id := (← get).levelIds[l]? then return toJson id
+partial def encodeLevel (l : Level) : EncodeM Nat := do
+  if let some id := (← get).levelIds[l]? then return id
   let value ← match l with
     | .zero => pure <| row "z"
-    | .succ a => pure <| row "s" #[← encodeLevel a]
-    | .max a b => pure <| row "m" #[← encodeLevel a, ← encodeLevel b]
-    | .imax a b => pure <| row "i" #[← encodeLevel a, ← encodeLevel b]
-    | .param n => pure <| row "p" #[← encodeName n]
+    | .succ a => pure <| row "s" #[toJson (← encodeLevel a)]
+    | .max a b => pure <| row "m" #[toJson (← encodeLevel a), toJson (← encodeLevel b)]
+    | .imax a b => pure <| row "i" #[toJson (← encodeLevel a), toJson (← encodeLevel b)]
+    | .param n => pure <| row "p" #[toJson (← encodeName n)]
     | .mvar _ => throw <| IO.userError "unresolved universe in proof"
   let id := (← get).levels.size
   modify fun s => { s with levels := s.levels.push value, levelIds := s.levelIds.insert l id }
-  return toJson id
+  return id
 
-private def encodeBinder : BinderInfo → Json
-  | .default => toJson (0 : Nat)
-  | .implicit => toJson (1 : Nat)
-  | .strictImplicit => toJson (2 : Nat)
-  | .instImplicit => toJson (3 : Nat)
+private def encodeBinder : BinderInfo → Nat
+  | .default => 0
+  | .implicit => 1
+  | .strictImplicit => 2
+  | .instImplicit => 3
 
-partial def encodeExpr (e : Expr) : EncodeM Json := do
-  if let some id := (← get).exprIds.get? e then return toJson id
-  -- Metadata does not affect kernel checking and may contain source syntax.
+-- Unsigned LEB128. Most references are to expressions just emitted.
+private def putNat (bytes : ByteArray) (n : Nat) : ByteArray := Id.run do
+  let mut out := bytes
+  let mut v := n
+  while v >= 128 do
+    out := out.push (v.toUInt8 ||| 128)
+    v := v >>> 7
+  return out.push v.toUInt8
+
+private def putString (bytes : ByteArray) (s : String) : ByteArray :=
+  putNat bytes s.utf8ByteSize ++ s.toUTF8
+
+partial def encodeExpr (e : Expr) : EncodeM Nat := do
+  if let some id := (← get).exprIds.get? e then return id
   if let .mdata _ b := e then return ← encodeExpr b
-  let value ← match e with
-    | .bvar i => pure <| row "b" #[toJson i]
-    | .sort l => pure <| row "s" #[← encodeLevel l]
-    | .const n ls => pure <| row "c" #[← encodeConstant n, toJson (← ls.mapM encodeLevel)]
-    | .app f a => pure <| row "a" #[← encodeExpr f, ← encodeExpr a]
-    | .lam n t b bi => pure <| row "l" #[← encodeName n, ← encodeExpr t, ← encodeExpr b, encodeBinder bi]
-    | .forallE n t b bi => pure <| row "f" #[← encodeName n, ← encodeExpr t, ← encodeExpr b, encodeBinder bi]
-    | .letE n t v b d => pure <| row "e" #[← encodeName n, ← encodeExpr t, ← encodeExpr v, ← encodeExpr b, toJson (if d then 1 else 0 : Nat)]
-    | .lit (.natVal n) => pure <| row "n" #[toJson n]
-    | .lit (.strVal s) => pure <| row "t" #[toJson s]
-    | .proj n i b => pure <| row "p" #[← encodeConstant n, toJson i, ← encodeExpr b]
+  -- Record children before their parent. Tags 0–8 cover non-applications.
+  -- Applications (the common case) store two backwards offsets.
+  let put : Nat → ByteArray → ByteArray ← match e with
+    | .app f a => do
+      let i ← encodeExpr f
+      let j ← encodeExpr a
+      pure fun (id : Nat) bytes => putNat (putNat bytes (id - i + 8)) (id - j)
+    | .bvar i => pure fun _ bytes => putNat (bytes.push 0) i
+    | .sort l => do
+      let i ← encodeLevel l
+      pure fun _ bytes => putNat (bytes.push 1) i
+    | .const n ls => do
+      let i ← encodeConstant n
+      let us ← ls.mapM encodeLevel
+      pure fun _ bytes => us.foldl putNat (putNat (putNat (bytes.push 2) i) us.length)
+    | .lam n t b bi | .forallE n t b bi => do
+      let name ← encodeName n
+      let i ← encodeExpr t
+      let j ← encodeExpr b
+      let tag : UInt8 := if e.isLambda then 3 else 4
+      pure fun id bytes => putNat (putNat (putNat (putNat (bytes.push tag) name) (id - i)) (id - j)) (encodeBinder bi)
+    | .letE n t v b d => do
+      let name ← encodeName n
+      let i ← encodeExpr t
+      let j ← encodeExpr v
+      let k ← encodeExpr b
+      pure fun id bytes => (putNat (putNat (putNat (putNat (bytes.push 5) name) (id - i)) (id - j)) (id - k)).push (if d then 1 else 0)
+    | .lit (.natVal n) => pure fun _ bytes => putNat (bytes.push 6) n
+    | .lit (.strVal s) => pure fun _ bytes => putString (bytes.push 7) s
+    | .proj n i b => do
+      let name ← encodeConstant n
+      let j ← encodeExpr b
+      pure fun id bytes => putNat (putNat (putNat (bytes.push 8) name) i) (id - j)
     | _ => throw <| IO.userError "unresolved variable in proof"
-  let id := (← get).exprs.size
-  modify fun s => { s with exprs := s.exprs.push value, exprIds := s.exprIds.insert e id }
-  return toJson id
+  let id := (← get).exprIds.size
+  modify fun s => { s with exprs := put id s.exprs, exprIds := s.exprIds.insert e id }
+  return id
 
 def encodeDecl (d : Declaration) : EncodeM Json := do
   match d with
@@ -81,18 +114,18 @@ def encodeDecl (d : Declaration) : EncodeM Json := do
     let types ← types.mapM fun t => do
       let name ← encodeConstant t.name
       let type ← encodeExpr t.type
-      let ctors ← t.ctors.mapM fun c => do pure <| Json.arr #[← encodeConstant c.name, ← encodeExpr c.type]
-      pure <| Json.arr #[name, type, toJson ctors]
+      let ctors ← t.ctors.mapM fun c => do pure <| Json.arr #[toJson (← encodeConstant c.name), toJson (← encodeExpr c.type)]
+      pure <| Json.arr #[toJson name, toJson type, toJson ctors]
     return row "i" #[toJson params, toJson np, toJson types]
   | .defnDecl v =>
-    let base := #[← encodeConstant v.name, toJson (← v.levelParams.mapM encodeName), ← encodeExpr v.type, ← encodeExpr v.value]
+    let base := #[toJson (← encodeConstant v.name), toJson (← v.levelParams.mapM encodeName), toJson (← encodeExpr v.type), toJson (← encodeExpr v.value)]
     let hint := match v.hints with
       | .abbrev => #[toJson "a"]
       | .opaque => #[toJson "o"]
       | .regular n => #[toJson "r", toJson n.toNat]
     return row "d" (base ++ hint)
-  | .thmDecl v => return row "t" #[← encodeConstant v.name, toJson (← v.levelParams.mapM encodeName), ← encodeExpr v.type, ← encodeExpr v.value]
-  | .opaqueDecl v => return row "o" #[← encodeConstant v.name, toJson (← v.levelParams.mapM encodeName), ← encodeExpr v.type, ← encodeExpr v.value]
+  | .thmDecl v => return row "t" #[toJson (← encodeConstant v.name), toJson (← v.levelParams.mapM encodeName), toJson (← encodeExpr v.type), toJson (← encodeExpr v.value)]
+  | .opaqueDecl v => return row "o" #[toJson (← encodeConstant v.name), toJson (← v.levelParams.mapM encodeName), toJson (← encodeExpr v.type), toJson (← encodeExpr v.value)]
   | _ => throw <| IO.userError "unsupported proof declaration"
 
 structure Closure where
@@ -201,9 +234,8 @@ structure Witness where
   deriving FromJson
 
 structure Request where
-  root : Array String
+  roots : Array (Array String)
   modules : Array (Array String)
-  baseModules : Array (Array String)
   archiveModules : Array (Array String)
   witnesses : Array Witness
   output : String
@@ -216,7 +248,7 @@ structure Packed where
   deriving FromJson
 
 structure CheckRequest extends Packed where
-  root : Array String
+  roots : Array (Array String)
   baseModules : Array (Array String)
   deriving FromJson
 
@@ -229,60 +261,47 @@ def nameFromParts (parts : Array String) : Name := parts.foldl Name.str .anonymo
 
 def exportProof (request : Request) (source : Environment) (archive : Std.HashSet Nat) : IO Unit := do
   let witnesses := request.witnesses.foldl (fun ns w => ns.insert (nameFromParts w.statement) (nameFromParts w.proof)) ({} : NameMap Name)
-  let root := nameFromParts request.root
-  let (_, closure) ← (collect { source, archive, witnesses } root).run {}
+  let ctx := { source, archive, witnesses : Context }
+  let (_, closure) ← (request.roots.forM fun root => collect ctx (nameFromParts root)).run {}
   let (decls, encoding) ← (closure.declarations.mapM encodeDecl).run { copied := closure.done }
-  let payload := Json.arr #[.arr encoding.names, .arr encoding.levels, .arr encoding.exprs, .arr decls]
+  let header := Json.arr #[.arr encoding.names, .arr encoding.levels, .arr decls]
   -- This is a staging file, not a published export. A separate process checks
   -- it from Lean/Mathlib alone, avoiding two large imported environments here.
-  IO.FS.writeFile request.output payload.compress
+  IO.FS.writeBinFile request.output (putString {} header.compress ++ encoding.exprs)
   let imports := (closure.externalModules.insert `Lean).toArray.qsort Name.lt
   IO.FS.writeFile (request.output ++ ".imports.json") (toJson (imports.map Name.toString)).compress
 
 def checkProof (request : CheckRequest) (base : Environment) : IO Unit := do
   let restored ← IO.ofExcept <| unpack (← IO.FS.readFile request.file) request.bytes
-  unless restored == (← IO.FS.readFile request.original) do
+  unless restored == (← IO.FS.readBinFile request.original) do
     throw <| IO.userError "compressed proof round trip failed"
-  let declarations ← IO.ofExcept <| (Json.parse restored >>= decode)
-  -- A batch may share its imported environment. Check each file's own imports
-  -- against the trusted library's module ownership, so an extra batch import
-  -- cannot hide a missing import in that file. Include projection type names.
-  let imports := request.baseModules.foldl (fun ns m => ns.insert (nameFromParts m)) ({} : NameSet)
-  let checkExpr := fun e => do
-    for n in ((dependencies e).run ({}, {})).2.2.toArray do
-      if let some index := base.getModuleIdxFor? n then
-        let module := base.header.modules[index]!.module
-        unless imports.contains module do
-          throw <| IO.userError s!"missing declared import {module} for {n}"
-  for declaration in declarations do
-    match declaration with
-    | .thmDecl v => checkExpr v.type; checkExpr v.value
-    | .defnDecl v => checkExpr v.type; checkExpr v.value
-    | .opaqueDecl v => checkExpr v.type; checkExpr v.value
-    | .inductDecl _ _ types _ =>
-      for type in types do
-        checkExpr type.type
-        for ctor in type.ctors do checkExpr ctor.type
-    | _ => throw <| IO.userError "unsupported proof declaration"
+  let declarations ← IO.ofExcept <| decode restored
   let opts := maxRecDepth.set (maxHeartbeats.set {} 0) (USize.size - 1)
   let mut checked := base.toKernelEnv
   for declaration in declarations do
     match checked.addDecl opts declaration with
     | .ok env => checked := env
     | .error _ => throw <| IO.userError s!"kernel rejected {declaration.getNames}"
-  unless (checked.find? (nameFromParts request.root)).any (fun info => match info with | .thmInfo _ => true | _ => false) do
-    throw <| IO.userError "export did not prove its root"
+  for parts in request.roots do
+    let root := nameFromParts parts
+    unless (checked.find? root).any (fun info => match info with | .thmInfo _ => true | _ => false) do
+      throw <| IO.userError s!"export did not prove {root}"
   IO.FS.writeFile (request.original ++ ".checked") "checked\n"
 
 unsafe def checkBatch (file : String) : IO Unit := do
   let requests : Array CheckRequest ← IO.ofExcept <| fromJson? (← readJson file)
-  if requests.isEmpty then return
+  let some first := requests[0]? | return
   initSearchPath (← findSysroot)
-  let modules := (requests.foldl (fun ns r => r.baseModules.foldl (fun ns m => ns.insert (nameFromParts m)) ns) ({} : NameSet)).toArray.qsort Name.lt
+  -- A generated Mathlib helper can occur in more than one module. Its
+  -- recorded owner depends on import order. Check the file's actual imports.
+  let imports := first.baseModules
+  unless requests.all (·.baseModules == imports) do
+    throw <| IO.userError "mixed proof check environments"
+  let modules := imports.map nameFromParts
   let base ← importModules (modules.map fun m => { module := m }) {} (loadExts := false)
   for request in requests do
     try checkProof request base
-    catch error => throw <| IO.userError s!"{nameFromParts request.root}: {error}"
+    catch error => throw <| IO.userError s!"{request.original}: {error}"
 
 unsafe def exportBatch (file : String) : IO Unit := do
   let requests : Array Request ← IO.ofExcept <| fromJson? (← readJson file)
@@ -296,7 +315,7 @@ unsafe def exportBatch (file : String) : IO Unit := do
     if archiveModules.contains source.header.modules[i]!.module then archive := archive.insert i
   for request in requests do
     try exportProof request source archive
-    catch error => throw <| IO.userError s!"{nameFromParts request.root}: {error}"
+    catch error => throw <| IO.userError s!"{request.output}: {error}"
 
 end LaxProofExport
 
@@ -307,7 +326,7 @@ unsafe def main (args : List String) : IO UInt32 := do
     let files : Array LaxProofExport.Packed ← IO.ofExcept <| fromJson? (← LaxProofExport.readJson request)
     for file in files do
       let restored ← IO.ofExcept <| LaxProofExport.unpack (← IO.FS.readFile file.file) file.bytes
-      unless restored == (← IO.FS.readFile file.original) do
+      unless restored == (← IO.FS.readBinFile file.original) do
         throw <| IO.userError s!"compressed proof round trip failed: {file.original}"
   | ["--imports", request] =>
     let paths : Array String ← IO.ofExcept <| fromJson? (← LaxProofExport.readJson request)

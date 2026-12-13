@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { LocatedProof, SiteModel } from "./model.js";
 
-export const PROOF_EXPORT_VERSION = 3;
+export const PROOF_EXPORT_VERSION = 4;
 const SHA256 = /^[0-9a-f]{64}$/;
 const digestOf = (text: string | Buffer): string => createHash("sha256").update(text).digest("hex");
 const compare = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
@@ -17,6 +17,21 @@ export interface ProofExport {
 }
 
 const selections = new WeakMap<SiteModel, Map<string, LocatedProof>>();
+const captureDigests = new WeakMap<SiteModel, Map<string, string>>();
+
+function compiledDigest(model: SiteModel, id: string): string {
+  let digests = captureDigests.get(model);
+  if (!digests) { digests = new Map(); captureDigests.set(model, digests); }
+  let digest = digests.get(id);
+  if (!digest) {
+    const files = model.submissionById.get(id)!.output!.capture!.files!;
+    digest = digestOf(JSON.stringify(files
+      .filter(file => /^(?:concepts|proofs)\/lib\/.+\.olean(?:\.(?:private|server))?$/.test(file.path))
+      .map(file => [file.path, file.sha256]).sort(([a], [b]) => compare(a!, b!))));
+    digests.set(id, digest);
+  }
+  return digest;
+}
 
 /** Record a witness only after its assumptions have witnesses. In particular,
  * mutually dependent alternatives cannot introduce a cycle into a full proof. */
@@ -42,6 +57,7 @@ export function groundedProofs(model: SiteModel): Map<string, LocatedProof> {
 }
 
 export interface ProofExportInput {
+  home: string;
   statement: string;
   proof: string;
   version: string;
@@ -91,12 +107,29 @@ export function proofExportInput(model: SiteModel, statement: string): ProofExpo
   const input = digestOf(JSON.stringify([
     PROOF_EXPORT_VERSION, statement, version, revision,
     selected.map(({proof}) => [proof.id, proof.conclusion, [...proof.assumptions].sort()]),
-    ids.map(id => [id, model.submissionById.get(id)!.output!.capture!.files!
-      .filter(file => /^(?:concepts|proofs)\/lib\/.+\.olean(?:\.(?:private|server))?$/.test(file.path))
-      .map(file => [file.path, file.sha256]).sort(([a], [b]) => compare(a!, b!))]),
+    ids.map(id => [id, compiledDigest(model, id)]),
   ]));
   const concepts = [...new Set([home.concept.id, ...selected.map(item => model.statementHome.get(item.proof.conclusion)!.concept.id)])].sort();
-  return { statement, proof: root.proof.id, version, revision, input, selected, submissions: ids, concepts };
+  return { home: home.output.id, statement, proof: root.proof.id, version, revision, input, selected, submissions: ids, concepts };
+}
+
+/** Related roots can share a file. Include all potential siblings in the
+ * cache key so a changed proof never leaves another file carrying stale terms. */
+export function proofGroups(model: SiteModel): ProofExportInput[][] {
+  const groups = new Map<string, ProofExportInput[]>();
+  for (const statement of [...groundedProofs(model).keys()].sort()) {
+    const input = proofExportInput(model, statement);
+    if (!input) continue;
+    const key = [input.home, ...input.submissions].join(" ");
+    const group = groups.get(key) ?? [];
+    group.push(input);
+    groups.set(key, group);
+  }
+  for (const group of groups.values()) {
+    const fingerprint = digestOf(JSON.stringify(group.map(i => i.input)));
+    for (const item of group) item.input = digestOf(item.input + fingerprint);
+  }
+  return [...groups.values()];
 }
 
 export function proofCacheFile(cache: string, digest: string, extension: "lean" | "json" = "lean"): string {
@@ -110,22 +143,24 @@ export function verifiedProofFile(cache: string, digest: string): string {
   return file;
 }
 
-export function readProofExport(cache: string, expected: ProofExportInput): ProofExport {
+export function readProofExport(cache: string, expected: ProofExportInput, verified = new Set<string>()): ProofExport {
   const data: ProofExport = JSON.parse(fs.readFileSync(proofCacheFile(cache, expected.input, "json"), "utf8"));
   if (data.version !== PROOF_EXPORT_VERSION || data.input !== expected.input ||
       data.statement !== expected.statement || data.proof !== expected.proof || !SHA256.test(data.digest))
     throw new Error(`invalid complete-proof cache for ${expected.statement}`);
-  verifiedProofFile(cache, data.digest);
+  if (!verified.has(data.digest)) {
+    verifiedProofFile(cache, data.digest);
+    verified.add(data.digest);
+  }
   return data;
 }
 
 export function loadProofExports(model: SiteModel, cache: string, required = false): void {
-  for (const statement of groundedProofs(model).keys()) {
-    const input = proofExportInput(model, statement);
-    if (!input) continue;
-    try { model.proofExports.set(statement, readProofExport(cache, input)); }
+  const verified = new Set<string>();
+  for (const group of proofGroups(model)) for (const input of group) {
+    try { model.proofExports.set(input.statement, readProofExport(cache, input, verified)); }
     catch (error) {
-      if (required) throw new Error(`complete proof for ${statement} is not prepared; run npm run lean:prepare`, { cause: error });
+      if (required) throw new Error(`complete proof for ${input.statement} is not prepared; run npm run lean:prepare`, { cause: error });
     }
   }
 }

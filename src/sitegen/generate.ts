@@ -203,12 +203,11 @@ async function* renderPages(
     for (const digest of [...digests].sort()) yield {
       relative: `${submission.record.id}/cones/${digest}.lean`, sourceFile: verifiedConeFile(leanCode.cacheDir, digest),
     };
-    for (const concept of submission.output?.concepts ?? []) for (const statement of concept.statements) {
-      const proof = model.proofExports.get(statement.id);
-      if (proof) yield {
-        relative: `${submission.record.id}/proofs/${proof.digest}.lean`, sourceFile: verifiedProofFile(leanCode.cacheDir, proof.digest),
-      };
-    }
+    const proofs = new Set((submission.output?.concepts ?? []).flatMap(concept =>
+      concept.statements.flatMap(statement => model.proofExports.get(statement.id)?.digest ?? [])));
+    for (const digest of [...proofs].sort()) yield {
+      relative: `${submission.record.id}/proofs/${digest}.lean`, sourceFile: verifiedProofFile(leanCode.cacheDir, digest),
+    };
   }
   // The header's "Introduction" leads into the introduction's paper, once
   // the archive holds it.

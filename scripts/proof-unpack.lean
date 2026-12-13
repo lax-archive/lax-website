@@ -131,12 +131,10 @@ private def inflate (limit : Nat) : Bits ByteArray := do
   if out.size != limit then throw "compressed proof size mismatch"
   return out
 
-def unpack (text : String) (bytes : Nat) : Except String String := do
+def unpack (text : String) (bytes : Nat) : Except String ByteArray := do
   if bytes > 2 * 1024 ^ 3 then throw "complete proof is too large"
   let input ← fromBase64 text
   let (output, _) ← ((inflate bytes).run input).run 0
-  match String.fromUTF8? output with
-  | some text => pure text
-  | none => throw "proof payload is not UTF-8"
+  return output
 
 end LaxProofExport

@@ -12,7 +12,7 @@ import { downloadBlob } from "./papers.js";
 import type { SiteModel } from "./sitegen/model.js";
 import { nameParts } from "./sitegen/lean-source.js";
 import {
-  groundedProofs, proofExportInput, proofCacheFile, readProofExport,
+  proofGroups, proofCacheFile, readProofExport,
   PROOF_EXPORT_VERSION, type ProofExportInput,
 } from "./sitegen/proof-exports.js";
 
@@ -22,16 +22,34 @@ const compiledMember = /^(?:concepts|proofs)\/lib\/(.+\.olean(?:\.(?:server|priv
 const sha256 = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 const codecSource = () => fs.readFileSync(path.join(scripts, "proof-unpack.lean"), "utf8") + "\n" +
   fs.readFileSync(path.join(scripts, "proof-codec.lean"), "utf8").replace(/^import Lean\s*/, "");
-const moduleKey = (name: string) => JSON.stringify(nameParts(name));
 const moduleFromPath = (file: string) => file.split("/").map(part =>
   nameParts(part).length === 1 && nameParts(part)[0] === part ? part : `«${part}»`).join(".");
 
+// This directory is restored from earlier website builds. Avoid re-uploading
+// obsolete proof formats and superseded captures in every CI checkpoint.
+export function pruneProofCache(model: SiteModel, cache: string): void {
+  const directory = path.join(cache, "proofs");
+  if (!fs.existsSync(directory)) return;
+  const keep = new Set<string>();
+  for (const input of proofGroups(model).flat()) {
+    try {
+      const record = JSON.parse(fs.readFileSync(proofCacheFile(cache, input.input, "json"), "utf8"));
+      if (record.input !== input.input || record.version !== PROOF_EXPORT_VERSION) continue;
+      keep.add(input.input + ".json");
+      keep.add(record.digest + ".lean");
+    } catch { /* No usable cache entry for this root. */ }
+  }
+  for (const name of fs.readdirSync(directory)) {
+    if (/^[a-f0-9]{64}\.(?:json|lean)$/.test(name) && !keep.has(name)) fs.unlinkSync(path.join(directory, name));
+  }
+}
+
 export function missingProofExports(model: SiteModel, cache: string, version: string): ProofExportInput[] {
-  return [...groundedProofs(model).keys()].sort().flatMap(statement => {
-    if (model.statementHome.get(statement)!.output.manifest.leanVersion !== version) return [];
-    const input = proofExportInput(model, statement);
-    if (!input) return [];
-    try { readProofExport(cache, input); return []; } catch { return [input]; }
+  const verified = new Set<string>();
+  return proofGroups(model).flatMap(group => {
+    if (group[0]!.version !== version) return [];
+    try { for (const input of group) readProofExport(cache, input, verified); return []; }
+    catch { return group; }
   });
 }
 
@@ -130,38 +148,53 @@ function proofModule(file: string): string {
   return moduleFromPath(file.slice(7, -5));
 }
 
-function baseImports(prepared: Prepared, modules: string[]): string[] {
-  const known = new Map([...prepared.imports].map(([name, imports]) => [moduleKey(name), imports]));
-  const seen = new Set<string>(), external = new Set(["Lean"]);
-  const visit = (name: string) => {
-    if (seen.has(name)) return;
-    seen.add(name);
-    const dependencies = known.get(moduleKey(name));
-    if (dependencies) dependencies.forEach(visit);
-    else if (/^Lax\d+(?:Proofs)?(?:\.|$)/.test(name)) throw new Error(`missing captured module ${name}`);
-    else external.add(name);
-  };
-  modules.forEach(visit);
-  return [...external].sort();
+// Keep small proofs separate from large developments. Estimate the work
+// from the transitive compiled imports, then group similarly sized roots of
+// the same submission. All grouping is independent of the current cache.
+function bundles(prepared: Prepared): ProofExportInput[][] {
+  const sizes = new Map<string, number>();
+  const groups = new Map<string, ProofExportInput[]>();
+  for (const input of prepared.inputs) {
+    const seen = new Set<string>();
+    let weight = 0;
+    const visit = (name: string) => {
+      if (seen.has(name) || !prepared.imports.has(name)) return;
+      seen.add(name);
+      let size = sizes.get(name);
+      if (size === undefined) {
+        const file = path.join(prepared.libraries, ...nameParts(name)) + ".olean";
+        size = fs.statSync(file).size;
+        sizes.set(name, size);
+      }
+      weight += size;
+      prepared.imports.get(name)!.forEach(visit);
+    };
+    input.selected.forEach(item => visit(proofModule(item.proof.path)));
+    const band = Math.max(0, Math.floor(Math.log2(weight / (512 * 1024)) / 2));
+    const key = [input.home, ...input.submissions, band].join(" ");
+    const group = groups.get(key) ?? [];
+    group.push(input);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
 }
 
-/** Standalone Lean source with a small transparent term decoder. Adding the
- * decoded declarations uses Lean's kernel; no axiom/sorry escape hatch exists. */
-function sourceFile(input: ProofExportInput, imports: string[], packed: string, bytes: number): string {
-  const identifier = nameParts(input.statement).map(part => `«${part}»`).join(".");
+function sourceFile(inputs: ProofExportInput[], imports: string[], packed: string, bytes: number): string {
+  const first = inputs[0]!;
   const codec = codecSource().replace(/^import Lean\s*/, "");
   const comment = (text: string) => text.replace(/[\r\n\u2028\u2029]+/g, "\n-- ");
-  return `-- Lax complete proof: ${comment(input.statement)}\n-- Lean: ${comment(input.version)}\n-- Mathlib: ${comment(input.revision)}\n` +
-    `-- Selected proof: ${comment(input.proof)}\n` +
+  const index = inputs.map(input => `-- ${comment(input.statement)}  ←  ${comment(input.proof)}`).join("\n");
+  const checks = inputs.map(input => `#check ${nameParts(input.statement).map(part => `«${part}»`).join(".")}`);
+  return `-- Lax complete proof${inputs.length === 1 ? "" : "s"}\n-- Lean: ${first.version}\n-- Mathlib: ${first.revision}\n` +
     `-- Includes all supporting Lax proofs and definitions.\n` +
-    `-- The encoded kernel terms below are checked by Lean; they are not tactic scripts.\n\n` +
+    `-- Lean checks the encoded kernel terms below. For tactic scripts, see the original proof sources.\n` +
+    `-- Statements and their selected proofs\n${index}\n\n` +
     imports.map(module => `import ${module}`).join("\n") + "\n\n" +
     `set_option maxHeartbeats 0\nset_option maxRecDepth 1000000\nset_option Elab.async false\n\n${codec}\n` +
-    `run_elab do\n  let text ← Lean.ofExcept <| LaxProofExport.unpack r#"\n${packed.match(/.{1,120}/g)!.join("\n")}\n"# ${bytes}\n` +
-    `  let data ← Lean.ofExcept <| Lean.Json.parse text\n` +
+    `run_elab do\n  let data ← Lean.ofExcept <| LaxProofExport.unpack r#"\n${packed.match(/.{1,120}/g)!.join("\n")}\n"# ${bytes}\n` +
     `  let declarations ← Lean.ofExcept <| LaxProofExport.decode data\n` +
     `  for declaration in declarations do\n    Lean.addDecl declaration\n\n` +
-    `-- The original statement is now a theorem, with no remaining Lax axioms.\n#check ${identifier}\n`;
+    `-- Theorems with no remaining Lax axioms\n${checks.join("\n")}\n`;
 }
 
 export async function prepareProofExports(prepared: Prepared, options: Options & { packages: string; cache: string }): Promise<void> {
@@ -169,100 +202,65 @@ export async function prepareProofExports(prepared: Prepared, options: Options &
   const env = leanEnv(options.lean, [prepared.libraries, ...libraries].join(path.delimiter));
   const checkEnv = leanEnv(options.lean, libraries.join(path.delimiter));
   fs.mkdirSync(path.join(options.cache, "proofs"), { recursive: true });
-  // Reuse imported environments for a bounded batch of related statements,
-  // then release the process. A new kernel environment still checks each file.
-  const groups = new Map<string, ProofExportInput[]>();
-  for (const input of prepared.inputs) {
-    const key = input.submissions.join(" ");
-    groups.set(key, [...(groups.get(key) ?? []), input]);
-  }
-  let completed = 0;
-  for (const group of groups.values()) for (let start = 0; start < group.length; start += 32) {
-    const batch = group.slice(start, start + 32);
-    options.log?.(`complete proofs ${completed + 1}–${completed + batch.length}/${prepared.inputs.length}: ${batch[0]!.statement}`);
-    const request = path.join(options.work, "request.json");
-    const requests = batch.map(input => {
-      const modules = [...new Set([...input.concepts, ...input.selected.map(item => proofModule(item.proof.path))])].sort();
-      return { root: nameParts(input.statement), modules, baseModules: baseImports(prepared, modules),
-        archiveModules: [...prepared.imports.keys()].sort(),
-        witnesses: input.selected.map(({ proof }) => ({ statement: nameParts(proof.conclusion), proof: nameParts(proof.id) })),
-        output: path.join(options.work, `${input.input}.json`) };
+  const request = path.join(options.work, "request.json");
+  const archiveModules = [...prepared.imports.keys()].sort().map(nameParts);
+  const output = path.join(options.work, "declarations.bin");
+  const file = output + ".base64";
+  const execute = async (args: string[], environment: NodeJS.ProcessEnv) => {
+    const { stdout, stderr } = await run(prepared.runner, args, {
+      cwd: options.work, env: environment, timeout: 45 * 60_000, maxBuffer: 8 * 1024 * 1024,
     });
-    for (const entry of requests) {
-      fs.rmSync(entry.output, { force: true });
-      fs.rmSync(`${entry.output}.checked`, { force: true });
-      fs.rmSync(`${entry.output}.imports.json`, { force: true });
-    }
-    fs.writeFileSync(request, JSON.stringify(requests.map(entry => ({ ...entry,
-      modules: entry.modules.map(nameParts), baseModules: entry.baseModules.map(nameParts),
-      archiveModules: entry.archiveModules.map(nameParts),
-    }))));
-    let failure: unknown;
+    if (/PANIC|\berror:/.test(stdout + stderr)) throw new Error(`Lean proof error: ${stdout}${stderr}`);
+  };
+  let completed = 0, bytes = 0, largest = 0, lastReport = 0;
+  const pending = bundles(prepared);
+  while (pending.length) {
+    const inputs = pending.shift()!;
+    const first = inputs[0]!;
+    options.log?.(`complete proofs ${completed + 1}–${completed + inputs.length}/${prepared.inputs.length}: ${first.statement}`);
+    const selected = [...new Set(inputs.flatMap(i => i.selected))];
+    const modules = [...new Set([...inputs.flatMap(i => i.concepts), ...selected.map(item => proofModule(item.proof.path))])].sort();
+    const roots = inputs.map(i => nameParts(i.statement));
+    const witnesses = selected.map(({ proof }) => ({ statement: nameParts(proof.conclusion), proof: nameParts(proof.id) }));
+    fs.writeFileSync(request, JSON.stringify([{ roots, modules: modules.map(nameParts), archiveModules, witnesses, output }]));
     try {
-      const { stdout, stderr } = await run(prepared.runner, [request], {
-        cwd: options.work, env, timeout: 30 * 60_000, maxBuffer: 8 * 1024 * 1024,
-      });
-      if (/PANIC|\berror:/.test(stdout + stderr)) throw new Error(`Lean reported an export error: ${stdout}${stderr}`);
-    } catch (cause) { failure = cause; }
-    const packed = requests.map(entry => {
-      if (!fs.existsSync(entry.output) || !fs.existsSync(`${entry.output}.imports.json`)) return undefined;
-      const imports: unknown = JSON.parse(fs.readFileSync(`${entry.output}.imports.json`, "utf8"));
+      await execute([request], env);
+      const imports: unknown = JSON.parse(fs.readFileSync(`${output}.imports.json`, "utf8"));
       if (!Array.isArray(imports) || imports.some(name => typeof name !== "string" || !name || prepared.imports.has(name)))
         throw new Error("complete proof tried to retain an archive import");
-      entry.baseModules = imports;
-      const data = fs.readFileSync(entry.output);
-      const text = deflateRawSync(data, { level: 9 }).toString("base64");
-      const file = `${entry.output}.base64`;
-      fs.writeFileSync(file, text);
-      return { file, original: entry.output, text, bytes: data.length };
-    });
-    // Check in a separate process without captured Lax modules. Share library
-    // imports across a batch; Lean also checks every external reference against
-    // the individual file's declared imports before checking its kernel terms.
-    const packedRequest = path.join(options.work, "packed.json");
-    const indices = requests.flatMap((_, index) => packed[index] ? [index] : []);
-    const check = async (indices: number[]) => {
-      options.log?.(`checking ${indices.length} complete proof(s) from Lean/Mathlib: ${batch[indices[0]!]!.statement}`);
-      fs.writeFileSync(packedRequest, JSON.stringify(indices.map(index => ({
-        file: packed[index]!.file, original: packed[index]!.original, bytes: packed[index]!.bytes,
-        root: requests[index]!.root, baseModules: requests[index]!.baseModules.map(nameParts),
-      }))));
-      const { stdout, stderr } = await run(prepared.runner, ["--check-proofs", packedRequest], {
-        cwd: options.work, env: checkEnv, timeout: 30 * 60_000, maxBuffer: 8 * 1024 * 1024,
-      });
-      if (/PANIC|\berror:/.test(stdout + stderr)) throw new Error(`Lean reported a proof error: ${stdout}${stderr}`);
-    };
-    if (indices.length) try { await check(indices); }
-    catch (cause) {
-      if (indices.length === 1) failure ??= cause;
-      else {
-        // An unrelated library import can clash with an archive declaration.
-        // Retry unfinished files with only their own imports, after releasing
-        // the shared environment. This also preserves progress on a timeout.
-        for (const index of indices) if (!fs.existsSync(`${requests[index]!.output}.checked`)) {
-          try { await check([index]); }
-          catch (cause) { failure ??= cause; break; }
-        }
+      const data = fs.readFileSync(output);
+      const text = deflateRawSync(data, { level: 6 }).toString("base64");
+      // Split unusually large collections when doing so can reduce their
+      // size. A single theorem must always retain its entire proof.
+      if (text.length > 48 * 1024 * 1024 && inputs.length > 1) {
+        const middle = Math.ceil(inputs.length / 2);
+        pending.unshift(inputs.slice(0, middle), inputs.slice(middle));
+        continue;
       }
-    }
-    for (const [index, input] of batch.entries()) {
-      const output = requests[index]!.output;
-      // Preserve finished, checked outputs if a later proof fails or times out.
-      if (!fs.existsSync(`${output}.checked`)) continue;
-      const data = packed[index]!;
-      const source = sourceFile(input, requests[index]!.baseModules, data.text, data.bytes);
+      options.log?.(`checking ${inputs.length} theorem(s) from Lean/Mathlib (${text.length} encoded bytes)`);
+      fs.writeFileSync(file, text);
+      fs.writeFileSync(request, JSON.stringify([{ file, original: output, bytes: data.length, roots, baseModules: imports.map(nameParts) }]));
+      await execute(["--check-proofs", request], checkEnv);
+      if (!fs.existsSync(output + ".checked")) throw new Error("proof verification did not finish");
+      const source = sourceFile(inputs, imports, text, data.length);
       const digest = sha256(source);
       fs.writeFileSync(proofCacheFile(options.cache, digest), source);
-      fs.writeFileSync(proofCacheFile(options.cache, input.input, "json"), JSON.stringify({
-        version: PROOF_EXPORT_VERSION, input: input.input, statement: input.statement, proof: input.proof, digest,
-      }) + "\n");
-      fs.rmSync(output);
-      fs.rmSync(data.file);
-      fs.rmSync(`${output}.checked`);
-      fs.rmSync(`${output}.imports.json`);
-      completed++;
+      for (const input of inputs) {
+        fs.writeFileSync(proofCacheFile(options.cache, input.input, "json"), JSON.stringify({
+          version: PROOF_EXPORT_VERSION, input: input.input, statement: input.statement, proof: input.proof, digest,
+        }) + "\n");
+      }
+      completed += inputs.length;
+      bytes += Buffer.byteLength(source);
+      largest = Math.max(largest, Buffer.byteLength(source));
+      if (!pending.length || completed - lastReport >= 400) {
+        lastReport = completed;
+        options.log?.(`${process.env.GITHUB_ACTIONS === "true" ? "::notice::" : ""}${first.version}: checked ${completed}/${prepared.inputs.length} proofs, ${Math.ceil(bytes / 1048576)} MiB, largest file ${Math.ceil(largest / 1048576)} MiB`);
+      }
+    } catch (cause) {
+      throw new Error(`complete-proof export failed in the group starting at ${first.statement}`, { cause });
+    } finally {
+      for (const name of [file, output, output + ".imports.json", output + ".checked"]) fs.rmSync(name, { force: true });
     }
-    if (failure) throw new Error(`complete-proof export failed in the batch starting at ${batch[0]!.statement}`, { cause: failure });
-    for (const input of batch) readProofExport(options.cache, input);
   }
 }
