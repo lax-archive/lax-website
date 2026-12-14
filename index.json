@@ -6914,6 +6914,152 @@
       ]
     },
     {
+      "id": "lax-331100",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Quadratically Many Empty Monochromatic Triangles in Two-Colored Point Sets",
+      "concepts": [
+        {
+          "id": "Lax331100.AuditReduction",
+          "title": "The audit reduction with corrected protection",
+          "type": "conditional theorem"
+        },
+        {
+          "id": "Lax331100.Contacts",
+          "title": "Reduction of the general lower bound to two contact-pair propositions",
+          "type": "conditional theorem"
+        },
+        {
+          "id": "Lax331100.Costs",
+          "title": "Packing and the cost of removed pairs",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax331100.Counting",
+          "title": "Distinct sides, triangle counts, and large supported sets",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax331100.Direct",
+          "title": "A direct construction of dense contacts with few bases",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax331100.Excursions",
+          "title": "Rank excursions for swaps and strips",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax331100.Fan",
+          "title": "Discrepancy bound for a convex region",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax331100.Geometry",
+          "title": "Empty monochromatic triangles and their distinct sides",
+          "type": "definition"
+        },
+        {
+          "id": "Lax331100.Hull",
+          "title": "A bound for every subset in convex position",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax331100.Lists",
+          "title": "Counting repetitions and discarding singleton observations",
+          "type": "conditional theorem"
+        },
+        {
+          "id": "Lax331100.Marks",
+          "title": "A linear bound in the number of used sides and points for angular exceptions",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax331100.Meetings",
+          "title": "The integer rank grid of a dual line arrangement",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax331100.Model",
+          "title": "Finite geometric and counting data from the triangle audit",
+          "type": "definition"
+        },
+        {
+          "id": "Lax331100.Observations",
+          "title": "From repeated mixed bases to contacts in the sample",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax331100.Protection",
+          "title": "Why protection must be restricted to tips",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax331100.Quadratic",
+          "title": "A quadratic lower bound for empty monochromatic triangles and their sides",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax331100.Recovery",
+          "title": "A triple recovers the mixed base",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax331100.Reduction",
+          "title": "A conditional quadratic bound using observations in the original sample",
+          "type": "conditional theorem"
+        },
+        {
+          "id": "Lax331100.Sharpness",
+          "title": "A quadratic upper example for every sample size",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax331100.Support",
+          "title": "The normalized support argument and recovery",
+          "type": "theorem"
+        }
+      ],
+      "proofs": [
+        "Lax331100Proofs.angular_exceptions",
+        "Lax331100Proofs.Audit.Base.from_intervals",
+        "Lax331100Proofs.Audit.Base.projected_gp",
+        "Lax331100Proofs.Audit.Base.protected_support",
+        "Lax331100Proofs.Audit.Base.wedge",
+        "Lax331100Proofs.Audit.Coding.sparse",
+        "Lax331100Proofs.Audit.Frame.contact",
+        "Lax331100Proofs.Audit.inside_iff",
+        "Lax331100Proofs.Audit.Ledger.impossible",
+        "Lax331100Proofs.Audit.Mutual.supported",
+        "Lax331100Proofs.Audit.quadratic_conditional",
+        "Lax331100Proofs.Audit.Recovery.unique",
+        "Lax331100Proofs.Audit.Selection.packing",
+        "Lax331100Proofs.Audit.Strip.direct",
+        "Lax331100Proofs.Audit.Strip.no_reverse",
+        "Lax331100Proofs.Audit.Sweep.excursion",
+        "Lax331100Proofs.Audit.Wiring.confinement",
+        "Lax331100Proofs.Chart.unique",
+        "Lax331100Proofs.Direct.construction",
+        "Lax331100Proofs.Direct.main",
+        "Lax331100Proofs.Direct.two_way_contacts",
+        "Lax331100Proofs.discrepancy",
+        "Lax331100Proofs.hull_bound",
+        "Lax331100Proofs.large_hull",
+        "Lax331100Proofs.Lists.main_conditional",
+        "Lax331100Proofs.Lists.retain",
+        "Lax331100Proofs.Observations.to_contact",
+        "Lax331100Proofs.Protection.legacy_impossible",
+        "Lax331100Proofs.rank_grid",
+        "Lax331100Proofs.reduction",
+        "Lax331100Proofs.Reduction.code_bound",
+        "Lax331100Proofs.Reduction.extraction_of_produce",
+        "Lax331100Proofs.Reduction.joint_conditional",
+        "Lax331100Proofs.Sharp.upper",
+        "Lax331100Proofs.sides_le",
+        "Lax331100Proofs.sides_to_joint"
+      ]
+    },
+    {
       "id": "lax-332265",
       "state": "registered",
       "environment": "v4.33.0",
