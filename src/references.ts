@@ -183,7 +183,7 @@ export async function fetchReferences(submissions: SiteSubmission[], directory: 
     if (!job) continue;
     // Each wanted member with its cache location and the check its bytes must
     // pass before they are stored.
-    const missing: { file: CaptureFile; location: string; check: (contents: Buffer) => void }[] = [];
+    const missing: CaptureRequest[] = [];
     for (const { concept, file, source } of job.wanted) {
       if (source && !cached(directory, source, sourceCachePath(directory, source.sha256)))
         missing.push({ file: source, location: sourceCachePath(directory, source.sha256), check: (contents) => {
@@ -195,33 +195,44 @@ export async function fetchReferences(submissions: SiteSubmission[], directory: 
     }
     if (!missing.length) continue;
     options.log?.(`fetching Lean references of ${submission.record.id} (${missing.length} members)`);
-    const offsets = captureOffsets(job.files);
-    const ranges = missing.map((entry) => ({ ...entry, start: offsets.get(entry.file.path)! }))
-      .sort((a, b) => a.start - b.start);
-    for (let i = 0; i < ranges.length;) {
-      const first = ranges[i]!;
-      let end = first.start + 512 + first.file.bytes - 1;
-      const group = [first];
-      i++;
-      while (i < ranges.length) {
-        const next = ranges[i]!;
-        const nextEnd = next.start + 512 + next.file.bytes - 1;
-        if (next.start - end > 64 * 1024 || nextEnd - first.start >= 2 * 1024 * 1024) break;
-        group.push(next); end = nextEnd; i++;
-      }
-      const bytes = await downloadBlob(job.capture.registryBlob!, options.fetch ?? fetch, { start: first.start, end });
-      for (const entry of group) {
-        const start = entry.start - first.start;
-        const contents = captureMember(bytes.subarray(start, start + 512 + entry.file.bytes), entry.file);
-        entry.check(contents);
-        const destination = entry.location;
-        const temporary = `${destination}.${randomUUID()}.part`;
-        try {
-          fs.writeFileSync(temporary, contents, { mode: 0o644, flag: "wx" });
-          fs.renameSync(temporary, destination);
-        } finally { fs.rmSync(temporary, { force: true }); }
-        fetched.push(entry.file.sha256);
-      }
+    fetched.push(...await fetchCaptureMembers(job.capture, job.files, missing, options.fetch));
+  }
+  return fetched;
+}
+
+interface CaptureRequest { file: CaptureFile; location: string; check?: (contents: Buffer) => void }
+
+/** Read only requested tar members, and check their headers and hashes
+ * before committing anything to the local content-addressed cache. */
+export async function fetchCaptureMembers(capture: CaptureEntry, files: Map<string, CaptureFile>,
+  missing: CaptureRequest[], doFetch: typeof fetch = fetch): Promise<string[]> {
+  const fetched: string[] = [];
+  const offsets = captureOffsets(files);
+  const ranges = missing.map((entry) => ({ ...entry, start: offsets.get(entry.file.path)! }))
+    .sort((a, b) => a.start - b.start);
+  for (let i = 0; i < ranges.length;) {
+    const first = ranges[i]!;
+    let end = first.start + 512 + first.file.bytes - 1;
+    const group = [first];
+    i++;
+    while (i < ranges.length) {
+      const next = ranges[i]!;
+      const nextEnd = next.start + 512 + next.file.bytes - 1;
+      if (next.start - end > 64 * 1024 || nextEnd - first.start >= 2 * 1024 * 1024) break;
+      group.push(next); end = nextEnd; i++;
+    }
+    const bytes = await downloadBlob(capture.registryBlob!, doFetch, { start: first.start, end });
+    for (const entry of group) {
+      const start = entry.start - first.start;
+      const contents = captureMember(bytes.subarray(start, start + 512 + entry.file.bytes), entry.file);
+      entry.check?.(contents);
+      const destination = entry.location;
+      const temporary = `${destination}.${randomUUID()}.part`;
+      try {
+        fs.writeFileSync(temporary, contents, { mode: 0o644, flag: "wx" });
+        fs.renameSync(temporary, destination);
+      } finally { fs.rmSync(temporary, { force: true }); }
+      fetched.push(entry.file.sha256);
     }
   }
   return fetched;

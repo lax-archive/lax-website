@@ -130,7 +130,10 @@ export function scanLeanSource(source: string): LeanSource {
       code();
       continue;
     }
-    if (source[index] === '"' || source[index] === "'") {
+    // Apostrophes also occur in operators such as ⊕'. Only an actual
+    // character literal may hide subsequent tokens.
+    if (source[index] === '"' || (source[index] === "'" &&
+        /^'(?:[^'\\\n]|\\(?:x[\da-fA-F]{2}|u[\da-fA-F]{4}|.))'/u.test(source.slice(index, index + 9)))) {
       const delimiter = source[index]!;
       advance(index + 1);
       while (index < source.length) {

@@ -204,21 +204,23 @@ bytes therefore differ from production's, deterministically per flag set).
   Proved statements additionally offer **Download complete proof** and
   **Open complete proof in live-lean**. A deterministic, acyclic choice of
   archive proofs discharges every supporting Lax statement recursively.
-  These exports contain the actual kernel proof terms and required definitions,
-  encoded with sharing and compression to keep their size manageable. A decoder
-  in the same `.lean` file adds each declaration through Lean's kernel; it cannot add
-  axioms. The original statement becomes a theorem, importing only Lean,
-  Mathlib and Mathlib's libraries. Original tactic scripts remain available
-  through the proof pages' source links. The proof actions appear only when
-  every supporting statement has a proof and sealed inputs are available.
-  Statements of comparable size in a submission can share a standalone file
-  to avoid duplicating supporting proofs. Its header lists the statements
-  and the selected proofs, with a `#check` for each statement at the end.
-  Larger files can take several minutes to check.
-  `lean:prepare` obtains checked compiled declarations from sealed captures
-  without running submission initializers, composes and checks the exports in
-  the pinned environment, and caches them in `data/lean-code/proofs/`.
-  This adds website preparation work, with no change to submission validation.
+  The browser assembles one editable Lean file only when a reader chooses
+  either action. It follows the recorded proof dependencies in each
+  submission’s `proofs.json`, reads the imports of the original Lean files,
+  and checks each file against its captured SHA-256. It removes the concept
+  axioms and gives the corresponding proved theorems their statement names
+  with `alias`. The file ends with `#print axioms` for the requested statement.
+  Live Lean opens the same text in `mathlib-v4.33.0`. Files too large to pass
+  in a URL are offered as downloads along with a link to the editor.
+  The registry blocks browser requests for pull tokens, so `lean:prepare`
+  caches the original public Lean sources by digest in `data/lean-code/sources/`
+  using bounded registry requests. The static site serves those verified
+  bytes in small bundles under each submission’s `sources/` directory.
+  Anonymous submissions are excluded. The website never writes proof text
+  to the archive database or precomputes complete proof files.
+  Lax checks the submitted modules separately. The combined source is
+  unverified and may need adjustments for module-specific commands,
+  name resolution, tactic limits or different Mathlib versions.
   Imported archive module names link
   to their concept pages; Mathlib import names in the Lean source link to their
   module documentation. Archive namespaces in `open` commands link to their

@@ -36,12 +36,14 @@ export function siteAssetPath(relative: string): string {
 
 /**
  * Browser assets that ship from npm packages rather than `assets/site/`:
- * site-relative path → module specifier. KaTeX is the one; pdf.js is
+ * site-relative path → module specifier. KaTeX and LZ-String are packaged. The pdf.js library is
  * vendored into `assets/site/pdfjs/` instead (scripts/vendor-pdfjs.mjs)
  * so the renderer tarball authors install stays self-contained.
  */
 const PACKAGED_ASSETS: Record<string, string> = {
   "katex.css": "katex/dist/katex.min.css",
+  "lz-string.js": "lz-string/libs/lz-string.min.js",
+  "lz-string-LICENSE.txt": "lz-string/LICENSE",
 };
 
 function packagedAssetSource(relative: string): string {
@@ -63,6 +65,11 @@ export function copyAssets(outDir: string, options: { localGraphs?: boolean } = 
     const relative = path.relative(SITE_ASSET_DIR, source);
     return !developmentOnly.has(relative) && (options.localGraphs || !localOnly.has(relative));
   } });
+  // Browser-side proof assembly shares the same Lean lexer as the renderer.
+  for (const file of ["lean-source.js", "proof-source.js"]) {
+    const source = fileURLToPath(new URL(`../../dist/sitegen/${file}`, import.meta.url));
+    fs.copyFileSync(source, path.join(target, file));
+  }
   if (options.localGraphs) {
     // Both source execution and the packed renderer resolve the same dist
     // tree. Installing the package never downloads a browser or layout engine.

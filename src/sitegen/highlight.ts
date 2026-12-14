@@ -75,7 +75,7 @@ function decorationsByLine(source: string, links: readonly SourceLink[], comment
   for (const action of actions) {
     if (!Number.isInteger(action.start) || !Number.isInteger(action.end) || action.start < 0 || action.end <= action.start ||
         action.end > source.length || !/^(?:\.\.\/)*lax-\d+\/cones\/[0-9a-f]{64}\.lean$/.test(action.href)) continue;
-    const proofHref = action.proofHref && /^(?:\.\.\/)*lax-\d+\/proofs\/[0-9a-f]{64}\.lean$/.test(action.proofHref)
+    const proofHref = action.proofHref && /^(?:\.\.\/)*assets\/proof\.html$/.test(action.proofHref)
       ? action.proofHref : undefined;
     const decoration = { start: action.start, end: action.end, href: action.href, declaration: action.name, warning: action.warning, proofHref };
     identifiers.push(decoration); identifierRanges.set(`${action.start}:${action.end}`, decoration);

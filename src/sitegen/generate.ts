@@ -22,8 +22,8 @@ import { submissionsPage } from "./pages/submissions.js";
 import { workshopPage } from "./pages/workshop.js";
 import { createGraphPreparationSession, type GraphPreparationOptions, type GraphPreparationResult } from "./graph-prepare.js";
 import { loadLeanCode } from "./lean-code.js";
+import { proofIndex, sourceAssets } from "./proof-exports.js";
 import { verifiedConeFile } from "./dependency-cones.js";
-import { loadProofExports, verifiedProofFile } from "./proof-exports.js";
 import type { SkippedRecord } from "../types.js";
 
 export type { SiteSubmission } from "./model.js";
@@ -190,23 +190,24 @@ async function* renderPages(
   const rendered = pages === undefined ? undefined : pagesToRender(model, pages);
   if (leanCode) {
     loadLeanCode(model, leanCode.cacheDir, leanCode.required);
-    loadProofExports(model, leanCode.cacheDir, leanCode.required);
     const examples = landingLeanModel();
     loadLeanCode(examples, leanCode.cacheDir, leanCode.required);
     for (const [id, data] of examples.leanCode) model.leanCode.set(`example:${id}`, data);
   }
   const context = { model, markdown: new MarkdownRenderer(model) };
+  const includeProofs = leanCode && (leanCode.required || fs.existsSync(path.join(leanCode.cacheDir, "sources")));
   if (leanCode) for (const submission of model.submissions) {
     if (rendered && !rendered.has(submission.record.id)) continue;
+    const index = includeProofs && proofIndex(model, submission);
+    if (index) {
+      yield* sourceAssets(index, leanCode.cacheDir, submission.record.id);
+      for (const id of Object.keys(index.proofs)) model.downloadableProofs.add(id);
+      yield { relative: `${submission.record.id}/proofs.json`, content: JSON.stringify(index) };
+    }
     const digests = new Set((submission.output?.concepts ?? []).flatMap(concept =>
       model.leanCode.get(concept.id)?.cones?.exports?.map(entry => entry.digest) ?? []));
     for (const digest of [...digests].sort()) yield {
       relative: `${submission.record.id}/cones/${digest}.lean`, sourceFile: verifiedConeFile(leanCode.cacheDir, digest),
-    };
-    const proofs = new Set((submission.output?.concepts ?? []).flatMap(concept =>
-      concept.statements.flatMap(statement => model.proofExports.get(statement.id)?.digest ?? [])));
-    for (const digest of [...proofs].sort()) yield {
-      relative: `${submission.record.id}/proofs/${digest}.lean`, sourceFile: verifiedProofFile(leanCode.cacheDir, digest),
     };
   }
   // The header's "Introduction" leads into the introduction's paper, once

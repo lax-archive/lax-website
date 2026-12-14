@@ -8,7 +8,7 @@ import {loadSubmissions} from '../dist/database.js';
 import {SiteModel} from '../dist/sitegen/model.js';
 import {leanCodeInputs, parseLeanCode, requireCones} from '../dist/sitegen/lean-code.js';
 import {prepareLeanEnvironment} from '../dist/lean-code-host.js';
-import {missingProofExports, prepareProofInputs, prepareProofExports, pruneProofCache} from '../dist/proof-export-host.js';
+import {cacheLeanSources} from '../dist/sitegen/proof-exports.js';
 import {landingLeanModel} from '../dist/sitegen/pages/index.js';
 
 const option = (name, fallback) => {
@@ -21,7 +21,7 @@ const cache = path.resolve(option('--cache', 'data/lean-code'));
 const jobs = Number(option('--jobs', '2'));
 if (!Number.isInteger(jobs) || jobs < 1 || jobs > 4) throw new Error('--jobs must be between 1 and 4');
 const model = new SiteModel([...loadSubmissions(option('--database', 'data/lax-db')), ...landingLeanModel().submissions]);
-if (process.env.GITHUB_ACTIONS === 'true') pruneProofCache(model, cache);
+await cacheLeanSources(model, cache, console.log);
 const environments = new Map();
 for (const {output} of model.conceptHome.values()) {
   const {leanVersion, mathlibVersion} = output.manifest;
@@ -42,9 +42,8 @@ for (const [version, revision] of [...environments].sort()) {
     }
     catch { return true; }
   });
-  const proofInputs = missingProofExports(model, cache, version);
-  if (!missing.length && !proofInputs.length) { console.log(`${version}: all ${ids.length} modules and complete proofs cached`); continue; }
-  console.log(`${version}: preparing ${missing.length} uncached modules (${ids.length} total), ${proofInputs.length} complete proofs`);
+  if (!missing.length) { console.log(`${version}: all ${ids.length} modules cached`); continue; }
+  console.log(`${version}: preparing ${missing.length} uncached modules (${ids.length} total)`);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'lax-lean-code-'));
   const toolchain = `leanprover/lean4:${version}`;
   const localToolchain = path.join(os.homedir(), '.elan/toolchains', `leanprover--lean4---${version}`);
@@ -53,8 +52,6 @@ for (const [version, revision] of [...environments].sort()) {
   try {
     if (!fs.existsSync(path.join(localToolchain, 'bin/lean'))) { run('elan', ['toolchain', 'install', toolchain]); installed = true; }
     const lean = path.join(localToolchain, 'bin/lean');
-    const proofOptions = {lean, work: path.join(work, 'proofs'), log: console.log};
-    const proofs = proofInputs.length ? await prepareProofInputs(model, proofInputs, proofOptions) : undefined;
     let packages;
     if (fs.existsSync(path.join(warm, '.lake/packages/mathlib'))) {
       const actual = execFileSync('git', ['-C', path.join(warm, '.lake/packages/mathlib'), 'rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
@@ -66,8 +63,7 @@ for (const [version, revision] of [...environments].sort()) {
       run('git', ['init', mathlib]);
       run('git', ['-C', mathlib, 'fetch', '--depth', '1', 'https://github.com/leanprover-community/mathlib4.git', revision]);
       run('git', ['-C', mathlib, 'checkout', '--detach', 'FETCH_HEAD']);
-      const modules = [...new Set([...ids.flatMap(id => model.conceptHome.get(id).concept.mathlibImports ?? []),
-        ...(proofs?.mathlibImports ?? [])])].sort();
+      const modules = [...new Set(ids.flatMap(id => model.conceptHome.get(id).concept.mathlibImports ?? []))].sort();
       const leanEnvironment = {ELAN_TOOLCHAIN: toolchain, PATH: `${localToolchain}/bin:${process.env.PATH}`};
       run(path.join(localToolchain, 'bin/lake'), ['exe', 'cache', 'get', ...modules], mathlib, leanEnvironment);
       // Mathlib's own dependencies live inside its checkout.
@@ -77,7 +73,6 @@ for (const [version, revision] of [...environments].sort()) {
         fs.symlinkSync(path.join(mathlib, '.lake/packages', name), path.join(packages, name));
     }
     await prepareLeanEnvironment(model, {version, lean, packages, work: path.join(work, 'source'), cache, jobs, log: console.log});
-    if (proofs) await prepareProofExports(proofs, {...proofOptions, packages, cache});
   } finally {
     fs.rmSync(work, {recursive: true, force: true});
     // CI processes environments sequentially to avoid retaining several full

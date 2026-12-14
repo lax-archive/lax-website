@@ -1,36 +1,18 @@
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { LocatedProof, SiteModel } from "./model.js";
+import { createHash } from "node:crypto";
+import { captureFiles, fetchCaptureMembers, sourceCachePath } from "../references.js";
+import type { CaptureFile } from "../types.js";
+import type { LocatedProof, SiteModel, SiteSubmission } from "./model.js";
+import type { ProofIndex } from "./proof-source.js";
 
-export const PROOF_EXPORT_VERSION = 4;
-const SHA256 = /^[0-9a-f]{64}$/;
-const digestOf = (text: string | Buffer): string => createHash("sha256").update(text).digest("hex");
 const compare = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
-
-export interface ProofExport {
-  version: typeof PROOF_EXPORT_VERSION;
-  input: string;
-  statement: string;
-  proof: string;
-  digest: string;
-}
-
+const moduleOf = (path: string) => path.slice("proofs/".length, -5).replaceAll("/", ".");
 const selections = new WeakMap<SiteModel, Map<string, LocatedProof>>();
-const captureDigests = new WeakMap<SiteModel, Map<string, string>>();
 
-function compiledDigest(model: SiteModel, id: string): string {
-  let digests = captureDigests.get(model);
-  if (!digests) { digests = new Map(); captureDigests.set(model, digests); }
-  let digest = digests.get(id);
-  if (!digest) {
-    const files = model.submissionById.get(id)!.output!.capture!.files!;
-    digest = digestOf(JSON.stringify(files
-      .filter(file => /^(?:concepts|proofs)\/lib\/.+\.olean(?:\.(?:private|server))?$/.test(file.path))
-      .map(file => [file.path, file.sha256]).sort(([a], [b]) => compare(a!, b!))));
-    digests.set(id, digest);
-  }
-  return digest;
+function hasSources(submission: SiteSubmission): boolean {
+  return submission.record.state !== "deleted" && !submission.output?.manifest.anonymous &&
+    !!submission.output?.capture?.registryBlob && !!submission.output.capture.files;
 }
 
 /** Record a witness only after its assumptions have witnesses. In particular,
@@ -46,6 +28,7 @@ export function groundedProofs(model: SiteModel): Map<string, LocatedProof> {
     for (const candidate of candidates) {
       const proof = candidate.proof;
       if (witnesses.has(proof.conclusion) || !model.statementHome.has(proof.conclusion)) continue;
+      if (!hasSources(candidate.submission) || !hasSources(model.statementHome.get(proof.conclusion)!.submission)) continue;
       if (proof.assumptions.every(name => witnesses.has(name))) {
         witnesses.set(proof.conclusion, candidate);
         changed = true;
@@ -56,111 +39,100 @@ export function groundedProofs(model: SiteModel): Map<string, LocatedProof> {
   return witnesses;
 }
 
-export interface ProofExportInput {
-  home: string;
-  statement: string;
-  proof: string;
-  version: string;
-  revision: string;
-  input: string;
-  selected: LocatedProof[];
-  submissions: string[];
-  concepts: string[];
-}
-
-/** The proof forest and sealed compiled inputs determine an export. Editorial
- * changes and website styling do not invalidate existing checked proof files. */
-export function proofExportInput(model: SiteModel, statement: string): ProofExportInput | undefined {
-  const witnesses = groundedProofs(model), root = witnesses.get(statement);
-  const home = model.statementHome.get(statement);
-  if (!root || !home) return;
-  const selected: LocatedProof[] = [], seen = new Set<string>();
-  const visit = (name: string) => {
-    if (seen.has(name)) return;
-    seen.add(name);
-    const witness = witnesses.get(name);
-    if (!witness) throw new Error(`complete proof has an unresolved assumption: ${name}`);
-    witness.proof.assumptions.forEach(visit);
-    selected.push(witness);
+/** The index contains the manifest and direct edges. The browser
+ * traverses these indexes when a reader requests a particular statement.
+ * A witness may live in a different submission from its conclusion. */
+export function proofIndex(model: SiteModel, submission: SiteSubmission): ProofIndex | undefined {
+  if (!hasSources(submission)) return;
+  const output = submission.output!;
+  const index: ProofIndex = {
+    lean: output.manifest.leanVersion, mathlib: output.manifest.mathlibVersion,
+    modules: {}, proofs: {},
   };
-  visit(statement);
-  const submissions = new Set<string>();
-  const capture = (id: string) => {
-    if (submissions.has(id)) return;
-    const output = model.submissionById.get(id)?.output;
-    if (!output?.capture?.registryBlob || !output.capture.files) throw new Error(`${id}: complete proof requires a sealed capture`);
-    if (output.manifest.leanVersion !== home.output.manifest.leanVersion ||
-        output.manifest.mathlibVersion !== home.output.manifest.mathlibVersion)
-      throw new Error(`${id}: complete proof crosses Lean/Mathlib environments`);
-    submissions.add(id);
-    for (const dependency of [...output.requiredByConcepts, ...output.requiredByProofs]) {
-      const dependencyId = /^Lax(\d+)(?:Proofs)?$/.exec(dependency)?.[1];
-      capture(dependencyId ? `lax-${dependencyId}` : dependency);
-    }
-  };
-  // Local previews without a capture have no proof download yet.
-  if ([home.output, ...selected.map(item => item.output)].some(output => !output.capture?.registryBlob)) return;
-  capture(home.output.id);
-  selected.forEach(item => capture(item.output.id));
-  const ids = [...submissions].sort();
-  const version = home.output.manifest.leanVersion, revision = home.output.manifest.mathlibVersion;
-  const input = digestOf(JSON.stringify([
-    PROOF_EXPORT_VERSION, statement, version, revision,
-    selected.map(({proof}) => [proof.id, proof.conclusion, [...proof.assumptions].sort()]),
-    ids.map(id => [id, compiledDigest(model, id)]),
-  ]));
-  const concepts = [...new Set([home.concept.id, ...selected.map(item => model.statementHome.get(item.proof.conclusion)!.concept.id)])].sort();
-  return { home: home.output.id, statement, proof: root.proof.id, version, revision, input, selected, submissions: ids, concepts };
-}
-
-/** Related roots can share a file. Include all potential siblings in the
- * cache key so a changed proof never leaves another file carrying stale terms. */
-export function proofGroups(model: SiteModel): ProofExportInput[][] {
-  const groups = new Map<string, ProofExportInput[]>();
-  for (const statement of [...groundedProofs(model).keys()].sort()) {
-    const input = proofExportInput(model, statement);
-    if (!input) continue;
-    const key = [input.home, ...input.submissions].join(" ");
-    const group = groups.get(key) ?? [];
-    group.push(input);
-    groups.set(key, group);
+  const concepts = new Map(output.concepts.map(c => [c.id, c]));
+  for (const file of output.capture!.files!) {
+    const match = /^(concepts|proofs)\/package\/(Lax\d+(?:Proofs)?\/.+)\.lean$/.exec(file.path);
+    if (!match) continue;
+    const name = match[2]!.replaceAll("/", ".");
+    const concept = concepts.get(name);
+    if (!concept && match[1] === "concepts") continue;
+    index.modules[name] = {
+      sha256: file.sha256, bytes: file.bytes,
+      statements: concept?.statements.map(s => ({ id: s.id, startLine: s.startLine, endLine: s.endLine })),
+    };
   }
-  for (const group of groups.values()) {
-    const fingerprint = digestOf(JSON.stringify(group.map(i => i.input)));
-    for (const item of group) item.input = digestOf(item.input + fingerprint);
+  for (const proof of output.proofs) {
+    const mod = index.modules[moduleOf(proof.path)];
+    if (mod) (mod.declarations ??= []).push({ id: proof.id, assumptions: proof.assumptions });
   }
-  return [...groups.values()];
-}
-
-export function proofCacheFile(cache: string, digest: string, extension: "lean" | "json" = "lean"): string {
-  if (!SHA256.test(digest)) throw new Error("invalid complete-proof digest");
-  return path.join(cache, "proofs", `${digest}.${extension}`);
-}
-
-export function verifiedProofFile(cache: string, digest: string): string {
-  const file = proofCacheFile(cache, digest);
-  if (digestOf(fs.readFileSync(file)) !== digest) throw new Error(`complete-proof digest mismatch: ${digest}`);
-  return file;
-}
-
-export function readProofExport(cache: string, expected: ProofExportInput, verified = new Set<string>()): ProofExport {
-  const data: ProofExport = JSON.parse(fs.readFileSync(proofCacheFile(cache, expected.input, "json"), "utf8"));
-  if (data.version !== PROOF_EXPORT_VERSION || data.input !== expected.input ||
-      data.statement !== expected.statement || data.proof !== expected.proof || !SHA256.test(data.digest))
-    throw new Error(`invalid complete-proof cache for ${expected.statement}`);
-  if (!verified.has(data.digest)) {
-    verifiedProofFile(cache, data.digest);
-    verified.add(data.digest);
+  const witnesses = groundedProofs(model);
+  for (const concept of output.concepts) for (const { id } of concept.statements) {
+    const witness = witnesses.get(id);
+    if (!witness) continue;
+    const { proof } = witness;
+    index.proofs[id] = {
+      id: proof.id, module: moduleOf(proof.path),
+      assumptions: proof.assumptions,
+    };
   }
-  return data;
+  return index;
 }
 
-export function loadProofExports(model: SiteModel, cache: string, required = false): void {
-  const verified = new Set<string>();
-  for (const group of proofGroups(model)) for (const input of group) {
-    try { model.proofExports.set(input.statement, readProofExport(cache, input, verified)); }
-    catch (error) {
-      if (required) throw new Error(`complete proof for ${input.statement} is not prepared; run npm run lean:prepare`, { cause: error });
+const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const sourceCache = (cache: string, digest: string) => sourceCachePath(path.join(cache, "sources"), digest);
+
+/** GHCR requires a registry token request that browsers cannot make across
+ * origins. Mirror only source members, once per digest, never compiled code. */
+export async function cacheLeanSources(model: SiteModel, cache: string, log: (message: string) => void) {
+  fs.mkdirSync(path.join(cache, "sources"), { recursive: true });
+  const queue = model.submissions.filter(hasSources);
+  async function worker() {
+    while (queue.length) {
+      const submission = queue.shift()!;
+      const capture = submission.output!.capture!, files = captureFiles(capture);
+      const missing = new Map<string, { file: CaptureFile; location: string }>();
+      for (const file of files.values()) {
+        if (!/^(?:concepts|proofs)\/package\/Lax\d+(?:Proofs)?\/.+\.lean$/.test(file.path)) continue;
+        const location = sourceCache(cache, file.sha256);
+        if (!fs.existsSync(location) || hash(fs.readFileSync(location)) !== file.sha256)
+          missing.set(file.sha256, { file, location });
+      }
+      if (!missing.size) continue;
+      log("Fetching " + missing.size + " Lean sources for " + submission.record.id);
+      for (let attempt = 0; ; attempt++) {
+        try { await fetchCaptureMembers(capture, files, [...missing.values()]); break; }
+        catch (error) {
+          if (attempt === 2) throw error;
+          await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt));
+        }
+      }
     }
   }
+  await Promise.all(Array.from({ length: 4 }, worker));
+}
+
+/** Group adjacent source files in small immutable assets to avoid hundreds
+ * of round trips for proofs importing many helpers. No Lean is run here. */
+export function* sourceAssets(index: ProofIndex, cache: string, id: string) {
+  let group: [string, Buffer][] = [], size = 0;
+  function flush() {
+    const content = Buffer.concat(group.map(([, bytes]) => bytes));
+    const digest = hash(content);
+    let offset = 0;
+    for (const [name, bytes] of group) {
+      const file = index.modules[name]!;
+      file.bundle = digest;
+      file.offset = offset;
+      offset += bytes.length;
+    }
+    group = []; size = 0;
+    return { relative: id + "/sources/" + digest + ".txt", content, shared: true };
+  }
+  for (const [name, file] of Object.entries(index.modules)) {
+    const bytes = fs.readFileSync(sourceCache(cache, file.sha256));
+    if (bytes.length !== file.bytes || hash(bytes) !== file.sha256) throw new Error("Invalid captured source for " + name);
+    if (size && size + bytes.length > 512 * 1024) yield flush();
+    group.push([name, bytes]); size += bytes.length;
+  }
+  if (group.length) yield flush();
 }
