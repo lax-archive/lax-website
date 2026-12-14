@@ -6130,6 +6130,39 @@
       ]
     },
     {
+      "id": "lax-321932",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "The Lax and ComplexityLib word RAMs simulate each other",
+      "concepts": [
+        {
+          "id": "Lax321932.BackwardSimulation",
+          "title": "The Lax word RAM simulates the ComplexityLib word RAM",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax321932.Simulation",
+          "title": "The ComplexityLib word RAM simulates the Lax word RAM",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax321932.TimeBound",
+          "title": "Time bounds transfer from the Lax word RAM to the ComplexityLib word RAM",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax321932.WordRAM",
+          "title": "The ComplexityLib word RAM",
+          "type": "definition"
+        }
+      ],
+      "proofs": [
+        "Lax321932Proofs.Back.backward_simulation",
+        "Lax321932Proofs.computesInTime_transfer",
+        "Lax321932Proofs.forward_simulation"
+      ]
+    },
+    {
       "id": "lax-323828",
       "state": "registered",
       "environment": "v4.33.0",
