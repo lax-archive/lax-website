@@ -4,7 +4,7 @@
   menu.id = "lean-declaration-menu";
   menu.className = "lean-declaration-menu";
   menu.setAttribute("role", "menu");
-  menu.setAttribute("aria-label", "Dependency cone");
+  menu.setAttribute("aria-label", "Declaration downloads");
   menu.hidden = true;
   const warning = document.createElement("p");
   warning.id = "lean-cone-warning";
@@ -16,7 +16,21 @@
   live.setAttribute("role", "menuitem");
   live.textContent = "Open dependency cone in live-lean";
   live.target = "_blank"; live.rel = "noopener noreferrer";
-  menu.append(warning, download, live); document.body.append(menu);
+  const separator = document.createElement("hr");
+  separator.setAttribute("role", "separator");
+  const proofDownload = document.createElement("a"), proofLive = document.createElement("a");
+  proofDownload.setAttribute("role", "menuitem");
+  proofDownload.textContent = "Download complete proof";
+  proofLive.setAttribute("role", "menuitem");
+  proofLive.textContent = "Open complete proof in live-lean";
+  proofLive.target = "_blank"; proofLive.rel = "noopener noreferrer";
+  menu.append(warning, download, live, separator, proofDownload, proofLive); document.body.append(menu);
+  const items = () => [download, live, proofDownload, proofLive].filter(item => !item.hidden);
+  const liveUrl = source => {
+    const destination = new URL("https://live.lean-lang.org/");
+    destination.hash = new URLSearchParams({ project: "mathlib-v4.33.0", url: source }).toString();
+    return destination.href;
+  };
   let active;
   const close = (restore = false) => {
     const previous = active;
@@ -47,9 +61,15 @@
       else element.setAttribute("aria-describedby", warning.id);
     }
     download.href = node.href; download.download = node.download;
-    const destination = new URL("https://live.lean-lang.org/");
-    destination.hash = new URLSearchParams({ project: "mathlib-v4.33.0", url: node.href }).toString();
-    live.href = destination.href;
+    live.href = liveUrl(node.href);
+    const proof = node.dataset.leanProofHref;
+    for (const element of [separator, proofDownload, proofLive]) element.hidden = !proof;
+    proofDownload.removeAttribute("href"); proofLive.removeAttribute("href");
+    if (proof) {
+      proofDownload.href = new URL(proof, document.baseURI).href;
+      proofDownload.download = node.download.replace(/\.lean$/, ".proof.lean");
+      proofLive.href = liveUrl(proofDownload.href);
+    }
     node.setAttribute("aria-expanded", "true"); node.setAttribute("aria-controls", menu.id);
     menu.hidden = false; place();
     if (focus) download.focus();
@@ -65,12 +85,14 @@
   document.addEventListener("keydown", event => {
     const node = event.target.closest?.("a[data-lean-declaration]");
     if (node && [" ", "ArrowDown", "ArrowUp"].includes(event.key)) {
-      event.preventDefault(); open(node, true); if (event.key === "ArrowUp") live.focus();
+      event.preventDefault(); open(node, true); if (event.key === "ArrowUp") items().at(-1).focus();
     } else if (active && event.key === "Escape") { event.preventDefault(); close(true); }
     else if (menu.contains(event.target)) {
       if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
         event.preventDefault();
-        (event.key === "Home" ? download : event.key === "End" ? live : document.activeElement === download ? live : download).focus();
+        const visible = items(), index = visible.indexOf(document.activeElement);
+        visible[event.key === "Home" ? 0 : event.key === "End" ? visible.length - 1
+          : (index + (event.key === "ArrowDown" ? 1 : -1) + visible.length) % visible.length].focus();
       } else if (event.key === "Tab") {
         // Continue from the source identifier in the document's tab order.
         close(true);
