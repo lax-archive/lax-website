@@ -1,0 +1,866 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Lean.Elab.Deriving.Basic
+import Lean.Elab.Deriving.Util
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Combinatorics.SimpleGraph.Maps
+import Mathlib.Combinatorics.SimpleGraph.Walk.Basic
+import Mathlib.Computability.Partrec
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.ENat.Basic
+import Mathlib.Data.Fin.Tuple.Basic
+import Mathlib.Data.Finset.Sort
+import Mathlib.Data.Fintype.BigOperators
+import Mathlib.Data.List.Lex
+import Mathlib.Data.Nat.Lattice
+import Mathlib.Data.Nat.Log
+import Mathlib.Data.Nat.Notation
+import Mathlib.Data.Rat.Defs
+import Mathlib.Data.Set.Card
+import Mathlib.Data.ZMod.Basic
+import Mathlib.InformationTheory.Hamming
+import Mathlib.ModelTheory.Basic
+import Mathlib.Order.Lattice.Nat
+import Mathlib.Tactic.DeriveFintype
+
+-- Lax434930.PolynomialTime
+section
+namespace Lax434930.PolynomialTime
+
+/-- A finite binary string. -/
+abbrev Word := List Bool
+
+end Lax434930.PolynomialTime
+end
+
+-- Lax429075.CNF
+section
+namespace Lax429075.CNF
+end Lax429075.CNF
+end
+
+-- Lax429075.Encoding
+section
+namespace Lax429075.Encoding
+
+open CNF Lax434930.PolynomialTime
+
+def encodeNat (n : ℕ) : Word := List.replicate n true ++ [false]
+
+end Lax429075.Encoding
+end
+
+-- Lax429075.Satisfiability
+section
+namespace Lax429075.Satisfiability
+end Lax429075.Satisfiability
+end
+
+-- Lax434930.NondeterministicPolynomialTime
+section
+namespace Lax434930.NondeterministicPolynomialTime
+end Lax434930.NondeterministicPolynomialTime
+end
+
+-- Lax185574.Encoding
+section
+namespace Lax185574.Encoding
+
+universe u
+
+/-- An encoding of the values of `α` as lists of natural numbers. -/
+class Encode (α : Type u) where
+  /-- The list of numbers encoding a value. -/
+  encode : α → List ℕ
+
+export Encode (encode)
+
+section Deriving
+
+open Lean Elab Command Meta Term Deriving
+
+open Lean.Parser.Term
+
+/-- The match expression of the derived encoding function: one
+alternative per constructor, whose right-hand side is the constructor
+number (if there are several constructors) followed by the encodings of
+the explicit arguments that are not proofs. Recursive arguments are
+encoded by a recursive call. -/
+def mkEncodeMatch (ctx : Deriving.Context) (header : Header) (indVal : InductiveVal) :
+    TermElabM Term := do
+  let discrs ← mkDiscrs header indVal
+  if indVal.ctors.isEmpty then
+    return ← `(nomatch $(mkIdent header.targetNames[0]!):ident)
+  let mut alts : Array (TSyntax ``matchAlt) := #[]
+  for ctorName in indVal.ctors, ctorIdx in [0:indVal.ctors.length] do
+    let ctorInfo ← getConstInfoCtor ctorName
+    let alt : TSyntax ``matchAlt ← forallTelescopeReducing ctorInfo.type fun xs resultType => do
+      let mut patterns : Array Term := #[]
+      for _ in [0:indVal.numIndices] do
+        patterns := patterns.push (← `(_))
+      let mut ctorArgs : Array Term := #[]
+      for _ in [0:indVal.numParams] do
+        ctorArgs := ctorArgs.push (← `(_))
+      let mut parts : Array Term := #[]
+      if indVal.ctors.length > 1 then
+        parts := parts.push (← `([$(quote ctorIdx)]))
+      for i in [0:ctorInfo.numFields] do
+        let x := xs[indVal.numParams + i]!
+        let a := mkIdent (← mkFreshUserName `a)
+        ctorArgs := ctorArgs.push a
+        let decl ← x.fvarId!.getDecl
+        let xTy ← whnf decl.type
+        if ← isProp decl.type then
+          continue
+        unless decl.binderInfo.isExplicit do
+          unless resultType.containsFVar x.fvarId! do
+            throwError "deriving Encode: the implicit argument {decl.userName} of \
+              {ctorName} is not determined by the type of the constructor"
+          continue
+        match xTy.getAppFn with
+        | .const declName .. =>
+          if declName == indVal.name then
+            parts := parts.push (← `($(mkIdent ctx.auxFunNames[0]!) $a:ident))
+          else
+            parts := parts.push (← `(Encode.encode $a:ident))
+        | _ => parts := parts.push (← `(Encode.encode $a:ident))
+      patterns := patterns.push (← `(@$(mkIdent ctorName):ident $ctorArgs:term*))
+      let rhs : Term ← if parts.isEmpty then `(([] : List Nat))
+        else parts[1:].foldlM (fun acc p => `($acc ++ $p)) parts[0]!
+      `(matchAltExpr| | $[$patterns:term],* => $rhs:term)
+    alts := alts.push alt
+  `(match $[$discrs],* with $alts:matchAlt*)
+
+/-- The commands defining the encoding function of the inductive type
+`declName` and its `Encode` instance. -/
+def mkEncodeInstanceCmds (declName : Name) : TermElabM (Array Syntax) := do
+  let ctx ← mkContext ``Encode "encode" declName
+  if ctx.usePartial then
+    throwError "deriving Encode: mutual and nested inductive types are not supported"
+  let indVal := ctx.typeInfos[0]!
+  let header ← mkHeader ``Encode 1 indVal
+  let body ← mkEncodeMatch ctx header indVal
+  let fn ← `(def $(mkIdent ctx.auxFunNames[0]!):ident $(header.binders):bracketedBinder* :
+      List Nat := $body:term)
+  return #[fn] ++ (← mkInstanceCmds ctx ``Encode #[declName])
+
+/-- The deriving handler for `Encode`. -/
+def mkEncodeHandler (declNames : Array Name) : CommandElabM Bool := do
+  unless ← declNames.allM isInductive do
+    return false
+  for declName in declNames do
+    let cmds ← liftTermElabM <| mkEncodeInstanceCmds declName
+    cmds.forM elabCommand
+  return true
+
+initialize registerDerivingHandler ``Encode mkEncodeHandler
+
+end Deriving
+
+end Lax185574.Encoding
+end
+
+-- Lax185574.Graphs
+section
+namespace Lax185574.Graphs
+
+/-- A graph on the vertices `0, 1, …, n - 1`. -/
+structure Graph where
+  /-- The number of vertices. -/
+  n : ℕ
+  /-- The adjacency relation. -/
+  Adj : Fin n → Fin n → Prop
+  /-- Adjacency is symmetric. -/
+  symm : ∀ u v, Adj u v → Adj v u
+  /-- No vertex is adjacent to itself. -/
+  loopless : ∀ v, ¬ Adj v v
+
+end Lax185574.Graphs
+end
+
+-- Lax185574.FirstOrderLogic
+section
+namespace Lax185574.FirstOrderLogic
+
+open Lax185574.Graphs
+
+/-- First-order formulas on graphs with colors from `K`, whose free
+variables are among `x₀, …, x_{n-1}`. -/
+inductive Formula (K : Type) : ℕ → Type
+  /-- `xᵢ` and `xⱼ` are adjacent. -/
+  | adj {n : ℕ} (i j : Fin n) : Formula K n
+  /-- `xᵢ` and `xⱼ` are equal. -/
+  | eq {n : ℕ} (i j : Fin n) : Formula K n
+  /-- Negation. -/
+  | not {n : ℕ} (φ : Formula K n) : Formula K n
+  /-- Conjunction. -/
+  | and {n : ℕ} (φ ψ : Formula K n) : Formula K n
+  /-- `∃ xₙ φ`: some vertex can be assigned to `xₙ` so that `φ` holds. -/
+  | ex {n : ℕ} (φ : Formula K (n + 1)) : Formula K n
+  /-- `xᵢ` has the color `c`. -/
+  | color {n : ℕ} (c : K) (i : Fin n) : Formula K n
+
+/-- The formula `φ` holds in the graph `G` with the coloring `col`, when
+the free variable `xᵢ` is assigned the vertex `a i`. -/
+def Formula.Holds {K : Type} (G : Graph) (col : K → Set (Fin G.n)) :
+    {n : ℕ} → Formula K n → (Fin n → Fin G.n) → Prop
+  | _, .adj i j, a => G.Adj (a i) (a j)
+  | _, .eq i j, a => a i = a j
+  | _, .not φ, a => ¬ φ.Holds G col a
+  | _, .and φ ψ, a => φ.Holds G col a ∧ ψ.Holds G col a
+  | _, .ex φ, a => ∃ v : Fin G.n, φ.Holds G col (Fin.snoc a v)
+  | _, .color c i, a => a i ∈ col c
+
+/-- A sentence: a formula without colors and without free variables. -/
+abbrev Sentence : Type := Formula Empty 0
+
+/-- The sentence `φ` holds in the graph `G`. -/
+def Models (G : Graph) (φ : Sentence) : Prop :=
+  φ.Holds G Empty.elim Fin.elim0
+
+@[inherit_doc] scoped infix:50 " ⊨ " => Models
+
+end Lax185574.FirstOrderLogic
+end
+
+-- Lax185574.PartialGraphs
+section
+namespace Lax185574.PartialGraphs
+end Lax185574.PartialGraphs
+end
+
+-- Lax185574.ConstructionSequences
+section
+namespace Lax185574.ConstructionSequences
+end Lax185574.ConstructionSequences
+end
+
+-- Lax185574.ConstructionWidth
+section
+namespace Lax185574.ConstructionWidth
+end Lax185574.ConstructionWidth
+end
+
+-- Lax228581.TwinWidth
+section
+namespace Lax228581.TwinWidth
+end Lax228581.TwinWidth
+end
+
+-- Lax552819.Widths
+section
+namespace Lax552819.Widths
+
+open Lax185574.PartialGraphs Lax185574.ConstructionSequences Lax185574.ConstructionWidth
+
+open Lax228581.TwinWidth Lax429075.Encoding Lax434930.PolynomialTime
+
+structure Graph where
+  n : ℕ
+  nonempty : 0 < n
+  edges : SimpleGraph (Fin n)
+
+end Lax552819.Widths
+end
+
+-- Lax552819.Algorithms
+section
+namespace Lax552819.Algorithms
+
+open Widths Lax434930.PolynomialTime Lax434930.NondeterministicPolynomialTime Lax429075.Encoding
+
+abbrev Poly {X Y : Type} (input : X → Word) (output : Y → Word) (f : X → Y) :=
+  Nonempty (Turing.TM2ComputableInPolyTime input output f)
+
+end Lax552819.Algorithms
+end
+
+-- Lax552819.ProjectionGames
+section
+namespace Lax552819.ProjectionGames
+
+open Lax434930.PolynomialTime Lax429075.Encoding Lax429075.Satisfiability Algorithms
+
+structure Game where
+  leftSize : ℕ
+  rightSize : ℕ
+  edgeCount : ℕ
+  leftAlphabet : ℕ
+  rightAlphabet : ℕ
+  edges_pos : 0 < edgeCount
+  left_pos : 0 < leftAlphabet
+  right_pos : 0 < rightAlphabet
+  left : Fin edgeCount → Fin leftSize
+  right : Fin edgeCount → Fin rightSize
+  project : Fin edgeCount → Fin leftAlphabet → Fin rightAlphabet
+
+def Game.bits (g : Game) : Word :=
+  encodeNat g.leftSize ++ encodeNat g.rightSize ++ encodeNat g.leftAlphabet ++ encodeNat g.rightAlphabet ++
+  encodeNat g.edgeCount ++ (List.ofFn fun e => encodeNat (g.left e).val ++ encodeNat (g.right e).val ++
+    (List.ofFn fun i => encodeNat (g.project e i).val).flatten).flatten
+
+end Lax552819.ProjectionGames
+end
+
+-- Lax552819.Directory
+section
+namespace Lax552819.Directory
+
+variable {N : ℕ}
+
+def atRank (s : Finset (Fin N)) := s.orderIsoOfFin rfl
+
+end Lax552819.Directory
+end
+
+-- Lax552819.LocalTests
+section
+namespace Lax552819.LocalTests
+end Lax552819.LocalTests
+end
+
+-- Lax552819.PortFormulas
+section
+namespace Lax552819.PortFormulas
+
+open ProjectionGames LocalTests
+
+inductive Formula (m : ℕ) (A : Type)
+  | leaf (a : A)
+  | gate (children : Fin m → Formula m A)
+
+def Strong {m : ℕ} {A : Type} (live : A → Prop) : Formula m A → Prop
+  | .leaf a => live a
+  | .gate f => ∃ I : Finset (Fin m), m-1 ≤ I.card ∧ ∀ i ∈ I, Strong live (f i)
+
+abbrev Endpoints (g : Game) (E : Finset (Fin g.edgeCount)) := ↥(E.image g.left)
+
+abbrev Tuple (g : Game) (E : Finset (Fin g.edgeCount)) :=
+  (Endpoints g E → Fin g.leftAlphabet) × Fin g.rightAlphabet
+
+abbrev Atom (g : Game) (E : Finset (Fin g.edgeCount)) (L : ℕ) :=
+  Endpoints g E × (Fin g.leftAlphabet → Fin (L+1)) × Fin (L+1)
+
+def Compatible (g : Game) (E : Finset (Fin g.edgeCount)) (t : Tuple g E) : Prop :=
+  ∀ e (he : e ∈ E), g.project e (t.1 ⟨g.left e,Finset.mem_image_of_mem _ he⟩) = t.2
+
+def Carries {g : Game} {E : Finset (Fin g.edgeCount)} {L : ℕ} (t : Tuple g E) (a : Atom g E L) : Prop :=
+  a.2.1 (t.1 a.1) = a.2.2
+
+end Lax552819.PortFormulas
+end
+
+-- Lax552819.PortCatalog
+section
+namespace Lax552819.PortCatalog
+
+open PortFormulas
+
+/-- Trees of height at most the last index. This is a finite universe even though unrestricted formulas have arbitrary depth. -/
+def Trees (m : ℕ) (A : Type) : ℕ → Type
+  | 0 => A
+  | h+1 => A ⊕ (Fin m → Trees m A h)
+
+instance {m : ℕ} {A : Type} [Fintype A] (h : ℕ) : Fintype (Trees m A h) := by
+  induction h with
+  | zero => exact ‹Fintype A›
+  | succ h ih => letI := ih; exact (inferInstance : Fintype (A ⊕ (Fin m → Trees m A h)))
+
+def formula {m : ℕ} {A : Type} : (h : ℕ) → Trees m A h → Formula m A
+  | 0, a => .leaf a
+  | _+1, .inl a => .leaf a
+  | h+1, .inr f => .gate fun i => formula h (f i)
+
+end Lax552819.PortCatalog
+end
+
+-- Lax552819.PortEvents
+section
+namespace Lax552819.PortEvents
+
+open Widths Lax185574.ConstructionWidth
+
+abbrev Bits (m : ℕ) := Fin m → Bool
+
+end Lax552819.PortEvents
+end
+
+-- Lax552819.PortCircuit
+section
+namespace Lax552819.PortCircuit
+
+open Widths ProjectionGames PortEvents PortFormulas PortCatalog
+
+noncomputable def tuples (g : Game) (E : Finset (Fin g.edgeCount)) : Finset (Tuple g E) := by
+  classical
+  exact Finset.univ.filter (Compatible g E)
+
+end Lax552819.PortCircuit
+end
+
+-- Lax552819.PortPhysical
+section
+namespace Lax552819.PortPhysical
+
+open Widths PortEvents PortCircuit
+
+def groups (m : ℕ) := (m+31)/32
+
+structure Net (P X E : Type) (m l : ℕ) where
+  arity : E → ℕ
+  bound : ∀ e, arity e ≤ m
+  input : E → Fin m → P
+  target : (e : E) → Fin (arity e) → P
+  inputInj : ∀ e, Function.Injective (input e)
+  targetInj : ∀ e, Function.Injective (target e)
+  disjoint : ∀ e i j, input e i ≠ target e j
+  source : X → Fin l → Fin m → P
+  guard : X → Fin l → P
+  sourceInj : ∀ x b, Function.Injective (source x b)
+  guardInj : ∀ x, Function.Injective (guard x)
+  separate : ∀ x b i c, source x b i ≠ guard x c
+
+inductive Vertex (P X E : Type) (m q l : ℕ)
+  | state (port : P) (u : Fin q)
+  | bank (e : E) (group : Fin (groups m)) (j : Fin q) (w : Bits m)
+  | coordinate (x : X) (i : Fin m)
+  | raw (x : X) (b : Fin l) (j : Fin (groups m*q)) (w : Bits m)
+  | spare
+  deriving DecidableEq, Fintype
+
+variable {P X E : Type} {m q l N : ℕ} (d : Net P X E m l) (num : Vertex P X E m q l ≃ Fin N)
+
+end Lax552819.PortPhysical
+end
+
+-- Lax552819.PortPaths
+section
+set_option synthInstance.maxSize 1024
+
+namespace Lax552819.PortPaths
+
+open Widths PortCircuit PortPhysical
+
+inductive Sink (S X J : Type) (m l : ℕ)
+  | full (s : S)
+  | pin (j : J) (i : Fin m)
+  | guard (x : X) (b : Fin l)
+  deriving Fintype,DecidableEq
+
+structure Plan (S X J E : Type) (m l : ℕ) where
+  start : E→S
+  stop : E→Sink S X J m l
+  formulaOut : J→S
+  rawOut : X→Fin l→S
+
+inductive Name (S X J E : Type) (m l d : ℕ)
+  | full (s : S) (i : Fin m)
+  | pin (j : J) (i : Fin m)
+  | guard (x : X) (b : Fin l)
+  | relay (e : E) (t : Fin (d+1)) (i : Fin m)
+  deriving Fintype,DecidableEq
+
+inductive Link (E J : Type) (d : ℕ)
+  | enter (e : E)
+  | next (e : E) (t : Fin d)
+  | leave (e : E)
+  | formula (j : J)
+  deriving Fintype,DecidableEq
+
+variable {S X J E : Type} {m l q N : ℕ} (p : Plan S X J E m l) (hm : 0<m) (d : ℕ)
+
+abbrev V := Vertex (Name S X J E m l d) X (Link E J d) m q l
+
+variable (num : V (S:=S) (X:=X) (J:=J) (E:=E) (m:=m) (l:=l) (q:=q) d ≃ Fin N)
+
+end Lax552819.PortPaths
+end
+
+-- Lax552819.PortTrees
+section
+set_option synthInstance.maxSize 1024
+
+namespace Lax552819.PortTrees
+
+open PortCatalog PortFormulas
+
+variable {m : ℕ} {A : Type}
+
+def Nodes : (h : ℕ) → Trees m A h → Type
+  | 0,_ => Unit
+  | _+1,.inl _ => Unit
+  | h+1,.inr f => Option ((i : Fin m) × Nodes h (f i))
+
+instance (h : ℕ) (f : Trees m A h) : Fintype (Nodes h f) := by
+  induction h with
+  | zero => exact (inferInstance : Fintype Unit)
+  | succ h ih => cases f with
+    | inl a => exact (inferInstance : Fintype Unit)
+    | inr f =>
+      letI (i : Fin m) := ih (f i)
+      exact (inferInstance : Fintype (Option ((i : Fin m) × Nodes h (f i))))
+
+def root : (h : ℕ) → (f : Trees m A h) → Nodes h f
+  | 0,_ => ()
+  | _+1,.inl _ => ()
+  | _+1,.inr _ => none
+
+inductive Op (m : ℕ) (A V : Type)
+  | atom (a : A)
+  | node (child : Fin m→V)
+  deriving DecidableEq
+
+def Op.rename {A' V' V : Type} (g : A→A') (j : V→V') : Op m A V→Op m A' V'
+  | .atom a => .atom (g a)
+  | .node f => .node (j ∘ f)
+
+def op : (h : ℕ) → (f : Trees m A h) → Nodes h f → Op m A (Nodes h f)
+  | 0,a,_ => .atom a
+  | _+1,.inl a,_ => .atom a
+  | h+1,.inr f,none => .node fun i => some ⟨i,root h (f i)⟩
+  | h+1,.inr f,some ⟨i,t⟩ => (op h (f i) t).rename id (fun v=>some ⟨i,v⟩)
+
+open Widths PortCircuit
+
+variable {G : Graph} {q : ℕ}
+
+end Lax552819.PortTrees
+end
+
+-- Lax552819.PortProgram
+section
+set_option synthInstance.maxSize 1024
+
+namespace Lax552819.PortProgram
+
+open Widths PortCircuit PortPhysical PortPaths PortTrees
+
+variable {X : Type} {m l v f n q N : ℕ}
+
+abbrev Atom (X : Type) (l : ℕ) := X×Fin l
+
+structure Program (X : Type) (m l v f : ℕ) where
+  op : Fin v→Op m (Atom X l) (Fin v)
+  root : Fin f→Fin v
+
+abbrev Leaf (c : Program X m l v f) := {s : Fin v × Atom X l // c.op s.1=.atom s.2}
+
+abbrev Gate (c : Program X m l v f) := {s : Fin v × (Fin m→Fin v) // c.op s.1=.node s.2}
+
+inductive SignalName (X : Type) (l v f n : ℕ)
+  | raw (a : Atom X l)
+  | copy (a : Atom X l) (i : Fin (v+1))
+  | expr (j : Fin v)
+  | collect (i : Fin (f+1))
+  | output
+  | send (i : Fin (n+1))
+  | entry (a : Atom X l)
+  deriving Fintype,DecidableEq
+
+inductive Routes (A L B : Type) (m v f n : ℕ)
+  | raw (a : A)
+  | copy (a : A) (i : Fin v)
+  | leaf (j : L)
+  | child (j : B) (i : Fin m)
+  | prev (i : Fin f)
+  | term (i : Fin f)
+  | last | distribute
+  | next (i : Fin n)
+  | entry (a : A)
+  | guard (a : A)
+  deriving Fintype,DecidableEq
+
+abbrev Wire (c : Program X m l v f) (n : ℕ) := Routes (Atom X l) (Leaf c) (Gate c) m v f n
+
+variable (c : Program X m l v f) (ix : Atom X l≃Fin n) (hm : 0<m) (d : ℕ)
+
+abbrev V (c : Program X m l v f) (n d q : ℕ) := PortPaths.V (S:=SignalName X l v f n) (X:=X) (J:=Gate c) (E:=Wire c n) (m:=m) (l:=l) (q:=q) d
+
+variable (num : V c n d q ≃ Fin N)
+
+end Lax552819.PortProgram
+end
+
+-- Lax552819.PortAssembly
+section
+set_option synthInstance.maxSize 1024
+
+namespace Lax552819.PortAssembly
+
+open Widths ProjectionGames PortFormulas PortCatalog PortCircuit PortPhysical PortTrees PortProgram
+
+abbrev Var (g : Game) (L : ℕ) := Fin g.leftSize × (Fin g.leftAlphabet→Fin (L+1))
+
+abbrev Global (g : Game) (L : ℕ) := PortProgram.Atom (Var g L) (L+1)
+
+abbrev Test (g : Game) (m : ℕ) := {u : Fin g.rightSize × Finset (Fin g.edgeCount) //
+    u.2.card=m ∧ ∀e∈u.2,g.right e=u.1}
+
+noncomputable def height {g : Game} {m : ℕ} (t : Test g m) := (tuples g t.val.2).card
+
+abbrev TreeAt (g : Game) (m L : ℕ) (t : Test g m) := Trees m (PortFormulas.Atom g t.val.2 L) (height t)
+
+abbrev Retained (g : Game) (m L : ℕ) (t : Test g m) := {F : TreeAt g m L t //
+    ∀u∈tuples g t.val.2,Strong (Carries u) (formula (height t) F)}
+
+abbrev Root (g : Game) (m L : ℕ) := (t : Test g m) × Retained g m L t
+
+abbrev Site (g : Game) (m L : ℕ) := (i : Root g m L) × Nodes (height i.1) i.2.val
+
+noncomputable instance finiteTest (g : Game) (m : ℕ) : Fintype (Test g m) := by classical exact Fintype.ofFinite _
+
+noncomputable instance finiteKeep (g : Game) (m L : ℕ) (t : Test g m) : Fintype (Retained g m L t) := by
+  classical
+  exact Fintype.ofFinite _
+
+noncomputable abbrev nroot (g : Game) (m L : ℕ) := Fintype.card (Root g m L)
+
+noncomputable abbrev nsite (g : Game) (m L : ℕ) := Fintype.card (Site g m L)
+
+noncomputable abbrev natom (g : Game) (L : ℕ) := Fintype.card (Global g L)
+
+def atom {g : Game} {m L : ℕ} {t : Test g m} (z : PortFormulas.Atom g t.val.2 L) : Global g L :=
+  ((z.1.val,z.2.1),z.2.2)
+
+structure Order (g : Game) (m L : ℕ) where
+  roots : Root g m L ≃ Fin (nroot g m L)
+  sites : Site g m L ≃ Fin (nsite g m L)
+  atoms : Global g L ≃ Fin (natom g L)
+
+variable {g : Game} {m L : ℕ} (o : Order g m L)
+
+noncomputable def program : Program (Var g L) m (L+1) (nsite g m L) (nroot g m L) where
+  op j :=
+    let t := (o.sites).symm j
+    (PortTrees.op (height t.1.1) t.1.2.val t.2).rename (atom (t:=t.1.1)) (fun v=>o.sites ⟨t.1,v⟩)
+  root j :=
+    let t := (o.roots).symm j
+    o.sites ⟨t,PortTrees.root (height t.1) t.2.val⟩
+
+variable (hm : 0<m) (d q : ℕ)
+
+abbrev Vertices := PortProgram.V (program o) (natom g L) d q
+
+variable {N : ℕ} (num : Vertices o d q ≃ Fin N)
+
+end Lax552819.PortAssembly
+end
+
+-- Lax552819.PortCore
+section
+namespace Lax552819.PortCore
+end Lax552819.PortCore
+end
+
+-- Lax552819.PortRead
+section
+namespace Lax552819.PortRead
+
+open ProjectionGames PortFormulas PortAssembly PortCore Algorithms Lax429075.Encoding
+
+def unary (k : ℕ) := List.replicate k true
+
+end Lax552819.PortRead
+end
+
+-- Lax552819.PortIndex
+section
+namespace Lax552819.PortIndex
+
+open Lax552819.Directory Lax552819.PortRead Lax552819.PortAssembly Lax552819.ProjectionGames
+
+open Lax552819.Algorithms Lax434930.PolynomialTime Lax429075.Encoding
+
+def digits (g : Game) (m : ℕ) (k : Fin (g.edgeCount^m)) : Fin m→Fin g.edgeCount:=finFunctionFinEquiv.symm k
+
+noncomputable def slots (g : Game) (m : ℕ) : Finset (Fin (g.edgeCount^m)) := by
+  classical
+  exact Finset.univ.filter fun k=>StrictMono (digits g m k) ∧ ∀i j,g.right (digits g m k i)=g.right (digits g m k j)
+
+noncomputable def codes (g : Game) (m : ℕ) (hm : 0<m) : Test g m≃↥(slots g m) := by
+  classical
+  let row (t : Test g m) := t.val.2.orderEmbOfFin t.property.1
+  have mem (t : Test g m) (i : Fin m):row t i∈t.val.2:=(t.val.2.orderIsoOfFin t.property.1 i).property
+  let code (t : Test g m) : slots g m := ⟨finFunctionFinEquiv (row t),by
+    change finFunctionFinEquiv (row t)∈slots g m
+    apply Finset.mem_filter.mpr
+    refine ⟨Finset.mem_univ _,?_⟩
+    simp only [digits,Equiv.symm_apply_apply]
+    exact ⟨(row t).strictMono,fun i j=>(t.property.2 _ (mem t i)).trans (t.property.2 _ (mem t j)).symm⟩⟩
+  have sorted (k : slots g m) : StrictMono (digits g m k.val) ∧ ∀i j,g.right (digits g m k.val i)=g.right (digits g m k.val j) :=
+    (Finset.mem_filter.mp k.property).2
+  let z : Fin m:=⟨0,hm⟩
+  let decode (k : slots g m) : Test g m:=
+    ⟨(g.right (digits g m k.val z),Finset.univ.image (digits g m k.val)),by
+      simp [Finset.card_image_of_injective _ (sorted k).1.injective],by
+      intro e he;obtain ⟨i,_,rfl⟩:=Finset.mem_image.mp he;exact (sorted k).2 i z⟩
+  refine ⟨code,decode,?_,?_⟩
+  · intro t;apply Subtype.ext;apply Prod.ext
+    · simpa [decode,code,digits] using t.property.2 _ (mem t z)
+    · simpa [decode,code,digits,row] using Finset.image_orderEmbOfFin_univ t.val.2 t.property.1
+  · intro k;apply Subtype.ext
+    apply finFunctionFinEquiv.symm.injective
+    change finFunctionFinEquiv.symm (finFunctionFinEquiv (row (decode k)))=digits g m k.val
+    rw [Equiv.symm_apply_apply]
+    exact (Finset.orderEmbOfFin_unique (decode k).property.1 (fun i=>Finset.mem_image_of_mem _ (Finset.mem_univ i)) (sorted k).1).symm
+
+noncomputable def order (g : Game) (m : ℕ) (hm : 0<m) :=
+  (codes g m hm).trans ((atRank (slots g m)).toEquiv.symm)
+
+end Lax552819.PortIndex
+end
+
+-- Lax552819.PortLocal
+section
+namespace Lax552819.PortLocal
+
+open Lax552819.PortFormulas Lax552819.ProjectionGames Lax552819.PortAssembly PortCircuit PortCatalog PortTrees
+
+set_option synthInstance.maxSize 2048
+
+structure Shape (m A : ℕ) where
+  vertices : Fin (m+1)
+  leftA : Fin (A+1)
+  rightA : Fin (A+1)
+  owner : Fin m→Fin vertices.val
+  label : Fin m→Fin leftA.val→Fin rightA.val
+  deriving DecidableEq,Fintype
+
+variable {g : Game} {m L A : ℕ}
+
+noncomputable def row (t : Test g m) := t.val.2.orderEmbOfFin t.property.1
+
+noncomputable abbrev ends (t : Test g m) := t.val.2.image g.left
+
+noncomputable abbrev here (t : Test g m) (i : Fin m) : (ends t) :=
+  ⟨g.left (row t i),Finset.mem_image_of_mem _ ((t.val.2.orderIsoOfFin t.property.1 i).property)⟩
+
+noncomputable def describe (t : Test g m) (hl : g.leftAlphabet≤A) (hr : g.rightAlphabet≤A) : Shape m A where
+  vertices:=⟨(ends t).card,by have h:=Finset.card_image_le (s:=t.val.2) (f:=g.left);exact Nat.lt_succ_of_le (h.trans_eq t.property.1)⟩
+  leftA:=⟨g.leftAlphabet,by omega⟩
+  rightA:=⟨g.rightAlphabet,by omega⟩
+  owner i:=((ends t).orderIsoOfFin rfl).symm (here t i)
+  label i a:=g.project (row t i) a
+
+abbrev Answers (s : Shape m A) := (Fin s.vertices.val→Fin s.leftA.val) × Fin s.rightA.val
+
+abbrev Literal (s : Shape m A) (L : ℕ) := Fin s.vertices.val × (Fin s.leftA.val→Fin (L+1)) × Fin (L+1)
+
+def consistent (s : Shape m A) (ans : Answers s) := ∀i,s.label i (ans.1 (s.owner i))=ans.2
+
+noncomputable def solutions (s : Shape m A) : Finset (Answers s) := by classical exact Finset.univ.filter (consistent s)
+
+def holds (s : Shape m A) {L : ℕ} (a : Answers s) (z : Literal s L) := z.2.1 (a.1 z.1)=z.2.2
+
+abbrev Forest (s : Shape m A) (L : ℕ) :=
+  {F : Trees m (Literal s L) (solutions s).card // ∀a∈solutions s,Strong (holds s a) (formula (solutions s).card F)}
+
+variable (t : Test g m) (hl : g.leftAlphabet≤A) (hr : g.rightAlphabet≤A)
+
+noncomputable def atomEquiv (L : ℕ) : PortFormulas.Atom g t.val.2 L ≃ Literal (describe t hl hr) L :=
+  (((ends t).orderIsoOfFin rfl).toEquiv.symm).prodCongr (Equiv.refl _)
+
+abbrev LocalForest (s : Shape m A) (L k : ℕ) :=
+  {F : Trees m (Literal s L) k // ∀a∈solutions s,Strong (holds s a) (formula k F)}
+
+structure Book (t : Test g m) (s : Shape m A) (L k : ℕ) (e : PortFormulas.Atom g t.val.2 L≃Literal s L) where
+  tree : Retained g m L t≃LocalForest s L k
+  node : ∀i : Retained g m L t,Nodes (height t) i.val≃Nodes k (tree i).val
+  rootMap : ∀i,node i (root (height t) i.val)=root k (tree i).val
+  instruction : ∀i j,op k (tree i).val (node i j)=(op (height t) i.val j).rename e (node i)
+
+abbrev LocalSites (s : Shape m A) (L : ℕ) := (i : Forest s L)×Nodes (solutions s).card i.val
+
+abbrev SitesAt (g : Game) (m L : ℕ) (t : Test g m) := (i : Retained g m L t)×Nodes (height t) i.val
+
+noncomputable instance forestFinite (s : Shape m A) (L : ℕ) : Fintype (Forest s L) := by classical exact Fintype.ofFinite _
+
+noncomputable instance keptFinite (L : ℕ) : Fintype (Retained g m L t) := PortAssembly.finiteKeep g m L t
+
+end Lax552819.PortLocal
+end
+
+-- Lax552819.ForestOrder
+section
+set_option synthInstance.maxSize 2048
+
+namespace Lax552819.ForestOrder
+
+open PortIndex PortLocal PortAssembly ProjectionGames Directory
+
+variable {U T : Type} {B : T→Type}
+
+def pairTag (which : U→T) (B : T→Type) :
+    ((u : U)×B (which u))≃{a : U×((t : T)×B t) // which a.1=a.2.1} where
+  toFun | ⟨u,b⟩=>⟨(u,⟨which u,b⟩),rfl⟩
+  invFun | ⟨(u,⟨t,b⟩),eq⟩=>⟨u,eq.symm ▸ b⟩
+  left_inv | ⟨u,b⟩=>rfl
+  right_inv | ⟨(u,⟨t,b⟩),eq⟩=>by change which u=t at eq; subst t; rfl
+
+variable {S C : Type} [Fintype C] [DecidableEq S]
+
+noncomputable def pairCode (n : ℕ) (C : Type) [Fintype C] : Fin n × C≃Fin (n*Fintype.card C) :=
+  (Equiv.prodCongr (Equiv.refl _) (Fintype.equivFin _)).trans finProdFinEquiv
+
+noncomputable def denseSet {n : ℕ} (shape : Fin n→S) (mark : C→S) : Finset (Fin (n*Fintype.card C)) :=
+  Finset.univ.filter (fun j=>let u:=(pairCode n C).symm j;shape u.1=mark u.2)
+
+noncomputable def packed {n : ℕ} (shape : Fin n→S) (mark : C→S) :
+    {a : Fin n×C // shape a.1=mark a.2}≃Fin (denseSet shape mark).card :=
+  (Equiv.subtypeEquiv (pairCode n C) (q:=fun j=>j∈denseSet shape mark) (fun a=>by simp [denseSet])).trans
+    (atRank (denseSet shape mark)).toEquiv.symm
+
+class Catalogues (m A : ℕ) where
+  get {g : Game} (hl : g.leftAlphabet≤A) (hr : g.rightAlphabet≤A) (t : Test g m) (L : ℕ) :
+    Book t (describe t hl hr) L (solutions (describe t hl hr)).card (atomEquiv t hl hr L)
+
+variable {g : Game} {m A L : ℕ} [Catalogues m A] (hm : 0<m) (hl : g.leftAlphabet≤A) (hr : g.rightAlphabet≤A)
+
+abbrev RootTag (m A L : ℕ) := (s : Shape m A)×Forest s L
+
+abbrev NodeTag (m A L : ℕ) := (s : Shape m A)×LocalSites s L
+
+noncomputable def testShape (i : Fin (slots g m).card) := describe ((order g m hm).symm i) hl hr
+
+noncomputable def initialKeys (D : (t : Test g m)→Type) (B : Shape m A→Type)
+    (loc : ∀t,D t≃B (describe t hl hr)) :
+    ((t : Test g m)×D t) ≃ {a : Fin (slots g m).card×((s : Shape m A)×B s) // testShape hm hl hr a.1=a.2.1} :=
+  ((Equiv.sigmaCongrRight loc).trans (pairTag (fun t=>describe t hl hr) B)).trans
+    (Equiv.subtypeEquiv (Equiv.prodCongr (order g m hm) (Equiv.refl _)) (fun a=>by simp [testShape]))
+
+noncomputable def book (t : Test g m) (L : ℕ) := Catalogues.get hl hr t L
+
+noncomputable def rootKeys (L : ℕ) := initialKeys hm hl hr (Retained g m L) (fun s=>Forest s L) (fun t=>(book hl hr t L).tree)
+
+noncomputable def nodeKeys (L : ℕ) :=
+  (Equiv.sigmaAssoc (fun t F=>PortTrees.Nodes (height t) (F : Retained g m L t).val)).trans
+    (initialKeys hm hl hr (SitesAt g m L) (fun s=>LocalSites s L)
+      (fun t=>Equiv.sigmaCongr (book hl hr t L).tree (book hl hr t L).node))
+
+noncomputable def rootNumber (L : ℕ) := (rootKeys hm hl hr L).trans (packed (testShape hm hl hr) (fun z : RootTag m A L=>z.1))
+
+noncomputable def nodeNumber (L : ℕ) := (nodeKeys hm hl hr L).trans (packed (testShape hm hl hr) (fun z : NodeTag m A L=>z.1))
+
+noncomputable def atomNumber {g : Game} (L : ℕ) : Global g L ≃ Fin (natom g L) :=
+  let var := (Equiv.prodCongr (Equiv.refl (Fin g.leftSize)) (finFunctionFinEquiv (m:=L+1) (n:=g.leftAlphabet))).trans finProdFinEquiv
+  ((Equiv.prodCongr var (Equiv.refl (Fin (L+1)))).trans finProdFinEquiv).trans (finCongr (by simp [natom,Global,PortProgram.Atom,Var]))
+
+noncomputable def assemblyOrder (L : ℕ) : Order g m L where
+  roots := (rootNumber hm hl hr L).trans (finCongr (by simpa using (Fintype.card_congr (rootNumber hm hl hr L)).symm))
+  sites := (nodeNumber hm hl hr L).trans (finCongr (by simpa using (Fintype.card_congr (nodeNumber hm hl hr L)).symm))
+  atoms := atomNumber L
+
+open PortTrees
+
+open Lax434930.PolynomialTime Lax429075.Encoding Algorithms
+
+axiom root_time {games : Word→Game} {m A L : ℕ} [Catalogues m A] (hm : 0<m) (hl : ∀x,(games x).leftAlphabet≤A)
+    (hr : ∀x,(games x).rightAlphabet≤A) (hg : Poly id Game.bits games)
+    (j : ∀x,Fin (nroot (games x) m L)) (hj : Poly id PortRead.unary fun x=>(j x).val) :
+    Poly id encodeNat (fun x=>((program (assemblyOrder hm (hl x) (hr x) L)).root (j x)).val)
+
+end Lax552819.ForestOrder
+end

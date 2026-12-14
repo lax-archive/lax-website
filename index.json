@@ -2260,6 +2260,38 @@
       ]
     },
     {
+      "id": "lax-131068",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Splitting necklaces with a Tucker lemma",
+      "concepts": [
+        {
+          "id": "Lax131068.Necklace",
+          "title": "Necklaces and their fair splittings",
+          "type": "definition"
+        },
+        {
+          "id": "Lax131068.NecklaceSplitting",
+          "title": "The necklace splitting theorem",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax131068.StarComplex",
+          "title": "The complex K of products of paths of a star",
+          "type": "definition"
+        },
+        {
+          "id": "Lax131068.ZpTucker",
+          "title": "A Tucker lemma for ℤ_p",
+          "type": "theorem"
+        }
+      ],
+      "proofs": [
+        "Lax131068Proofs.NecklaceSplitting.necklace_splitting",
+        "Lax131068Proofs.ZpTucker.zp_tucker"
+      ]
+    },
+    {
       "id": "lax-132576",
       "state": "registered",
       "environment": "v4.33.0",
@@ -15607,6 +15639,817 @@
       ],
       "proofs": [
         "Lax537589Proofs.GreenSlice.c19_slice_discriminant_lower_proof"
+      ]
+    },
+    {
+      "id": "lax-552819",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Inapproximability of Twin-Width and Merge-Width",
+      "concepts": [
+        {
+          "id": "Lax552819.Algorithms",
+          "title": "Polynomial reductions and XP width approximation",
+          "type": "definition"
+        },
+        {
+          "id": "Lax552819.BandwidthPaths",
+          "title": "Restoring exterior paths on a core of bounded bandwidth",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.BankCoarse",
+          "title": "Contracting the two sides of a graph with grouped banks",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.BankModel",
+          "title": "Threshold sweeps on all numbered port vertices",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.BankNetwork",
+          "title": "Simultaneous threshold sweeps on a network of shared ports",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.BankRegions",
+          "title": "A component bound for threshold-bank sweeps",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.BankSweep",
+          "title": "Binary sweep of a group of threshold banks",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.CertificateConversion",
+          "title": "A polynomial-time writer for binary construction sequences",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.CompletionWindows",
+          "title": "Compressing each new exterior wire at its deadline",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.ContractionStages",
+          "title": "Binary contraction between two prescribed partitions",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.Directory",
+          "title": "Ranking a filtered list of vertex addresses",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.EarlyRadius",
+          "title": "Carrying a prefix radius bound through to the output certificate",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.FinishSignals",
+          "title": "Contracting ready signals, formula banks and variable coordinates",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.ForestOrder",
+          "title": "Indexed roots, instructions and atoms of the assembled formula program",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.FormulaFan",
+          "title": "Completed and exceptional wires at a formula",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.ForwardCompletion",
+          "title": "Finishing the forward timetable after all labels are available",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GameAccess",
+          "title": "Polynomial-time access to the header and edge rows of a projection game",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GateReduction",
+          "title": "Projection-game gates and the width of their schedules",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridAdjacency",
+          "title": "Counting gate neighbors in the explicit dyadic wiring",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridBundles",
+          "title": "Grouping the chosen segments by their complete test tuple",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridCircuit",
+          "title": "Soundness of the circuit wired to the grids",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridCodes",
+          "title": "Binary codes for the grid gates",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridCoordinates",
+          "title": "Folding partitions indexed by base digits",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridCounting",
+          "title": "Counting cells marked by both literal roots",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridEdges",
+          "title": "Enumerating the edges of the grid graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridFinish",
+          "title": "Completing the contraction of the residual grid core",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridGateStates",
+          "title": "Processing gate states in rank order",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridGateWorld",
+          "title": "The forward pass of the satisfying grid contraction",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridGeometry",
+          "title": "Complete base digits on the actual grid incidences",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridInstance",
+          "title": "The dyadic grid graph on a three-literal formula",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridLate",
+          "title": "The final coordinate contraction of the explicit dyadic graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridLines",
+          "title": "Marked rows, columns, and blocks in the grid",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridNormal",
+          "title": "Linear normalization of binary SAT inputs",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridPhysical",
+          "title": "A graph realizing the clause and marker circuits",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridReadout",
+          "title": "Reading a variable from the critical grid partition",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridReduction",
+          "title": "The code-and-grid reduction before comparing exponents",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridSnapshot",
+          "title": "Private markers at a partition of small twin-width",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridSpatial",
+          "title": "Coordinate stages in the middle of the grid contraction",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridStrips",
+          "title": "The first contraction of the chosen grid lines",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GridTime",
+          "title": "Time order of collisions in code gates",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.GroupBalls",
+          "title": "Counting red balls near a formula node with many input arms",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.InputArms",
+          "title": "Counting red walks along completed inputs to a formula",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.InterleavedDelivery",
+          "title": "Compressing each delivered wire during the forward contraction",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.LabelRelease",
+          "title": "Releasing a second label at every encoded variable",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.LabelSteps",
+          "title": "Moving a partition class to a new label",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.LineGadgets",
+          "title": "Extracting marked cells from the eight line tests",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.ListRounding",
+          "title": "Rounding two lists of projection-game labels",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.LocalTests",
+          "title": "Local projection tests and simultaneous label lists",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.OrderConstruction",
+          "title": "Quantitative bounds for the graph-order construction",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.OrderedStage",
+          "title": "An explicit polynomial timetable for a binary coarsening",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PackRadius",
+          "title": "Red balls while completed wires are compressed",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.Padding",
+          "title": "Exact-width padding by disjoint union",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PinWindows",
+          "title": "When a formula input can meet an unfinished wire",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortActivation",
+          "title": "Activation of every retained formula by one perfect labeling",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortAssembly",
+          "title": "The projection game as an explicit numbered port graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortCatalog",
+          "title": "A finite family of port formulas for each test",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortCatalogTime",
+          "title": "Polynomial-time enumeration of the sizes of the formula forest",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortCircuit",
+          "title": "Extracting local projection witnesses from a wired port graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortClock",
+          "title": "Polynomial-time coarse certificates for every projection game",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortCoarse",
+          "title": "Unconditional coalescence of the entire numbered port graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortConstruction",
+          "title": "Port graphs for bounded-alphabet games",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortCore",
+          "title": "A full unconditional contraction of the long port graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortEvents",
+          "title": "Touching ports and counting raw labels",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortFormulas",
+          "title": "Two evaluation rules for port formulas",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortForward",
+          "title": "Contraction up to the collector output and every private guard",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortGraphReader",
+          "title": "A polynomial-time writer for the numbered port graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortIncidence",
+          "title": "Width of a schedule on the full port network",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortIndex",
+          "title": "A polynomial-time numbering of all local tests",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortLocal",
+          "title": "A bounded catalogue of projection-test shapes, trees and instructions",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortNumber",
+          "title": "An explicit numbering of every vertex of the port graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortParents",
+          "title": "Wire incidence in a numbered formula forest",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortPaths",
+          "title": "Ordinary paths with arbitrarily many relay signals",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortPhysical",
+          "title": "Numbered physical vertices of a port network",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortPositive",
+          "title": "A sharp contraction for a perfectly labeled port graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortProgram",
+          "title": "Routing literal occurrences, formula roots and private guards",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortRead",
+          "title": "Polynomial-time decisions and dimensions for the port reduction",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortSchedules",
+          "title": "Polynomial contraction certificates for the assembled port graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortSize",
+          "title": "A polynomial bound on the order of the assembled port graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortTrees",
+          "title": "Finite vertex addresses for port formulas",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PortWindows",
+          "title": "Operating a delivery tick while preserving previously compressed wires",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.Precedence",
+          "title": "First touches and distinguishers",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.ProjectionGames",
+          "title": "Fixed-soundness projection games",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax552819.RadiusFinish",
+          "title": "Linear red balls throughout the final contraction of the numbered graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.RawRegions",
+          "title": "A linear bound on every red component while selected raw labels are contracted",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.RawRoutes",
+          "title": "Delivering and compressing the local path of an additional raw label",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.RawStart",
+          "title": "Contracting the labels selected by a perfect game assignment",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.ReadyBalls",
+          "title": "Linear red balls while contracting the ready network",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.RedSupport",
+          "title": "Red components confined to bounded sets of blocks",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.RelayCompression",
+          "title": "Compressing the internal signals of delivered wires",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.RestorationBalls",
+          "title": "Radius bounds when long paths and one active path meet the core",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.RoutedPaths",
+          "title": "Absorbing long paths into an ordered sequence of core pieces",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.RoutedTimetable",
+          "title": "A binary timetable for restoring and folding numbered paths",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.RouteRadius",
+          "title": "Red balls while routing a fresh label at each variable",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.SATGrid",
+          "title": "The grid graph on a binary SAT input",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.SerialDelivery",
+          "title": "Delivering the wires of a perfect game in disjoint time intervals",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.SharpCore",
+          "title": "A complete sharp contraction on perfectly labeled games",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.SweepMass",
+          "title": "Formula blocks and completed inputs during physical threshold sweeps",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.SweepRadius",
+          "title": "Red balls in the serial threshold sweeps",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.SweepTrace",
+          "title": "Tracking every binary merger in the physical threshold sweeps",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.TheoremA",
+          "title": "Theorem A. An exponential gap at each exact optimum",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax552819.TheoremB",
+          "title": "Theorem B. Hardness at every positive finite radius",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax552819.TheoremC",
+          "title": "Theorem C. A polynomial gap in the order of the graph",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax552819.TimedWriter",
+          "title": "Compiling a polynomial timetable into a binary contraction certificate",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.TupleCycles",
+          "title": "Coverage by eight cyclic tests",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.VariableDelivery",
+          "title": "Compressing each newly delivered path with earlier variable routes in place",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.VariableEnds",
+          "title": "Grouping the raw banks and near endpoints after a label is released",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.VariableHistory",
+          "title": "Carrying out later sweeps with earlier variable paths held in place",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.VariableHubs",
+          "title": "Coalescing raw banks, outputs and private guards at each variable",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.VariableJoin",
+          "title": "Joining a fresh label to previously routed variable paths",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.VariableRounds",
+          "title": "Routing every variable and completing the forward contraction",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.VariableSpine",
+          "title": "Absorbing both local paths of a new label into its variable's supporting path",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.Widths",
+          "title": "Widths and their certificates",
+          "type": "definition"
+        },
+        {
+          "id": "Lax552819.WindowGroups",
+          "title": "The blocks incident with red edges in a threshold window",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.WireBanks",
+          "title": "Compressing the signals and banks of every delivered wire",
+          "type": "lemma"
+        }
+      ],
+      "proofs": [
+        "Lax552819Proofs.BandwidthPaths.finish",
+        "Lax552819Proofs.BankCoarse.coalesce",
+        "Lax552819Proofs.BankModel.numbered",
+        "Lax552819Proofs.BankModel.physical_sweep",
+        "Lax552819Proofs.BankModel.source_size",
+        "Lax552819Proofs.BankModel.target_size",
+        "Lax552819Proofs.BankNetwork.interpolate",
+        "Lax552819Proofs.BankNetwork.sweep",
+        "Lax552819Proofs.BankRegions.bounded",
+        "Lax552819Proofs.BankSweep.operate",
+        "Lax552819Proofs.BankSweep.port_contacts",
+        "Lax552819Proofs.BankSweep.sweep",
+        "Lax552819Proofs.CertificateConversion.Canonical.sequence",
+        "Lax552819Proofs.CertificateConversion.family",
+        "Lax552819Proofs.CompletionWindows.activeSame",
+        "Lax552819Proofs.CompletionWindows.sequence",
+        "Lax552819Proofs.Complexity.on_bounded_optimum",
+        "Lax552819Proofs.ContractionStages.interpolate",
+        "Lax552819Proofs.ContractionStages.interpolate_union",
+        "Lax552819Proofs.ContractionStages.sparse",
+        "Lax552819Proofs.ContractionStages.tracked",
+        "Lax552819Proofs.Conversion.binary_radius",
+        "Lax552819Proofs.Conversion.conversion",
+        "Lax552819Proofs.Directory.rank",
+        "Lax552819Proofs.Directory.unrank",
+        "Lax552819Proofs.ExactGap.exact_gap",
+        "Lax552819Proofs.ExactGap.smaller_base",
+        "Lax552819Proofs.ExactWidthGraphs.exact_width",
+        "Lax552819Proofs.FinishSignals.canonical",
+        "Lax552819Proofs.FiniteRadius.radius_gap",
+        "Lax552819Proofs.FiniteRadius.subexponential_ratio",
+        "Lax552819Proofs.ForestOrder.catalogues_exist",
+        "Lax552819Proofs.ForestOrder.instruction_time",
+        "Lax552819Proofs.ForestOrder.root_time",
+        "Lax552819Proofs.FormulaFan.counts",
+        "Lax552819Proofs.FormulaFan.covers",
+        "Lax552819Proofs.ForwardCompletion.allForward",
+        "Lax552819Proofs.ForwardCompletion.clock",
+        "Lax552819Proofs.GameAccess.encoded",
+        "Lax552819Proofs.GameAccess.header_at",
+        "Lax552819Proofs.GameAccess.lookup",
+        "Lax552819Proofs.GameAccess.row_at",
+        "Lax552819Proofs.GateReduction.base",
+        "Lax552819Proofs.GateReduction.finite_radius",
+        "Lax552819Proofs.GateWindow.compressed",
+        "Lax552819Proofs.GateWindow.gate",
+        "Lax552819Proofs.GraphOrder.exponent_300",
+        "Lax552819Proofs.GraphOrder.exponent_supremum",
+        "Lax552819Proofs.GraphOrder.order_gap",
+        "Lax552819Proofs.GridAdjacency.neighbors",
+        "Lax552819Proofs.GridBundles.initial",
+        "Lax552819Proofs.GridCircuit.negative",
+        "Lax552819Proofs.GridCodes.distance",
+        "Lax552819Proofs.GridCodeWriter.write_table",
+        "Lax552819Proofs.GridCoordinates.collapse",
+        "Lax552819Proofs.GridCoordinates.step",
+        "Lax552819Proofs.GridCounting.cell_bound",
+        "Lax552819Proofs.GridEdges.covers",
+        "Lax552819Proofs.GridEdges.generate",
+        "Lax552819Proofs.GridEdgeTime.write_graph",
+        "Lax552819Proofs.GridFinish.core_size",
+        "Lax552819Proofs.GridFinish.finish",
+        "Lax552819Proofs.GridGateStates.contacts",
+        "Lax552819Proofs.GridGateStates.ranks",
+        "Lax552819Proofs.GridGateWorld.forward",
+        "Lax552819Proofs.GridGeometry.across",
+        "Lax552819Proofs.GridGeometry.legitimate",
+        "Lax552819Proofs.GridGeometry.site",
+        "Lax552819Proofs.GridInstance.codes",
+        "Lax552819Proofs.GridInstance.order_bound",
+        "Lax552819Proofs.GridInstance.sound",
+        "Lax552819Proofs.GridLate.fold",
+        "Lax552819Proofs.GridLines.marking",
+        "Lax552819Proofs.GridNormal.correct",
+        "Lax552819Proofs.GridNormal.distinct",
+        "Lax552819Proofs.GridParameters.grid_bounds",
+        "Lax552819Proofs.GridPhysical.wired",
+        "Lax552819Proofs.GridPositive.positive",
+        "Lax552819Proofs.GridReadout.read",
+        "Lax552819Proofs.GridReduction.construct",
+        "Lax552819Proofs.GridSchedule.middle",
+        "Lax552819Proofs.GridSchedule.satisfying",
+        "Lax552819Proofs.GridSnapshot.cell_capacity",
+        "Lax552819Proofs.GridSnapshot.of_partition",
+        "Lax552819Proofs.GridSpatial.coarse",
+        "Lax552819Proofs.GridSpatial.return_pass",
+        "Lax552819Proofs.GridSpatial.tiles",
+        "Lax552819Proofs.GridStrips.first_stage",
+        "Lax552819Proofs.GridTime.before",
+        "Lax552819Proofs.GridTime.gate",
+        "Lax552819Proofs.GroupBalls.linear",
+        "Lax552819Proofs.InputArms.linear",
+        "Lax552819Proofs.InterleavedDelivery.perfect",
+        "Lax552819Proofs.LabelRelease.perfect",
+        "Lax552819Proofs.LabelSteps.degree",
+        "Lax552819Proofs.LabelSteps.move",
+        "Lax552819Proofs.LineGadgets.mark_line",
+        "Lax552819Proofs.ListRounding.round",
+        "Lax552819Proofs.LocalTests.list_lemma",
+        "Lax552819Proofs.NegativePort.impossible_test",
+        "Lax552819Proofs.NegativePort.negative_spec",
+        "Lax552819Proofs.NormalWriter.write_formula",
+        "Lax552819Proofs.OrderedStage.binary",
+        "Lax552819Proofs.OrderedStage.changed_iff",
+        "Lax552819Proofs.OrderedStage.ends",
+        "Lax552819Proofs.OrderedStage.one_growing",
+        "Lax552819Proofs.OrderedStage.starts",
+        "Lax552819Proofs.OrderedStage.write",
+        "Lax552819Proofs.PackRadius.compress",
+        "Lax552819Proofs.Padding.pad",
+        "Lax552819Proofs.PinWindows.first",
+        "Lax552819Proofs.PinWindows.lastPass",
+        "Lax552819Proofs.PinWindows.targeted",
+        "Lax552819Proofs.PortActivation.ready",
+        "Lax552819Proofs.PortAssembly.sound",
+        "Lax552819Proofs.PortAssembly.wired",
+        "Lax552819Proofs.PortCatalog.bounded",
+        "Lax552819Proofs.PortCatalog.sufficient",
+        "Lax552819Proofs.PortCatalogTime.forest_time",
+        "Lax552819Proofs.PortCatalogTime.identify",
+        "Lax552819Proofs.PortCircuit.decode",
+        "Lax552819Proofs.PortClock.available",
+        "Lax552819Proofs.PortClock.coarse_family",
+        "Lax552819Proofs.PortCoarse.all_inputs",
+        "Lax552819Proofs.PortCoarse.physical",
+        "Lax552819Proofs.PortCore.all_games",
+        "Lax552819Proofs.PortCore.canonical",
+        "Lax552819Proofs.PortCore.coarse_contraction",
+        "Lax552819Proofs.PortCore.finish",
+        "Lax552819Proofs.PortCore.relay_bound",
+        "Lax552819Proofs.PortEvents.input_before",
+        "Lax552819Proofs.PortEvents.selected_bound",
+        "Lax552819Proofs.PortFormulas.decode",
+        "Lax552819Proofs.PortFormulas.separate",
+        "Lax552819Proofs.PortForward.expression",
+        "Lax552819Proofs.PortForward.perfect_frontier",
+        "Lax552819Proofs.PortForward.realize",
+        "Lax552819Proofs.PortGraphReader.family_graph",
+        "Lax552819Proofs.PortGraphReader.graph_time",
+        "Lax552819Proofs.PortIncidence.incidence",
+        "Lax552819Proofs.PortIncidence.neighbors",
+        "Lax552819Proofs.PortIncidence.program_bounded",
+        "Lax552819Proofs.PortIncidence.scheduled",
+        "Lax552819Proofs.PortIndex.coordinate",
+        "Lax552819Proofs.PortIndex.edge_time",
+        "Lax552819Proofs.PortIndex.position",
+        "Lax552819Proofs.PortIndex.size_time",
+        "Lax552819Proofs.PortLocal.catalogue",
+        "Lax552819Proofs.PortLocal.height_eq",
+        "Lax552819Proofs.PortLocal.sizes",
+        "Lax552819Proofs.PortLocal.solve_iff",
+        "Lax552819Proofs.PortNumber.coarse",
+        "Lax552819Proofs.PortNumber.order_time",
+        "Lax552819Proofs.PortParents.forest_edges",
+        "Lax552819Proofs.PortParents.starts_bound",
+        "Lax552819Proofs.PortParents.stops_bound",
+        "Lax552819Proofs.PortPaths.internal",
+        "Lax552819Proofs.PortPaths.path",
+        "Lax552819Proofs.PortPhysical.connection",
+        "Lax552819Proofs.PortPhysical.raw",
+        "Lax552819Proofs.PortPositive.perfect",
+        "Lax552819Proofs.PortProgram.collector",
+        "Lax552819Proofs.PortProgram.guards",
+        "Lax552819Proofs.PortProgram.leaf",
+        "Lax552819Proofs.PortProgram.node",
+        "Lax552819Proofs.PortRead.edges_time",
+        "Lax552819Proofs.PortRead.possible_iff",
+        "Lax552819Proofs.PortRead.possible_time",
+        "Lax552819Proofs.PortRead.relays_time",
+        "Lax552819Proofs.PortSchedules.build",
+        "Lax552819Proofs.PortSchedules.construct",
+        "Lax552819Proofs.PortSchedules.contractions",
+        "Lax552819Proofs.PortSchedules.sound",
+        "Lax552819Proofs.PortSize.order_bound",
+        "Lax552819Proofs.PortTrees.card_sites",
+        "Lax552819Proofs.PortTrees.tree",
+        "Lax552819Proofs.PortWindows.tick",
+        "Lax552819Proofs.Precedence.earlier_touch",
+        "Lax552819Proofs.Precedence.resolved_witness",
+        "Lax552819Proofs.ProjectionGames.fixed_soundness",
+        "Lax552819Proofs.RadiusFinish.numbered",
+        "Lax552819Proofs.RadiusLabels.finish",
+        "Lax552819Proofs.RadiusNumber.conclude",
+        "Lax552819Proofs.RawRegions.full_start",
+        "Lax552819Proofs.RawRegions.perfect",
+        "Lax552819Proofs.RawRoutes.perfect",
+        "Lax552819Proofs.RawStart.perfect_start",
+        "Lax552819Proofs.RawStart.program_separate",
+        "Lax552819Proofs.RawStart.start",
+        "Lax552819Proofs.ReadyBalls.cleanup",
+        "Lax552819Proofs.RedBalls.degree_balls",
+        "Lax552819Proofs.RedSupport.ball",
+        "Lax552819Proofs.RedSupport.confined",
+        "Lax552819Proofs.RelayCompression.live",
+        "Lax552819Proofs.RelayCompression.perfect",
+        "Lax552819Proofs.RestorationBalls.allBalls",
+        "Lax552819Proofs.RestorationBalls.shortBall",
+        "Lax552819Proofs.RoutedPaths.finish",
+        "Lax552819Proofs.RoutedPaths.restore",
+        "Lax552819Proofs.RoutedTimetable.binary",
+        "Lax552819Proofs.RoutedTimetable.ends",
+        "Lax552819Proofs.RoutedTimetable.starts",
+        "Lax552819Proofs.RouteRadius.route",
+        "Lax552819Proofs.SATGrid.negative",
+        "Lax552819Proofs.SATGrid.size_positive",
+        "Lax552819Proofs.SerialDelivery.perfect",
+        "Lax552819Proofs.SharpBase.base_construction",
+        "Lax552819Proofs.SharpCore.canonical",
+        "Lax552819Proofs.SweepRadius.interval",
+        "Lax552819Proofs.SweepTrace.formulaParts",
+        "Lax552819Proofs.SweepTrace.interval",
+        "Lax552819Proofs.TimedWriter.compile",
+        "Lax552819Proofs.TimedWriter.extract",
+        "Lax552819Proofs.TupleCycles.coverage",
+        "Lax552819Proofs.VariableDelivery.compress",
+        "Lax552819Proofs.VariableDelivery.deliver",
+        "Lax552819Proofs.VariableEnds.perfect",
+        "Lax552819Proofs.VariableHistory.completeAfter",
+        "Lax552819Proofs.VariableHistory.release",
+        "Lax552819Proofs.VariableHistory.transport",
+        "Lax552819Proofs.VariableHubs.perfect",
+        "Lax552819Proofs.VariableJoin.routeLabels",
+        "Lax552819Proofs.VariableRounds.canonical",
+        "Lax552819Proofs.VariableRounds.perfect",
+        "Lax552819Proofs.VariableSpine.absorb",
+        "Lax552819Proofs.Widths.optimum_le_width",
+        "Lax552819Proofs.Widths.positive",
+        "Lax552819Proofs.Widths.radius_mono",
+        "Lax552819Proofs.Widths.state_le_width",
+        "Lax552819Proofs.WindowGroups.window",
+        "Lax552819Proofs.WireBanks.perfect"
       ]
     },
     {
