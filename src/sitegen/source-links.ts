@@ -317,12 +317,17 @@ class SourceLinkIndex {
 
   private semanticLinks(module: ModuleSource, namespaceLinks: SourceLink[]): SourceLink[] {
     const candidates = [...module.imports, ...namespaceLinks];
-    for (const reference of module.semantic!.constants) {
+    const semantic = module.semantic!;
+    const source = this.model.conceptHome.get(semantic.module)!.concept.sourceText;
+    for (const reference of semantic.constants) {
       const href = this.semanticTarget(reference.module, reference.name) ??
         mathlibDocLink(reference.module, reference.name) ?? module.mathlibSources?.get(reference.module);
       if (!href) continue;
       for (const usage of reference.usages) {
         if (usage.start === usage.end) continue;
+        // In `cases ... with | _ => ...`, Lean can assign every remaining
+        // constructor to the same wildcard. It names no single declaration.
+        if (usage.end === usage.start + 1 && source[usage.start] === "_") continue;
         candidates.push({ start: usage.start, end: usage.end, href });
       }
     }
@@ -349,7 +354,7 @@ class SourceLinkIndex {
         }
         // A new compiler format must not turn overlapping semantic spans
         // into silently lost links or nested anchors.
-        throw new Error(`${module.semantic!.module}: overlapping Lean reference targets`);
+        throw new Error(`${semantic.module}: overlapping Lean reference targets`);
       }
       links.push(candidate);
     }
