@@ -1,0 +1,4516 @@
+import Lax461425Proofs.SymmetricPathDecomposition
+
+/-!
+The combinatorial core of the path-decomposition ABP: assignments to adjacent bags
+agreeing on their intersection are equivalent to a single assignment of all vertices.
+This includes isolated vertices and does not discard bags that introduce several vertices.
+-/
+
+namespace Lax461425Proofs.SymmetricPathAssignments
+
+open Lax461425.SymmetricABPs Lax461425.HomomorphismPolynomials
+
+variable {F : Pattern} {k : ℕ} (D : PaddedPathDecomposition F k) (n : ℕ)
+
+abbrev BagAssignment (i : Fin (D.length + 1)) := {v // v ∈ D.bag i} → Fin n
+
+/-- Agreement on consecutive bag intersections. -/
+def Compatible (a : ∀ i, BagAssignment D n i) : Prop :=
+  ∀ (i : Fin D.length) (v : F.A ⊕ F.B) (hi : v ∈ D.bag i.castSucc)
+    (hj : v ∈ D.bag i.succ), a i.castSucc ⟨v, hi⟩ = a i.succ ⟨v, hj⟩
+
+abbrev CompatibleAssignments := {a : ∀ i, BagAssignment D n i // Compatible D n a}
+
+/-- Consecutive compatibility implies agreement anywhere in a vertex's interval. -/
+theorem compatible_eq {a : ∀ i, BagAssignment D n i} (ha : Compatible D n a)
+    (v : F.A ⊕ F.B) {i j : Fin (D.length + 1)}
+    (hi : v ∈ D.bag i) (hj : v ∈ D.bag j) : a i ⟨v, hi⟩ = a j ⟨v, hj⟩ := by
+  suffices h : ∀ (r s : ℕ) (hr : r ≤ D.length) (hs : s ≤ D.length),
+      r ≤ s → ∀ (hvr : v ∈ D.bag ⟨r, by omega⟩)
+        (hvs : v ∈ D.bag ⟨s, by omega⟩),
+      a ⟨r, by omega⟩ ⟨v, hvr⟩ = a ⟨s, by omega⟩ ⟨v, hvs⟩ by
+    rcases le_total i.val j.val with hij | hji
+    · exact h i.val j.val (by omega) (by omega) hij hi hj
+    · exact (h j.val i.val (by omega) (by omega) hji hj hi).symm
+  intro r s
+  induction s with
+  | zero =>
+    intro hr hs hrs hvr hvs
+    have : r = 0 := by omega
+    subst r
+    rfl
+  | succ s ih =>
+    intro hr hs hrs hvr hvs
+    by_cases hEq : r = s + 1
+    · subst r
+      rfl
+    · have hrs' : r ≤ s := by omega
+      have hv : v ∈ D.bag ⟨s, by omega⟩ :=
+        D.interval v ⟨r, by omega⟩ ⟨s, by omega⟩ ⟨s + 1, by omega⟩
+          hrs' (by change s ≤ s + 1; omega) hvr hvs
+      exact (ih hr (by omega) hrs' hvr hv).trans (ha ⟨s, by omega⟩ v hv hvs)
+
+/-- Restrict a global vertex assignment to every bag. -/
+def restrict (h : F.A ⊕ F.B → Fin n) : CompatibleAssignments D n :=
+  ⟨fun _ v => h v.val, fun _ _ _ _ => rfl⟩
+
+/-- Extend compatible bag assignments to all vertices by selecting any containing bag. -/
+noncomputable def extend (a : CompatibleAssignments D n) : F.A ⊕ F.B → Fin n :=
+  fun v => a.1 (Classical.choose (D.covers_vertex v))
+    ⟨v, Classical.choose_spec (D.covers_vertex v)⟩
+
+theorem extend_apply (a : CompatibleAssignments D n) (i : Fin (D.length + 1))
+    (v : F.A ⊕ F.B) (hi : v ∈ D.bag i) : extend D n a v = a.1 i ⟨v, hi⟩ :=
+  compatible_eq D n a.2 v (Classical.choose_spec (D.covers_vertex v)) hi
+
+/-- The state count of each bag is controlled by the pathwidth. -/
+theorem card_bagAssignment_le (hn : 1 ≤ n) (i : Fin (D.length + 1)) :
+    Fintype.card (BagAssignment D n i) ≤ n ^ (k + 1) := by
+  classical
+  rw [Fintype.card_fun, Fintype.card_fin, Fintype.card_coe]
+  exact Nat.pow_le_pow_right hn (D.card_bag_le i)
+
+end Lax461425Proofs.SymmetricPathAssignments
+import Lax461425.SymmetricABPs
+import Lax461425.PatternWidths
+import Mathlib.Tactic
+
+/-!
+Elementary facts about path decompositions of patterns, as used in Section 6. The
+constructions work with padded decompositions, whose first and last bags are empty; these
+exist exactly when the underlying simple graph has a path decomposition of the same width.
+The one-full-bag decomposition supplies the finite-exception bound in the family proof.
+-/
+
+namespace Lax461425Proofs
+
+open Lax461425.SymmetricABPs Lax461425.HomomorphismPolynomials
+open Lax461425.PatternWidths
+
+set_option genInjectivity false in
+set_option genSizeOfSpec false in
+/-- A finite path decomposition with empty endpoint bags and width at most `k`.
+The interval condition is the connectedness condition for occurrences of each vertex. -/
+structure PaddedPathDecomposition (F : Pattern) (k : ℕ) where
+  length : ℕ
+  bag : Fin (length + 1) → Finset (F.A ⊕ F.B)
+  bag_first : bag 0 = ∅
+  bag_last : bag (Fin.last length) = ∅
+  card_bag_le : ∀ i, (bag i).card ≤ k + 1
+  covers_vertex : ∀ v, ∃ i, v ∈ bag i
+  covers_edge : ∀ a b, F.mult a b ≠ 0 → ∃ i, Sum.inl a ∈ bag i ∧ Sum.inr b ∈ bag i
+  interval : ∀ v i j l, i ≤ j → j ≤ l → v ∈ bag i → v ∈ bag l → v ∈ bag j
+
+namespace SymmetricPathDecomposition
+
+/-- Empty endpoint bags do not change pathwidth. -/
+theorem pathwidthLE_iff {F : Pattern} {k : ℕ} :
+    PathwidthLE k F ↔ Nonempty (PaddedPathDecomposition F k) := by
+  constructor
+  · rintro ⟨D, hD⟩
+    let bag : Fin (D.length + 1 + 1) → Finset (F.A ⊕ F.B) := fun i =>
+      if h : 0 < i.val ∧ i.val ≤ D.length then D.bag ⟨i.val - 1, by omega⟩ else ∅
+    have mem_bag : ∀ v i, v ∈ bag i →
+        ∃ h : 0 < i.val ∧ i.val ≤ D.length, v ∈ D.bag ⟨i.val - 1, by omega⟩ := by
+      intro v i hv
+      by_cases h : 0 < i.val ∧ i.val ≤ D.length
+      · exact ⟨h, by rwa [show bag i = _ from dif_pos h] at hv⟩
+      · rw [show bag i = ∅ from dif_neg h] at hv
+        simp at hv
+    have bag_succ : ∀ j : Fin D.length, bag ⟨j.val + 1, by omega⟩ = D.bag j := by
+      intro j
+      exact dif_pos ⟨by simp, by simpa using j.isLt⟩
+    refine ⟨{
+      length := D.length + 1
+      bag := bag
+      bag_first := by simp [bag]
+      bag_last := by simp [bag]
+      card_bag_le := ?_
+      covers_vertex := ?_
+      covers_edge := ?_
+      interval := ?_ }⟩
+    · intro i
+      unfold bag
+      split_ifs
+      · exact hD _
+      · simp
+    · intro v
+      obtain ⟨j, hj⟩ := D.vertex_mem_bag v
+      exact ⟨⟨j.val + 1, by omega⟩, by rwa [bag_succ]⟩
+    · intro a b hab
+      obtain ⟨j, hj⟩ := D.edge_mem_bag (u := Sum.inl a) (v := Sum.inr b)
+        (by simp [underlying, SimpleGraph.fromRel_adj, hab])
+      exact ⟨⟨j.val + 1, by omega⟩, by rw [bag_succ]; exact hj⟩
+    · intro v i j l hij hjl hvi hvl
+      obtain ⟨hi, hvi⟩ := mem_bag v i hvi
+      obtain ⟨hl, hvl⟩ := mem_bag v l hvl
+      have hj : 0 < j.val ∧ j.val ≤ D.length := by
+        change i.val ≤ j.val at hij; change j.val ≤ l.val at hjl; omega
+      simp only [bag, dif_pos hj]
+      exact D.bag_indices_interval v _ _ _ ⟨by change i.val - 1 ≤ j.val - 1; omega,
+        by change j.val - 1 ≤ l.val - 1; omega, hvi, hvl⟩
+  · rintro ⟨D⟩
+    refine ⟨{
+      length := D.length + 1
+      bag := D.bag
+      vertex_mem_bag := D.covers_vertex
+      edge_mem_bag := ?_
+      bag_indices_interval := fun v i j l h => D.interval v i j l h.1 h.2.1 h.2.2.1 h.2.2.2 },
+      D.card_bag_le⟩
+    intro u v huv
+    simp only [underlying, SimpleGraph.fromRel_adj] at huv
+    rcases huv.2 with ⟨a, b, rfl, rfl, hab⟩ | ⟨a, b, rfl, rfl, hab⟩
+    · exact D.covers_edge a b hab
+    · obtain ⟨i, hi⟩ := D.covers_edge a b hab
+      exact ⟨i, hi.2, hi.1⟩
+
+theorem pathwidthLE_mono {F : Pattern} {k l : ℕ} (hkl : k ≤ l)
+    (hF : PathwidthLE k F) : PathwidthLE l F := by
+  obtain ⟨D⟩ := pathwidthLE_iff.1 hF
+  exact pathwidthLE_iff.2
+    ⟨{ D with card_bag_le := fun i => (D.card_bag_le i).trans (by omega) }⟩
+
+/-- The decomposition with a single full bag between two empty bags. -/
+noncomputable def fullBag (F : Pattern) :
+    PaddedPathDecomposition F (Fintype.card F.A + Fintype.card F.B) := by
+  classical
+  refine {
+    length := 2
+    bag := fun i => if i.val = 1 then Finset.univ else ∅
+    bag_first := by simp
+    bag_last := by simp
+    card_bag_le := ?_
+    covers_vertex := ?_
+    covers_edge := ?_
+    interval := ?_ }
+  · intro i
+    split_ifs <;> simp [Fintype.card_sum]
+  · intro v
+    exact ⟨⟨1, by omega⟩, by simp⟩
+  · intro a b hab
+    exact ⟨⟨1, by omega⟩, by simp, by simp⟩
+  · intro v i j l hij hjl hvi hvl
+    have hi : i.val = 1 := by by_contra h; simpa [h] using hvi
+    have hl : l.val = 1 := by by_contra h; simpa [h] using hvl
+    have hj : j.val = 1 := by change i.val ≤ j.val at hij; change j.val ≤ l.val at hjl; omega
+    simp [hj]
+
+theorem pathwidthLE_card (F : Pattern) :
+    PathwidthLE (Fintype.card F.A + Fintype.card F.B) F := pathwidthLE_iff.2 ⟨fullBag F⟩
+
+theorem pathwidthLE_two_mul {F : Pattern} {n : ℕ}
+    (hA : Fintype.card F.A ≤ n) (hB : Fintype.card F.B ≤ n) : PathwidthLE (2 * n) F :=
+  pathwidthLE_mono (by omega) (pathwidthLE_card F)
+
+end SymmetricPathDecomposition
+
+end Lax461425Proofs
+import Lax461425.SymmetricVFCharacterisation
+import Lax461425Proofs.SymVFCharacterisationTreedepth
+import Lax461425Proofs.SymVFCharacterisationGlue
+import Lax461425Proofs.SymVFCharacterisationSplit
+import Lax461425Proofs.PathRefinementBounds
+import Lax461425Proofs.CircuitFacts
+import Lax461425Proofs.CircuitFamilyFacts
+import Mathlib.LinearAlgebra.Finsupp.LinearCombination
+
+/-!
+The characterisation of `symVF` by homomorphism polynomials of patterns of bounded treedepth.
+Large orders use the support depth of symmetric formulas and the bounded-depth
+characterisation; small orders use invariance and the spanning theorem. Conversely, the
+formulas for single patterns are combined by a scaled-sum glue whose scaling constants are
+distinct and fresh, so that every block is fixed by all automorphisms.
+-/
+
+namespace Lax461425Proofs.SymVFCharacterisation
+
+open Lax461425.Circuits Lax461425.CircuitProperties Lax461425.MatrixSymmetry Lax461425.Supports
+open Lax461425.SymmetricFamilies Lax461425.SymmetricClasses Lax461425.HomomorphismPolynomials
+open Lax461425.PatternWidths
+open SymVFCharacterisationTreedepth SymVFCharacterisationGlue SymVFCharacterisationSplit
+open scoped Classical
+
+variable {K : Type*} [Field K] [CharZero K]
+
+/-- Orbits are bounded by the number of gates. -/
+theorem orbitSize_le_card {n : ℕ} (C : Circuit (Fin n × Fin n) K) :
+    orbitSize C ≤ Fintype.card C.Gate := by
+  apply Finset.sup_le
+  intro g _
+  simpa only [Nat.card_eq_fintype_card] using Set.ncard_le_card (orbit C g)
+
+/-- The constants occurring in a family of circuits. -/
+noncomputable def constantsOf {V : Type*} {m : ℕ} (D : Fin m → Circuit V K) : Finset K :=
+  (Finset.univ : Finset (Σ j, (D j).Gate)).biUnion fun x =>
+    match (D x.1).label x.2 with
+    | .const c => {c}
+    | _ => ∅
+
+theorem mem_constantsOf {V : Type*} {m : ℕ} (D : Fin m → Circuit V K) (j : Fin m)
+    (y : (D j).Gate) {c : K} (h : (D j).label y = .const c) : c ∈ constantsOf D := by
+  apply Finset.mem_biUnion.mpr
+  refine ⟨⟨j, y⟩, Finset.mem_univ _, ?_⟩
+  simp only [h, Finset.mem_singleton]
+
+/-- A linear combination of homomorphism polynomials of patterns of treedepth at most `t` has a
+matrix-symmetric formula of orbit size at most `n ^ (t + 2)`. -/
+theorem exists_formula_of_mem_span {n t : ℕ} (hn : 1 ≤ n) {p : MatrixPolynomial n K}
+    (hp : p ∈ Submodule.span K {q | ∃ F : Pattern, TreedepthLE t F ∧ hom K F n = q}) :
+    ∃ C : Circuit (Fin n × Fin n) K,
+      C.Computes p ∧ IsFormula C ∧ IsMatrixSymmetric C ∧ orbitSize C ≤ n ^ (t + 2) := by
+  obtain ⟨m, c, g, hsum⟩ := Submodule.mem_span_set'.mp hp
+  have hD : ∀ i, ∃ C : Circuit (Fin n × Fin n) K, C.Computes (g i : MatrixPolynomial n K) ∧
+      IsFormula C ∧ IsMatrixSymmetric C ∧ orbitSize C ≤ n ^ (t + 2) := by
+    intro i
+    obtain ⟨F, hF, hq⟩ := (g i).2
+    obtain ⟨C, h1, h2, h3, h4⟩ := Lax461425.FormulasForPatterns.exists_formula (K := K) hn F hF
+    exact ⟨C, hq ▸ h1, h2, h3, h4⟩
+  choose D hDc hDf hDs hDo using hD
+  obtain ⟨a, hgood1, hgood2⟩ := exists_good (constantsOf D) m c
+  let idx : Fin (m + m) → Fin m := fun k => (finSumFinEquiv.symm k).elim id id
+  let val : Fin m ⊕ Fin m → K := Sum.elim a (fun i => c i - a i)
+  let D' : Fin (m + m) → Circuit (Fin n × Fin n) K := fun k => D (idx k)
+  let f' : Fin (m + m) → K := fun k => val (finSumFinEquiv.symm k)
+  have hvalinj : Function.Injective val := by
+    rintro (i | i) (j | j) h <;> simp only [val, Sum.elim_inl, Sum.elim_inr] at h
+    · by_contra hij
+      exact (hgood2 i j (fun e => hij (by rw [e]))).1 h
+    · by_contra
+      by_cases hij : i = j
+      · subst hij; exact (hgood1 i).2.2 h
+      · exact (hgood2 i j hij).2.2 h
+    · by_contra
+      by_cases hij : j = i
+      · subst hij; exact (hgood1 j).2.2 h.symm
+      · exact (hgood2 j i hij).2.2 h.symm
+    · by_contra hij
+      exact (hgood2 i j (fun e => hij (by rw [e]))).2.1 h
+  have hvalS : ∀ x, val x ∉ constantsOf D := by
+    rintro (i | i)
+    · exact (hgood1 i).1
+    · exact (hgood1 i).2.1
+  have hinj : Function.Injective f' := hvalinj.comp finSumFinEquiv.symm.injective
+  have hfresh : ∀ i j (y : (D' j).Gate), (D' j).label y ≠ .const (f' i) := by
+    intro i j y h
+    exact hvalS _ (mem_constantsOf D (idx j) y h)
+  refine ⟨Lax461425Proofs.glueCircuit D' f', ?_, glue_isFormula D' f' (fun k => hDf _),
+    glue_isMatrixSymmetric D' f' (fun k => hDs _),
+    glue_orbitSize_le D' f' hinj hfresh _ (Nat.one_le_pow _ _ hn) (fun k => hDo _)⟩
+  have hc := Lax461425Proofs.glueCircuit_computes D' f'
+    (p := fun k => (g (idx k) : MatrixPolynomial n K)) (fun k => hDc _)
+  convert hc using 1
+  rw [← hsum, Fin.sum_univ_add]
+  simp only [f', idx, val, finSumFinEquiv_symm_apply_castAdd, finSumFinEquiv_symm_apply_natAdd,
+    Sum.elim_inl, Sum.elim_inr, id]
+  rw [← Finset.sum_add_distrib]
+  refine Finset.sum_congr rfl (fun i _ => ?_)
+  rw [← add_smul, add_sub_cancel]
+
+/-- Families spanned by bounded-treedepth homomorphism polynomials are in `symVF`. -/
+theorem inSymVF_of_span (f : MatrixFamily K) (t : ℕ)
+    (hf : ∀ n, f n ∈ Submodule.span K {q | ∃ F : Pattern, TreedepthLE t F ∧ hom K F n = q}) :
+    InSymVF f := by
+  refine ⟨fun n => (n + 1) ^ (t + 2), ⟨1, t + 2, fun n => by simp⟩, ?_⟩
+  intro n
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · refine ⟨CircuitConstants.constant _ ((f 0).coeff 0), ?_, ?_, ?_, ?_⟩
+    · rw [MvPolynomial.eq_C_of_isEmpty (f 0)]
+      simpa using CircuitFacts.constant_computes (V := Fin 0 × Fin 0) ((f 0).coeff 0)
+    · exact fun γ => ⟨Equiv.refl _, CircuitFacts.constant_extends _ _⟩
+    · refine (orbitSize_le_card _).trans ?_
+      change Fintype.card Unit ≤ _
+      simp
+    · exact CircuitFamilyFacts.constant_isFormula _
+  · obtain ⟨C, h1, h2, h3, h4⟩ := exists_formula_of_mem_span (K := K) hn (hf n)
+    exact ⟨C, h1, h3, h4.trans (Nat.pow_le_pow_left (by omega) _), h2⟩
+
+omit [CharZero K] in
+/-- Every pattern has treedepth at most `2n` if each side has at most `n` vertices. -/
+theorem span_small_le {n t : ℕ} (htn : 2 * n ≤ t) (p : MatrixPolynomial n K)
+    (hp : p ∈ Submodule.span K {q | ∃ F : Pattern,
+      Fintype.card F.A ≤ n ∧ Fintype.card F.B ≤ n ∧ hom K F n = q}) :
+    p ∈ Submodule.span K {q | ∃ F : Pattern, TreedepthLE t F ∧ hom K F n = q} := by
+  refine Submodule.span_mono ?_ hp
+  rintro q ⟨F, hA, hB, rfl⟩
+  exact ⟨F, treedepthLE_mono (treedepthLE_card F) (by omega), rfl⟩
+
+/-- The empty pattern. -/
+def emptyPattern : Pattern := ⟨PEmpty, PEmpty, fun _ _ => 0⟩
+
+theorem hom_emptyPattern (n : ℕ) : hom K emptyPattern n = 1 := by
+  haveI : IsEmpty emptyPattern.A := (inferInstance : IsEmpty PEmpty)
+  haveI : IsEmpty emptyPattern.B := (inferInstance : IsEmpty PEmpty)
+  have h1 : (Finset.univ : Finset (emptyPattern.A → Fin n)).card = 1 := by
+    rw [Finset.card_univ, Fintype.card_eq_one_iff]
+    exact ⟨fun x => isEmptyElim x, fun g => funext fun x => isEmptyElim x⟩
+  have h2 : (Finset.univ : Finset (emptyPattern.B → Fin n)).card = 1 := by
+    rw [Finset.card_univ, Fintype.card_eq_one_iff]
+    exact ⟨fun x => isEmptyElim x, fun g => funext fun x => isEmptyElim x⟩
+  simp [hom, h1, h2]
+
+theorem mem_span_zero (t : ℕ) (p : MatrixPolynomial 0 K) :
+    p ∈ Submodule.span K {q | ∃ F : Pattern, TreedepthLE t F ∧ hom K F 0 = q} := by
+  rw [MvPolynomial.eq_C_of_isEmpty p, ← mul_one (MvPolynomial.C _), ← MvPolynomial.smul_eq_C_mul,
+    ← hom_emptyPattern (K := K) 0]
+  apply Submodule.smul_mem
+  apply Submodule.subset_span
+  refine ⟨emptyPattern, treedepthLE_mono (treedepthLE_card _) ?_, rfl⟩
+  have hA : Fintype.card emptyPattern.A = 0 :=
+    Fintype.card_eq_zero_iff.mpr (inferInstance : IsEmpty PEmpty)
+  have hB : Fintype.card emptyPattern.B = 0 :=
+    Fintype.card_eq_zero_iff.mpr (inferInstance : IsEmpty PEmpty)
+  omega
+
+/-- Families in `symVF` are spanned by homomorphism polynomials of bounded treedepth. -/
+theorem span_of_inSymVF (f : MatrixFamily K) (hf : InSymVF f) :
+    ∃ t : ℕ, ∀ n,
+      f n ∈ Submodule.span K {q | ∃ F : Pattern, TreedepthLE t F ∧ hom K F n = q} := by
+  obtain ⟨b, ⟨c, d, hb⟩, hf⟩ := hf
+  let κ := d + 3
+  let N := max (max 20 (3 * κ + 2 * (κ - 1) + 1))
+    (max (d + 3) (c * 2 ^ d * (d + 3) ^ (d + 3) + 1))
+  let t0 := (κ - 1 - 1 + 1) * (2 * κ)
+  refine ⟨t0 + 2 * N, fun n => ?_⟩
+  obtain ⟨C, hp, hsym, horb, hform⟩ := hf n
+  by_cases hN : N ≤ n
+  · have hn20 : 20 ≤ n := (Nat.le_max_left _ _).trans ((Nat.le_max_left _ _).trans hN)
+    have hlarge : 3 * κ + 2 * (κ - 1) + 1 ≤ n :=
+      (Nat.le_max_right _ _).trans ((Nat.le_max_left _ _).trans hN)
+    have hchoose :=
+      PathRefinementBounds.polynomial_lt_choose c d n ((Nat.le_max_right _ _).trans hN)
+    have horb' : orbitSize C < n.choose κ := horb.trans_lt ((hb n).trans_lt hchoose)
+    obtain ⟨C', hp', hred, hsym', hsize, hdepth⟩ :=
+      Lax461425.FormulaSupportDepth.exists_reduced hn20 (by omega) C hform hsym horb' hp
+    have hspan := (Lax461425.BoundedDepthCharacterisation.characterisation (K := K)
+      (Δ := 2 * κ) (k := κ - 1) (n := n) (by omega) (by omega) (by omega) (f n)).mp
+      ⟨C', hp', hred, hsym', hsize, hdepth⟩
+    refine Submodule.span_mono ?_ hspan
+    rintro q ⟨F, hF, rfl⟩
+    exact ⟨F, treedepthLE_mono
+      (Lax461425.TreedepthForestwidth.treedepthLE_of_forestwidthLE hF) (by omega), rfl⟩
+  · rcases Nat.eq_zero_or_pos n with rfl | hn
+    · exact mem_span_zero _ _
+    · have hinv : MatrixInvariant (f n) := by
+        intro γ
+        obtain ⟨σ, hσ⟩ := hsym γ
+        exact CircuitFacts.rename_eq_of_computes_of_extends hp hσ
+      exact span_small_le (by omega) _
+        (Lax461425.HomomorphismSpanning.invariant_mem_span_hom hn (f n) hinv)
+
+/--
+---
+conclusion: Lax461425.SymmetricVFCharacterisation.characterisation
+---
+`symVF` consists of the families spanned by homomorphism polynomials of patterns of bounded
+treedepth.
+-/
+theorem characterisation {K : Type u_1} [Field K] [CharZero K] (f : MatrixFamily K) :
+    InSymVF f ↔ ∃ t : ℕ, ∀ n,
+      f n ∈ Submodule.span K {q | ∃ F : Pattern, TreedepthLE t F ∧ hom K F n = q} :=
+  ⟨span_of_inSymVF f, fun ⟨t, ht⟩ => inSymVF_of_span f t ht⟩
+
+end Lax461425Proofs.SymVFCharacterisation
+import Lax461425.CircuitProperties
+import Lax461425Proofs.BoundedDepthGlueComputes
+import Lax461425Proofs.PatternsSupportBasic
+import Lax461425Proofs.TaggedFormulaOrbit
+
+/-!
+The scaled-sum glue circuit of formulas is a formula. It is matrix-symmetric whenever its blocks
+are, and if the scaling constants are pairwise distinct and do not occur in the blocks, every
+automorphism fixes each block, so the orbit size is bounded by that of the blocks.
+-/
+
+namespace Lax461425Proofs.SymVFCharacterisationGlue
+
+open Lax461425.Circuits Lax461425.MatrixSymmetry Lax461425.CircuitProperties
+open scoped Classical
+
+theorem sum_le_one_of_subsingleton {α : Type*} [Fintype α] (w : α → ℕ) (h1 : ∀ a, w a ≤ 1)
+    (huniq : ∀ a b, 0 < w a → 0 < w b → a = b) : ∑ a, w a ≤ 1 := by
+  by_cases hex : ∃ a, 0 < w a
+  · obtain ⟨a, ha⟩ := hex
+    rw [Finset.sum_eq_single a (fun b _ hb => by
+      by_contra hne; exact hb (huniq b a (Nat.pos_of_ne_zero hne) ha)) (by simp)]
+    exact h1 a
+  · push_neg at hex
+    have h0 : ∀ a, w a = 0 := fun a => Nat.le_zero.mp (hex a)
+    simp [h0]
+
+theorem parent_unique {V K : Type*} {C : Circuit V K} (hC : IsFormula C) {g : C.Gate}
+    (hg : ¬ (C.label g).IsInput) {a b : C.Gate} (ha : 0 < C.wire a g) (hb : 0 < C.wire b g) :
+    a = b := by
+  by_contra hne
+  have hs := hC.2 g hg
+  have hsub := Finset.sum_le_sum_of_subset (f := fun h => C.wire h g)
+    (Finset.subset_univ ({a, b} : Finset C.Gate))
+  rw [Finset.sum_pair hne] at hsub
+  omega
+
+theorem wire_out_eq_zero {V K : Type*} (C : Circuit V K) (g : C.Gate) : C.wire g C.out = 0 := by
+  by_contra h
+  have hpos : 0 < C.wire g C.out := Nat.pos_of_ne_zero h
+  apply C.acyclic C.out
+  have h1 : Relation.TransGen (fun h g => 0 < C.wire g h) C.out g := .single hpos
+  exact h1.trans_left (C.reaches_out g)
+
+variable {n m : ℕ} {K : Type*} [Field K] [CharZero K] (D : Fin m → Circuit (Fin n × Fin n) K)
+  (f : Fin m → K)
+
+theorem gwire_le_one (hD : ∀ i, IsFormula (D i)) (g h : GGate D) : gwire D g h ≤ 1 := by
+  rcases g with ⟨i, y⟩ | i | i | ⟨⟩ <;> rcases h with ⟨i', y'⟩ | i' | i' | ⟨⟩
+  · rw [gwire_blk_blk]
+    split_ifs with h
+    · subst h; exact (hD i).1 _ _
+    · omega
+  · rw [gwire_blk_scaled]; omega
+  · rw [gwire_blk_const]; omega
+  · rw [gwire_blk_out]; omega
+  · rw [gwire_scaled_blk]; split_ifs <;> omega
+  · rw [gwire_scaled_scaled]; omega
+  · rw [gwire_scaled_const]; split_ifs <;> omega
+  · rw [gwire_scaled_out]; omega
+  all_goals first
+    | (rw [gwire_const_any]; omega)
+    | (rw [gwire_out_blk]; omega)
+    | (rw [gwire_out_scaled])
+    | (rw [gwire_out_const]; omega)
+    | (rw [gwire_out_out]; omega)
+
+theorem parent_blk_cases {i : Fin m} {y : (D i).Gate} {a : GGate D}
+    (ha : 0 < gwire D a (blk D i y)) :
+    (∃ y', a = blk D i y' ∧ 0 < (D i).wire y' y) ∨ (a = scaledG D i ∧ y = (D i).out) := by
+  rcases a with ⟨j, z⟩ | j | j | ⟨⟩
+  · rw [gwire_blk_blk] at ha
+    split_ifs at ha with h
+    · subst h; exact Or.inl ⟨z, rfl, ha⟩
+    · omega
+  · rw [gwire_scaled_blk] at ha
+    split_ifs at ha with h h'
+    · subst h; exact Or.inr ⟨rfl, h'⟩
+    · omega
+    · omega
+  · rw [gwire_const_any] at ha; omega
+  · rw [gwire_out_blk] at ha; omega
+
+theorem glue_isFormula (hD : ∀ i, IsFormula (D i)) : IsFormula (glueCircuit D f) := by
+  refine ⟨gwire_le_one D hD, ?_⟩
+  intro g hg
+  apply sum_le_one_of_subsingleton _ (fun a => gwire_le_one D hD a g)
+  intro a b ha hb
+  change 0 < gwire D a g at ha
+  change 0 < gwire D b g at hb
+  rcases g with ⟨i, y⟩ | i | i | ⟨⟩
+  · have hy : ¬ ((D i).label y).IsInput := hg
+    rcases parent_blk_cases D ha with ⟨ya, rfl, hya⟩ | ⟨rfl, hyo⟩ <;>
+      rcases parent_blk_cases D hb with ⟨yb, rfl, hyb⟩ | ⟨rfl, hyo'⟩
+    · rw [parent_unique (hD i) hy hya hyb]
+    · subst hyo'; rw [wire_out_eq_zero] at hya; omega
+    · subst hyo; rw [wire_out_eq_zero] at hyb; omega
+    · rfl
+  · have key : ∀ a, 0 < gwire D a (scaledG D i) → a = outGG D := by
+      intro a ha
+      rcases a with ⟨j, z⟩ | j | j | ⟨⟩
+      · rw [gwire_blk_scaled] at ha; omega
+      · rw [gwire_scaled_scaled] at ha; omega
+      · rw [gwire_const_any] at ha; omega
+      · rfl
+    rw [key a ha, key b hb]
+  · exact absurd trivial hg
+  · rcases a with ⟨j, z⟩ | j | j | ⟨⟩
+    · rw [gwire_blk_out] at ha; omega
+    · rw [gwire_scaled_out] at ha; omega
+    · rw [gwire_const_any] at ha; omega
+    · rw [gwire_out_out] at ha; omega
+
+/-- Blockwise automorphisms, fixing all glue gates. -/
+noncomputable def σG (σ : ∀ i, (D i).Gate ≃ (D i).Gate) : GGate D ≃ GGate D :=
+  Equiv.sumCongr (Equiv.sigmaCongrRight σ) (Equiv.refl (Fin m ⊕ Fin m ⊕ Unit))
+
+theorem σG_extends {π : Fin n × Fin n → Fin n × Fin n} (σ : ∀ i, (D i).Gate ≃ (D i).Gate)
+    (hσ : ∀ i, Extends (D i) (σ i) π) : Extends (glueCircuit D f) (σG D σ) π := by
+  constructor
+  · rintro (⟨i, y⟩ | i | i | ⟨⟩)
+    · exact (hσ i).1 y
+    · rfl
+    · rfl
+    · rfl
+  · rintro (⟨i, y⟩ | i | i | ⟨⟩) <;> rintro (⟨i', y'⟩ | i' | i' | ⟨⟩)
+    · show gwire D (blk D i (σ i y)) (blk D i' (σ i' y')) = gwire D (blk D i y) (blk D i' y')
+      rw [gwire_blk_blk, gwire_blk_blk]
+      by_cases heq : i = i'
+      · subst heq
+        simp only [dif_pos rfl]
+        exact (hσ i).2 y y'
+      · simp [dif_neg heq]
+    · rfl
+    · rfl
+    · rfl
+    · show gwire D (scaledG D i) (blk D i' (σ i' y')) = gwire D (scaledG D i) (blk D i' y')
+      rw [gwire_scaled_blk, gwire_scaled_blk]
+      by_cases heq : i = i'
+      · subst heq
+        simp only [dif_pos rfl]
+        have hfix : σ i (D i).out = (D i).out :=
+          PatternsSupportBasic.extends_fixes_out (hσ i)
+        by_cases hy : y' = (D i).out
+        · subst hy; rw [hfix]
+        · have hy' : σ i y' ≠ (D i).out := by
+            intro hc
+            exact hy ((σ i).injective (hc.trans hfix.symm))
+          simp [hy, hy']
+      · simp [dif_neg heq]
+    · rfl
+    · rfl
+    · rfl
+    · show gwire D (constG D i) (blk D i' (σ i' y')) = gwire D (constG D i) (blk D i' y')
+      rw [gwire_const_any, gwire_const_any]
+    · rfl
+    · rfl
+    · rfl
+    · show gwire D (outGG D) (blk D i' (σ i' y')) = gwire D (outGG D) (blk D i' y')
+      rw [gwire_out_blk, gwire_out_blk]
+    · rfl
+    · rfl
+    · rfl
+
+theorem glue_isMatrixSymmetric (hsym : ∀ i, IsMatrixSymmetric (D i)) :
+    IsMatrixSymmetric (glueCircuit D f) := fun γ =>
+  ⟨σG D (fun i => Classical.choose (hsym i γ)),
+    σG_extends D f _ (fun i => Classical.choose_spec (hsym i γ))⟩
+
+section Orbit
+
+variable {D f}
+variable (hinj : Function.Injective f)
+  (hfresh : ∀ i j (y : (D j).Gate), (D j).label y ≠ .const (f i))
+variable {τ : GGate D ≃ GGate D} {π : Fin n × Fin n → Fin n × Fin n}
+  (hτ : Extends (glueCircuit D f) τ π)
+include hinj hfresh hτ
+
+theorem fix_const (i : Fin m) : τ (constG D i) = constG D i := by
+  have hl := hτ.1 (constG D i)
+  rcases hx : τ (constG D i) with ⟨j, y⟩ | j | j | ⟨⟩ <;> rw [hx] at hl
+  · exact absurd hl (hfresh i j y)
+  · cases hl
+  · have := GateLabel.const.inj hl
+    rw [hinj this]
+  · cases hl
+
+theorem fix_scaled (i : Fin m) : τ (scaledG D i) = scaledG D i := by
+  have hw := hτ.2 (scaledG D i) (constG D i)
+  rw [fix_const hinj hfresh hτ i] at hw
+  rw [glueCircuit_wire] at hw
+  rw [gwire_scaled_const D i i, if_pos rfl] at hw
+  rcases hx : τ (scaledG D i) with ⟨j, y⟩ | j | j | ⟨⟩ <;> rw [hx] at hw
+  · rw [gwire_blk_const] at hw; omega
+  · rw [gwire_scaled_const] at hw
+    split_ifs at hw with h
+    rw [h]
+  · rw [gwire_const_any] at hw; omega
+  · rw [gwire_out_const] at hw; omega
+
+theorem fix_blk_out (i : Fin m) : τ (blk D i (D i).out) = blk D i (D i).out := by
+  have hw := hτ.2 (scaledG D i) (blk D i (D i).out)
+  rw [fix_scaled hinj hfresh hτ i] at hw
+  rw [glueCircuit_wire] at hw
+  have h1 : gwire D (scaledG D i) (blk D i (D i).out) = 1 := by rw [gwire_scaled_blk]; simp
+  rw [h1] at hw
+  rcases hx : τ (blk D i (D i).out) with ⟨j, y⟩ | j | j | ⟨⟩ <;> rw [hx] at hw
+  · rw [gwire_scaled_blk] at hw
+    split_ifs at hw with h h'
+    subst h; rw [h']
+  · rw [gwire_scaled_scaled] at hw; omega
+  · rw [gwire_scaled_const] at hw
+    split_ifs at hw with h
+    · subst h
+      have := hx.trans (fix_const hinj hfresh hτ i).symm
+      exact absurd (τ.injective this) (by simp [blk, constG])
+  · rw [gwire_scaled_out] at hw; omega
+
+omit hinj hfresh hτ in
+theorem eq_blk_of_reach {x z : GGate D} {i : Fin m}
+    (hr : Relation.ReflTransGen (fun a b => 0 < (glueCircuit D f).wire b a) x z)
+    (hz : ∃ y, z = blk D i y) : ∃ y, x = blk D i y := by
+  induction hr with
+  | refl => exact hz
+  | tail _ hstep ih =>
+    apply ih
+    obtain ⟨y, rfl⟩ := hz
+    by_contra h
+    push_neg at h
+    have h0 := blk_wire_eq_zero_of_not_blk D (x := _) (y := y) (fun y' he => h y' he)
+    change 0 < gwire D _ _ at hstep
+    omega
+
+omit hinj hfresh hτ in
+theorem blk_reaches_out (i : Fin m) (y : (D i).Gate) :
+    Relation.ReflTransGen (fun a b => 0 < (glueCircuit D f).wire b a)
+      (blk D i y) (blk D i (D i).out) := by
+  apply Relation.ReflTransGen.lift (blk D i) (fun a b hab => ?_) y (D i).out
+    ((D i).reaches_out y)
+  show 0 < gwire D (blk D i b) (blk D i a)
+  rw [gwire_blk_blk]
+  simpa using hab
+
+theorem exists_blk_image (i : Fin m) (y : (D i).Gate) : ∃ y', τ (blk D i y) = blk D i y' := by
+  have hp := TaggedFormulaOrbit.maps_path hτ (blk_reaches_out (f := f) i y)
+  rw [fix_blk_out hinj hfresh hτ i] at hp
+  exact eq_blk_of_reach hp ⟨_, rfl⟩
+
+theorem exists_restrict (i : Fin m) :
+    ∃ e : (D i).Gate ≃ (D i).Gate, Extends (D i) e π ∧ ∀ y, τ (blk D i y) = blk D i (e y) := by
+  choose r hr using exists_blk_image hinj hfresh hτ i
+  have hrinj : Function.Injective r := by
+    intro a b hab
+    have : τ (blk D i a) = τ (blk D i b) := by rw [hr, hr, hab]
+    have := τ.injective this
+    simpa [blk] using this
+  let e := Equiv.ofBijective r ⟨hrinj, Finite.surjective_of_injective hrinj⟩
+  refine ⟨e, ⟨fun y => ?_, fun y y' => ?_⟩, hr⟩
+  · have hl := hτ.1 (blk D i y)
+    rw [hr] at hl
+    exact hl
+  · have hw := hτ.2 (blk D i y) (blk D i y')
+    rw [hr, hr] at hw
+    rw [glueCircuit_wire] at hw
+    rw [gwire_blk_blk_self, gwire_blk_blk_self] at hw
+    exact hw
+
+end Orbit
+
+theorem glue_orbitSize_le (hinj : Function.Injective f)
+    (hfresh : ∀ i j (y : (D j).Gate), (D j).label y ≠ .const (f i))
+    (B : ℕ) (hB : 1 ≤ B) (hD : ∀ i, orbitSize (D i) ≤ B) :
+    orbitSize (glueCircuit D f) ≤ B := by
+  apply Finset.sup_le
+  intro g _
+  have hsingle : ∀ g : GGate D, (∀ γ σ, Extends (glueCircuit D f) σ (actVar γ) → σ g = g) →
+      (orbit (glueCircuit D f) g).ncard ≤ B := by
+    intro g hg
+    have hs : orbit (glueCircuit D f) g ⊆ {g} := by
+      rintro _ ⟨γ, σ, hσ, rfl⟩
+      exact hg γ σ hσ
+    exact (Set.ncard_le_ncard hs).trans (by simpa using hB)
+  rcases g with ⟨i, y⟩ | i | i | ⟨⟩
+  · have hs : orbit (glueCircuit D f) (blk D i y) ⊆ blk D i '' orbit (D i) y := by
+      rintro _ ⟨γ, σ, hσ, rfl⟩
+      obtain ⟨e, he, hey⟩ := exists_restrict hinj hfresh hσ i
+      exact ⟨e y, ⟨γ, e, he, rfl⟩, (hey y).symm⟩
+    calc
+      _ ≤ (blk D i '' orbit (D i) y).ncard := Set.ncard_le_ncard hs
+      _ ≤ (orbit (D i) y).ncard := Set.ncard_image_le
+      _ ≤ orbitSize (D i) :=
+        Finset.le_sup (f := fun h => (orbit (D i) h).ncard) (Finset.mem_univ y)
+      _ ≤ B := hD i
+  · exact hsingle _ (fun γ σ hσ => fix_scaled hinj hfresh hσ i)
+  · exact hsingle _ (fun γ σ hσ => fix_const hinj hfresh hσ i)
+  · exact hsingle _ (fun γ σ hσ => PatternsSupportBasic.extends_fixes_out hσ)
+
+end Lax461425Proofs.SymVFCharacterisationGlue
+import Mathlib.Algebra.CharZero.Infinite
+import Mathlib.Data.Fintype.Fin
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.LinearCombination
+import Mathlib.Algebra.Field.Basic
+import Mathlib.Tactic.Ring
+
+/-!
+Splitting coefficients: every coefficient `c i` is written as `a i + (c i - a i)` such that
+all `2m` resulting numbers are pairwise distinct and avoid a prescribed finite set.
+-/
+
+namespace Lax461425Proofs.SymVFCharacterisationSplit
+
+open scoped Classical
+
+variable {K : Type*} [Field K] [CharZero K]
+
+/-- The pairwise freshness conditions on a split. -/
+def Good (S : Finset K) {m : ℕ} (c a : Fin m → K) : Prop :=
+  (∀ i, a i ∉ S ∧ c i - a i ∉ S ∧ a i ≠ c i - a i) ∧
+    ∀ i j, i ≠ j → a i ≠ a j ∧ c i - a i ≠ c j - a j ∧ a i ≠ c j - a j
+
+theorem exists_good (S : Finset K) : ∀ (m : ℕ) (c : Fin m → K), ∃ a, Good S c a
+  | 0, c => ⟨fun i => i.elim0, fun i => i.elim0, fun i => i.elim0⟩
+  | m + 1, c => by
+    obtain ⟨a', h1, h2⟩ := exists_good S m (Fin.tail c)
+    let X : Finset K := S ∪ Finset.univ.image a' ∪ Finset.univ.image (fun i => Fin.tail c i - a' i)
+    obtain ⟨a0, ha0⟩ := Infinite.exists_notMem_finset
+      (X ∪ X.image (fun x => c 0 - x) ∪ {c 0 / 2})
+    simp only [Finset.mem_union, Finset.mem_image, Finset.mem_singleton, not_or] at ha0
+    obtain ⟨⟨hX, hXc⟩, hhalf⟩ := ha0
+    have hX' : ∀ x ∈ X, a0 ≠ x := fun x hx h => hX (h ▸ hx)
+    have hXc' : ∀ x ∈ X, c 0 - a0 ≠ x := by
+      intro x hx h
+      exact hXc ⟨x, hx, by rw [← h]; ring⟩
+    have hmemS : ∀ s ∈ S, s ∈ X := fun s hs => by simp [X, hs]
+    have hmema : ∀ k, a' k ∈ X := fun k => by simp [X]
+    have hmemb : ∀ k, Fin.tail c k - a' k ∈ X := fun k => by
+      simp only [X, Finset.mem_union, Finset.mem_image, Finset.mem_univ, true_and]
+      exact Or.inr ⟨k, rfl⟩
+    have hself : a0 ≠ c 0 - a0 := by
+      intro h
+      apply hhalf
+      have h2 : (2 : K) ≠ 0 := by exact_mod_cast (two_ne_zero : (2 : ℕ) ≠ 0)
+      rw [eq_div_iff h2]
+      linear_combination h
+    refine ⟨Fin.cons a0 a', ?_, ?_⟩
+    · intro i
+      refine Fin.cases ?_ (fun k => ?_) i
+      · simp only [Fin.cons_zero]
+        exact ⟨fun h => hX' _ (hmemS _ h) rfl, fun h => hXc' _ (hmemS _ h) rfl, hself⟩
+      · simp only [Fin.cons_succ]
+        exact h1 k
+    · intro i j hij
+      induction i using Fin.cases with
+      | zero =>
+        induction j using Fin.cases with
+        | zero => exact absurd rfl hij
+        | succ l =>
+          simp only [Fin.cons_zero, Fin.cons_succ]
+          have hl : c l.succ = Fin.tail c l := rfl
+          rw [hl]
+          exact ⟨hX' _ (hmema l), hXc' _ (hmemb l), hX' _ (hmemb l)⟩
+      | succ k =>
+        induction j using Fin.cases with
+        | zero =>
+          simp only [Fin.cons_zero, Fin.cons_succ]
+          have hk : c k.succ = Fin.tail c k := rfl
+          rw [hk]
+          exact ⟨(hX' _ (hmema k)).symm, (hXc' _ (hmemb k)).symm, (hXc' _ (hmema k)).symm⟩
+        | succ l =>
+          simp only [Fin.cons_succ]
+          exact h2 k l (fun h => hij (by rw [h]))
+
+end Lax461425Proofs.SymVFCharacterisationSplit
+import Lax461425.PatternWidths
+
+/-!
+Elementary treedepth facts for patterns: treedepth bounds are monotone, and a pattern has
+treedepth at most its number of vertices, witnessed by a chain.
+-/
+
+namespace Lax461425Proofs.SymVFCharacterisationTreedepth
+
+open Lax461425.HomomorphismPolynomials Lax461425.PatternWidths
+open Lax183560.AncestorForest
+
+/-- Treedepth bounds are monotone in the bound. -/
+theorem treedepthLE_mono {t t' : ℕ} {F : Pattern} (h : TreedepthLE t F) (htt : t ≤ t') :
+    TreedepthLE t' F := by
+  obtain ⟨T, hadj, rank, hrank⟩ := h
+  refine ⟨T, hadj, fun v => Fin.castLE htt (rank v), ?_⟩
+  intro u v huv
+  have := hrank huv
+  simp only [Fin.lt_def, Fin.val_castLE] at this ⊢
+  exact this
+
+/-- A chain through all vertices witnesses treedepth at most the number of vertices. -/
+theorem treedepthLE_card (F : Pattern) :
+    TreedepthLE (Fintype.card F.A + Fintype.card F.B) F := by
+  let e : F.A ⊕ F.B ≃ Fin (Fintype.card F.A + Fintype.card F.B) :=
+    (Fintype.equivFin _).trans (finCongr (Fintype.card_sum))
+  let T : AncestorForest (F.A ⊕ F.B) :=
+    { ancestor := fun u v => e u < e v
+      transitive := ⟨fun _ _ _ h₁ h₂ => lt_trans h₁ h₂⟩
+      irreflexive := ⟨fun _ h => lt_irrefl _ h⟩
+      ancestors_linearly_ordered := by
+        intro u v w _
+        rcases lt_trichotomy (e u) (e v) with h | h | h
+        · exact Or.inr (Or.inl h)
+        · exact Or.inl (e.injective h)
+        · exact Or.inr (Or.inr h) }
+  refine ⟨T, ?_, e, fun _ _ h => h⟩
+  intro u v huv
+  have hne : u ≠ v := (underlying F).ne_of_adj huv
+  rcases lt_or_gt_of_ne (fun h => hne (e.injective h)) with h | h
+  · exact Or.inl h
+  · exact Or.inr h
+
+end Lax461425Proofs.SymVFCharacterisationTreedepth
+import Lax461425.FormulasForPatterns
+import Lax461425Proofs.SymVFPatternFormulaTree
+import Lax461425Proofs.SymVFSumOrbit
+import Lax461425Proofs.PatternFormulaSymmetry
+
+/-!
+Symmetric formulas for homomorphism polynomials of patterns of bounded treedepth. The
+formula along an elimination forest is matrix-symmetric: a row and column permutation acts on
+the assignments, which permutes the summands of every sum gate. Every sum gate multiplies the
+orbit bound by `n`, and the tagged products do not increase it, so all gate orbits have size
+at most `n ^ t`.
+-/
+
+namespace Lax461425Proofs.SymVFFormulasForPatterns
+
+open Lax461425.Circuits Lax461425.CircuitProperties Lax461425.MatrixSymmetry
+open Lax461425.SymmetricFamilies Lax461425.HomomorphismPolynomials Lax461425.PatternWidths
+open Lax183560.AncestorForest
+open TreeFormulaCircuit TreeFormulaOperations TreeFormulaIsomorphism ComputedFormula
+open SymVFTreeSum SymVFPatternFormula
+open scoped Classical
+
+noncomputable section
+
+variable {F : Pattern} {n : ℕ} (fo : AncestorForest (Vx F)) (K : Type*) [Field K]
+
+local notation "anc" => fo.ancestor
+local notation "ρ" => Lax461425.SymmetricVNP.matrixAction n
+
+/-! ### Orbits -/
+
+theorem orbit_leaf (x : Fin n × Fin n) :
+    Lax461425.SymmetricVNP.orbitSize ρ (circuit (leaf K x).tree) ≤ 1 := by
+  change Lax461425.SymmetricVNP.orbitSize ρ
+    (circuit (join (fun _ : Unit => (var (K := K) x).tree) true)) ≤ 1
+  apply TreeFormulaOrbit.join_orbitSize_le _ true ρ 1 le_rfl
+  · intro j
+    refine (CircuitFamilyFacts.orbitSize_le_card ρ _).trans ?_
+    change Fintype.card Unit ≤ 1
+    simp
+  · intro γ τ hτ j
+    obtain ⟨j', hj'⟩ := SymVFSumOrbit.maps_child_root _ true hτ j
+    cases j; cases j'
+    exact hj'
+
+theorem Q_root_noninput (k : ℕ) (v : Vx F) (h : Vx F → Fin n) :
+    ¬ ((Q fo K k v h).tree.label (Q fo K k v h).tree.out).IsInput := by
+  cases k <;> exact id
+
+theorem leaf_root_noninput (x : Fin n × Fin n) :
+    ¬ ((leaf K x).tree.label (leaf K x).tree.out).IsInput := id
+
+theorem blk_root_noninput (k : ℕ) (v : Vx F) (g : Vx F → Fin n)
+    (j : EO fo v ⊕ KidT fo (some v)) :
+    ¬ ((blk fo K (Q fo K k) v g j).tree.label (blk fo K (Q fo K k) v g j).tree.out).IsInput := by
+  cases j with
+  | inl e => exact leaf_root_noninput K _
+  | inr c => exact Q_root_noninput fo K k c.1 g
+
+theorem key_fst (lvl : ℕ) (v : Vx F) (j : EO fo v ⊕ KidT fo (some v)) :
+    (key fo lvl v j).1 = lvl := by
+  cases j <;> rfl
+
+variable [CharZero K]
+
+theorem goodTags_P (k : ℕ) (v : Vx F) (g : Vx F → Fin n) :
+    FormulaTags.GoodTags (blk fo K (Q fo K k) v g) (fun j => tg K (key fo (k + 1) v j)) where
+  nonzero j := tg_ne_zero K _
+  inverse_fresh i j hc := by
+    cases j with
+    | inl e => exact not_mem_constants_leaf K _ _ hc
+    | inr c =>
+      exact tg_inv_not_low K (k := k) (by rw [key_fst]; omega) (constants_Q fo K k c.1 g _ hc)
+  injective := (tg_injective K).comp (key_injective fo _ v)
+  inverse_ne_tag i j := tg_inv_ne K _ _
+
+theorem orbit_Q (hn : 1 ≤ n) (k : ℕ) : ∀ (v : Vx F) (h : Vx F → Fin n),
+    Lax461425.SymmetricVNP.orbitSize ρ (circuit (Q fo K k v h).tree) ≤ n ^ k := by
+  induction k with
+  | zero =>
+    intro v h
+    refine (CircuitFamilyFacts.orbitSize_le_card ρ _).trans ?_
+    change Fintype.card (Unit ⊕ (Σ e : Empty, _)) ≤ 1
+    apply Fintype.card_le_one_iff.mpr
+    intro a b
+    rcases a with a | ⟨e, _⟩
+    · rcases b with b | ⟨e', _⟩
+      · rfl
+      · exact e'.elim
+    · exact e.elim
+  | succ k ih =>
+    intro v h
+    have hB : 1 ≤ n ^ k := Nat.one_le_pow _ _ hn
+    have hP : ∀ g : Vx F → Fin n, Lax461425.SymmetricVNP.orbitSize ρ
+        (circuit (P fo K (Q fo K k) (k + 1) v g).tree) ≤ n ^ k := by
+      intro g
+      apply FormulaTags.orbit_bound ρ (blk fo K (Q fo K k) v g) _ (goodTags_P fo K k v g) true
+        (n ^ k) hB
+      intro j
+      apply ComputedFormulaOrbit.tag_orbitSize_le ρ _ _ (blk_root_noninput fo K k v g j) _ hB
+      cases j with
+      | inl e => exact (orbit_leaf K _).trans hB
+      | inr c => exact ih c.1 g
+    change Lax461425.SymmetricVNP.orbitSize ρ (circuit (join (fun i : Fin n =>
+      (P fo K (Q fo K k) (k + 1) v (Function.update h v i)).tree) false)) ≤ n ^ (k + 1)
+    refine (SymVFSumOrbit.join_orbitSize_le_card_mul ρ _ false (n ^ k) (by simpa using hn) hB
+      (fun i => hP _)).trans ?_
+    simp [pow_succ, mul_comm]
+
+theorem keyTop_injective (t : ℕ) : Function.Injective (keyTop fo t) := by
+  intro r r' h
+  simp only [keyTop, Prod.mk.injEq, Sum.inr.injEq, true_and] at h
+  exact Subtype.ext (ι_injective h)
+
+theorem goodTags_top (t : ℕ) (h₀ : Vx F → Fin n) :
+    FormulaTags.GoodTags (fun r : KidT fo none => Q fo K t r.1 h₀)
+      (fun r => tg K (keyTop fo t r)) where
+  nonzero r := tg_ne_zero K _
+  inverse_fresh i j hc :=
+    tg_inv_not_low K (k := t) (by simp [keyTop]) (constants_Q fo K t _ h₀ _ hc)
+  injective := (tg_injective K).comp (keyTop_injective fo t)
+  inverse_ne_tag i j := tg_inv_ne K _ _
+
+theorem orbit_top (hn : 1 ≤ n) (t : ℕ) (h₀ : Vx F → Fin n) :
+    Lax461425.SymmetricVNP.orbitSize ρ (circuit (top fo K t h₀).tree) ≤ n ^ t := by
+  have hB : 1 ≤ n ^ t := Nat.one_le_pow _ _ hn
+  apply FormulaTags.orbit_bound ρ (fun r : KidT fo none => Q fo K t r.1 h₀) _
+    (goodTags_top fo K t h₀) true (n ^ t) hB
+  intro r
+  exact ComputedFormulaOrbit.tag_orbitSize_le ρ _ _ (Q_root_noninput fo K t r.1 h₀) _ hB
+    (orbit_Q fo K hn t r.1 h₀)
+
+/-! ### Symmetry -/
+
+omit [CharZero K] in
+/-- A variable leaf transforms into the leaf of the image variable. -/
+noncomputable def leafIso (γ : Γ n) (x : Fin n × Fin n) :
+    Iso (actVar γ) (leaf K x).tree (leaf K (actVar γ x)).tree :=
+  joinIso _ (fun _ : Unit => (var (K := K) x).tree)
+    (fun _ : Unit => (var (K := K) (actVar γ x)).tree) (Equiv.refl Unit)
+    (fun _ => varIso _ x) true
+
+omit [CharZero K] in
+theorem iso_Q (γ : Γ n) (k : ℕ) : ∀ (v : Vx F) (h : Vx F → Fin n),
+    Nonempty (Iso (actVar γ) (Q fo K k v h).tree (Q fo K k v (act γ h)).tree) := by
+  induction k with
+  | zero =>
+    intro v h
+    exact ⟨joinIso _ (fun e : Empty => (e.elim : Formula (Fin n × Fin n) K).tree)
+      (fun e : Empty => (e.elim : Formula (Fin n × Fin n) K).tree) (Equiv.refl Empty)
+      (fun e => e.elim) false⟩
+  | succ k ih =>
+    intro v h
+    have hblk : ∀ (g : Vx F → Fin n) (j : EO fo v ⊕ KidT fo (some v)),
+        Nonempty (Iso (actVar γ) (blk fo K (Q fo K k) v g j).tree
+          (blk fo K (Q fo K k) v (act γ g) j).tree) := by
+      intro g j
+      cases j with
+      | inl e =>
+        have hm : mm F e.1.1 v ≠ 0 := by
+          have := e.2.isLt
+          omega
+        simp only [blk]
+        rw [ev_act γ g hm]
+        exact ⟨leafIso K γ _⟩
+      | inr c => exact ih c.1 g
+    have hP : ∀ g : Vx F → Fin n, Nonempty (Iso (actVar γ)
+        (P fo K (Q fo K k) (k + 1) v g).tree (P fo K (Q fo K k) (k + 1) v (act γ g)).tree) :=
+      fun g => ⟨joinIso _ _ _ (Equiv.refl _)
+        (fun j => PatternFormulaSymmetry.tagIso _ _ _ _ (Classical.choice (hblk g j))) true⟩
+    have hP' : ∀ i : Fin n, Nonempty (Iso (actVar γ)
+        (P fo K (Q fo K k) (k + 1) v (Function.update h v i)).tree
+        (P fo K (Q fo K k) (k + 1) v (Function.update (act γ h) v (sidePerm γ v i))).tree) := by
+      intro i
+      rw [← act_update]
+      exact hP _
+    exact ⟨joinIso _ (fun i => (P fo K (Q fo K k) (k + 1) v (Function.update h v i)).tree)
+      (fun i => (P fo K (Q fo K k) (k + 1) v (Function.update (act γ h) v i)).tree)
+      (sidePerm γ v) (fun i => Classical.choice (hP' i)) false⟩
+
+omit [CharZero K] in
+theorem iso_top (γ : Γ n) (t : ℕ) (h₀ : Vx F → Fin n) :
+    Nonempty (Iso (actVar γ) (top fo K t h₀).tree (top fo K t h₀).tree) := by
+  have hr : ∀ r : KidT fo none,
+      Nonempty (Iso (actVar γ) (Q fo K t r.1 h₀).tree (Q fo K t r.1 h₀).tree) := by
+    intro r
+    have he : Q fo K t r.1 (act γ h₀) = Q fo K t r.1 h₀ :=
+      Q_congr fo K t r.1 _ _ (fun u hu => (r.2.2 u trivial hu).elim)
+    have := iso_Q fo K γ t r.1 h₀
+    rw [he] at this
+    exact this
+  exact ⟨joinIso _ _ _ (Equiv.refl _)
+    (fun r => PatternFormulaSymmetry.tagIso _ _ _ _ (Classical.choice (hr r))) true⟩
+
+/-! ### Polynomial -/
+
+theorem polynomial_top (t : ℕ) (rank : Vx F → ℕ) (hrank : ∀ u v, anc u v → rank u < rank v)
+    (hlt : ∀ v, rank v < t) (hclos : ∀ ⦃u v : Vx F⦄, (underlying F).Adj u v → anc u v ∨ anc v u)
+    (h₀ : Vx F → Fin n) :
+    polynomial (top fo K t h₀) = hom K F n := by
+  simp only [top, polynomial_op, if_true]
+  simp_rw [polynomial_tag _ (tg_ne_zero K _) _]
+  rw [hom_eq_sm fo K hclos h₀, sm_sdesc fo K rank hrank]
+  apply Finset.prod_congr rfl
+  intro r _
+  exact polynomial_Q fo K t rank hrank hlt t r.1 h₀ (by omega)
+
+end
+
+/--
+---
+conclusion: Lax461425.FormulasForPatterns.exists_formula
+---
+The homomorphism polynomial of a pattern of treedepth at most `t` has a matrix-symmetric
+formula of orbit size at most `n ^ t ≤ n ^ (t + 2)`: sum gates over the values of the vertices
+of an elimination forest, with tagged products of edge variables and child formulas.
+-/
+theorem exists_formula {K : Type*} [Field K] [CharZero K] {n t : ℕ} (hn : 1 ≤ n)
+    (F : Pattern) (hF : TreedepthLE t F) :
+    ∃ C : Circuit (Fin n × Fin n) K,
+      C.Computes (hom K F n) ∧ IsFormula C ∧ IsMatrixSymmetric C ∧ orbitSize C ≤ n ^ (t + 2) := by
+  obtain ⟨fo, hclos, rank, hrank⟩ := hF
+  let h₀ : Vx F → Fin n := fun _ => ⟨0, hn⟩
+  let G := top fo K t h₀
+  refine ⟨circuit G.tree, ?_, ComputedFormula.isFormula G, ?_, ?_⟩
+  · rw [← polynomial_top fo K t (fun v => (rank v : ℕ)) (fun u v h => hrank h)
+      (fun v => (rank v).isLt) hclos h₀]
+    exact ComputedFormula.computes G
+  · intro γ
+    let e := Classical.choice (iso_top fo K γ t h₀)
+    exact ⟨e.equiv, TreeFormulaIsomorphism.extends_circuit e⟩
+  · have h := orbit_top fo K hn t h₀
+    have hle : n ^ t ≤ n ^ (t + 2) := Nat.pow_le_pow_right hn (by omega)
+    exact h.trans hle
+
+end Lax461425Proofs.SymVFFormulasForPatterns
+import Lax461425.PatternWidths
+import Lax461425Proofs.SymVFTreeSum
+import Lax461425Proofs.ComputedFormula
+import Mathlib.Logic.Encodable.Basic
+
+/-!
+The formula for a homomorphism polynomial along an elimination forest. For a vertex `v` and
+an assignment `h` (only read at the proper ancestors of `v`), the formula `Q k v h` sums over
+the value `i` of `v` the product of the edge variables from `v` to its ancestors and of the
+formulas of the children of `v`. Each factor is tagged by a constant that depends only on the
+level, the vertex and the factor, never on the assignment. This file contains the definitions,
+the forest combinatorics, and the polynomial computed by the formula.
+-/
+
+namespace Lax461425Proofs.SymVFPatternFormula
+
+open Lax461425.Circuits Lax461425.MatrixSymmetry Lax461425.SymmetricFamilies
+open Lax461425.HomomorphismPolynomials Lax183560.AncestorForest
+open TreeFormulaCircuit TreeFormulaOperations ComputedFormula SymVFTreeSum
+open scoped Classical
+
+noncomputable section
+
+/-- The vertices of a pattern. -/
+abbrev Vx (F : Pattern) := F.A ⊕ F.B
+
+/-- The symmetric edge multiplicity; vertices on the same side are never adjacent. -/
+def mm (F : Pattern) : Vx F → Vx F → ℕ
+  | .inl a, .inr b => F.mult a b
+  | .inr b, .inl a => F.mult a b
+  | .inl _, .inl _ => 0
+  | .inr _, .inr _ => 0
+
+variable {F : Pattern} {n : ℕ}
+
+/-- The matrix variable of the edge between `u` and `w` under the assignment `g`. -/
+def ev (g : Vx F → Fin n) : Vx F → Vx F → Fin n × Fin n
+  | .inl a, .inr b => (g (.inl a), g (.inr b))
+  | .inr b, .inl a => (g (.inl a), g (.inr b))
+  | u, w => (g u, g w)
+
+theorem ev_congr {g g' : Vx F → Fin n} {u w : Vx F} (hu : g u = g' u) (hw : g w = g' w) :
+    ev g u w = ev g' u w := by
+  cases u <;> cases w <;> simp [ev, hu, hw]
+
+/-- The permutation of `[n]` acting on the values of a vertex of the given side. -/
+def sidePerm (γ : Γ n) : Vx F → Equiv.Perm (Fin n)
+  | .inl _ => γ.1
+  | .inr _ => γ.2
+
+/-- The action of `Γₙ` on assignments. -/
+def act (γ : Γ n) (g : Vx F → Fin n) : Vx F → Fin n := fun w => sidePerm γ w (g w)
+
+theorem act_update (γ : Γ n) (g : Vx F → Fin n) (v : Vx F) (i : Fin n) :
+    act γ (Function.update g v i) = Function.update (act γ g) v (sidePerm γ v i) := by
+  funext w
+  by_cases hw : w = v
+  · subst hw; simp [act]
+  · simp [act, Function.update_of_ne hw]
+
+theorem ev_act (γ : Γ n) (g : Vx F → Fin n) {u w : Vx F} (h : mm F u w ≠ 0) :
+    ev (act γ g) u w = actVar γ (ev g u w) := by
+  cases u <;> cases w <;> simp_all [ev, act, sidePerm, actVar, mm]
+
+variable (fo : AncestorForest (Vx F))
+
+local notation "anc" => fo.ancestor
+
+theorem anc_trans {u v w : Vx F} (h₁ : anc u v) (h₂ : anc v w) : anc u w :=
+  fo.transitive.trans _ _ _ h₁ h₂
+
+theorem anc_irrefl (u : Vx F) : ¬ anc u u := fo.irreflexive.irrefl u
+
+/-- The vertices strictly below `o`; every vertex for the virtual root `none`. -/
+def Above : Option (Vx F) → Vx F → Prop
+  | none, _ => True
+  | some v, u => anc v u
+
+/-- The children of `o`: the roots for `none`. -/
+def Kid (o : Option (Vx F)) (c : Vx F) : Prop :=
+  Above fo o c ∧ ∀ u, Above fo o u → ¬ anc u c
+
+/-- The children of `o` as a type. -/
+abbrev KidT (o : Option (Vx F)) := {c // Kid fo o c}
+
+/-- The edge occurrences from `v` to its proper ancestors. -/
+abbrev EO (v : Vx F) := Σ u : {u // anc u v}, Fin (mm F u.1 v)
+
+/-- The vertex `v` and its descendants. -/
+def desc (v : Vx F) : Finset (Vx F) := Finset.univ.filter fun w => w = v ∨ anc v w
+
+/-- The vertices strictly below `o`. -/
+def sdesc (o : Option (Vx F)) : Finset (Vx F) := Finset.univ.filter (Above fo o)
+
+/-- The set of vertices read by the edge factors of the vertices in `D`. -/
+def up (D : Finset (Vx F)) : Set (Vx F) := {u | ∃ w ∈ D, u = w ∨ anc u w}
+
+/-! ### Forest combinatorics -/
+
+theorem above_of_anc {o : Option (Vx F)} {c w : Vx F} (hc : Above fo o c) (h : anc c w) :
+    Above fo o w := by
+  cases o with
+  | none => trivial
+  | some v => exact anc_trans fo hc h
+
+theorem mem_desc {v w : Vx F} : w ∈ desc fo v ↔ w = v ∨ anc v w := by simp [desc]
+
+theorem kid_eq_of_mem {o : Option (Vx F)} {c c' w : Vx F} (hc : Kid fo o c) (hc' : Kid fo o c')
+    (hw : w ∈ desc fo c) (hw' : w ∈ desc fo c') : c = c' := by
+  rw [mem_desc] at hw hw'
+  rcases hw with rfl | hw <;> rcases hw' with rfl | hw'
+  · rfl
+  · exact (hc.2 c' hc'.1 hw').elim
+  · exact (hc'.2 c hc.1 hw).elim
+  · rcases fo.ancestors_linearly_ordered c c' w ⟨hw, hw'⟩ with h | h | h
+    · exact h
+    · exact (hc'.2 c hc.1 h).elim
+    · exact (hc.2 c' hc'.1 h).elim
+
+theorem desc_disjoint {o : Option (Vx F)} {c c' : Vx F} (hc : Kid fo o c) (hc' : Kid fo o c')
+    (hne : c ≠ c') : Disjoint (desc fo c) (desc fo c') :=
+  Finset.disjoint_left.mpr fun _ hw hw' => hne (kid_eq_of_mem fo hc hc' hw hw')
+
+theorem up_disjoint {o : Option (Vx F)} {c c' : Vx F} (hc : Kid fo o c) (hc' : Kid fo o c')
+    (hne : c ≠ c') : ∀ u ∈ up fo (desc fo c), u ∉ desc fo c' := by
+  rintro u ⟨w, hw, hu⟩ hu'
+  apply hne
+  apply kid_eq_of_mem fo hc hc' hw
+  rw [mem_desc] at hu' ⊢
+  rcases hu with rfl | hu
+  · exact hu'
+  · rcases hu' with rfl | hu'
+    · exact Or.inr hu
+    · exact Or.inr (anc_trans fo hu' hu)
+
+theorem sdesc_eq_biUnion (rank : Vx F → ℕ) (hrank : ∀ u v, anc u v → rank u < rank v)
+    (o : Option (Vx F)) :
+    sdesc fo o = Finset.univ.biUnion fun c : KidT fo o => desc fo c.1 := by
+  ext w
+  simp only [sdesc, Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_biUnion]
+  constructor
+  · intro hw
+    obtain ⟨c, hcs, hmin⟩ := Finset.exists_min_image
+      (Finset.univ.filter fun u => Above fo o u ∧ (u = w ∨ anc u w)) rank
+      ⟨w, by simp [hw]⟩
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hcs hmin
+    refine ⟨⟨c, hcs.1, fun u hu huc => ?_⟩, ?_⟩
+    · have huw : anc u w := by
+        rcases hcs.2 with rfl | h
+        · exact huc
+        · exact anc_trans fo huc h
+      have := hmin u ⟨hu, Or.inr huw⟩
+      have := hrank u c huc
+      omega
+    · rw [mem_desc]
+      rcases hcs.2 with rfl | h
+      · exact Or.inl rfl
+      · exact Or.inr h
+  · rintro ⟨⟨c, hc⟩, hw⟩
+    rw [mem_desc] at hw
+    rcases hw with rfl | hw
+    · exact hc.1
+    · exact above_of_anc fo hc.1 hw
+
+theorem desc_eq_insert (v : Vx F) : desc fo v = insert v (sdesc fo (some v)) := by
+  ext w
+  simp [desc, sdesc, Above]
+
+theorem not_mem_sdesc_self (v : Vx F) : v ∉ sdesc fo (some v) := by
+  simp [sdesc, Above, anc_irrefl fo]
+
+/-! ### Polynomials -/
+
+variable (K : Type*) [Field K]
+
+/-- The product of the edge variables from `w` to its proper ancestors. -/
+def E (g : Vx F → Fin n) (w : Vx F) : MatrixPolynomial n K :=
+  ∏ u : Vx F, if anc u w then MvPolynomial.X (ev g u w) ^ mm F u w else 1
+
+theorem E_dependsOn (w : Vx F) :
+    SymVFTreeSum.DependsOn (fun g => E fo K (n := n) g w) {u | u = w ∨ anc u w} := by
+  intro g g' hg
+  apply Finset.prod_congr rfl
+  intro u _
+  by_cases hu : anc u w
+  · simp only [hu, if_true]
+    rw [ev_congr (hg u (Or.inr hu)) (hg w (Or.inl rfl))]
+  · simp [hu]
+
+/-- The polynomial computed for the subtree of `v`. -/
+def T (v : Vx F) (h : Vx F → Fin n) : MatrixPolynomial n K :=
+  sm (desc fo v) h fun g => ∏ w ∈ desc fo v, E fo K g w
+
+theorem prod_desc_dependsOn (D : Finset (Vx F)) :
+    SymVFTreeSum.DependsOn (fun g => ∏ w ∈ D, E fo K (n := n) g w) (up fo D) := by
+  have := dependsOn_prod D (fun w g => E fo K (n := n) g w) (fun w => {u | u = w ∨ anc u w})
+    (fun w _ => E_dependsOn fo K w)
+  refine dependsOn_mono this ?_
+  intro u hu
+  simp only [Set.mem_iUnion, Set.mem_setOf_eq] at hu
+  obtain ⟨w, hw, hu⟩ := hu
+  exact ⟨w, hw, hu⟩
+
+/-- Products over the subtrees of the children of `o`. -/
+theorem sm_sdesc (rank : Vx F → ℕ) (hrank : ∀ u v, anc u v → rank u < rank v)
+    (o : Option (Vx F)) (h : Vx F → Fin n) :
+    sm (sdesc fo o) h (fun g => ∏ w ∈ sdesc fo o, E fo K g w) =
+      ∏ c : KidT fo o, T fo K c.1 h := by
+  have hdis : ∀ c ∈ (Finset.univ : Finset (KidT fo o)), ∀ c' ∈ (Finset.univ : Finset (KidT fo o)),
+      c ≠ c' → Disjoint (desc fo c.1) (desc fo c'.1) :=
+    fun c _ c' _ hne => desc_disjoint fo c.2 c'.2 (fun e => hne (Subtype.ext e))
+  have hprod : ∀ g, ∏ w ∈ sdesc fo o, E fo K (n := n) g w =
+      ∏ c : KidT fo o, ∏ w ∈ desc fo c.1, E fo K g w := by
+    intro g
+    rw [sdesc_eq_biUnion fo rank hrank o, Finset.prod_biUnion hdis]
+  simp_rw [hprod]
+  rw [sdesc_eq_biUnion fo rank hrank o]
+  exact sm_biUnion Finset.univ (fun c : KidT fo o => desc fo c.1)
+    (fun c => up fo (desc fo c.1)) (fun c g => ∏ w ∈ desc fo c.1, E fo K g w)
+    (fun c _ => prod_desc_dependsOn fo K _) hdis
+    (fun c _ c' _ hne => up_disjoint fo c.2 c'.2 (fun e => hne (Subtype.ext e))) h
+
+/-- The recursion for the subtree polynomials. -/
+theorem T_eq (rank : Vx F → ℕ) (hrank : ∀ u v, anc u v → rank u < rank v)
+    (v : Vx F) (h : Vx F → Fin n) :
+    T fo K v h = ∑ i, E fo K (Function.update h v i) v *
+      ∏ c : KidT fo (some v), T fo K c.1 (Function.update h v i) := by
+  unfold T
+  rw [desc_eq_insert fo v]
+  simp_rw [Finset.prod_insert (not_mem_sdesc_self fo v)]
+  rw [sm_insert (not_mem_sdesc_self fo v)]
+  apply Finset.sum_congr rfl
+  intro i _
+  rw [sm_mul_left (S := {u | u = v ∨ anc u v}) ?_ _ _ _ (E_dependsOn fo K v)]
+  · rw [sm_sdesc fo K rank hrank]
+    rfl
+  · rintro u hu hu'
+    simp only [sdesc, Above, Finset.mem_filter, Finset.mem_univ, true_and] at hu'
+    rcases hu with rfl | hu
+    · exact anc_irrefl fo u hu'
+    · exact anc_irrefl fo v (anc_trans fo hu' hu)
+
+/-- The homomorphism polynomial as the sum over all assignments of the edge factors. -/
+theorem hom_eq_sm (hclos : ∀ ⦃u v : Vx F⦄, (underlying F).Adj u v → anc u v ∨ anc v u)
+    (h₀ : Vx F → Fin n) :
+    hom K F n = sm (sdesc fo none) h₀ (fun g => ∏ w ∈ sdesc fo none, E fo K g w) := by
+  have hs : sdesc fo none = Finset.univ := by ext; simp [sdesc, Above]
+  have hagree : agree (Finset.univ : Finset (Vx F)) h₀ = Finset.univ := by
+    ext g; simp [agree]
+  rw [hs]
+  unfold sm
+  rw [hagree]
+  unfold hom
+  rw [← Fintype.sum_prod_type']
+  refine (Fintype.sum_equiv (Equiv.sumArrowEquivProdArrow F.A F.B (Fin n)).symm _ _ ?_)
+  rintro ⟨hA, hB⟩
+  -- Rewrite the product over vertices as a product over pairs.
+  simp only [E, Fintype.prod_sum_type, mm, ev, Equiv.sumArrowEquivProdArrow_symm_apply_inl,
+    Equiv.sumArrowEquivProdArrow_symm_apply_inr, pow_zero, ite_self, Finset.prod_const_one,
+    one_mul, mul_one]
+  rw [Finset.prod_comm (s := (Finset.univ : Finset F.B)), ← Finset.prod_mul_distrib]
+  apply Finset.prod_congr rfl
+  intro a _
+  rw [← Finset.prod_mul_distrib]
+  apply Finset.prod_congr rfl
+  intro b _
+  by_cases hm : F.mult a b = 0
+  · simp [hm]
+  · have hadj : (underlying F).Adj (.inl a) (.inr b) := by
+      rw [underlying, SimpleGraph.fromRel_adj]
+      exact ⟨by simp, Or.inl ⟨a, b, rfl, rfl, hm⟩⟩
+    rcases hclos hadj with h | h
+    · have h' : ¬ anc (.inr b) (.inl a) := fun h' => anc_irrefl fo _ (anc_trans fo h h')
+      simp [h, h']
+    · have h' : ¬ anc (.inl a) (.inr b) := fun h' => anc_irrefl fo _ (anc_trans fo h h')
+      simp [h, h']
+
+end
+
+end Lax461425Proofs.SymVFPatternFormula
+import Lax461425Proofs.SymVFPatternFormula
+import Lax461425Proofs.FormulaTags
+
+/-!
+The tagged formulas along an elimination forest, the polynomials they compute, their
+constants, and their independence of the values outside the ancestors.
+-/
+
+namespace Lax461425Proofs.SymVFPatternFormula
+
+open Lax461425.Circuits Lax461425.MatrixSymmetry Lax461425.SymmetricFamilies
+open Lax461425.HomomorphismPolynomials Lax183560.AncestorForest
+open TreeFormulaCircuit TreeFormulaOperations ComputedFormula SymVFTreeSum
+open scoped Classical
+
+noncomputable section
+
+variable {F : Pattern} {n : ℕ} (fo : AncestorForest (Vx F)) (K : Type*) [Field K]
+
+local notation "anc" => fo.ancestor
+
+/-- Keys of tags: level, vertex, and the factor. -/
+abbrev TagKey := ℕ × ℕ × (ℕ × ℕ ⊕ ℕ)
+
+/-- Tag constants, pairwise distinct with all inverses distinct from all tags. -/
+def tg (x : TagKey) : K := ((Encodable.encode x + 2 : ℕ) : K)
+
+/-- An injective numbering of the vertices. -/
+def ι (v : Vx F) : ℕ := (Fintype.equivFin (Vx F) v : ℕ)
+
+theorem ι_injective : Function.Injective (ι (F := F)) :=
+  Fin.val_injective.comp (Fintype.equivFin (Vx F)).injective
+
+/-- The key of a factor of the product at `v`. -/
+def key (lvl : ℕ) (v : Vx F) : EO fo v ⊕ KidT fo (some v) → TagKey
+  | .inl e => (lvl, ι v, .inl (ι e.1.1, e.2.val))
+  | .inr c => (lvl, ι v, .inr (ι c.1))
+
+theorem key_injective (lvl : ℕ) (v : Vx F) : Function.Injective (key fo lvl v) := by
+  intro j j' h
+  rcases j with ⟨⟨u, hu⟩, k⟩ | ⟨c, hc⟩ <;> rcases j' with ⟨⟨u', hu'⟩, k'⟩ | ⟨c', hc'⟩ <;>
+    simp only [key, Prod.mk.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq, and_false,
+      false_and] at h
+  · obtain ⟨-, -, h1, h2⟩ := h
+    have := ι_injective h1
+    subst this
+    have : k = k' := Fin.ext h2
+    subst this
+    rfl
+  · obtain ⟨-, -, h1⟩ := h
+    have := ι_injective h1
+    subst this
+    rfl
+
+/-- A private variable leaf under a product gate, so the root is not an input. -/
+def leaf (x : Fin n × Fin n) : Formula (Fin n × Fin n) K := op true (fun _ : Unit => var x)
+
+/-- The factors of the product at `v`: edge leaves and the formulas of the children. -/
+def blk (R : Vx F → (Vx F → Fin n) → Formula (Fin n × Fin n) K) (v : Vx F)
+    (g : Vx F → Fin n) : EO fo v ⊕ KidT fo (some v) → Formula (Fin n × Fin n) K
+  | .inl e => leaf K (ev g e.1.1 v)
+  | .inr c => R c.1 g
+
+/-- The tagged product at `v`. -/
+def P (R : Vx F → (Vx F → Fin n) → Formula (Fin n × Fin n) K) (lvl : ℕ) (v : Vx F)
+    (g : Vx F → Fin n) : Formula (Fin n × Fin n) K :=
+  op true (fun j => tag (tg K (key fo lvl v j)) (blk fo K R v g j))
+
+/-- The formula for the subtree of `v` at level `k`. -/
+def Q : ℕ → Vx F → (Vx F → Fin n) → Formula (Fin n × Fin n) K
+  | 0, _, _ => op false (fun e : Empty => e.elim)
+  | k + 1, v, h => op false (fun i : Fin n => P fo K (Q k) (k + 1) v (Function.update h v i))
+
+/-- The key of a root factor. -/
+def keyTop (t : ℕ) (r : KidT fo none) : TagKey := (t + 1, 0, .inr (ι r.1))
+
+/-- The whole formula: the tagged product over the roots. -/
+def top (t : ℕ) (h₀ : Vx F → Fin n) : Formula (Fin n × Fin n) K :=
+  op true (fun r : KidT fo none => tag (tg K (keyTop fo t r)) (Q fo K t r.1 h₀))
+
+/-! ### Tags -/
+
+variable [CharZero K]
+
+theorem tg_ne_zero (x : TagKey) : tg K x ≠ 0 := by
+  unfold tg
+  exact Nat.cast_ne_zero.mpr (by omega)
+
+theorem tg_injective : Function.Injective (tg K) := by
+  intro x y h
+  unfold tg at h
+  have h' : Encodable.encode x + 2 = Encodable.encode y + 2 := by exact_mod_cast h
+  exact Encodable.encode_injective (by omega)
+
+theorem tg_inv_ne (x y : TagKey) : (tg K x)⁻¹ ≠ tg K y := by
+  intro h
+  have hx := tg_ne_zero K x
+  have h1 : tg K x * tg K y = 1 := by rw [← h, mul_inv_cancel₀ hx]
+  unfold tg at h1
+  have h2 : (Encodable.encode x + 2) * (Encodable.encode y + 2) = 1 := by exact_mod_cast h1
+  have : 2 * 2 ≤ (Encodable.encode x + 2) * (Encodable.encode y + 2) :=
+    Nat.mul_le_mul (by omega) (by omega)
+  omega
+
+/-! ### Polynomials -/
+
+omit [CharZero K] in
+theorem polynomial_leaf (x : Fin n × Fin n) : polynomial (leaf K x) = MvPolynomial.X x := by
+  simp [leaf]
+
+theorem polynomial_P (R : Vx F → (Vx F → Fin n) → Formula (Fin n × Fin n) K) (lvl : ℕ)
+    (v : Vx F) (g : Vx F → Fin n) :
+    polynomial (P fo K R lvl v g) =
+      E fo K g v * ∏ c : KidT fo (some v), polynomial (R c.1 g) := by
+  simp only [P, polynomial_op, if_true]
+  simp_rw [polynomial_tag _ (tg_ne_zero K _) _]
+  rw [Fintype.prod_sum_type]
+  congr 1
+  simp only [blk, polynomial_leaf, Fintype.prod_sigma, Finset.prod_const, Finset.card_univ,
+    Fintype.card_fin]
+  unfold E
+  rw [← Finset.prod_filter]
+  exact (Finset.prod_subtype (p := fun u => anc u v) _ (fun u => by simp)
+    (fun a => MvPolynomial.X (ev g a v) ^ mm F a v)).symm
+
+/-- The formula computes the subtree polynomial once the level is large enough. -/
+theorem polynomial_Q (t : ℕ) (rank : Vx F → ℕ) (hrank : ∀ u v, anc u v → rank u < rank v)
+    (hlt : ∀ v, rank v < t) (k : ℕ) :
+    ∀ v (h : Vx F → Fin n), t ≤ rank v + k → polynomial (Q fo K k v h) = T fo K v h := by
+  induction k with
+  | zero => intro v h hv; have := hlt v; omega
+  | succ k ih =>
+    intro v h hv
+    rw [T_eq fo K rank hrank]
+    simp only [Q, polynomial_op]
+    simp only [Bool.false_eq_true, if_false]
+    apply Finset.sum_congr rfl
+    intro i _
+    rw [polynomial_P]
+    congr 1
+    apply Finset.prod_congr rfl
+    intro c _
+    apply ih
+    have := hrank v c.1 c.2.1
+    omega
+
+/-! ### Constants -/
+
+omit [CharZero K] in
+theorem mem_constants_iff (G : Formula (Fin n × Fin n) K) (c : K) :
+    c ∈ FormulaTags.constants G ↔ ∃ g, G.tree.label g = .const c := by
+  constructor
+  · intro hc
+    obtain ⟨g, -, hg⟩ := Finset.mem_biUnion.mp hc
+    refine ⟨g, ?_⟩
+    revert hg
+    cases G.tree.label g <;> simp [FormulaTags.labelConstants]
+    intro h; rw [h]
+  · rintro ⟨g, hg⟩
+    exact FormulaTags.mem_constants_of_label G g hg
+
+omit [CharZero K] in
+theorem constants_op {I : Type} [Fintype I] (mul : Bool) (G : I → Formula (Fin n × Fin n) K)
+    {c : K} (hc : c ∈ FormulaTags.constants (op mul G)) :
+    ∃ i, c ∈ FormulaTags.constants (G i) := by
+  obtain ⟨g, hg⟩ := (mem_constants_iff K _ c).mp hc
+  cases g with
+  | inl u => cases mul <;> cases hg
+  | inr p => exact ⟨p.1, (mem_constants_iff K _ c).mpr ⟨p.2, hg⟩⟩
+
+omit [CharZero K] in
+theorem constants_tag (s : K) (G : Formula (Fin n × Fin n) K) {c : K}
+    (hc : c ∈ FormulaTags.constants (tag s G)) :
+    c = s⁻¹ ∨ c = s ∨ c ∈ FormulaTags.constants G := by
+  obtain ⟨g, hg⟩ := (mem_constants_iff K _ c).mp hc
+  exact FormulaTags.tag_constant_cases s G g hg
+
+omit [CharZero K] in
+theorem not_mem_constants_leaf (x : Fin n × Fin n) (c : K) :
+    c ∉ FormulaTags.constants (leaf K x) := by
+  intro hc
+  obtain ⟨i, hi⟩ := constants_op K _ _ hc
+  obtain ⟨g, hg⟩ := (mem_constants_iff K _ c).mp hi
+  cases hg
+
+/-- The constants below level `k`. -/
+def Low (k : ℕ) (c : K) : Prop := ∃ x : TagKey, x.1 ≤ k ∧ (c = tg K x ∨ c = (tg K x)⁻¹)
+
+omit [CharZero K] in
+theorem constants_Q (k : ℕ) : ∀ v (h : Vx F → Fin n) c,
+    c ∈ FormulaTags.constants (Q fo K k v h) → Low K k c := by
+  induction k with
+  | zero =>
+    intro v h c hc
+    obtain ⟨i, -⟩ := constants_op K _ _ hc
+    exact i.elim
+  | succ k ih =>
+    intro v h c hc
+    obtain ⟨i, hi⟩ := constants_op K _ _ hc
+    obtain ⟨j, hj⟩ := constants_op K _ _ hi
+    rcases constants_tag K _ _ hj with hc | hc | hc
+    · exact ⟨_, by cases j <;> simp [key], Or.inr hc⟩
+    · exact ⟨_, by cases j <;> simp [key], Or.inl hc⟩
+    · cases j with
+      | inl e => exact (not_mem_constants_leaf K _ c hc).elim
+      | inr r =>
+        obtain ⟨x, hx, hcx⟩ := ih r.1 _ c hc
+        exact ⟨x, by omega, hcx⟩
+
+theorem tg_inv_not_low {k : ℕ} {x : TagKey} (hx : k < x.1) : ¬ Low K k (tg K x)⁻¹ := by
+  rintro ⟨y, hy, h | h⟩
+  · exact tg_inv_ne K x y h
+  · have := tg_injective K (inv_injective h)
+    subst this
+    omega
+
+/-! ### Independence of non-ancestors -/
+
+omit [CharZero K] in
+theorem Q_congr (k : ℕ) : ∀ (v : Vx F) (h h' : Vx F → Fin n),
+    (∀ u, anc u v → h u = h' u) → Q fo K k v h = Q fo K k v h' := by
+  induction k with
+  | zero => intro v h h' _; rfl
+  | succ k ih =>
+    intro v h h' hh
+    simp only [Q]
+    congr 1
+    funext i
+    simp only [P]
+    congr 1
+    funext j
+    congr 1
+    cases j with
+    | inl e =>
+      simp only [blk]
+      congr 1
+      apply ev_congr
+      · have hne : e.1.1 ≠ v := by
+          intro he
+          have h2 := e.1.2
+          rw [he] at h2
+          exact anc_irrefl fo v h2
+        simp [Function.update_of_ne hne, hh _ e.1.2]
+      · simp
+    | inr c =>
+      simp only [blk]
+      apply ih
+      intro u hu
+      by_cases huv : u = v
+      · subst huv; simp
+      · rw [Function.update_of_ne huv, Function.update_of_ne huv]
+        rcases fo.ancestors_linearly_ordered u v c.1 ⟨hu, c.2.1⟩ with h1 | h1 | h1
+        · exact (huv h1).elim
+        · exact hh u h1
+        · exact (c.2.2 u h1 hu).elim
+
+end
+
+end Lax461425Proofs.SymVFPatternFormula
+import Lax461425Proofs.TreeFormulaOrbit
+import Lax461425Proofs.ComputedFormulaOrbit
+import Lax461425Proofs.PatternsSupportAction
+import Mathlib.Data.Set.Card.Arithmetic
+
+/-!
+Orbit bounds for an unbounded operation whose child occurrences may be permuted by the
+automorphisms. Every automorphism maps a child occurrence onto some child occurrence, so a
+gate orbit meets each child occurrence in at most one translate of an orbit of the child.
+-/
+
+namespace Lax461425Proofs.SymVFSumOrbit
+
+open Lax461425.Circuits Lax461425.MatrixSymmetry Lax461425.SymmetricVNP
+open TreeFormulaCircuit TreeFormulaOperations TreeFormulaOrbit
+open scoped Classical
+
+variable {V K : Type*} {A : Type*} [Group A] (ρ : A →* Equiv.Perm V)
+
+theorem extends_symm {C : Circuit V K} {σ : C.Gate ≃ C.Gate} {γ : A}
+    (h : Extends C σ (ρ γ)) : Extends C σ.symm (ρ γ⁻¹) := by
+  refine ⟨fun g => ?_, fun g g' => ?_⟩
+  · have hl := h.1 (σ.symm g)
+    rw [Equiv.apply_symm_apply] at hl
+    rw [hl, PatternsSupportAction.label_map_map]
+    have hid : (⇑(ρ γ⁻¹) ∘ ⇑(ρ γ)) = id := by
+      funext x
+      simp [map_inv]
+    rw [hid, PatternsSupportAction.label_map_id]
+  · have hw := h.2 (σ.symm g) (σ.symm g')
+    simpa using hw.symm
+
+theorem extends_mul {C : Circuit V K} {σ₁ σ₂ : C.Gate ≃ C.Gate} {γ₁ γ₂ : A}
+    (h₁ : Extends C σ₁ (ρ γ₁)) (h₂ : Extends C σ₂ (ρ γ₂)) :
+    Extends C (σ₁.trans σ₂) (ρ (γ₂ * γ₁)) := by
+  have h := PatternsSupportAction.extends_comp h₂ h₁
+  have he : (⇑(ρ γ₂) ∘ ⇑(ρ γ₁)) = ⇑(ρ (γ₂ * γ₁)) := by
+    funext x
+    simp
+  rw [he] at h
+  exact h
+
+variable [CommSemiring K] {I : Type} [Fintype I] (T : I → Tree V K) (mul : Bool)
+
+/-- Every extending automorphism maps a child root to a child root. -/
+theorem maps_child_root {σ : (join T mul).Gate ≃ (join T mul).Gate} {π : V → V}
+    (hσ : Extends (circuit (join T mul)) σ π) (i : I) :
+    ∃ j, σ (embed T mul i (T i).out) = embed T mul j (T j).out := by
+  have hroot : σ (.inl ()) = .inl () := PatternsSupportBasic.extends_fixes_out hσ
+  have hedge : 0 < (circuit (join T mul)).wire (.inl ())
+      (embed T mul i (T i).out) := by
+    simp [circuit, embed, joinParent, (T i).parent_out]
+  have hedge' : 0 < (circuit (join T mul)).wire (.inl ())
+      (σ (embed T mul i (T i).out)) := by
+    rw [← hroot, hσ.2]
+    exact hedge
+  exact ComputedFormulaOrbit.join_child_cases T mul _ hedge'
+
+/-- A gate orbit in a sum or product of permutable children. -/
+theorem join_orbitSize_le_card_mul (B : ℕ) (hI : 1 ≤ Fintype.card I) (hB : 1 ≤ B)
+    (hchild : ∀ i, orbitSize ρ (circuit (T i)) ≤ B) :
+    orbitSize ρ (circuit (join T mul)) ≤ Fintype.card I * B := by
+  apply Finset.sup_le
+  intro g _
+  cases g with
+  | inl u =>
+    cases u
+    exact (orbit_root_le_one T mul ρ).trans (le_trans hB (Nat.le_mul_of_pos_left B hI))
+  | inr p =>
+    rcases p with ⟨i, g₀⟩
+    let C := circuit (join T mul)
+    let P : I → Prop := fun j => ∃ (γ : A) (σ : C.Gate ≃ C.Gate), Extends C σ (ρ γ) ∧
+      σ (embed T mul i (T i).out) = embed T mul j (T j).out
+    let Y : I → Set C.Gate := fun j =>
+      if hj : P j then Set.image (⇑(Classical.choose (Classical.choose_spec hj) : C.Gate ≃ C.Gate))
+        ((embed T mul i) '' orbit ρ (circuit (T i)) g₀) else ∅
+    have hsub : orbit ρ C (embed T mul i g₀) ⊆ ⋃ j, Y j := by
+      rintro w ⟨γ, σ, hσ, rfl⟩
+      obtain ⟨j, hj⟩ := maps_child_root T mul hσ i
+      have hP : P j := ⟨γ, σ, hσ, hj⟩
+      apply Set.mem_iUnion.mpr
+      refine ⟨j, ?_⟩
+      simp only [Y, dif_pos hP]
+      let γj := Classical.choose hP
+      let σj := Classical.choose (Classical.choose_spec hP)
+      have hσj : Extends C σj (ρ γj) ∧ σj (embed T mul i (T i).out) = embed T mul j (T j).out :=
+        Classical.choose_spec (Classical.choose_spec hP)
+      -- `τ = σj⁻¹ ∘ σ` fixes the root of child `i`.
+      let τ : C.Gate ≃ C.Gate := σ.trans σj.symm
+      have hτ : Extends C τ (ρ (γj⁻¹ * γ)) := extends_mul ρ hσ (extends_symm ρ hσj.1)
+      have hfix : τ (embed T mul i (T i).out) = embed T mul i (T i).out := by
+        change σj.symm (σ (embed T mul i (T i).out)) = _
+        rw [hj, ← hσj.2, Equiv.symm_apply_apply]
+      let e := restrict T mul τ (ρ (γj⁻¹ * γ)) hτ i hfix
+      refine ⟨embed T mul i (e g₀), ⟨e g₀, ⟨γj⁻¹ * γ, e,
+        restrict_extends T mul τ (ρ (γj⁻¹ * γ)) hτ i hfix, rfl⟩, rfl⟩, ?_⟩
+      have hspec := restrictMap_spec T mul τ (ρ (γj⁻¹ * γ)) hτ i hfix g₀
+      change σj (embed T mul i (restrictMap T mul τ (ρ (γj⁻¹ * γ)) hτ i hfix g₀)) = σ _
+      rw [← hspec]
+      change σj (σj.symm (σ (embed T mul i g₀))) = _
+      rw [Equiv.apply_symm_apply]
+    have hY : ∀ j, (Y j).ncard ≤ B := by
+      intro j
+      by_cases hj : P j
+      · simp only [Y, dif_pos hj]
+        refine (Set.ncard_image_le).trans ((Set.ncard_image_le).trans ?_)
+        exact (Finset.le_sup (f := fun h => (orbit ρ (circuit (T i)) h).ncard)
+          (Finset.mem_univ g₀)).trans (hchild i)
+      · simp only [Y, dif_neg hj, Set.ncard_empty]
+        exact Nat.zero_le _
+    calc (orbit ρ C (embed T mul i g₀)).ncard ≤ (⋃ j, Y j).ncard := Set.ncard_le_ncard hsub
+      _ ≤ ∑ j, (Y j).ncard := Set.ncard_iUnion_le_of_fintype Y
+      _ ≤ ∑ _j : I, B := Finset.sum_le_sum (fun j _ => hY j)
+      _ = Fintype.card I * B := by simp
+
+end Lax461425Proofs.SymVFSumOrbit
+import Lax461425.FormulaSupportDepth
+import Lax461425Proofs.SymVFSupportDepthOrbit
+import Lax461425Proofs.RigidReduced
+import Lax461425Proofs.RigidOrbit
+import Lax461425Proofs.RigidComputes
+import Lax461425Proofs.ReducedRigid
+import Lax461425Proofs.SupportTheorem
+
+/-!
+The rigidification of a symmetric formula of small orbit size has bounded support depth. Along
+a path of the rigidification, every support-changing wire is moved by a stabiliser of its
+parent so that it adds a new point to the union of the supports along the path. While the end
+of the path is a non-input gate, both sides of this union stay below `κ`, as otherwise the
+orbit of a lifted gate in the formula would be at least `n.choose κ`.
+-/
+
+namespace Lax461425Proofs.SymVFSupportDepth
+
+open Lax461425.Circuits Lax461425.CircuitProperties Lax461425.MatrixSymmetry Lax461425.Supports
+open Lax461425.SymmetricFamilies
+open Lax461425Proofs.PatternsSupportAction Lax461425Proofs.PatternsSupportBasic
+open RigidConstruction SymVFSupportDepthBasic SymVFSupportDepthOrbit
+
+open scoped Classical
+
+variable {K : Type*} {n κ : ℕ} (C : Circuit (Fin n × Fin n) K)
+
+/-- Both sides of the union of the supports along a path ending in a non-input gate stay
+below `κ`, as long as they are at most `2 (κ - 1)`. -/
+theorem side_le (hf : IsFormula C) (hsym : IsMatrixSymmetric C) (hκ : 3 * κ ≤ n + 2)
+    (horb : orbitSize C < n.choose κ) (hrig : IsRigid (reduced C))
+    (hn2 : 2 * supportSize (reduced C) < n) (q : ℕ → (reduced C).Gate) (k : ℕ)
+    (hq : ∀ l < k, 0 < (reduced C).wire (q l) (q (l + 1)))
+    (hint : ¬ ((reduced C).label (q k)).IsInput) :
+    ((leftPart (pathUnion q k)).ncard ≤ 2 * (κ - 1) → (leftPart (pathUnion q k)).ncard ≤ κ - 1) ∧
+    ((rightPart (pathUnion q k)).ncard ≤ 2 * (κ - 1) →
+      (rightPart (pathUnion q k)).ncard ≤ κ - 1) := by
+  have hrange := ncard_range_le C hf hsym hrig q k hq hint
+  constructor
+  · intro h2
+    by_contra hcon
+    have h1 := choose_le_choose_of_between (n := n) (κ := κ)
+      (a := (leftPart (pathUnion q k)).ncard) (by omega) (by omega)
+    have h3 := choose_left_le hrig hn2 q k
+    omega
+  · intro h2
+    by_contra hcon
+    have h1 := choose_le_choose_of_between (n := n) (κ := κ)
+      (a := (rightPart (pathUnion q k)).ncard) (by omega) (by omega)
+    have h3 := choose_right_le hrig hn2 q k
+    omega
+
+theorem side_union_le (U S : Set (Fin n ⊕ Fin n)) :
+    (leftPart (U ∪ S)).ncard ≤ (leftPart U).ncard + S.ncard ∧
+      (rightPart (U ∪ S)).ncard ≤ (rightPart U).ncard + S.ncard := by
+  constructor
+  · rw [leftPart_union]
+    exact (Set.ncard_union_le _ _).trans (Nat.add_le_add_left (ncard_leftPart_le S) _)
+  · rw [rightPart_union]
+    exact (Set.ncard_union_le _ _).trans (Nat.add_le_add_left (ncard_rightPart_le S) _)
+
+/-- Every path of the rigidification has at most `2 κ` support-changing wires. -/
+theorem supportChanges_le_of_sides {D : Circuit (Fin n × Fin n) K} (hn : 20 ≤ n)
+    (hκ : 3 * κ ≤ n + 2) (hκ1 : 1 ≤ κ) (hrig : IsRigid D) (hsz : supportSize D ≤ κ - 1)
+    (hside : ∀ (q : ℕ → D.Gate) (k : ℕ), (∀ l < k, 0 < D.wire (q l) (q (l + 1))) →
+      ¬ (D.label (q k)).IsInput →
+      ((leftPart (pathUnion q k)).ncard ≤ 2 * (κ - 1) →
+          (leftPart (pathUnion q k)).ncard ≤ κ - 1) ∧
+        ((rightPart (pathUnion q k)).ncard ≤ 2 * (κ - 1) →
+          (rightPart (pathUnion q k)).ncard ≤ κ - 1))
+    {m : ℕ} (p : Fin (m + 1) → D.Gate) (hp : D.IsPath p) : supportChanges D p ≤ 2 * κ := by
+  have hn2 : 2 * supportSize D < n := by omega
+  have hsupc : ∀ g : D.Gate, (minSupport D g).ncard ≤ κ - 1 :=
+    fun g => (minSupport_spec hrig hn2 g).2.trans hsz
+  let pp : ℕ → D.Gate := fun i => p ⟨min i m, by omega⟩
+  have hpp : ∀ i < m, 0 < D.wire (pp i) (pp (i + 1)) := by
+    intro i hi
+    have h := hp ⟨i, hi⟩
+    have e1 : pp i = p (Fin.castSucc ⟨i, hi⟩) := congrArg p (Fin.ext (by simp; omega))
+    have e2 : pp (i + 1) = p (Fin.succ ⟨i, hi⟩) := congrArg p (Fin.ext (by simp; omega))
+    rw [e1, e2]
+    exact h
+  let chg : ℕ → Prop := fun i => ¬ minSupport D (pp (i + 1)) ⊆ minSupport D (pp i)
+  let cnt : ℕ → ℕ := fun k => ((Finset.range k).filter chg).card
+  have hcnt_m : supportChanges D p = cnt m := by
+    unfold supportChanges
+    rw [Set.ncard_eq_toFinset_card', Set.toFinset_ofPred]
+    apply Finset.card_bij (fun i _ => i.val)
+    · intro i hi
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hi
+      simp only [Finset.mem_filter, Finset.mem_range, i.isLt, true_and]
+      have e1 : pp i.val = p i.castSucc := congrArg p (Fin.ext (by simp))
+      have e2 : pp (i.val + 1) = p i.succ := congrArg p (Fin.ext (by simp))
+      show ¬ minSupport D (pp (i.val + 1)) ⊆ minSupport D (pp i.val)
+      rw [e1, e2]
+      exact hi
+    · intro i _ j _ h
+      exact Fin.ext h
+    · intro b hb
+      simp only [Finset.mem_filter, Finset.mem_range] at hb
+      refine ⟨⟨b, hb.1⟩, ?_, rfl⟩
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+      have e1 : pp b = p (Fin.castSucc ⟨b, hb.1⟩) := congrArg p (Fin.ext (by simp; omega))
+      have e2 : pp (b + 1) = p (Fin.succ ⟨b, hb.1⟩) := congrArg p (Fin.ext (by simp; omega))
+      have := hb.2
+      change ¬ minSupport D (pp (b + 1)) ⊆ minSupport D (pp b) at this
+      rwa [e1, e2] at this
+  have hcnt_succ : ∀ k, cnt (k + 1) = cnt k + (if chg k then 1 else 0) := by
+    intro k
+    show ((Finset.range (k + 1)).filter chg).card = ((Finset.range k).filter chg).card + _
+    rw [Finset.range_add_one, Finset.filter_insert]
+    split_ifs with h
+    · rw [Finset.card_insert_of_notMem (by simp)]
+    · rfl
+  have claim : ∀ k, k + 1 ≤ m → ∃ (q : ℕ → D.Gate) (γ : Γ n),
+      (∀ l < k, 0 < D.wire (q l) (q (l + 1))) ∧ q k = σOf hrig γ (pp k) ∧
+      cnt k ≤ (pathUnion q k).ncard ∧ (leftPart (pathUnion q k)).ncard ≤ κ - 1 ∧
+      (rightPart (pathUnion q k)).ncard ≤ κ - 1 := by
+    intro k
+    induction k with
+    | zero =>
+      intro _
+      have hsub : pathUnion (fun _ : ℕ => pp 0) 0 ⊆ minSupport D (pp 0) := by
+        rintro x ⟨l, -, hx⟩
+        exact hx
+      have hU := (Set.ncard_le_ncard hsub (Set.toFinite _)).trans (hsupc (pp 0))
+      refine ⟨fun _ => pp 0, 1, fun l hl => absurd hl (Nat.not_lt_zero _), ?_, ?_, ?_, ?_⟩
+      · rw [σOf_one]; rfl
+      · show ((Finset.range 0).filter chg).card ≤ _
+        simp
+      · exact (ncard_leftPart_le _).trans hU
+      · exact (ncard_rightPart_le _).trans hU
+    | succ k ih =>
+      intro hkm
+      obtain ⟨q, γ, hqw, hqk, hcnt, hL, hR⟩ := ih (by omega)
+      set U := pathUnion q k with hUdef
+      set x := σOf hrig γ (pp (k + 1)) with hx
+      have hwx : 0 < D.wire (q k) x := by
+        rw [hqk, hx, wire_σOf]; exact hpp k (by omega)
+      have hUk : minSupport D (q k) ⊆ U := fun z hz => ⟨k, le_rfl, hz⟩
+      obtain ⟨τ, hτ, hτz⟩ : ∃ τ : Γ n, σOf hrig τ (q k) = q k ∧
+          (chg k → ∃ z ∈ minSupport D (σOf hrig τ x), z ∉ U) := by
+        by_cases hc : chg k
+        · have hc' : ¬ minSupport D x ⊆ minSupport D (q k) := by
+            rw [hqk, hx]; exact not_subset_smul hrig hn2 γ hc
+          obtain ⟨τ, h1, h2⟩ := exists_reroute hrig hn2 hc' U hUk (by omega) (by omega)
+          exact ⟨τ, h1, fun _ => h2⟩
+        · exact ⟨1, by rw [σOf_one]; rfl, fun h => absurd h hc⟩
+      set y := σOf hrig τ x with hy
+      let q' : ℕ → D.Gate := fun l => if l ≤ k then q l else y
+      have hq'k : q' k = q k := by simp [q']
+      have hq'k1 : q' (k + 1) = y := by simp [q']
+      have hU' : pathUnion q' (k + 1) = U ∪ minSupport D y := by
+        ext z
+        constructor
+        · rintro ⟨l, hl, hz⟩
+          by_cases hlk : l ≤ k
+          · left
+            refine ⟨l, hlk, ?_⟩
+            have : q' l = q l := by simp [q', hlk]
+            rwa [this] at hz
+          · right
+            have : q' l = y := by simp [q', hlk]
+            rwa [this] at hz
+        · rintro (⟨l, hl, hz⟩ | hz)
+          · refine ⟨l, by omega, ?_⟩
+            have : q' l = q l := by simp [q', hl]
+            rwa [this]
+          · exact ⟨k + 1, le_rfl, by rwa [hq'k1]⟩
+      have hyw : 0 < D.wire (q k) y := by
+        rw [hy, ← hτ, wire_σOf]; exact hwx
+      have hq'w : ∀ l < k + 1, 0 < D.wire (q' l) (q' (l + 1)) := by
+        intro l hl
+        by_cases hlk : l < k
+        · have e1 : q' l = q l := by simp [q', show l ≤ k by omega]
+          have e2 : q' (l + 1) = q (l + 1) := by simp [q', show l + 1 ≤ k by omega]
+          rw [e1, e2]; exact hqw l hlk
+        · have : l = k := by omega
+          subst this
+          rw [hq'k, hq'k1]; exact hyw
+      have hyγ : y = σOf hrig (τ * γ) (pp (k + 1)) := by
+        rw [σOf_mul, Equiv.Perm.mul_apply]
+      have hcnt' : cnt (k + 1) ≤ (pathUnion q' (k + 1)).ncard := by
+        rw [hcnt_succ, hU']
+        split_ifs with hc
+        · obtain ⟨z, hz, hzU⟩ := hτz hc
+          calc cnt k + 1 ≤ U.ncard + 1 := by omega
+            _ = (insert z U).ncard := (Set.ncard_insert_of_notMem hzU (Set.toFinite _)).symm
+            _ ≤ (U ∪ minSupport D y).ncard := Set.ncard_le_ncard
+                (Set.insert_subset (Or.inr hz) Set.subset_union_left) (Set.toFinite _)
+        · exact hcnt.trans (Set.ncard_le_ncard Set.subset_union_left (Set.toFinite _))
+      have hint : ¬ (D.label (q' (k + 1))).IsInput := by
+        rw [hq'k1, hyγ]
+        apply not_isInput_of_wire_pos (h := σOf hrig (τ * γ) (pp (k + 2)))
+        rw [wire_σOf]; exact hpp (k + 1) (by omega)
+      have hsides := hside q' (k + 1) hq'w hint
+      have hun := side_union_le U (minSupport D y)
+      have hsy := hsupc y
+      refine ⟨q', τ * γ, hq'w, by rw [hq'k1, hyγ], hcnt', ?_, ?_⟩
+      · apply hsides.1; rw [hU']; omega
+      · apply hsides.2; rw [hU']; omega
+  rw [hcnt_m]
+  rcases Nat.eq_zero_or_pos m with hm | hm
+  · subst hm; simp [cnt]
+  · obtain ⟨j, rfl⟩ : ∃ j, m = j + 1 := ⟨m - 1, by omega⟩
+    obtain ⟨q, γ, -, -, hcnt, hL, hR⟩ := claim j le_rfl
+    have hsucc := hcnt_succ j
+    have hU := ncard_le_left_add_right (pathUnion q j)
+    show cnt (j + 1) ≤ 2 * κ
+    have h1 : cnt (j + 1) ≤ cnt j + 1 := by rw [hsucc]; split_ifs <;> omega
+    omega
+
+/--
+---
+conclusion: Lax461425.FormulaSupportDepth.exists_reduced
+---
+The rigidification of a symmetric formula of orbit size `< n.choose κ` has support size
+`≤ κ - 1` by the support theorem, and support depth `≤ 2κ`: along any path, support-changing
+wires are moved by stabilisers so that each adds a new point to the union of supports; lifting
+to the formula, where non-input gates have unique parents, bounds both sides of this union by
+`κ - 1` while the path ends in a non-input gate.
+-/
+theorem exists_reduced {K : Type u_1} [CommSemiring K] {n κ : ℕ} (hn : 20 ≤ n)
+    (hκ : 3 * κ ≤ n + 2) (C : Circuit (Fin n × Fin n) K) (hformula : IsFormula C)
+    (hsym : IsMatrixSymmetric C) (horb : orbitSize C < n.choose κ)
+    {p : MatrixPolynomial n K} (hp : C.Computes p) :
+    ∃ C' : Circuit (Fin n × Fin n) K,
+      C'.Computes p ∧ C'.IsReduced ∧ IsMatrixSymmetric C' ∧
+        supportSize C' ≤ κ - 1 ∧ supportDepth C' ≤ 2 * κ := by
+  have hred := RigidReduced.isReduced_reduced C
+  have hsym' := RigidSymmetric.isMatrixSymmetric_reduced C hsym
+  have horb' : orbitSize (reduced C) < n.choose κ :=
+    (RigidOrbit.orbitSize_reduced_le C hsym).trans_lt horb
+  have hsz := SupportTheorem.supportSize_le hn hκ (reduced C) hred hsym' horb'
+  have hrig : IsRigid (reduced C) := ReducedRigid.isRigid hsym' hred
+  refine ⟨reduced C, RigidComputes.computes_transfer C hp, hred, hsym', hsz, ?_⟩
+  unfold supportDepth
+  rw [if_pos (by omega)]
+  apply csSup_le'
+  rintro c ⟨m, q, hq, rfl⟩
+  have hn2 : 2 * supportSize (reduced C) < n := by omega
+  have hκ1 : 1 ≤ κ := by
+    by_contra h0
+    have hk0 : κ = 0 := by omega
+    rw [hk0, Nat.choose_zero_right] at horb
+    obtain ⟨σ, hσ⟩ := hsym 1
+    have hne : (orbit C C.out).Nonempty := ⟨σ C.out, 1, σ, hσ, rfl⟩
+    have h1 := (Set.ncard_pos (Set.toFinite _)).mpr hne
+    have h2 : (orbit C C.out).ncard ≤ orbitSize C :=
+      Finset.le_sup (f := fun g => (orbit C g).ncard) (Finset.mem_univ _)
+    omega
+  exact supportChanges_le_of_sides hn hκ hκ1 hrig hsz
+    (fun q k hq hint => side_le C hformula hsym hκ horb hrig hn2 q k hq hint) q hq
+
+end Lax461425Proofs.SymVFSupportDepth
+import Lax461425Proofs.PatternsSupportBasic
+import Mathlib.Data.Nat.Choose.Basic
+
+/-!
+Support facts for rigid circuits of small support size, used for the support depth of
+symmetric formulas: `minSupport` is itself the least small support, it is equivariant, and a
+support-changing wire can be moved by a transposition fixing its parent so that the child's
+support contains a point outside any prescribed small set.
+-/
+
+namespace Lax461425Proofs.SymVFSupportDepthBasic
+
+open Lax461425.Circuits Lax461425.MatrixSymmetry Lax461425.Supports
+open Lax461425Proofs.PatternsSupportAction Lax461425Proofs.PatternsSupportBasic
+
+variable {K : Type*} {n : ℕ} {C : Circuit (Fin n × Fin n) K}
+
+/-- For small support size, `minSupport` is a support of size at most the support size. -/
+theorem minSupport_spec (hrig : IsRigid C) (hn : 2 * supportSize C < n) (g : C.Gate) :
+    IsSupport C g (minSupport C g) ∧ (minSupport C g).ncard ≤ supportSize C := by
+  obtain ⟨T, hT, hTc, hle⟩ := exists_least_small_support hrig hn g
+  have heq : minSupport C g = T :=
+    Set.Subset.antisymm (minSupport_subset_of_isSupport hT hTc)
+      (fun x hx S hS hSc => hle S hS hSc hx)
+  rw [heq]
+  exact ⟨hT, hTc⟩
+
+theorem actPoint_injective (γ : Γ n) : Function.Injective (actPoint γ) := by
+  intro x y h
+  have := congrArg (actPoint γ⁻¹) h
+  rwa [actPoint_self_inv_apply, actPoint_self_inv_apply] at this
+
+theorem minSupport_smul_subset (hrig : IsRigid C) (hn : 2 * supportSize C < n) (γ : Γ n)
+    (g : C.Gate) : minSupport C (σOf hrig γ g) ⊆ actPoint γ '' minSupport C g := by
+  obtain ⟨hS, hSc⟩ := minSupport_spec hrig hn g
+  apply minSupport_subset_of_isSupport (isSupport_smul hrig γ hS)
+  rwa [Set.ncard_image_of_injective _ (actPoint_injective γ)]
+
+/-- `minSupport` is equivariant. -/
+theorem minSupport_smul (hrig : IsRigid C) (hn : 2 * supportSize C < n) (γ : Γ n)
+    (g : C.Gate) : minSupport C (σOf hrig γ g) = actPoint γ '' minSupport C g := by
+  apply Set.Subset.antisymm (minSupport_smul_subset hrig hn γ g)
+  have h := minSupport_smul_subset hrig hn γ⁻¹ (σOf hrig γ g)
+  rw [σOf_inv_σOf] at h
+  rintro _ ⟨x, hx, rfl⟩
+  obtain ⟨y, hy, hyx⟩ := h hx
+  rw [← hyx, actPoint_inv_self_apply]
+  exact hy
+
+/-- A support-changing wire stays support-changing under the group action. -/
+theorem not_subset_smul (hrig : IsRigid C) (hn : 2 * supportSize C < n) (γ : Γ n)
+    {g g' : C.Gate} (h : ¬ minSupport C g' ⊆ minSupport C g) :
+    ¬ minSupport C (σOf hrig γ g') ⊆ minSupport C (σOf hrig γ g) := by
+  rw [minSupport_smul hrig hn, minSupport_smul hrig hn,
+    Set.image_subset_image_iff (actPoint_injective γ)]
+  exact h
+
+/-- A gate is fixed by every group element fixing its `minSupport` pointwise. -/
+theorem σOf_fix (hrig : IsRigid C) (hn : 2 * supportSize C < n) {γ : Γ n} {g : C.Gate}
+    (hfix : ∀ x ∈ minSupport C g, actPoint γ x = x) : σOf hrig γ g = g :=
+  (minSupport_spec hrig hn g).1 γ (σOf hrig γ) hfix (σOf_extends hrig γ)
+
+theorem wire_σOf (hrig : IsRigid C) (γ : Γ n) (g h : C.Gate) :
+    C.wire (σOf hrig γ g) (σOf hrig γ h) = C.wire g h :=
+  (σOf_extends hrig γ).2 g h
+
+theorem exists_not_mem_of_ncard_lt {s : Set (Fin n)} (hs : s.ncard < n) : ∃ j, j ∉ s := by
+  by_contra hcon
+  push Not at hcon
+  have : s = Set.univ := Set.eq_univ_of_forall hcon
+  rw [this, Set.ncard_univ, Nat.card_eq_fintype_card, Fintype.card_fin] at hs
+  omega
+
+/-- The rerouting step: a support-changing wire from `g` into `g'` can be moved by an element
+fixing `g` so that the support of the new child contains a point outside `U`. -/
+theorem exists_reroute (hrig : IsRigid C) (hn : 2 * supportSize C < n) {g g' : C.Gate}
+    (hch : ¬ minSupport C g' ⊆ minSupport C g) (U : Set (Fin n ⊕ Fin n))
+    (hU : minSupport C g ⊆ U) (hL : (leftPart U).ncard < n) (hR : (rightPart U).ncard < n) :
+    ∃ τ : Γ n, σOf hrig τ g = g ∧ ∃ z ∈ minSupport C (σOf hrig τ g'), z ∉ U := by
+  obtain ⟨x, hx, hxg⟩ := Set.not_subset.mp hch
+  by_cases hxU : x ∈ U
+  · cases x with
+    | inl i =>
+      obtain ⟨j, hj⟩ := exists_not_mem_of_ncard_lt hL
+      let τ : Γ n := (Equiv.swap i j, 1)
+      refine ⟨τ, σOf_fix hrig hn ?_, Sum.inl j, ?_, hj⟩
+      · intro z hz
+        cases z with
+        | inl a =>
+          have hai : a ≠ i := by rintro rfl; exact hxg hz
+          have haj : a ≠ j := by rintro rfl; exact hj (hU hz)
+          show Sum.inl (Equiv.swap i j a) = Sum.inl a
+          rw [Equiv.swap_apply_of_ne_of_ne hai haj]
+        | inr b => rfl
+      · rw [minSupport_smul hrig hn]
+        refine ⟨Sum.inl i, hx, ?_⟩
+        show Sum.inl (Equiv.swap i j i) = Sum.inl j
+        rw [Equiv.swap_apply_left]
+    | inr i =>
+      obtain ⟨j, hj⟩ := exists_not_mem_of_ncard_lt hR
+      let τ : Γ n := (1, Equiv.swap i j)
+      refine ⟨τ, σOf_fix hrig hn ?_, Sum.inr j, ?_, hj⟩
+      · intro z hz
+        cases z with
+        | inl a => rfl
+        | inr a =>
+          have hai : a ≠ i := by rintro rfl; exact hxg hz
+          have haj : a ≠ j := by rintro rfl; exact hj (hU hz)
+          show Sum.inr (Equiv.swap i j a) = Sum.inr a
+          rw [Equiv.swap_apply_of_ne_of_ne hai haj]
+      · rw [minSupport_smul hrig hn]
+        refine ⟨Sum.inr i, hx, ?_⟩
+        show Sum.inr (Equiv.swap i j i) = Sum.inr j
+        rw [Equiv.swap_apply_left]
+  · refine ⟨1, by rw [σOf_one]; rfl, x, ?_, hxU⟩
+    rw [σOf_one]
+    exact hx
+
+/-- Binomial coefficients grow towards the middle. -/
+theorem choose_le_choose_of_between {n κ a : ℕ} (h1 : κ ≤ a) (h2 : a + κ ≤ n) :
+    n.choose κ ≤ n.choose a := by
+  have key : ∀ d, κ + d ≤ n / 2 → n.choose κ ≤ n.choose (κ + d) := by
+    intro d
+    induction d with
+    | zero => intro _; exact le_rfl
+    | succ d ih =>
+      intro hd
+      exact (ih (by omega)).trans (Nat.choose_le_succ_of_lt_half_left (by omega))
+  by_cases ha : a ≤ n / 2
+  · have := key (a - κ) (by omega)
+    rwa [show κ + (a - κ) = a by omega] at this
+  · have := key (n - a - κ) (by omega)
+    rw [show κ + (n - a - κ) = n - a by omega, Nat.choose_symm (by omega)] at this
+    exact this
+
+theorem ncard_le_left_add_right (S : Set (Fin n ⊕ Fin n)) :
+    S.ncard ≤ (leftPart S).ncard + (rightPart S).ncard := by
+  have hsub : S ⊆ Sum.inl '' leftPart S ∪ Sum.inr '' rightPart S := by
+    intro x hx
+    cases x with
+    | inl i => exact Or.inl ⟨i, hx, rfl⟩
+    | inr j => exact Or.inr ⟨j, hx, rfl⟩
+  calc S.ncard ≤ (Sum.inl '' leftPart S ∪ Sum.inr '' rightPart S).ncard :=
+        Set.ncard_le_ncard hsub (Set.toFinite _)
+    _ ≤ (Sum.inl '' leftPart S).ncard + (Sum.inr '' rightPart S).ncard :=
+        Set.ncard_union_le _ _
+    _ = _ := by
+        rw [Set.ncard_image_of_injective _ Sum.inl_injective,
+          Set.ncard_image_of_injective _ Sum.inr_injective]
+
+theorem leftPart_union (S T : Set (Fin n ⊕ Fin n)) :
+    leftPart (S ∪ T) = leftPart S ∪ leftPart T := rfl
+
+theorem rightPart_union (S T : Set (Fin n ⊕ Fin n)) :
+    rightPart (S ∪ T) = rightPart S ∪ rightPart T := rfl
+
+end Lax461425Proofs.SymVFSupportDepthBasic
+import Lax461425.CircuitProperties
+import Lax461425Proofs.RigidSymmetric
+import Lax461425Proofs.SymVFSupportDepthBasic
+import Mathlib.Logic.Equiv.Fintype
+
+/-!
+Orbit lower bounds for formulas via their rigidification. A path of the rigidification lifts to
+a path of the formula. In a formula, every non-input gate has a unique parent, so the image of
+the lifted end gate under an automorphism determines the images of all classes on the path.
+Hence the gate orbit is at least the number of translates of the path, which is at least the
+number of translates of the union of the supports along the path.
+-/
+
+namespace Lax461425Proofs.SymVFSupportDepthOrbit
+
+open Lax461425.Circuits Lax461425.CircuitProperties Lax461425.MatrixSymmetry Lax461425.Supports
+open Lax461425Proofs.PatternsSupportAction Lax461425Proofs.PatternsSupportBasic
+open RigidEquiv RigidWeight RigidRep RigidConstruction RigidSymmetric SymVFSupportDepthBasic
+
+open scoped Classical
+
+variable {K : Type*} {n : ℕ}
+
+/-- In a formula, a non-input gate has at most one parent. -/
+theorem parent_unique {V : Type*} {C : Circuit V K} (hf : IsFormula C) {g a b : C.Gate}
+    (hg : ¬ (C.label g).IsInput) (ha : 0 < C.wire a g) (hb : 0 < C.wire b g) : a = b := by
+  by_contra hne
+  have h1 := hf.2 g hg
+  have h2 := Finset.sum_le_sum_of_subset (f := fun h => C.wire h g) (Finset.subset_univ {a, b})
+  rw [Finset.sum_pair hne] at h2
+  omega
+
+theorem isInput_map {V : Type*} (l : GateLabel V K) (π : V → V) :
+    (l.map π).IsInput ↔ l.IsInput := by cases l <;> rfl
+
+theorem not_isInput_of_wire_pos {V : Type*} {C : Circuit V K} {g h : C.Gate}
+    (hw : 0 < C.wire g h) : ¬ (C.label g).IsInput := by
+  intro hi
+  rw [C.wire_eq_zero_of_isInput g h hi] at hw
+  exact lt_irrefl 0 hw
+
+variable (C : Circuit (Fin n × Fin n) K)
+
+/-- The equivariance of the quotient map onto the rigidification. -/
+theorem σOf_toC' (hrig : IsRigid (reduced C)) {γ : Γ n} {σ : C.Gate ≃ C.Gate}
+    (hσ : Extends C σ (actVar γ)) (g : C.Gate) :
+    σOf hrig γ (toC' C g) = toC' C (σ g) := by
+  have hσ2 : Extends C σ (⇑(Equiv.prodCongr γ.1 γ.2)) := hσ
+  rw [← σOf_unique hrig (extends_toC'Equiv hσ)]
+  show toC' C (σ (rep C g)) = toC' C (σ g)
+  exact RigidSymmetric.toC'_eq_of_equiv C
+    ((equiv_extends C hσ2 (rep C g) g).mpr (equiv_symm C (rep_equiv C g)))
+
+theorem equiv_of_toC'_eq {g : C.Gate} {b : (reduced C).Gate} (h : toC' C g = b) :
+    RigidEquiv.Equiv C g b.1 := by
+  have : rep C g = b.1 := congrArg Subtype.val h
+  rw [← this]
+  exact rep_equiv C g
+
+/-- Paths of the rigidification lift to paths of the circuit. -/
+theorem lift (q : ℕ → (reduced C).Gate) (k : ℕ)
+    (hq : ∀ l < k, 0 < (reduced C).wire (q l) (q (l + 1))) :
+    ∃ h : ℕ → C.Gate, (∀ l ≤ k, toC' C (h l) = q l) ∧ ∀ l < k, 0 < C.wire (h l) (h (l + 1)) := by
+  induction k with
+  | zero =>
+    refine ⟨fun _ => (q 0).1, ?_, fun l hl => absurd hl (Nat.not_lt_zero _)⟩
+    intro l hl
+    rw [Nat.le_zero.mp hl]
+    exact toC'_self C (q 0)
+  | succ k ih =>
+    obtain ⟨h, hh, hw⟩ := ih (fun l hl => hq l (by omega))
+    have hW : 0 < W C (q k).1 (q (k + 1)).1 := hq k (by omega)
+    rw [← W_eq_of_equiv C (equiv_of_toC'_eq C (hh k le_rfl))] at hW
+    obtain ⟨x, hx, hwx⟩ := exists_of_W_pos C hW
+    refine ⟨fun l => if l ≤ k then h l else x, ?_, ?_⟩
+    · intro l hl
+      by_cases hlk : l ≤ k
+      · simp only [hlk, if_true]; exact hh l hlk
+      · simp only [hlk, if_false]
+        rw [show l = k + 1 by omega]
+        exact RigidConstruction.toC'_eq_of_equiv C hx
+    · intro l hl
+      by_cases hlk : l + 1 ≤ k
+      · simp only [hlk, show l ≤ k by omega, if_true]; exact hw l (by omega)
+      · have hl' : l = k := by omega
+        subst hl'
+        simp only [le_refl, if_true, show ¬ l + 1 ≤ l by omega, if_false]
+        exact hwx
+
+/-- The number of translates of a path of the rigidification ending in a non-input gate is at
+most the orbit size of the formula. -/
+theorem ncard_range_le (hf : IsFormula C) (hsym : IsMatrixSymmetric C)
+    (hrig : IsRigid (reduced C)) (q : ℕ → (reduced C).Gate) (k : ℕ)
+    (hq : ∀ l < k, 0 < (reduced C).wire (q l) (q (l + 1)))
+    (hint : ¬ ((reduced C).label (q k)).IsInput) :
+    (Set.range fun γ : Γ n => fun l : Fin (k + 1) => σOf hrig γ (q l)).ncard ≤ orbitSize C := by
+  obtain ⟨h, hh, hw⟩ := lift C q k hq
+  choose σ hσ using hsym
+  let f : Γ n → C.Gate := fun γ => σ γ (h k)
+  let Φ : Γ n → (Fin (k + 1) → (reduced C).Gate) := fun γ l => σOf hrig γ (q l)
+  have hint' : ∀ l ≤ k, ¬ (C.label (h l)).IsInput := by
+    intro l hl
+    rcases Nat.lt_or_ge l k with hlt | hge
+    · exact not_isInput_of_wire_pos (hw l hlt)
+    · have hlk : l = k := by omega
+      subst hlk
+      rw [equiv_label_eq C (equiv_of_toC'_eq C (hh l le_rfl))]
+      exact hint
+  have key : ∀ γ δ, f γ = f δ → Φ γ = Φ δ := by
+    intro γ δ hfe
+    have hdown : ∀ d ≤ k, σ γ (h (k - d)) = σ δ (h (k - d)) := by
+      intro d
+      induction d with
+      | zero => intro _; exact hfe
+      | succ d ih =>
+        intro hd
+        have ih' := ih (by omega)
+        have hl1 : k - d = (k - (d + 1)) + 1 := by omega
+        rw [hl1] at ih'
+        have hwl := hw (k - (d + 1)) (by omega)
+        have hnin : ¬ (C.label (σ γ (h (k - (d + 1) + 1)))).IsInput := by
+          rw [(hσ γ).1, isInput_map]
+          exact hint' _ (by omega)
+        apply parent_unique hf hnin
+        · rw [(hσ γ).2]; exact hwl
+        · rw [ih', (hσ δ).2]; exact hwl
+    funext l
+    have hl := hdown (k - l.val) (by omega)
+    rw [show k - (k - l.val) = l.val by omega] at hl
+    show σOf hrig γ (q l) = σOf hrig δ (q l)
+    rw [← hh l.val (by omega), σOf_toC' C hrig (hσ γ), σOf_toC' C hrig (hσ δ), hl]
+  have hrange : Set.range Φ ⊆ (Φ ∘ Function.invFun f) '' Set.range f := by
+    rintro _ ⟨γ, rfl⟩
+    refine ⟨f γ, ⟨γ, rfl⟩, ?_⟩
+    exact key _ _ (Function.invFun_eq ⟨γ, rfl⟩)
+  have horb : Set.range f ⊆ orbit C (h k) := by
+    rintro _ ⟨γ, rfl⟩
+    exact ⟨γ, σ γ, hσ γ, rfl⟩
+  calc (Set.range Φ).ncard ≤ ((Φ ∘ Function.invFun f) '' Set.range f).ncard :=
+        Set.ncard_le_ncard hrange (Set.toFinite _)
+    _ ≤ (Set.range f).ncard := Set.ncard_image_le (Set.toFinite _)
+    _ ≤ (orbit C (h k)).ncard := Set.ncard_le_ncard horb (Set.toFinite _)
+    _ ≤ orbitSize C := Finset.le_sup (f := fun g => (orbit C g).ncard) (Finset.mem_univ _)
+
+/-- The union of the minimal supports along the first `k + 1` gates. -/
+def pathUnion {D : Circuit (Fin n × Fin n) K} (q : ℕ → D.Gate) (k : ℕ) : Set (Fin n ⊕ Fin n) :=
+  {x | ∃ l ≤ k, x ∈ minSupport D (q l)}
+
+/-- A permutation of `Fin n` mapping a finite set onto another set of the same size. -/
+theorem exists_perm_image (L T : Finset (Fin n)) (h : L.card = T.card) :
+    ∃ e : Equiv.Perm (Fin n), ∀ i, i ∈ T ↔ ∃ j ∈ L, e j = i := by
+  have hc : Fintype.card {x // x ∈ L} = Fintype.card {x // x ∈ T} := by simpa using h
+  let e0 : {x // x ∈ L} ≃ {x // x ∈ T} := Fintype.equivOfCardEq hc
+  refine ⟨_root_.Equiv.extendSubtype e0, fun i => ⟨fun hi => ?_, ?_⟩⟩
+  · refine ⟨(e0.symm ⟨i, hi⟩).1, (e0.symm ⟨i, hi⟩).2, ?_⟩
+    rw [_root_.Equiv.extendSubtype_apply_of_mem e0 _ (e0.symm ⟨i, hi⟩).2]
+    simp
+  · rintro ⟨j, hj, rfl⟩
+    rw [_root_.Equiv.extendSubtype_apply_of_mem e0 _ hj]
+    exact (e0 ⟨j, hj⟩).2
+
+variable {D : Circuit (Fin n × Fin n) K}
+
+theorem card_finset_le_ncard {α β : Type*} [Finite β] (S : Finset α) (R : Set β) (G : β → α)
+    (hS : ∀ T ∈ S, ∃ b ∈ R, G b = T) : S.card ≤ R.ncard := by
+  have hsub : (↑S : Set α) ⊆ G '' R := fun T hT => by
+    obtain ⟨b, hb, rfl⟩ := hS T hT
+    exact ⟨b, hb, rfl⟩
+  rw [← Set.ncard_coe_finset]
+  exact (Set.ncard_le_ncard hsub (Set.toFinite _)).trans (Set.ncard_image_le (Set.toFinite _))
+
+/-- The translates of a path realise every left side of the size of the left part of the union
+of the supports along it. -/
+theorem choose_left_le (hrig : IsRigid D) (hn : 2 * supportSize D < n) (q : ℕ → D.Gate)
+    (k : ℕ) :
+    n.choose (leftPart (pathUnion q k)).ncard ≤
+      (Set.range fun γ : Γ n => fun l : Fin (k + 1) => σOf hrig γ (q l)).ncard := by
+  set L := (leftPart (pathUnion q k)).toFinset with hL
+  have hLc : (leftPart (pathUnion q k)).ncard = L.card := Set.ncard_eq_toFinset_card' _
+  have hch : n.choose L.card = (Finset.univ.powersetCard L.card : Finset (Finset (Fin n))).card := by
+    rw [Finset.card_powersetCard, Finset.card_univ, Fintype.card_fin]
+  rw [hLc, hch]
+  apply card_finset_le_ncard _ _
+    (fun ψ : Fin (k + 1) → D.Gate =>
+      Finset.univ.filter fun i => ∃ l : Fin (k + 1), Sum.inl i ∈ minSupport D (ψ l))
+  intro T hT
+  obtain ⟨-, hTc⟩ := Finset.mem_powersetCard.mp hT
+  obtain ⟨e, he⟩ := exists_perm_image L T hTc.symm
+  refine ⟨_, ⟨(e, 1), rfl⟩, ?_⟩
+  ext i
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+  rw [he i]
+  constructor
+  · rintro ⟨l, hl⟩
+    rw [minSupport_smul hrig hn] at hl
+    obtain ⟨x, hx, hxi⟩ := hl
+    cases x with
+    | inl j =>
+      refine ⟨j, ?_, Sum.inl_injective hxi⟩
+      rw [hL, Set.mem_toFinset]
+      exact ⟨l.val, by omega, hx⟩
+    | inr j => cases hxi
+  · rintro ⟨j, hj, rfl⟩
+    rw [hL, Set.mem_toFinset] at hj
+    obtain ⟨l, hl, hx⟩ := hj
+    refine ⟨⟨l, by omega⟩, ?_⟩
+    rw [minSupport_smul hrig hn]
+    exact ⟨Sum.inl j, hx, rfl⟩
+
+/-- The right-hand analogue of `choose_left_le`. -/
+theorem choose_right_le (hrig : IsRigid D) (hn : 2 * supportSize D < n) (q : ℕ → D.Gate)
+    (k : ℕ) :
+    n.choose (rightPart (pathUnion q k)).ncard ≤
+      (Set.range fun γ : Γ n => fun l : Fin (k + 1) => σOf hrig γ (q l)).ncard := by
+  set L := (rightPart (pathUnion q k)).toFinset with hL
+  have hLc : (rightPart (pathUnion q k)).ncard = L.card := Set.ncard_eq_toFinset_card' _
+  have hch : n.choose L.card = (Finset.univ.powersetCard L.card : Finset (Finset (Fin n))).card := by
+    rw [Finset.card_powersetCard, Finset.card_univ, Fintype.card_fin]
+  rw [hLc, hch]
+  apply card_finset_le_ncard _ _
+    (fun ψ : Fin (k + 1) → D.Gate =>
+      Finset.univ.filter fun i => ∃ l : Fin (k + 1), Sum.inr i ∈ minSupport D (ψ l))
+  intro T hT
+  obtain ⟨-, hTc⟩ := Finset.mem_powersetCard.mp hT
+  obtain ⟨e, he⟩ := exists_perm_image L T hTc.symm
+  refine ⟨_, ⟨(1, e), rfl⟩, ?_⟩
+  ext i
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+  rw [he i]
+  constructor
+  · rintro ⟨l, hl⟩
+    rw [minSupport_smul hrig hn] at hl
+    obtain ⟨x, hx, hxi⟩ := hl
+    cases x with
+    | inr j =>
+      refine ⟨j, ?_, Sum.inr_injective hxi⟩
+      rw [hL, Set.mem_toFinset]
+      exact ⟨l.val, by omega, hx⟩
+    | inl j => cases hxi
+  · rintro ⟨j, hj, rfl⟩
+    rw [hL, Set.mem_toFinset] at hj
+    obtain ⟨l, hl, hx⟩ := hj
+    refine ⟨⟨l, by omega⟩, ?_⟩
+    rw [minSupport_smul hrig hn]
+    exact ⟨Sum.inr j, hx, rfl⟩
+
+end Lax461425Proofs.SymVFSupportDepthOrbit
+import Mathlib.Algebra.BigOperators.Group.Finset.Sigma
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Fintype.Pi
+
+/-!
+Sums over assignments that agree with a fixed assignment outside a finite set. Such sums
+split over disjoint sets when the summands only read the values on disjoint regions. This is
+the bookkeeping behind the elimination-forest formulas for homomorphism polynomials.
+-/
+
+namespace Lax461425Proofs.SymVFTreeSum
+
+open scoped Classical
+
+variable {α β R : Type*} [Fintype α] [DecidableEq α] [Fintype β] [DecidableEq β]
+  [CommSemiring R]
+
+/-- The assignments agreeing with `h` outside `D`. -/
+noncomputable def agree (D : Finset α) (h : α → β) : Finset (α → β) :=
+  Finset.univ.filter fun g => ∀ w ∉ D, g w = h w
+
+/-- The sum of `f` over all assignments agreeing with `h` outside `D`. -/
+noncomputable def sm (D : Finset α) (h : α → β) (f : (α → β) → R) : R :=
+  ∑ g ∈ agree D h, f g
+
+/-- `f` only reads the values on `S`. -/
+def DependsOn (f : (α → β) → R) (S : Set α) : Prop :=
+  ∀ g g' : α → β, (∀ w ∈ S, g w = g' w) → f g = f g'
+
+theorem mem_agree {D : Finset α} {h g : α → β} : g ∈ agree D h ↔ ∀ w ∉ D, g w = h w := by
+  simp [agree]
+
+theorem sm_empty (h : α → β) (f : (α → β) → R) : sm ∅ h f = f h := by
+  unfold sm
+  have : agree (∅ : Finset α) h = {h} := by
+    ext g
+    simp only [mem_agree, Finset.notMem_empty, not_false_eq_true, forall_const,
+      Finset.mem_singleton]
+    exact ⟨fun hg => funext hg, fun hg => by simp [hg]⟩
+  rw [this, Finset.sum_singleton]
+
+/-- Summing over one more coordinate. -/
+theorem sm_insert {v : α} {D : Finset α} (hv : v ∉ D) (h : α → β) (f : (α → β) → R) :
+    sm (insert v D) h f = ∑ i, sm D (Function.update h v i) f := by
+  unfold sm
+  simp only [agree, Finset.sum_filter]
+  rw [Finset.sum_comm]
+  apply Finset.sum_congr rfl
+  intro g _
+  have hiff : ∀ i, (∀ w ∉ D, g w = Function.update h v i w) ↔
+      (g v = i ∧ ∀ w ∉ insert v D, g w = h w) := by
+    intro i
+    constructor
+    · intro H
+      refine ⟨?_, ?_⟩
+      · simpa using H v hv
+      · intro w hw
+        have hwv : w ≠ v := fun e => hw (e ▸ Finset.mem_insert_self _ _)
+        have hwD : w ∉ D := fun e => hw (Finset.mem_insert_of_mem e)
+        simpa [Function.update_of_ne hwv] using H w hwD
+    · rintro ⟨rfl, H⟩ w hw
+      by_cases hwv : w = v
+      · subst hwv; simp
+      · rw [Function.update_of_ne hwv]
+        exact H w (by simp [hwv, hw])
+  simp_rw [hiff]
+  by_cases hg : ∀ w ∉ insert v D, g w = h w
+  · rw [if_pos hg, Finset.sum_eq_single (g v)]
+    · rw [if_pos ⟨rfl, hg⟩]
+    · intro b _ hb
+      exact if_neg (fun hx => hb hx.1.symm)
+    · intro hx; exact absurd (Finset.mem_univ _) hx
+  · rw [if_neg hg]
+    exact (Finset.sum_eq_zero (fun x _ => if_neg (fun hx => hg hx.2))).symm
+
+/-- A factor that only reads values outside `D` comes out of the sum. -/
+theorem sm_mul_left {D : Finset α} {S : Set α} (hS : ∀ w ∈ S, w ∉ D) (h : α → β)
+    (f F : (α → β) → R) (hf : DependsOn f S) :
+    sm D h (fun g => f g * F g) = f h * sm D h F := by
+  unfold sm
+  rw [Finset.mul_sum]
+  apply Finset.sum_congr rfl
+  intro g hg
+  change f g * F g = f h * F g
+  rw [hf g h (fun w hw => (mem_agree.mp hg) w (hS w hw))]
+
+/-- Two disjoint regions with factors reading disjoint regions. -/
+theorem sm_union {D₁ D₂ : Finset α} (hD : Disjoint D₁ D₂) {S₁ S₂ : Set α}
+    (h₁ : ∀ w ∈ S₁, w ∉ D₂) (h₂ : ∀ w ∈ S₂, w ∉ D₁) (h : α → β)
+    (f₁ f₂ : (α → β) → R) (hf₁ : DependsOn f₁ S₁) (hf₂ : DependsOn f₂ S₂) :
+    sm (D₁ ∪ D₂) h (fun g => f₁ g * f₂ g) = sm D₁ h f₁ * sm D₂ h f₂ := by
+  unfold sm
+  rw [Finset.sum_mul_sum, ← Finset.sum_product']
+  symm
+  refine Finset.sum_nbij' (fun p => fun w => if w ∈ D₁ then p.1 w else p.2 w)
+    (fun g => (fun w => if w ∈ D₁ then g w else h w, fun w => if w ∈ D₂ then g w else h w))
+    ?_ ?_ ?_ ?_ ?_
+  · rintro ⟨g₁, g₂⟩ hp
+    rw [Finset.mem_product] at hp
+    rw [mem_agree]
+    intro w hw
+    have hw2 : w ∉ D₂ := fun e => hw (Finset.mem_union_right _ e)
+    have hw1 : w ∉ D₁ := fun e => hw (Finset.mem_union_left _ e)
+    simp only [hw1, if_false]
+    exact (mem_agree.mp hp.2) w hw2
+  · intro g hg
+    rw [mem_agree] at hg
+    rw [Finset.mem_product, mem_agree, mem_agree]
+    constructor
+    · intro w hw; simp [hw]
+    · intro w hw; simp [hw]
+  · rintro ⟨g₁, g₂⟩ hp
+    rw [Finset.mem_product, mem_agree, mem_agree] at hp
+    obtain ⟨hp1, hp2⟩ := hp
+    simp only at hp1 hp2
+    simp only [Prod.mk.injEq]
+    constructor
+    · funext w
+      by_cases hw : w ∈ D₁
+      · simp [hw]
+      · simp [hw, hp1 w hw]
+    · funext w
+      by_cases hw : w ∈ D₂
+      · have hw1 : w ∉ D₁ := fun e => Finset.disjoint_left.mp hD e hw
+        simp [hw, hw1]
+      · by_cases hw1 : w ∈ D₁
+        · simp [hw, hw1, hp2 w hw]
+        · simp [hw, hw1, hp2 w hw]
+  · intro g hg
+    rw [mem_agree] at hg
+    funext w
+    by_cases hw1 : w ∈ D₁
+    · simp [hw1]
+    · by_cases hw2 : w ∈ D₂
+      · simp [hw1, hw2]
+      · simp [hw1, hw2, hg w (by simp [hw1, hw2])]
+  · rintro ⟨g₁, g₂⟩ hp
+    rw [Finset.mem_product, mem_agree, mem_agree] at hp
+    obtain ⟨hp1, hp2⟩ := hp
+    simp only at hp1 hp2
+    congr 1
+    · apply hf₁
+      intro w hw
+      have hw2 := h₁ w hw
+      by_cases hw1 : w ∈ D₁
+      · simp [hw1]
+      · simp [hw1, hp1 w hw1, hp2 w hw2]
+    · apply hf₂
+      intro w hw
+      have hw1 := h₂ w hw
+      simp [hw1]
+
+theorem dependsOn_mono {f : (α → β) → R} {S T : Set α} (hf : DependsOn f S) (hST : S ⊆ T) :
+    DependsOn f T := fun g g' hg => hf g g' (fun w hw => hg w (hST hw))
+
+theorem dependsOn_prod {ι : Type*} (s : Finset ι) (f : ι → (α → β) → R) (S : ι → Set α)
+    (hf : ∀ i ∈ s, DependsOn (f i) (S i)) :
+    DependsOn (fun g => ∏ i ∈ s, f i g) (⋃ i ∈ s, S i) := by
+  intro g g' hg
+  apply Finset.prod_congr rfl
+  intro i hi
+  apply hf i hi
+  intro w hw
+  exact hg w (Set.mem_biUnion hi hw)
+
+/-- A product over a family of pairwise disjoint regions. -/
+theorem sm_biUnion {ι : Type*} [DecidableEq ι] (s : Finset ι) (D : ι → Finset α)
+    (S : ι → Set α) (f : ι → (α → β) → R) (hf : ∀ i ∈ s, DependsOn (f i) (S i))
+    (hD : ∀ i ∈ s, ∀ j ∈ s, i ≠ j → Disjoint (D i) (D j))
+    (hS : ∀ i ∈ s, ∀ j ∈ s, i ≠ j → ∀ w ∈ S i, w ∉ D j) (h : α → β) :
+    sm (s.biUnion D) h (fun g => ∏ i ∈ s, f i g) = ∏ i ∈ s, sm (D i) h (f i) := by
+  induction s using Finset.induction_on with
+  | empty => simp [sm_empty]
+  | insert a s ha ih =>
+    have hs : ∀ i ∈ s, i ∈ insert a s := fun i hi => Finset.mem_insert_of_mem hi
+    rw [Finset.biUnion_insert, Finset.prod_insert ha]
+    simp_rw [Finset.prod_insert ha]
+    rw [sm_union (S₁ := S a) (S₂ := ⋃ i ∈ s, S i)]
+    · rw [ih (fun i hi => hf i (hs i hi)) (fun i hi j hj => hD i (hs i hi) j (hs j hj))
+        (fun i hi j hj => hS i (hs i hi) j (hs j hj))]
+    · rw [Finset.disjoint_biUnion_right]
+      intro j hj
+      exact hD a (Finset.mem_insert_self _ _) j (hs j hj) (fun e => ha (e ▸ hj))
+    · intro w hw hw'
+      obtain ⟨j, hj, hwj⟩ := Finset.mem_biUnion.mp hw'
+      exact hS a (Finset.mem_insert_self _ _) j (hs j hj) (fun e => ha (e ▸ hj)) w hw hwj
+    · intro w hw hw'
+      obtain ⟨j, hj, hwj⟩ := Set.mem_iUnion₂.mp hw
+      exact hS j (hs j hj) a (Finset.mem_insert_self _ _) (fun e => ha (e ▸ hj)) w hwj hw'
+    · exact hf a (Finset.mem_insert_self _ _)
+    · exact dependsOn_prod s f S (fun i hi => hf i (hs i hi))
+
+end Lax461425Proofs.SymVFTreeSum
+import Lax461425.SymmetricVPCharacterisation
+import Lax461425.ReducedRigid
+import Lax461425.SkewFromABP
+import Lax461425Proofs.SymVPWidths
+import Lax461425Proofs.PathRefinementBounds
+import Lax461425Proofs.CircuitFacts
+import Lax461425Proofs.ConverseOrbitSupport
+import Lax461425Proofs.SymmetricPathDecomposition
+import Lax461425Proofs.Section6Characterisation
+import Lax461425Proofs.Section6ConstantABP
+import Mathlib.LinearAlgebra.Finsupp.LinearCombination
+
+/-!
+The characterisation of symmetric VP by homomorphism polynomials of patterns of bounded
+treewidth, assembled from the bounded-depth characterisation, the support theorem,
+rigidification, and the correspondence between treewidth and `Δ`-forestwidth.
+-/
+
+namespace Lax461425Proofs.SymVPCharacterisation
+
+open Lax461425.Circuits Lax461425.MatrixSymmetry Lax461425.Supports
+open Lax461425.SymmetricFamilies Lax461425.SymmetricClasses Lax461425.SymmetricABPs
+open Lax461425.HomomorphismPolynomials Lax461425.PatternWidths Lax461425.Forestwidth
+open SymVPWidths
+
+variable {K : Type*} [Field K] [CharZero K]
+
+omit [CharZero K] in
+theorem matrixInvariant_of_inSymVP {f : MatrixFamily K} (hf : InSymVP f) (n : ℕ) :
+    MatrixInvariant (f n) := by
+  obtain ⟨b, -, hf⟩ := hf
+  intro γ
+  obtain ⟨C, hcomp, hsym, -, -⟩ := hf n
+  obtain ⟨σ, hσ⟩ := hsym γ
+  exact CircuitFacts.rename_eq_of_computes_of_extends hcomp hσ
+
+/-- Families in `symVP` are spanned by bounded-treewidth homomorphism polynomials for all
+sufficiently large `n`. -/
+theorem eventually_treewidth_span (f : MatrixFamily K) (hf : InSymVP f) :
+    ∃ k N : ℕ, ∀ n, N ≤ n →
+      f n ∈ Submodule.span K {q | ∃ F : Pattern, TreewidthLE k F ∧ hom K F n = q} := by
+  obtain ⟨b, ⟨c, d, hb⟩, hf⟩ := hf
+  let κ := d + 3
+  let N := max (max 20 (3 * κ + 2 * (κ - 1) + 1))
+    (max (d + 3) (c * 2 ^ d * (d + 3) ^ (d + 3) + 1))
+  refine ⟨κ - 1 - 1, N, ?_⟩
+  intro n hn
+  have hn20 : 20 ≤ n := (Nat.le_max_left _ _).trans ((Nat.le_max_left _ _).trans hn)
+  have hlarge : 3 * κ + 2 * (κ - 1) + 1 ≤ n :=
+    (Nat.le_max_right _ _).trans ((Nat.le_max_left _ _).trans hn)
+  have hchoose := PathRefinementBounds.polynomial_lt_choose c d n ((Nat.le_max_right _ _).trans hn)
+  obtain ⟨C, hp, hsym, horb, -⟩ := hf n
+  obtain ⟨C', hred, hsym', hp', -, -, horb'⟩ :=
+    Lax461425.Rigidification.exists_reduced C hsym hp
+  have horb'' : orbitSize C' < n.choose κ :=
+    horb'.trans_lt (horb.trans_lt ((hb n).trans_lt hchoose))
+  have hsize := Lax461425.SupportTheorem.supportSize_le hn20 (by omega : 3 * κ ≤ n + 2)
+    C' hred hsym' horb''
+  have hspan := (Lax461425.BoundedDepthCharacterisation.characterisation
+    (Δ := max 1 (supportDepth C')) (le_max_left _ _) (by dsimp [κ]; omega : 2 ≤ κ - 1)
+    (by omega) (f n)).1 ⟨C', hp', hred, hsym', hsize, le_max_right _ _⟩
+  refine Submodule.span_mono ?_ hspan
+  rintro q ⟨F, hF, rfl⟩
+  exact ⟨F, Lax461425.TreewidthForestwidth.treewidthLE_of_forestwidthLE hF, rfl⟩
+
+/-- Families in `symVP` are spanned by bounded-treewidth homomorphism polynomials. -/
+theorem treewidth_span_of_inSymVP (f : MatrixFamily K) (hf : InSymVP f) :
+    ∃ k : ℕ, ∀ n,
+      f n ∈ Submodule.span K {q | ∃ F : Pattern, TreewidthLE k F ∧ hom K F n = q} := by
+  obtain ⟨k, N, hN⟩ := eventually_treewidth_span f hf
+  refine ⟨max k (2 * N), fun n => ?_⟩
+  by_cases hlarge : N ≤ n
+  · refine Submodule.span_mono ?_ (hN n hlarge)
+    rintro q ⟨F, hF, rfl⟩
+    exact ⟨F, treewidthLE_mono (Nat.le_max_left _ _) hF, rfl⟩
+  · rcases Nat.eq_zero_or_pos n with rfl | hn
+    · exact mem_span_zero _ (f 0)
+    · refine Submodule.span_mono ?_
+        (Lax461425.HomomorphismSpanning.invariant_mem_span_hom hn (f n)
+          (matrixInvariant_of_inSymVP hf n))
+      rintro q ⟨F, hA, hB, rfl⟩
+      exact ⟨F, treewidthLE_mono (le_trans (by omega) (Nat.le_max_right k (2 * N)))
+        (treewidthLE_two_mul hA hB), rfl⟩
+
+/-- Every family spanned by homomorphism polynomials has, on finitely many indices, symmetric
+skew circuits: truncate the family and use symmetric ABPs. -/
+theorem exists_circuits_below (f : MatrixFamily K) (k : ℕ)
+    (hk : ∀ n, f n ∈ Submodule.span K {q | ∃ F : Pattern, TreewidthLE k F ∧ hom K F n = q})
+    (N : ℕ) :
+    ∃ c d : ℕ, ∀ n, n < N → ∃ C : Circuit (Fin n × Fin n) K,
+      C.Computes (f n) ∧ IsMatrixSymmetric C ∧ orbitSize C ≤ c * (n + 1) ^ d := by
+  classical
+  let g : MatrixFamily K := fun n => if n < N then f n else 0
+  have hg : InSymVBP g := by
+    refine ⟨fun n => (n + 1) ^ (2 * N + 1), ⟨1, 2 * N + 1, fun n => by simp⟩, fun n => ?_⟩
+    rcases Nat.eq_zero_or_pos n with rfl | hn
+    · obtain ⟨G, hG, hsym, hbound⟩ := Section6ConstantABP.exists_zero_dimension (g 0)
+      exact ⟨G, hG, hsym, hbound.trans (Nat.one_le_pow _ _ (by omega))⟩
+    · have hmem : g n ∈ Submodule.span K
+          {q | ∃ F : Pattern, PathwidthLE (2 * N) F ∧ hom K F n = q} := by
+        by_cases hnN : n < N
+        · simp only [g, if_pos hnN]
+          have hinv : MatrixInvariant (f n) := matrixInvariant_of_mem_span
+            (by rintro q ⟨F, -, rfl⟩; exact hom_matrixInvariant K F n) (hk n)
+          refine Submodule.span_mono ?_
+            (Lax461425.HomomorphismSpanning.invariant_mem_span_hom hn (f n) hinv)
+          rintro q ⟨F, hA, hB, rfl⟩
+          exact ⟨F, SymmetricPathDecomposition.pathwidthLE_mono (by omega)
+            (SymmetricPathDecomposition.pathwidthLE_two_mul hA hB), rfl⟩
+        · simp only [g, if_neg hnN]
+          exact Submodule.zero_mem _
+      obtain ⟨G, hG, hsym, hbound⟩ :=
+        Section6Characterisation.exists_abp_of_mem_span hn (g n) hmem
+      exact ⟨G, hG, hsym, hbound.trans (Nat.pow_le_pow_left (by omega) _)⟩
+  obtain ⟨b, ⟨c, d, hb⟩, hS⟩ := Lax461425.SkewFromABP.inSymVS_of_inSymVBP g hg
+  refine ⟨c, d, fun n hn => ?_⟩
+  obtain ⟨C, hC, hsym, horb, -⟩ := hS n
+  refine ⟨C, ?_, hsym, horb.trans (hb n)⟩
+  simpa only [g, if_pos hn] using hC
+
+/-- Families spanned by bounded-treewidth homomorphism polynomials are in `symVP`. -/
+theorem inSymVP_of_treewidth_span (f : MatrixFamily K) (k : ℕ)
+    (hk : ∀ n, f n ∈ Submodule.span K {q | ∃ F : Pattern, TreewidthLE k F ∧ hom K F n = q}) :
+    InSymVP f := by
+  classical
+  let k' := k + 2
+  let N := 2 * k' + 1
+  obtain ⟨c, d, hsmall⟩ := exists_circuits_below f k hk N
+  refine ⟨fun n => c * (n + 1) ^ d + n ^ k', ⟨c + 1, d + k', fun n => ?_⟩, fun n => ?_⟩
+  · have h1 : (n + 1) ^ d ≤ (n + 1) ^ (d + k') := Nat.pow_le_pow_right (by omega) (by omega)
+    have h2 : n ^ k' ≤ (n + 1) ^ (d + k') :=
+      (Nat.pow_le_pow_left (Nat.le_succ n) _).trans (Nat.pow_le_pow_right (by omega) (by omega))
+    calc c * (n + 1) ^ d + n ^ k' ≤ c * (n + 1) ^ (d + k') + (n + 1) ^ (d + k') :=
+          Nat.add_le_add (Nat.mul_le_mul_left _ h1) h2
+      _ = (c + 1) * (n + 1) ^ (d + k') := by ring
+  by_cases hn : n < N
+  · obtain ⟨C, hC, hsym, horb⟩ := hsmall n hn
+    exact ⟨C, hC, hsym, horb.trans (Nat.le_add_right _ _), trivial⟩
+  · obtain ⟨m, a, g, heq⟩ := Submodule.mem_span_set'.mp (hk n)
+    choose F hF hhom using fun i => (g i).2
+    choose Δ hΔ1 hΔ using fun i =>
+      Lax461425.TreewidthForestwidth.exists_forestwidthLE_of_treewidthLE (hF i)
+    let Δ₀ := max 1 (Finset.univ.sup Δ)
+    have hspan : f n ∈ Submodule.span K
+        {q | ∃ F : Pattern, ForestwidthLE Δ₀ (k' - 1) F ∧ hom K F n = q} := by
+      rw [← heq]
+      refine Submodule.sum_mem _ fun i _ => Submodule.smul_mem _ _ (Submodule.subset_span ?_)
+      refine ⟨F i, forestwidthLE_mono ?_ (by omega) (hΔ i), hhom i⟩
+      exact (Finset.le_sup (f := Δ) (Finset.mem_univ i)).trans (Nat.le_max_right _ _)
+    obtain ⟨C, hC, hred, hsym, hsize, -⟩ :=
+      (Lax461425.BoundedDepthCharacterisation.characterisation (Δ := Δ₀) (le_max_left _ _)
+        (by omega : 2 ≤ k') (by omega : 2 * k' + 1 ≤ n) (f n)).2 hspan
+    have horb := orbitSize_le_pow_of_supportSize_le
+      (Lax461425.ReducedRigid.isRigid C hsym hred) (by omega) hsize
+    exact ⟨C, hC, hsym, horb.trans (Nat.le_add_left _ _), trivial⟩
+
+/--
+---
+conclusion: Lax461425.SymmetricVPCharacterisation.characterisation
+---
+`symVP` consists of the families spanned by homomorphism polynomials of patterns of bounded
+treewidth. For large `n`, the support theorem bounds the support size of a rigidified circuit,
+and the bounded-depth characterisation (with the support depth as depth bound) applies; for
+the finitely many remaining `n`, matrix-invariance and the general homomorphism spanning theorem
+suffice. Conversely, a common depth bound for the finitely many patterns in each linear
+combination gives circuits via the bounded-depth characterisation, while finitely many
+exceptional indices are covered by symmetric ABPs.
+-/
+theorem characterisation (f : MatrixFamily K) :
+    InSymVP f ↔ ∃ k : ℕ, ∀ n,
+      f n ∈ Submodule.span K {q | ∃ F : Pattern, TreewidthLE k F ∧ hom K F n = q} :=
+  ⟨treewidth_span_of_inSymVP f, fun ⟨k, hk⟩ => inSymVP_of_treewidth_span f k hk⟩
+
+end Lax461425Proofs.SymVPCharacterisation
+
+#print axioms Lax461425Proofs.SymVPCharacterisation.characterisation
+import Lax461425.TreewidthForestwidth
+import Lax461425.SymmetricFamilies
+import Mathlib.LinearAlgebra.Span.Basic
+
+/-!
+Auxiliary facts for the characterisation of symmetric VP: monotonicity of `Δ`-forestwidth and
+treewidth, a trivial decomposition for small patterns, the empty pattern, and invariance of
+homomorphism polynomials under row and column permutations.
+-/
+
+namespace Lax461425Proofs.SymVPWidths
+
+open Lax461425.HomomorphismPolynomials Lax461425.Forestwidth Lax461425.PatternWidths
+open Lax461425.SymmetricFamilies Lax461425.MatrixSymmetry
+
+/-- Enlarging the depth or the width bound preserves `Δ`-forestwidth bounds. -/
+theorem forestwidthLE_mono {Δ Δ' w w' : ℕ} {F : Pattern} (hΔ : Δ ≤ Δ') (hw : w ≤ w')
+    (h : ForestwidthLE Δ w F) : ForestwidthLE Δ' w' F := by
+  obtain ⟨D⟩ := h
+  refine ⟨{ D with
+    depth_le := fun t => ?_
+    card_bag_le := fun t => (D.card_bag_le t).trans (by omega) }⟩
+  obtain ⟨e, rfl⟩ := Nat.exists_eq_add_of_le hΔ
+  rw [show Δ + e = e + Δ from Nat.add_comm _ _, Function.iterate_add_apply, D.depth_le t]
+  exact Function.iterate_fixed D.parent_root e
+
+/-- Treewidth bounds are monotone. -/
+theorem treewidthLE_mono {w w' : ℕ} {F : Pattern} (hw : w ≤ w') (h : TreewidthLE w F) :
+    TreewidthLE w' F := by
+  obtain ⟨Δ, -, hF⟩ := Lax461425.TreewidthForestwidth.exists_forestwidthLE_of_treewidthLE h
+  exact Lax461425.TreewidthForestwidth.treewidthLE_of_forestwidthLE
+    (forestwidthLE_mono le_rfl hw hF)
+
+/-- The decomposition with an empty root and a single child containing all vertices. -/
+def fullDecomposition (F : Pattern) :
+    DepthDecomposition F 1 (Fintype.card F.A + Fintype.card F.B) where
+  Node := Bool
+  root := false
+  parent := fun _ => false
+  parent_root := rfl
+  depth_le := fun _ => rfl
+  bag := fun t => if t then Finset.univ else ∅
+  bag_root := rfl
+  card_bag_le := fun t => by
+    cases t <;> simp [Finset.card_univ, Fintype.card_sum]
+  exists_mem_bag := fun v => ⟨true, by simp⟩
+  exists_edge_mem_bag := fun a b _ => ⟨true, by simp⟩
+  connected := fun v t t' h _ h' _ => by
+    cases t <;> cases t' <;> simp_all
+
+/-- A pattern with at most `n` vertices on each side has treewidth at most `2n`. -/
+theorem treewidthLE_two_mul {F : Pattern} {n : ℕ}
+    (hA : Fintype.card F.A ≤ n) (hB : Fintype.card F.B ≤ n) : TreewidthLE (2 * n) F :=
+  Lax461425.TreewidthForestwidth.treewidthLE_of_forestwidthLE (Δ := 1)
+    ⟨(fullDecomposition F).card_bag_le |> fun h =>
+      { fullDecomposition F with card_bag_le := fun t => (h t).trans (by omega) }⟩
+
+/-- The pattern without vertices. -/
+def emptyPattern : Pattern where
+  A := Empty
+  B := Empty
+  mult := fun a _ => a.elim
+
+theorem treewidthLE_emptyPattern (w : ℕ) : TreewidthLE w emptyPattern :=
+  treewidthLE_mono (Nat.zero_le w)
+    (treewidthLE_two_mul (n := 0) (Fintype.card_eq_zero (α := Empty)).le
+      (Fintype.card_eq_zero (α := Empty)).le)
+
+theorem hom_emptyPattern (K : Type*) [CommSemiring K] (n : ℕ) :
+    hom K emptyPattern n = 1 := by
+  show (∑ hA : Empty → Fin n, ∑ hB : Empty → Fin n, _) = 1
+  rw [Fintype.sum_unique, Fintype.sum_unique]
+  have : IsEmpty emptyPattern.A := inferInstanceAs (IsEmpty Empty)
+  exact Fintype.prod_empty _
+
+/-- Homomorphism polynomials are invariant under row and column permutations. -/
+theorem hom_matrixInvariant (K : Type*) [CommSemiring K] (F : Pattern) (n : ℕ) :
+    MatrixInvariant (hom K F n) := by
+  intro γ
+  simp only [hom, map_sum, map_prod, map_pow, MvPolynomial.rename_X]
+  refine Fintype.sum_equiv (Equiv.piCongrRight fun _ : F.A => γ.1) _ _ fun hA => ?_
+  exact Fintype.sum_equiv (Equiv.piCongrRight fun _ : F.B => γ.2) _ _ fun hB => rfl
+
+/-- Linear combinations of matrix-invariant polynomials are matrix-invariant. -/
+theorem matrixInvariant_of_mem_span {K : Type*} [CommSemiring K] {n : ℕ}
+    {S : Set (MatrixPolynomial n K)} (hS : ∀ q ∈ S, MatrixInvariant q)
+    {p : MatrixPolynomial n K} (hp : p ∈ Submodule.span K S) : MatrixInvariant p := by
+  intro γ
+  induction hp using Submodule.span_induction with
+  | mem x hx => exact hS x hx γ
+  | zero => simp
+  | add x y _ _ hx hy => rw [map_add, hx, hy]
+  | smul a x _ hx => rw [MvPolynomial.rename, map_smul, ← MvPolynomial.rename, hx]
+
+/-- Every polynomial in the empty matrix is a multiple of a homomorphism polynomial of the
+empty pattern. -/
+theorem mem_span_zero {K : Type*} [CommSemiring K] (w : ℕ) (p : MatrixPolynomial 0 K) :
+    p ∈ Submodule.span K {q | ∃ F : Pattern, TreewidthLE w F ∧ hom K F 0 = q} := by
+  have hmem : hom K emptyPattern 0 ∈
+      Submodule.span K {q | ∃ F : Pattern, TreewidthLE w F ∧ hom K F 0 = q} :=
+    Submodule.subset_span ⟨_, treewidthLE_emptyPattern w, rfl⟩
+  have h := Submodule.smul_mem _ (p.coeff 0) hmem
+  rw [hom_emptyPattern, MvPolynomial.smul_eq_C_mul, mul_one, ← p.eq_C_of_isEmpty] at h
+  exact h
+
+end Lax461425Proofs.SymVPWidths
+import Lax461425.SymmetricFamilies
+
+/-!
+Structural orbit bounds for the tagged formulas of Section 7. A unique constant input fixes
+its sole parent under every extending automorphism. Directed ancestor paths are
+preserved, allowing restriction to the private occurrences inside each fixed block.
+-/
+
+namespace Lax461425Proofs.TaggedFormulaOrbit
+
+open Lax461425.Circuits Lax461425.MatrixSymmetry Lax461425.SymmetricFamilies
+open scoped Classical
+
+variable {V K : Type*} {C : Circuit V K}
+
+/-- A uniquely labelled constant is fixed by every extending automorphism. -/
+theorem fixes_unique_constant {σ : C.Gate ≃ C.Gate} {π : V → V}
+    (hσ : Extends C σ π) (c : K) (g : C.Gate) (hg : C.label g = .const c)
+    (huniq : ∀ g', C.label g' = .const c → g' = g) : σ g = g := by
+  apply huniq
+  rw [hσ.1, hg]
+  rfl
+
+/-- Fixing a gate fixes its sole parent. -/
+theorem fixes_unique_parent {σ : C.Gate ≃ C.Gate} {π : V → V}
+    (hσ : Extends C σ π) {g p : C.Gate} (hg : σ g = g) (hp : 0 < C.wire p g)
+    (huniq : ∀ p', 0 < C.wire p' g → p' = p) : σ p = p := by
+  apply huniq
+  have hwire : 0 < C.wire (σ p) (σ g) := by rw [hσ.2]; exact hp
+  rwa [hg] at hwire
+
+/-- Automorphisms map directed ancestor paths to directed ancestor paths. -/
+theorem maps_path {σ : C.Gate ≃ C.Gate} {π : V → V} (hσ : Extends C σ π)
+    {g r : C.Gate}
+    (hpath : Relation.ReflTransGen (fun a b => 0 < C.wire b a) g r) :
+    Relation.ReflTransGen (fun a b => 0 < C.wire b a) (σ g) (σ r) := by
+  induction hpath with
+  | refl => exact .refl
+  | tail hab hstep ih =>
+    apply ih.tail
+    rwa [hσ.2]
+
+end Lax461425Proofs.TaggedFormulaOrbit
+import Lax461425Proofs.PatternFormulaSymmetry
+import Lax461425Proofs.Section7Assembly
+
+/-!
+An actual tagged private-leaf formula for a homomorphism-polynomial Boolean witness. Each
+edge occurrence and each pattern vertex receives its own tagged block. All blocks use the
+same `2n²` auxiliary variables, and parallel edges retain separate formula occurrences.
+-/
+
+namespace Lax461425Proofs.TaggedPatternFormula
+
+open Lax461425.HomomorphismPolynomials Lax461425Proofs.PatternPadding
+open Lax461425.MatrixSymmetry Lax461425.SymmetricFamilies Lax461425.SymmetricClasses
+open Lax461425.SymmetricVNP
+open ComputedFormula PatternFormulaBlocks PatternFormulaSymmetry TreeFormulaIsomorphism
+open BooleanSelectors
+open scoped Classical
+
+variable {K : Type*} [Field K] {n : ℕ}
+
+abbrev EdgeIndex (m : Fin n → Fin n → ℕ) := Σ a : Fin n, Σ b : Fin n, Fin (m a b)
+abbrev BlockIndex (m : Fin n → Fin n → ℕ) := Vertex n ⊕ EdgeIndex m
+
+/-- The untagged core at each fixed pattern vertex or edge occurrence. -/
+noncomputable def block (m : Fin n → Fin n → ℕ) : BlockIndex m → Formula (Variables n) K
+  | .inl v => selector n v
+  | .inr ⟨a, b, _⟩ => edge n a b
+
+/-- One product root combines all individually tagged blocks. -/
+noncomputable def patternFormula (m : Fin n → Fin n → ℕ) (t : BlockIndex m → K) :
+    Formula (Variables n) K := op true (fun b => tag (t b) (block m b))
+
+theorem polynomial_patternFormula (m : Fin n → Fin n → ℕ) (t : BlockIndex m → K)
+    (ht : ∀ b, t b ≠ 0) :
+    polynomial (patternFormula m t) =
+      (∏ v : Vertex n, polynomial (selector (K := K) n v)) *
+        ∏ a, ∏ b, polynomial (edge (K := K) n a b) ^ m a b := by
+  simp only [patternFormula, polynomial_op, ↓reduceIte]
+  simp_rw [polynomial_tag _ (ht _) _]
+  rw [Fintype.prod_sum_type]
+  simp only [block, Fintype.prod_sigma, Finset.prod_const, Finset.card_univ, Fintype.card_fin]
+
+/-- The tagged formula computes exactly the paper's explicit witness polynomial. -/
+theorem polynomial_patternFormula_eq_witness (m : Fin n → Fin n → ℕ)
+    (t : BlockIndex m → K) (ht : ∀ b, t b ≠ 0) :
+    polynomial (patternFormula m t) =
+      PatternBooleanWitness.witness (K := K) (squarePattern n m) n := by
+  rw [polynomial_patternFormula m t ht]
+  simp only [polynomial_selector, polynomial_edge, PatternBooleanWitness.witness,
+    PatternBooleanWitness.vertexSelector, PatternBooleanWitness.auxVar,
+    PatternBooleanWitness.edgeFactor]
+  rfl
+
+/-- The formula's polynomial Boolean-sums to the desired homomorphism polynomial. -/
+theorem boolSum_patternFormula (m : Fin n → Fin n → ℕ) (t : BlockIndex m → K)
+    (ht : ∀ b, t b ≠ 0) :
+    boolSum (polynomial (patternFormula m t)) = hom K (squarePattern n m) n := by
+  rw [polynomial_patternFormula_eq_witness m t ht]
+  exact PatternBooleanWitness.boolSum_witness _ _
+
+/-- Every joint row and column permutation extends to the concrete product formula. -/
+noncomputable def patternIso (m : Fin n → Fin n → ℕ) (t : BlockIndex m → K) (γ : Γ n) :
+    Iso (jointAction (auxAction n) γ) (patternFormula m t).tree (patternFormula m t).tree := by
+  apply TreeFormulaIsomorphism.joinIso _ _ _ (Equiv.refl _) _ true
+  intro b
+  apply tagIso
+  cases b with
+  | inl v => exact selectorIso γ v
+  | inr e => exact edgeIso γ e.1 e.2.1
+
+section Combination
+
+variable {R : Type} [Fintype R]
+
+/-- A finite linear combination of pattern witnesses, with separate tagged summands. -/
+noncomputable def combinationFormula (c : R → K) (m : R → Fin n → Fin n → ℕ)
+    (t : ∀ r, BlockIndex (m r) → K) (s : R → K) : Formula (Variables n) K :=
+  op false (fun r => tag (s r) (mul (const (c r)) (patternFormula (m r) (t r))))
+
+theorem polynomial_combinationFormula (c : R → K) (m : R → Fin n → Fin n → ℕ)
+    (t : ∀ r, BlockIndex (m r) → K) (s : R → K) (hs : ∀ r, s r ≠ 0) :
+    polynomial (combinationFormula c m t s) =
+      ∑ r, MvPolynomial.C (c r) * polynomial (patternFormula (m r) (t r)) := by
+  simp only [combinationFormula, polynomial_op, ↓reduceIte]
+  simp_rw [polynomial_tag _ (hs _) _, polynomial_mul, polynomial_const]
+  simp
+
+/-- The finite-sum circuit computes the desired linear combination after Boolean summing. -/
+theorem boolSum_combinationFormula (c : R → K) (m : R → Fin n → Fin n → ℕ)
+    (t : ∀ r, BlockIndex (m r) → K) (s : R → K)
+    (ht : ∀ r b, t r b ≠ 0) (hs : ∀ r, s r ≠ 0) :
+    boolSum (polynomial (combinationFormula c m t s)) =
+      ∑ r, MvPolynomial.C (c r) * hom K (squarePattern n (m r)) n := by
+  rw [polynomial_combinationFormula c m t s hs, Section7Assembly.boolSum_linearCombination]
+  apply Finset.sum_congr rfl
+  intro r hr
+  rw [boolSum_patternFormula (m r) (t r) (ht r)]
+
+/-- The explicit tree isomorphism for the whole finite combination. -/
+noncomputable def combinationIso (c : R → K) (m : R → Fin n → Fin n → ℕ)
+    (t : ∀ r, BlockIndex (m r) → K) (s : R → K) (γ : Γ n) :
+    Iso (jointAction (auxAction n) γ) (combinationFormula c m t s).tree
+      (combinationFormula c m t s).tree := by
+  apply TreeFormulaIsomorphism.joinIso _ _ _ (Equiv.refl _) _ false
+  intro r
+  apply tagIso
+  exact mulIso _ _ _ _ _ (constIso _ _) (patternIso (m r) (t r) γ)
+
+theorem symmetric_combinationFormula (c : R → K) (m : R → Fin n → Fin n → ℕ)
+    (t : ∀ r, BlockIndex (m r) → K) (s : R → K) :
+    Symmetric (jointAction (auxAction n))
+      (TreeFormulaCircuit.circuit (combinationFormula c m t s).tree) := by
+  intro γ
+  exact ⟨(combinationIso c m t s γ).equiv,
+    TreeFormulaIsomorphism.extends_circuit (combinationIso c m t s γ)⟩
+
+end Combination
+
+end Lax461425Proofs.TaggedPatternFormula
+import Lax461425.TreedepthForestwidth
+import Lax461425Proofs.TreewidthForestwidth
+
+/-! Bounded-depth decompositions with empty root bag versus elimination forests. -/
+
+namespace Lax461425Proofs.TreedepthForestwidth
+
+open Lax461425.HomomorphismPolynomials Lax461425.Forestwidth Lax461425.PatternWidths
+open Lax461425Proofs.TreewidthForestwidthBasic Lax461425Proofs.TreewidthForestwidth
+open Lax183560.AncestorForest
+
+section ToForest
+
+open Classical
+
+variable {F : Pattern} {Δ w : ℕ} (D : DepthDecomposition F Δ (w + 1))
+
+/-- An injective numbering of the vertices, used to order vertices with the same top node. -/
+noncomputable def num (v : F.A ⊕ F.B) : ℕ := Fintype.equivFin (F.A ⊕ F.B) v
+
+theorem num_injective : Function.Injective (num (F := F)) := by
+  intro u v h
+  exact (Fintype.equivFin _).injective (Fin.ext h)
+
+/-- The position of a vertex among the vertices with the same top node. -/
+noncomputable def pos (v : F.A ⊕ F.B) : ℕ :=
+  (Finset.univ.filter fun u => top D u = top D v ∧ num u < num v).card
+
+/-- The rank of a vertex in the elimination forest. -/
+noncomputable def rk (v : F.A ⊕ F.B) : ℕ := (depth D (top D v) - 1) * (w + 1) + pos D v
+
+theorem pos_lt (v : F.A ⊕ F.B) : pos D v < w + 1 := by
+  refine lt_of_lt_of_le (Finset.card_lt_card ?_) (D.card_bag_le (top D v))
+  refine (Finset.ssubset_iff_of_subset ?_).mpr ⟨v, mem_bag_top D v, by simp⟩
+  intro u hu
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hu
+  rw [← hu.1]
+  exact mem_bag_top D u
+
+theorem pos_lt_pos {u v : F.A ⊕ F.B} (ht : top D u = top D v) (hn : num u < num v) :
+    pos D u < pos D v := by
+  refine Finset.card_lt_card ((Finset.ssubset_iff_of_subset ?_).mpr ⟨u, ?_, ?_⟩)
+  · intro x hx
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hx ⊢
+    exact ⟨hx.1.trans ht, hx.2.trans hn⟩
+  · simp [ht, hn]
+  · simp
+
+theorem depth_top_pos (v : F.A ⊕ F.B) : 1 ≤ depth D (top D v) := by
+  by_contra h
+  exact top_ne_root D v (eq_root_of_depth_eq_zero D (by omega))
+
+theorem rk_lt (v : F.A ⊕ F.B) : rk D v < (w + 1) * Δ := by
+  have h1 := depth_top_pos D v
+  have h2 := depth_le_Δ D (top D v)
+  have h3 := pos_lt D v
+  obtain ⟨d, hd⟩ : ∃ d, depth D (top D v) = d + 1 := ⟨_, (Nat.sub_add_cancel h1).symm⟩
+  unfold rk
+  rw [hd, Nat.add_sub_cancel]
+  calc d * (w + 1) + pos D v < d * (w + 1) + (w + 1) := by omega
+    _ = (w + 1) * (d + 1) := by ring
+    _ ≤ (w + 1) * Δ := Nat.mul_le_mul_left _ (by omega)
+
+theorem rk_lt_of_isAnc {u v : F.A ⊕ F.B} (h : IsAnc D (top D u) (top D v))
+    (hne : top D u ≠ top D v) : rk D u < rk D v := by
+  have hd := depth_lt_of_isAnc D h hne
+  have h1 := depth_top_pos D u
+  have h3 := pos_lt D u
+  obtain ⟨d, hd'⟩ : ∃ d, depth D (top D u) = d + 1 := ⟨_, (Nat.sub_add_cancel h1).symm⟩
+  obtain ⟨e, he⟩ : ∃ e, depth D (top D v) = d + 1 + e + 1 := ⟨depth D (top D v) - d - 2, by omega⟩
+  unfold rk
+  rw [hd', he]
+  simp only [Nat.add_sub_cancel]
+  calc d * (w + 1) + pos D u < d * (w + 1) + (w + 1) := by omega
+    _ = (d + 1) * (w + 1) := by ring
+    _ ≤ (d + 1 + e) * (w + 1) := Nat.mul_le_mul_right _ (by omega)
+    _ ≤ (d + 1 + e) * (w + 1) + pos D v := Nat.le_add_right _ _
+
+theorem cmp {u v : F.A ⊕ F.B} (h : IsAnc D (top D u) (top D v)) :
+    u = v ∨ rk D u < rk D v ∨ (rk D v < rk D u ∧ top D u = top D v) := by
+  by_cases hne : top D u = top D v
+  · rcases lt_trichotomy (num u) (num v) with hn | hn | hn
+    · right; left
+      have := pos_lt_pos D hne hn
+      unfold rk; rw [hne] at *; omega
+    · exact Or.inl (num_injective hn)
+    · right; right
+      have := pos_lt_pos D hne.symm hn
+      refine ⟨?_, hne⟩
+      unfold rk; rw [hne] at *; omega
+  · exact Or.inr (Or.inl (rk_lt_of_isAnc D h hne))
+
+/-- The elimination forest: `u` is an ancestor of `v` if it has smaller rank and its top node
+is an ancestor of that of `v`. -/
+def forest : AncestorForest (F.A ⊕ F.B) where
+  ancestor u v := rk D u < rk D v ∧ IsAnc D (top D u) (top D v)
+  transitive := ⟨fun _ _ _ h₁ h₂ => ⟨h₁.1.trans h₂.1, isAnc_trans D h₁.2 h₂.2⟩⟩
+  irreflexive := ⟨fun _ h => lt_irrefl _ h.1⟩
+  ancestors_linearly_ordered := by
+    rintro u v x ⟨⟨_, hu⟩, ⟨_, hv⟩⟩
+    rcases isAnc_total D hu hv with h | h
+    · rcases cmp D h with h' | h' | ⟨h', he⟩
+      · exact Or.inl h'
+      · exact Or.inr (Or.inl ⟨h', h⟩)
+      · exact Or.inr (Or.inr ⟨h', he ▸ isAnc_refl D _⟩)
+    · rcases cmp D h with h' | h' | ⟨h', he⟩
+      · exact Or.inl h'.symm
+      · exact Or.inr (Or.inr ⟨h', h⟩)
+      · exact Or.inr (Or.inl ⟨h', he ▸ isAnc_refl D _⟩)
+
+end ToForest
+
+/--
+---
+conclusion: Lax461425.TreedepthForestwidth.treedepthLE_of_forestwidthLE
+---
+Each vertex is placed at its unique top node. Vertices at a node of depth `d` receive the ranks
+`(d - 1)(w + 1), …, d(w + 1) - 1` in a fixed order, and `u` is an ancestor of `v` if it has
+smaller rank and its top node is an ancestor of that of `v`. The endpoints of an edge lie in a
+common bag, so their top nodes are both ancestors of that node, hence comparable.
+-/
+theorem treedepthLE_of_forestwidthLE {Δ w : ℕ} {F : Pattern} (h : ForestwidthLE Δ w F) :
+    TreedepthLE ((w + 1) * Δ) F := by
+  obtain ⟨D⟩ := h
+  refine ⟨forest D, ?_, fun v => ⟨rk D v, rk_lt D v⟩, fun _ _ h => h.1⟩
+  intro u v huv
+  have hne : u ≠ v := huv.ne
+  have hs : ∃ s, u ∈ D.bag s ∧ v ∈ D.bag s := by
+    obtain ⟨a, b, hab, ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩⟩ := underlying_adj huv
+    · exact D.exists_edge_mem_bag a b hab
+    · obtain ⟨t, h₁, h₂⟩ := D.exists_edge_mem_bag a b hab
+      exact ⟨t, h₂, h₁⟩
+  obtain ⟨s, hu, hv⟩ := hs
+  rcases isAnc_total D (isAnc_top D hu) (isAnc_top D hv) with h | h
+  · rcases cmp D h with h' | h' | ⟨h', he⟩
+    · exact absurd h' hne
+    · exact Or.inl ⟨h', h⟩
+    · exact Or.inr ⟨h', he ▸ isAnc_refl D _⟩
+  · rcases cmp D h with h' | h' | ⟨h', he⟩
+    · exact absurd h'.symm hne
+    · exact Or.inr ⟨h', h⟩
+    · exact Or.inl ⟨h', he ▸ isAnc_refl D _⟩
+
+section FromForest
+
+open Classical
+
+variable {V : Type} [Fintype V] {t : ℕ} (A : AncestorForest V) (rank : V → Fin t)
+  (hrank : ∀ ⦃u v : V⦄, A.ancestor u v → rank u < rank v)
+
+omit [Fintype V] in
+theorem anc_trichotomy {u v x : V} (hu : A.ancestor u x) (hv : A.ancestor v x) :
+    u = v ∨ A.ancestor u v ∨ A.ancestor v u := A.ancestors_linearly_ordered u v x ⟨hu, hv⟩
+
+include hrank
+
+omit hrank in
+theorem exists_imm {v : V} (h : ∃ u, A.ancestor u v) :
+    ∃ u, A.ancestor u v ∧ ∀ x, A.ancestor x v → (rank x : ℕ) ≤ rank u := by
+  obtain ⟨u₀, hu₀⟩ := h
+  obtain ⟨u, hu, hmax⟩ := Finset.exists_max_image (Finset.univ.filter fun u => A.ancestor u v)
+    (fun u => (rank u : ℕ)) ⟨u₀, by simp [hu₀]⟩
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hu hmax
+  exact ⟨u, hu, hmax⟩
+
+omit hrank in
+/-- The immediate ancestor of a vertex (if it has an ancestor). -/
+noncomputable def imm {v : V} (h : ∃ u, A.ancestor u v) : V := (exists_imm A rank h).choose
+
+omit hrank in
+theorem imm_anc {v : V} (h : ∃ u, A.ancestor u v) : A.ancestor (imm A rank h) v :=
+  (exists_imm A rank h).choose_spec.1
+
+theorem anc_imm {v x : V} (h : ∃ u, A.ancestor u v) (hx : A.ancestor x v) :
+    x = imm A rank h ∨ A.ancestor x (imm A rank h) := by
+  have hmax := (exists_imm A rank h).choose_spec.2 x hx
+  rcases anc_trichotomy A hx (imm_anc A rank h) with e | e | e
+  · exact Or.inl e
+  · exact Or.inr e
+  · have := hrank e
+    exact absurd hmax (by unfold imm at this; exact Nat.not_le.mpr this)
+
+omit hrank in
+/-- The parent map: a vertex's immediate ancestor, or the new root `none`. -/
+noncomputable def fparent : Option V → Option V
+  | none => none
+  | some v => if h : ∃ u, A.ancestor u v then some (imm A rank h) else none
+
+omit hrank in
+/-- The bag of a vertex: the vertex and its ancestors. -/
+noncomputable def fbag : Option V → Finset V
+  | none => ∅
+  | some v => insert v (Finset.univ.filter fun u => A.ancestor u v)
+
+/-- The height measure decreasing along the parent map. -/
+noncomputable def height : Option V → ℕ
+  | none => 0
+  | some v => rank v + 1
+
+theorem fparent_iterate : ∀ (n : ℕ) (x : Option V), height rank x ≤ n →
+    (fparent A rank)^[n] x = none := by
+  intro n
+  induction n with
+  | zero =>
+    rintro (_ | v) h
+    · rfl
+    · simp [height] at h
+  | succ n ih =>
+    rintro (_ | v) h
+    · exact Function.iterate_fixed rfl _
+    · rw [Function.iterate_succ_apply]
+      apply ih
+      simp only [fparent]
+      split_ifs with hv
+      · have := hrank (imm_anc A rank hv)
+        simp only [height] at h ⊢
+        omega
+      · simp [height]
+
+theorem card_fbag_le (x : Option V) : (fbag A x).card ≤ t := by
+  obtain _ | v := x
+  · simp [fbag]
+  · calc (fbag A (some v)).card ≤ (Finset.univ : Finset (Fin t)).card := by
+          apply Finset.card_le_card_of_injOn rank (fun _ _ => Finset.mem_univ _)
+          intro x hx y hy hxy
+          simp only [fbag, Finset.coe_insert, Finset.coe_filter, Finset.mem_univ, true_and,
+            Set.mem_insert_iff, Set.mem_ofPred_eq] at hx hy
+          rcases hx with rfl | hx <;> rcases hy with rfl | hy
+          · rfl
+          · exact absurd hxy (hrank hy).ne'
+          · exact absurd hxy (hrank hx).ne
+          · rcases anc_trichotomy A hx hy with e | e | e
+            · exact e
+            · exact absurd hxy (hrank e).ne
+            · exact absurd hxy (hrank e).ne'
+      _ = t := by simp
+
+end FromForest
+
+/--
+---
+conclusion: Lax461425.TreedepthForestwidth.forestwidthLE_of_treedepthLE
+---
+The nodes are the vertices below a new root; the parent of a vertex is its immediate
+ancestor (the ancestor of largest rank), or the new root, and its bag consists of the vertex
+and its ancestors. Bags are chains, so ranks are injective on them; ranks decrease towards
+the root, so the depth is at most `t`. A vertex `v` leaves the bags exactly at the node `v`.
+-/
+theorem forestwidthLE_of_treedepthLE {t : ℕ} {F : Pattern} (h : TreedepthLE t F) :
+    ForestwidthLE t (t - 1) F := by
+  classical
+  obtain ⟨A, hedge, rank, hrank⟩ := h
+  refine ⟨{
+    Node := Option (F.A ⊕ F.B)
+    root := none
+    parent := fparent A rank
+    parent_root := rfl
+    depth_le := fun x => fparent_iterate A rank hrank t x ?_
+    bag := fbag A
+    bag_root := rfl
+    card_bag_le := fun x => (card_fbag_le A rank hrank x).trans (by omega)
+    exists_mem_bag := fun v => ⟨some v, by simp [fbag]⟩
+    exists_edge_mem_bag := ?_
+    connected := ?_ }⟩
+  · obtain _ | v := x
+    · simp [height]
+    · simp only [height]
+      have := (rank v).isLt
+      omega
+  · intro a b hab
+    have hadj : (underlying F).Adj (Sum.inl a) (Sum.inr b) := by
+      simp only [underlying, SimpleGraph.fromRel_adj]
+      exact ⟨Sum.inl_ne_inr, Or.inl ⟨a, b, rfl, rfl, hab⟩⟩
+    rcases hedge hadj with h | h
+    · exact ⟨some (Sum.inr b), by simp [fbag, h]⟩
+    · exact ⟨some (Sum.inl a), by simp [fbag, h]⟩
+  · have key : ∀ (v : F.A ⊕ F.B) (x : Option (F.A ⊕ F.B)), v ∈ fbag A x →
+        v ∉ fbag A (fparent A rank x) → x = some v := by
+      rintro v (_ | z) hx hpx
+      · simp [fbag] at hx
+      simp only [fbag, Finset.mem_insert, Finset.mem_filter, Finset.mem_univ, true_and] at hx
+      rcases hx with rfl | hx
+      · rfl
+      exfalso
+      apply hpx
+      have hz : ∃ u, A.ancestor u z := ⟨v, hx⟩
+      simp only [fparent, hz, dif_pos, fbag, Finset.mem_insert, Finset.mem_filter,
+        Finset.mem_univ, true_and]
+      exact anc_imm A rank hrank hz hx
+    intro v x x' hx hpx hx' hpx'
+    rw [key v x hx hpx, key v x' hx' hpx']
+
+end Lax461425Proofs.TreedepthForestwidth
+import Lax461425.CircuitProperties
+import Lax461425.SymmetricFamilies
+import Lax461425Proofs.RigidHeight
+
+open Lax461425.CircuitProperties
+
+/-!
+A finite rooted tree with private input occurrences defines a formula circuit. The parent
+map makes the absence of parallel wires and of shared internal gates explicit. This is the
+graph interface for the tagged Boolean-witness formulas.
+-/
+
+namespace Lax461425Proofs.TreeFormulaCircuit
+
+open Lax461425.Circuits
+open scoped Classical
+
+set_option genInjectivity false in
+set_option genSizeOfSpec false in
+/-- Finite tree data with an increasing rank towards the distinguished root. -/
+structure Tree (V K : Type*) where
+  Gate : Type
+  [fintypeGate : Fintype Gate]
+  label : Gate → GateLabel V K
+  parent : Gate → Option Gate
+  out : Gate
+  rank : Gate → ℕ
+  parent_out : parent out = none
+  parent_exists : ∀ g, g ≠ out → ∃ p, parent g = some p
+  rank_parent : ∀ g p, parent g = some p → rank g < rank p
+  input_leaf : ∀ g h, (label g).IsInput → parent h ≠ some g
+
+attribute [instance] Tree.fintypeGate
+
+variable {V K : Type*} (T : Tree V K)
+
+private theorem parent_trans_rank {g h : T.Gate}
+    (hp : Relation.TransGen (fun a b => T.parent a = some b) g h) : T.rank g < T.rank h := by
+  induction hp with
+  | single h => exact T.rank_parent _ _ h
+  | tail hab hbc ih => exact ih.trans (T.rank_parent _ _ hbc)
+
+private theorem parent_wellFounded : WellFounded (fun p g : T.Gate => T.parent g = some p) := by
+  let R := Relation.TransGen (fun p g : T.Gate => T.parent g = some p)
+  have htrans : IsTrans T.Gate R := ⟨fun _ _ _ h₁ h₂ => h₁.trans h₂⟩
+  have hmap : ∀ {a b}, R a b → T.rank b < T.rank a := by
+    intro a b hab
+    induction hab with
+    | single h => exact T.rank_parent _ _ h
+    | tail hab hbc ih => exact (T.rank_parent _ _ hbc).trans ih
+  have hirr : Std.Irrefl R := by
+    constructor
+    intro g hg
+    exact (Nat.lt_irrefl _) (hmap hg)
+  letI := htrans
+  letI := hirr
+  have hsub : Subrelation (fun p g : T.Gate => T.parent g = some p) R := fun h => .single h
+  exact hsub.wf (Finite.wellFounded_of_trans_of_irrefl R)
+
+private theorem reaches_root (g : T.Gate) :
+    Relation.ReflTransGen (fun a b => T.parent a = some b) g T.out := by
+  induction g using (parent_wellFounded T).induction with
+  | h g ih =>
+    by_cases hg : g = T.out
+    · subst g
+      exact .refl
+    · obtain ⟨p, hp⟩ := T.parent_exists g hg
+      have hstep : Relation.ReflTransGen (fun a b => T.parent a = some b) g p := .single hp
+      exact hstep.trans (ih p hp)
+
+/-- The circuit associated to rooted tree data. -/
+@[reducible] noncomputable def circuit : Circuit V K where
+  Gate := T.Gate
+  label := T.label
+  wire g h := if T.parent h = some g then 1 else 0
+  out := T.out
+  wire_eq_zero_of_isInput g h hg := if_neg (T.input_leaf g h hg)
+  acyclic g := by
+    intro hg
+    have hp : Relation.TransGen (fun a b => T.parent a = some b) g g := by
+      have hsub : (fun a b => 0 < if T.parent a = some b then 1 else 0) ≤
+          (fun a b => T.parent a = some b) := by
+        intro a b hab
+        by_cases hp : T.parent a = some b
+        · exact hp
+        · simp [hp] at hab
+      exact Relation.TransGen.mono hsub g g hg
+    exact (Nat.lt_irrefl _) (parent_trans_rank T hp)
+  reaches_out g := by
+    have hsub : (fun a b => T.parent a = some b) ≤
+        (fun a b => 0 < if T.parent a = some b then 1 else 0) := by
+      intro a b hab
+      simp [hab]
+    exact Relation.ReflTransGen.mono hsub g T.out (reaches_root T g)
+
+/-- Private input leaves are permitted, and every nonroot gate has one parent. -/
+theorem isFormula : (IsFormula (circuit T)) := by
+  constructor
+  · intro g h
+    simp only [circuit]
+    split <;> omega
+  · intro g hg
+    change (∑ h, if T.parent g = some h then 1 else 0) ≤ 1
+    cases hp : T.parent g with
+    | none => simp [hp]
+    | some p => simp [hp]
+
+/-- A local bottom-up value assignment supplies genuine existing circuit semantics. -/
+theorem computes_of_values [CommSemiring K] (q : T.Gate → MvPolynomial V K)
+    (hvar : ∀ g x, T.label g = .var x → q g = MvPolynomial.X x)
+    (hconst : ∀ g c, T.label g = .const c → q g = MvPolynomial.C c)
+    (hadd : ∀ g, T.label g = .add → q g = ∑ h, (circuit T).wire g h • q h)
+    (hmul : ∀ g, T.label g = .mul → q g = ∏ h, q h ^ (circuit T).wire g h) :
+    (circuit T).Computes (q T.out) := by
+  have hcomp : ∀ g, (circuit T).ComputesAt g (q g) := by
+    intro g
+    induction g using (RigidHeight.wellFounded_child (circuit T)).induction with
+    | h g ih =>
+      cases heq : T.label g with
+      | var x =>
+        rw [hvar g x heq]
+        exact Circuit.ComputesAt.var heq
+      | const c =>
+        rw [hconst g c heq]
+        exact Circuit.ComputesAt.const heq
+      | add =>
+        rw [hadd g heq]
+        exact Circuit.ComputesAt.add q heq (fun h hh => ih h hh)
+      | mul =>
+        rw [hmul g heq]
+        exact Circuit.ComputesAt.mul q heq (fun h hh => ih h hh)
+  exact hcomp T.out
+
+end Lax461425Proofs.TreeFormulaCircuit
+import Lax461425Proofs.TreeFormulaOperations
+
+/-!
+Isomorphisms of private-leaf formula trees. Reindexing the children of an unbounded sum or
+product gives an isomorphism, allowing row and column permutations to act on the witness.
+-/
+
+namespace Lax461425Proofs.TreeFormulaIsomorphism
+
+open Lax461425.Circuits Lax461425.MatrixSymmetry TreeFormulaCircuit TreeFormulaOperations
+open scoped Classical
+
+variable {V K : Type*}
+
+set_option genInjectivity false in
+set_option genSizeOfSpec false in
+/-- A parent-preserving formula-tree equivalence with variable renaming. -/
+structure Iso (π : V → V) (T S : Tree V K) where
+  equiv : T.Gate ≃ S.Gate
+  label_eq : ∀ g, S.label (equiv g) = (T.label g).map π
+  parent_eq : ∀ g, S.parent (equiv g) = (T.parent g).map equiv
+
+/-- A tree self-isomorphism extends its variable renaming on the existing circuit model. -/
+theorem extends_circuit {π : V → V} {T : Tree V K} (e : Iso π T T) :
+    Extends (circuit T) e.equiv π := by
+  change (∀ g : T.Gate, T.label (e.equiv g) = (T.label g).map π) ∧
+    ∀ g h : T.Gate, (if T.parent (e.equiv h) = some (e.equiv g) then 1 else 0) =
+      if T.parent h = some g then 1 else 0
+  refine ⟨e.label_eq, ?_⟩
+  intro g h
+  rw [e.parent_eq]
+  cases hp : T.parent h with
+  | none => simp
+  | some p => simp [e.equiv.injective.eq_iff]
+
+/-- Variable leaves transform by the specified variable renaming. -/
+def varIso (π : V → V) (x : V) : Iso π (varInput (K := K) x) (varInput (π x)) where
+  equiv := Equiv.refl _
+  label_eq _ := rfl
+  parent_eq _ := rfl
+
+/-- Constant leaves are unchanged. -/
+def constIso (π : V → V) (c : K) : Iso π (constant (V := V) c) (constant c) where
+  equiv := Equiv.refl _
+  label_eq _ := rfl
+  parent_eq _ := rfl
+
+/-- A reindexing of isomorphic child formulas extends to the whole operation tree. -/
+noncomputable def joinIso {I J : Type} [Fintype I] [Fintype J]
+    (π : V → V) (T : I → Tree V K) (S : J → Tree V K)
+    (e : I ≃ J) (h : ∀ i, Iso π (T i) (S (e i))) (mul : Bool) :
+    Iso π (join T mul) (join S mul) where
+  equiv := Equiv.sumCongr (Equiv.refl Unit) (Equiv.sigmaCongr e (fun i => (h i).equiv))
+  label_eq g := by
+    cases g with
+    | inl u => cases mul <;> rfl
+    | inr q => exact (h q.1).label_eq q.2
+  parent_eq g := by
+    cases g with
+    | inl u => rfl
+    | inr q =>
+      rcases q with ⟨i, g⟩
+      change joinParent S (.inr ⟨e i, (h i).equiv g⟩) =
+        Option.map (Equiv.sumCongr (Equiv.refl Unit)
+          (Equiv.sigmaCongr e (fun i => (h i).equiv))) (joinParent T (.inr ⟨i, g⟩))
+      simp only [joinParent, (h i).parent_eq]
+      cases (T i).parent g <;> rfl
+
+end Lax461425Proofs.TreeFormulaIsomorphism
+import Lax461425Proofs.TreeFormulaCircuit
+
+/-!
+Concrete private-leaf trees and unbounded addition/product nodes. Their finite gate types
+are disjoint unions, so identical subexpressions retain distinct occurrences.
+-/
+
+namespace Lax461425Proofs.TreeFormulaOperations
+
+open Lax461425.Circuits TreeFormulaCircuit
+open scoped Classical
+
+variable {V K : Type*}
+
+/-- A private occurrence of a variable input. -/
+def varInput (x : V) : Tree V K where
+  Gate := Unit
+  label _ := .var x
+  parent _ := none
+  out := ()
+  rank _ := 0
+  parent_out := rfl
+  parent_exists g hg := False.elim (hg (Subsingleton.elim _ _))
+  rank_parent _ _ h := by cases h
+  input_leaf _ _ _ h := by cases h
+
+/-- A private occurrence of a constant input. -/
+def constant (c : K) : Tree V K where
+  Gate := Unit
+  label _ := .const c
+  parent _ := none
+  out := ()
+  rank _ := 0
+  parent_out := rfl
+  parent_exists g hg := False.elim (hg (Subsingleton.elim _ _))
+  rank_parent _ _ h := by cases h
+  input_leaf _ _ _ h := by cases h
+
+variable {I : Type} [Fintype I] (T : I → Tree V K)
+
+/-- Distinct occurrences of all child gates, together with one new operation root. -/
+abbrev JoinGate := Unit ⊕ (Σ i : I, (T i).Gate)
+
+private noncomputable def maxRank : ℕ :=
+  Finset.univ.sup fun i => Finset.univ.sup (T i).rank
+
+private theorem rank_le_maxRank (i : I) (g : (T i).Gate) :
+    (T i).rank g ≤ maxRank T := by
+  exact (Finset.le_sup (f := (T i).rank) (Finset.mem_univ g)).trans
+    (Finset.le_sup (f := fun j => Finset.univ.sup (T j).rank) (Finset.mem_univ i))
+
+/-- Parent map: the old roots become children of the new operation root. -/
+noncomputable def joinParent : JoinGate T → Option (JoinGate T)
+  | .inl _ => none
+  | .inr ⟨i, g⟩ =>
+      match (T i).parent g with
+      | none => some (.inl ())
+      | some p => some (.inr ⟨i, p⟩)
+
+/-- An unbounded operation root, addition for `false`, multiplication for `true`. -/
+@[reducible] noncomputable def join (mul : Bool) : Tree V K where
+  Gate := JoinGate T
+  label
+    | .inl _ => if mul then .mul else .add
+    | .inr ⟨i, g⟩ => (T i).label g
+  parent := joinParent T
+  out := .inl ()
+  rank
+    | .inl _ => maxRank T + 1
+    | .inr ⟨i, g⟩ => (T i).rank g
+  parent_out := rfl
+  parent_exists g hg := by
+    cases g with
+    | inl u => exact False.elim (hg (by cases u; rfl))
+    | inr p =>
+      rcases p with ⟨i, g⟩
+      cases hp : (T i).parent g with
+      | none => exact ⟨.inl (), by simp [joinParent, hp]⟩
+      | some p => exact ⟨.inr ⟨i, p⟩, by simp [joinParent, hp]⟩
+  rank_parent g p hgp := by
+    cases g with
+    | inl u => cases hgp
+    | inr q =>
+      rcases q with ⟨i, g⟩
+      cases hp : (T i).parent g with
+      | none =>
+        simp only [joinParent, hp, Option.some.injEq] at hgp
+        subst p
+        exact Nat.lt_succ_of_le (rank_le_maxRank T i g)
+      | some p' =>
+        simp only [joinParent, hp, Option.some.injEq] at hgp
+        subst p
+        exact (T i).rank_parent g p' hp
+  input_leaf g h hg := by
+    cases g with
+    | inl u => cases mul <;> exact False.elim hg
+    | inr q =>
+      rcases q with ⟨i, g⟩
+      cases h with
+      | inl u => intro hh; cases hh
+      | inr q =>
+        rcases q with ⟨j, h⟩
+        cases hp : (T j).parent h with
+        | none => simp [joinParent, hp]
+        | some p =>
+          intro hh
+          simp only [joinParent, hp, Option.some.injEq, Sum.inr.injEq] at hh
+          cases hh
+          exact (T i).input_leaf g h hg hp
+
+end Lax461425Proofs.TreeFormulaOperations
+import Lax461425.SymmetricClasses
+import Lax461425.SymmetricVNP
+import Lax461425Proofs.TreeFormulaOperations
+import Lax461425Proofs.TaggedFormulaOrbit
+import Lax461425Proofs.CircuitFacts
+
+/-!
+All-automorphism orbit bounds for private-leaf formula operations. Fixed child roots pin
+the entire child occurrence, including its private input leaves. Restrictions are genuine
+automorphisms of the child circuit, so its previously proved orbit bound can be reused.
+-/
+
+namespace Lax461425Proofs.TreeFormulaOrbit
+
+open Lax461425.Circuits Lax461425.MatrixSymmetry Lax461425.SymmetricFamilies Lax461425.SymmetricVNP
+open Lax461425.SymmetricClasses
+open TreeFormulaCircuit TreeFormulaOperations
+open scoped Classical
+
+noncomputable section
+
+variable {V K : Type*}
+
+/-- Variable, constant, addition, multiplication: variable renaming preserves these kinds. -/
+def labelKind : GateLabel V K → Fin 4
+  | .var _ => 0
+  | .const _ => 1
+  | .add => 2
+  | .mul => 3
+
+theorem labelKind_map (π : V → V) (l : GateLabel V K) : labelKind (l.map π) = labelKind l := by
+  cases l <;> rfl
+
+/-- A single kind-count bound controls all gate orbits, including private input occurrences. -/
+theorem orbitSize_le_of_kind_bound {A : Type*} [Group A] (ρ : A →* Equiv.Perm V)
+    (C : Circuit V K) (B : ℕ)
+    (hB : ∀ k, ({g | labelKind (C.label g) = k} : Set C.Gate).ncard ≤ B) :
+    orbitSize ρ C ≤ B := by
+  apply Finset.sup_le
+  intro g _
+  have hs : orbit ρ C g ⊆ {h | labelKind (C.label h) = labelKind (C.label g)} := by
+    rintro h ⟨γ, σ, hσ, rfl⟩
+    change labelKind (C.label (σ g)) = labelKind (C.label g)
+    rw [hσ.1, labelKind_map]
+  exact (Set.ncard_le_ncard hs).trans (hB _)
+
+variable {I : Type} [Fintype I] (T : I → Tree V K) (mul : Bool)
+
+def embed (i : I) (g : (T i).Gate) : (join T mul).Gate := .inr ⟨i, g⟩
+
+theorem embed_injective (i : I) : Function.Injective (embed T mul i) := by
+  intro g h he
+  cases he
+  rfl
+
+theorem embed_wire (i : I) (g h : (T i).Gate) :
+    (circuit (join T mul)).wire (embed T mul i g) (embed T mul i h) =
+      (circuit (T i)).wire g h := by
+  simp only [circuit, embed, join]
+  cases hp : (T i).parent h <;> simp [joinParent, hp]
+
+theorem edge_to_child {q : (join T mul).Gate} {i : I} {r : (T i).Gate}
+    (hq : 0 < (circuit (join T mul)).wire (embed T mul i r) q) :
+    ∃ g : (T i).Gate, q = embed T mul i g := by
+  cases q with
+  | inl u => simp [circuit, joinParent] at hq
+  | inr q =>
+    rcases q with ⟨j, g⟩
+    cases hp : (T j).parent g with
+    | none => simp [circuit, embed, joinParent, hp] at hq
+    | some p =>
+      have he : (Sigma.mk j p : Σ j, (T j).Gate) = ⟨i, r⟩ := by
+        by_contra hn
+        simp [circuit, embed, joinParent, hp, hn] at hq
+      cases he
+      exact ⟨g, rfl⟩
+
+theorem path_to_child {q : (join T mul).Gate} {i : I} {r : (T i).Gate}
+    (hq : Relation.ReflTransGen
+      (fun a b => 0 < (circuit (join T mul)).wire b a) q (embed T mul i r)) :
+    ∃ g : (T i).Gate, q = embed T mul i g := by
+  suffices hh : ∀ {a b : (join T mul).Gate},
+      Relation.ReflTransGen (fun a b => 0 < (circuit (join T mul)).wire b a) a b →
+      ∀ (i : I) (r : (T i).Gate), b = embed T mul i r → ∃ g, a = embed T mul i g from
+    hh hq i r rfl
+  intro a b hab
+  induction hab with
+  | refl => intro i r he; exact ⟨r, he⟩
+  | tail hab hstep ih =>
+    intro i r he
+    subst he
+    obtain ⟨g, hg⟩ := edge_to_child T mul hstep
+    exact ih i g hg
+
+theorem embed_reaches_child_root (i : I) (g : (T i).Gate) :
+    Relation.ReflTransGen (fun a b => 0 < (circuit (join T mul)).wire b a)
+      (embed T mul i g) (embed T mul i (T i).out) := by
+  have hm : ∀ {g h : (T i).Gate},
+      Relation.ReflTransGen (fun a b => 0 < (circuit (T i)).wire b a) g h →
+      Relation.ReflTransGen (fun a b => 0 < (circuit (join T mul)).wire b a)
+        (embed T mul i g) (embed T mul i h) := by
+    intro g h hp
+    induction hp with
+    | refl => exact .refl
+    | tail hp hstep ih =>
+      apply ih.tail
+      rwa [embed_wire]
+  exact hm ((circuit (T i)).reaches_out g)
+
+theorem auto_preserves_child {σ : (join T mul).Gate ≃ (join T mul).Gate} {π : V → V}
+    (hσ : Extends (circuit (join T mul)) σ π) (i : I)
+    (hi : σ (embed T mul i (T i).out) = embed T mul i (T i).out) (g : (T i).Gate) :
+    ∃ h : (T i).Gate, σ (embed T mul i g) = embed T mul i h := by
+  have hp := TaggedFormulaOrbit.maps_path hσ (embed_reaches_child_root T mul i g)
+  rw [hi] at hp
+  exact path_to_child T mul hp
+
+variable (σ : (join T mul).Gate ≃ (join T mul).Gate) (π : V → V)
+variable (hσ : Extends (circuit (join T mul)) σ π) (i : I)
+variable (hi : σ (embed T mul i (T i).out) = embed T mul i (T i).out)
+
+def restrictMap (g : (T i).Gate) : (T i).Gate :=
+  Classical.choose (auto_preserves_child T mul hσ i hi g)
+
+theorem restrictMap_spec (g : (T i).Gate) :
+    σ (embed T mul i g) = embed T mul i (restrictMap T mul σ π hσ i hi g) :=
+  Classical.choose_spec (auto_preserves_child T mul hσ i hi g)
+
+theorem restrictMap_injective : Function.Injective (restrictMap T mul σ π hσ i hi) := by
+  intro g h hgh
+  apply embed_injective T mul i
+  apply σ.injective
+  rw [restrictMap_spec T mul σ π hσ i hi, restrictMap_spec T mul σ π hσ i hi, hgh]
+
+def restrict : (T i).Gate ≃ (T i).Gate :=
+  Equiv.ofBijective (restrictMap T mul σ π hσ i hi)
+    ⟨restrictMap_injective T mul σ π hσ i hi,
+      Finite.surjective_of_injective (restrictMap_injective T mul σ π hσ i hi)⟩
+
+theorem restrict_extends : Extends (circuit (T i)) (restrict T mul σ π hσ i hi) π := by
+  constructor
+  · intro g
+    have hl := hσ.1 (embed T mul i g)
+    rw [restrictMap_spec T mul σ π hσ i hi] at hl
+    exact hl
+  · intro g h
+    have hw : (circuit (join T mul)).wire (σ (embed T mul i g)) (σ (embed T mul i h)) =
+        (circuit (join T mul)).wire (embed T mul i g) (embed T mul i h) :=
+      hσ.2 (embed T mul i g) (embed T mul i h)
+    rw [restrictMap_spec T mul σ π hσ i hi, restrictMap_spec T mul σ π hσ i hi,
+      embed_wire, embed_wire] at hw
+    exact hw
+
+section OrbitBounds
+
+variable {A : Type*} [Group A] (ρ : A →* Equiv.Perm V)
+
+/-- Restricting all extensions to a fixed child occurrence bounds its orbits by the
+child circuit's own all-automorphism orbits. -/
+theorem orbit_child_le (j : I) (g : (T j).Gate)
+    (hfixed : ∀ (γ : A) (τ : (join T mul).Gate ≃ (join T mul).Gate),
+      Extends (circuit (join T mul)) τ (ρ γ) →
+        τ (embed T mul j (T j).out) = embed T mul j (T j).out) :
+    (orbit ρ (circuit (join T mul)) (embed T mul j g)).ncard ≤
+      orbitSize ρ (circuit (T j)) := by
+  have hs : orbit ρ (circuit (join T mul)) (embed T mul j g) ⊆
+      (embed T mul j) '' orbit ρ (circuit (T j)) g := by
+    rintro w ⟨γ, τ, hτ, rfl⟩
+    let fixed := hfixed γ τ hτ
+    let e := restrict T mul τ (ρ γ) hτ j fixed
+    refine ⟨e g, ⟨γ, e, restrict_extends T mul τ (ρ γ) hτ j fixed, rfl⟩, ?_⟩
+    exact (restrictMap_spec T mul τ (ρ γ) hτ j fixed g).symm
+  have hc : ((embed T mul j) '' orbit ρ (circuit (T j)) g).ncard ≤
+      (orbit ρ (circuit (T j)) g).ncard := Set.ncard_image_le
+  exact (Set.ncard_le_ncard hs).trans (hc.trans
+    (Finset.le_sup (f := fun h => (orbit ρ (circuit (T j)) h).ncard) (Finset.mem_univ g)))
+
+/-- The operation root is fixed under every extending automorphism. -/
+theorem orbit_root_le_one :
+    (orbit ρ (circuit (join T mul)) (.inl ())).ncard ≤ 1 := by
+  have hs : orbit ρ (circuit (join T mul)) (.inl ()) ⊆ {Sum.inl ()} := by
+    rintro w ⟨γ, τ, hτ, rfl⟩
+    exact PatternsSupportBasic.extends_fixes_out hτ
+  calc
+    _ ≤ ({Sum.inl ()} : Set (join T mul).Gate).ncard := Set.ncard_le_ncard hs
+    _ = 1 := Set.ncard_singleton _
+
+/-- Any number of pinned children may be summed or multiplied without increasing their
+common orbit bound (apart from the fixed operation root). -/
+theorem join_orbitSize_le (B : ℕ) (hB : 1 ≤ B)
+    (hchild : ∀ j, orbitSize ρ (circuit (T j)) ≤ B)
+    (hfixed : ∀ (γ : A) (τ : (join T mul).Gate ≃ (join T mul).Gate),
+      Extends (circuit (join T mul)) τ (ρ γ) →
+        ∀ j, τ (embed T mul j (T j).out) = embed T mul j (T j).out) :
+    orbitSize ρ (circuit (join T mul)) ≤ B := by
+  apply Finset.sup_le
+  intro g _
+  cases g with
+  | inl u =>
+    cases u
+    exact (orbit_root_le_one T mul ρ).trans hB
+  | inr p =>
+    rcases p with ⟨j, g⟩
+    exact (orbit_child_le T mul ρ j g (fun γ τ hτ => hfixed γ τ hτ j)).trans (hchild j)
+
+end OrbitBounds
+
+end
+end Lax461425Proofs.TreeFormulaOrbit
+import Lax461425Proofs.TreeFormulaOperations
+
+/-!
+Bottom-up semantics for the private-input tree constructors. The values at old child gates
+are retained when an addition or multiplication root is attached.
+-/
+
+namespace Lax461425Proofs.TreeFormulaSemantics
+
+open Lax461425.Circuits TreeFormulaCircuit TreeFormulaOperations
+open scoped Classical
+
+variable {V K : Type*} [CommSemiring K]
+
+set_option genInjectivity false in
+set_option genSizeOfSpec false in
+/-- A polynomial value at every gate with the actual circuit evaluation equations. -/
+structure Values (T : Tree V K) where
+  val : T.Gate → MvPolynomial V K
+  var_eq : ∀ g x, T.label g = .var x → val g = MvPolynomial.X x
+  const_eq : ∀ g c, T.label g = .const c → val g = MvPolynomial.C c
+  add_eq : ∀ g, T.label g = .add → val g = ∑ h, (circuit T).wire g h • val h
+  mul_eq : ∀ g, T.label g = .mul → val g = ∏ h, val h ^ (circuit T).wire g h
+
+theorem computes {T : Tree V K} (q : Values T) : (circuit T).Computes (q.val T.out) :=
+  computes_of_values T q.val q.var_eq q.const_eq q.add_eq q.mul_eq
+
+theorem parent_eq_none_iff (T : Tree V K) (g : T.Gate) : T.parent g = none ↔ g = T.out := by
+  constructor
+  · intro hp
+    by_contra hg
+    obtain ⟨p, h⟩ := T.parent_exists g hg
+    rw [hp] at h
+    cases h
+  · rintro rfl
+    exact T.parent_out
+
+private theorem option_cases {A : Type*} (x : Option A) : x = none ∨ ∃ a, x = some a := by
+  cases x <;> simp
+
+variable {I : Type} [Fintype I] (T : I → Tree V K) (mul : Bool)
+
+theorem sum_wire_root (q : JoinGate T → MvPolynomial V K) :
+    (∑ h, (circuit (join T mul)).wire (.inl ()) h • q h) =
+      ∑ i, q (.inr ⟨i, (T i).out⟩) := by
+  suffices H : (∑ h : JoinGate T, (if joinParent T h = some (.inl ()) then (1 : ℕ) else 0) • q h) =
+      ∑ i, q (.inr ⟨i, (T i).out⟩) by
+    convert H using 1
+    apply Finset.sum_congr
+    · ext h
+      exact ⟨fun _ => Finset.mem_univ _, fun _ => Finset.mem_univ _⟩
+    · intro h hh
+      simp only [circuit, join]
+      split <;> simp_all
+  rw [Fintype.sum_sum_type]
+  simp only [joinParent, reduceCtorEq, ↓reduceIte, zero_smul, Finset.sum_const_zero, zero_add]
+  rw [Fintype.sum_sigma]
+  apply Finset.sum_congr rfl
+  intro i hi
+  rw [Finset.sum_eq_single (T i).out]
+  · simp [joinParent, (T i).parent_out]
+  · intro h hh hne
+    have hp : (T i).parent h ≠ none := (parent_eq_none_iff (T i) h).not.mpr hne
+    rcases option_cases ((T i).parent h) with heq | ⟨p, heq⟩
+    · exact False.elim (hp heq)
+    · simp [heq]
+  · simp
+
+theorem prod_wire_root (q : JoinGate T → MvPolynomial V K) :
+    (∏ h, q h ^ (circuit (join T mul)).wire (.inl ()) h) =
+      ∏ i, q (.inr ⟨i, (T i).out⟩) := by
+  suffices H : (∏ h : JoinGate T, q h ^ (if joinParent T h = some (.inl ()) then (1 : ℕ) else 0)) =
+      ∏ i, q (.inr ⟨i, (T i).out⟩) by
+    convert H using 1
+    apply Finset.prod_congr
+    · ext h
+      exact ⟨fun _ => Finset.mem_univ _, fun _ => Finset.mem_univ _⟩
+    · intro h hh
+      simp only [circuit, join]
+      split <;> simp_all
+  rw [Fintype.prod_sum_type]
+  simp only [joinParent, reduceCtorEq, ↓reduceIte, pow_zero, Finset.prod_const_one, one_mul]
+  rw [Fintype.prod_sigma]
+  apply Finset.prod_congr rfl
+  intro i hi
+  rw [Finset.prod_eq_single (T i).out]
+  · simp [(T i).parent_out]
+  · intro h hh hne
+    have hp : (T i).parent h ≠ none := (parent_eq_none_iff (T i) h).not.mpr hne
+    rcases option_cases ((T i).parent h) with heq | ⟨p, heq⟩
+    · exact False.elim (hp heq)
+    · simp [heq]
+  · simp
+
+theorem sum_wire_child (q : JoinGate T → MvPolynomial V K)
+    (i : I) (g : (T i).Gate) :
+    (∑ h, (circuit (join T mul)).wire (.inr ⟨i, g⟩) h • q h) =
+      ∑ h, (circuit (T i)).wire g h • q (.inr ⟨i, h⟩) := by
+  suffices H : (∑ h : JoinGate T, (if joinParent T h = some (.inr ⟨i, g⟩) then (1 : ℕ) else 0) • q h) =
+      ∑ h : (T i).Gate, (if (T i).parent h = some g then (1 : ℕ) else 0) • q (.inr ⟨i, h⟩) by
+    convert H using 1 <;> apply Finset.sum_congr
+    all_goals
+      first
+      | (ext h; exact ⟨fun _ => Finset.mem_univ _, fun _ => Finset.mem_univ _⟩)
+      | (intro h hh; simp only [circuit, join]; split <;> simp_all)
+  rw [Fintype.sum_sum_type]
+  simp only [joinParent, reduceCtorEq, ↓reduceIte, zero_smul, Finset.sum_const_zero, zero_add]
+  rw [Fintype.sum_sigma]
+  rw [Finset.sum_eq_single i]
+  · apply Finset.sum_congr rfl
+    intro h hh
+    rcases option_cases ((T i).parent h) with hp | ⟨p, hp⟩ <;> simp [hp]
+  · intro j hj hji
+    apply Finset.sum_eq_zero
+    intro h hh
+    rcases option_cases ((T j).parent h) with hp | ⟨p, hp⟩ <;> simp [hp, hji]
+  · simp
+
+theorem prod_wire_child (q : JoinGate T → MvPolynomial V K)
+    (i : I) (g : (T i).Gate) :
+    (∏ h, q h ^ (circuit (join T mul)).wire (.inr ⟨i, g⟩) h) =
+      ∏ h, q (.inr ⟨i, h⟩) ^ (circuit (T i)).wire g h := by
+  suffices H : (∏ h : JoinGate T, q h ^ (if joinParent T h = some (.inr ⟨i, g⟩) then (1 : ℕ) else 0)) =
+      ∏ h : (T i).Gate, q (.inr ⟨i, h⟩) ^ (if (T i).parent h = some g then (1 : ℕ) else 0) by
+    convert H using 1 <;> apply Finset.prod_congr
+    all_goals
+      first
+      | (ext h; exact ⟨fun _ => Finset.mem_univ _, fun _ => Finset.mem_univ _⟩)
+      | (intro h hh; simp only [circuit, join]; split <;> simp_all)
+  rw [Fintype.prod_sum_type]
+  simp only [joinParent, reduceCtorEq, ↓reduceIte, pow_zero, Finset.prod_const_one, one_mul]
+  rw [Fintype.prod_sigma]
+  rw [Finset.prod_eq_single i]
+  · apply Finset.prod_congr rfl
+    intro h hh
+    rcases option_cases ((T i).parent h) with hp | ⟨p, hp⟩ <;> simp [hp]
+  · intro j hj hji
+    apply Finset.prod_eq_one
+    intro h hh
+    rcases option_cases ((T j).parent h) with hp | ⟨p, hp⟩ <;> simp [hp, hji]
+  · simp
+
+/-- The value function of a joined tree. -/
+noncomputable def joinVal (q : ∀ i, Values (T i)) : JoinGate T → MvPolynomial V K
+    | .inl _ => if mul then ∏ i, (q i).val (T i).out else ∑ i, (q i).val (T i).out
+    | .inr ⟨i, g⟩ => (q i).val g
+
+/-- Evaluation values for a new operation root and its private child occurrences. -/
+noncomputable def joinValues (q : ∀ i, Values (T i)) : Values (join T mul) where
+  val := joinVal T mul q
+  var_eq g x hg := by
+    cases g with
+    | inl u => cases mul <;> cases hg
+    | inr p => exact (q p.1).var_eq p.2 x hg
+  const_eq g c hg := by
+    cases g with
+    | inl u => cases mul <;> cases hg
+    | inr p => exact (q p.1).const_eq p.2 c hg
+  add_eq g hg := by
+    cases g with
+    | inl u =>
+      cases u
+      cases mul with
+      | true => cases hg
+      | false => exact (sum_wire_root T false (joinVal T false q)).symm
+    | inr p =>
+      rcases p with ⟨i, g⟩
+      change (q i).val g = ∑ h, (circuit (join T mul)).wire (.inr ⟨i, g⟩) h • joinVal T mul q h
+      exact ((q i).add_eq g hg).trans (sum_wire_child T mul (joinVal T mul q) i g).symm
+  mul_eq g hg := by
+    cases g with
+    | inl u =>
+      cases u
+      cases mul with
+      | false => cases hg
+      | true => exact (prod_wire_root T true (joinVal T true q)).symm
+    | inr p =>
+      rcases p with ⟨i, g⟩
+      change (q i).val g = ∏ h, (joinVal T mul q h) ^ (circuit (join T mul)).wire (.inr ⟨i, g⟩) h
+      exact ((q i).mul_eq g hg).trans (prod_wire_child T mul (joinVal T mul q) i g).symm
+
+end Lax461425Proofs.TreeFormulaSemantics
+
+import Lax461425.TreewidthForestwidth
+import Lax461425Proofs.TreewidthForestwidthBasic
+
+/-! Bounded-depth decompositions with empty root bag versus tree decompositions. -/
+
+namespace Lax461425Proofs.TreewidthForestwidth
+
+open Lax461425.HomomorphismPolynomials Lax461425.Forestwidth Lax461425.PatternWidths
+open Lax461425Proofs.TreewidthForestwidthBasic
+
+/-- In a connected graph, a property preserved along edges holds everywhere once it holds
+somewhere. -/
+theorem forall_of_connected {V : Type} {G : SimpleGraph V} (hG : G.Connected) (Q : V → Prop)
+    {x₀ : V} (h₀ : Q x₀) (hstep : ∀ x y, G.Adj x y → Q x → Q y) (y : V) : Q y := by
+  obtain ⟨p⟩ := hG.preconnected x₀ y
+  induction p with
+  | nil => exact h₀
+  | cons h _ ih => exact ih (hstep _ _ h h₀)
+
+theorem underlying_adj {F : Pattern} {u v : F.A ⊕ F.B} (h : (underlying F).Adj u v) :
+    ∃ a b, F.mult a b ≠ 0 ∧ ((u = Sum.inl a ∧ v = Sum.inr b) ∨ (u = Sum.inr b ∧ v = Sum.inl a)) := by
+  simp only [underlying, SimpleGraph.fromRel_adj] at h
+  rcases h.2 with ⟨a, b, rfl, rfl, hab⟩ | ⟨a, b, rfl, rfl, hab⟩
+  · exact ⟨a, b, hab, Or.inl ⟨rfl, rfl⟩⟩
+  · exact ⟨a, b, hab, Or.inr ⟨rfl, rfl⟩⟩
+
+section ToTree
+
+variable {F : Pattern} {Δ k : ℕ} (D : DepthDecomposition F Δ k)
+
+/-- The tree of a bounded-depth decomposition: each node is joined to its parent. -/
+def treeGraph : SimpleGraph D.Node := SimpleGraph.fromRel fun s t => D.parent s = t
+
+theorem reachable_parent (t : D.Node) : (treeGraph D).Reachable t (D.parent t) := by
+  by_cases h : t = D.parent t
+  · rw [← h]
+  · exact SimpleGraph.Adj.reachable (by simp [treeGraph, h])
+
+theorem reachable_root (t : D.Node) : (treeGraph D).Reachable t D.root := by
+  have : ∀ i, (treeGraph D).Reachable t (D.parent^[i] t) := by
+    intro i
+    induction i with
+    | zero => rfl
+    | succ i ih =>
+      rw [Function.iterate_succ_apply']
+      exact ih.trans (reachable_parent D _)
+  rw [← D.depth_le t]
+  exact this Δ
+
+theorem treeGraph_connected : (treeGraph D).Connected :=
+  { preconnected := fun u v => (reachable_root D u).trans (reachable_root D v).symm
+    nonempty := ⟨D.root⟩ }
+
+theorem treeGraph_card : Nat.card (treeGraph D).edgeSet + 1 = Nat.card D.Node := by
+  classical
+  have hne : ∀ t : {t // t ≠ D.root}, (treeGraph D).Adj t.1 (D.parent t.1) := by
+    rintro ⟨t, ht⟩
+    refine ⟨fun h => ht (eq_root_of_parent_eq D h.symm), Or.inl rfl⟩
+  let f : {t // t ≠ D.root} → (treeGraph D).edgeSet := fun t =>
+    ⟨s(t.1, D.parent t.1), hne t⟩
+  have hf : Function.Bijective f := by
+    constructor
+    · rintro ⟨t, ht⟩ ⟨t', ht'⟩ h
+      have h' := congrArg Subtype.val h
+      simp only [f] at h'
+      rw [Sym2.eq_iff] at h'
+      apply Subtype.ext
+      show t = t'
+      rcases h' with ⟨h, _⟩ | ⟨h₁, h₂⟩
+      · exact h
+      · have e₁ : IsAnc D t t' := by rw [h₁]; exact isAnc_parent D t'
+        have e₂ : IsAnc D t' t := by rw [← h₂]; exact isAnc_parent D t
+        exact isAnc_antisymm D e₁ e₂
+    · rintro ⟨e, he⟩
+      induction e using Sym2.ind with
+      | _ a b =>
+        have hab : (treeGraph D).Adj a b := he
+        simp only [treeGraph, SimpleGraph.fromRel_adj] at hab
+        rcases hab.2 with h | h
+        · refine ⟨⟨a, fun ha => hab.1 ?_⟩, ?_⟩
+          · rw [← h, ha, D.parent_root]
+          · simp [f, h]
+        · refine ⟨⟨b, fun hb => hab.1 ?_⟩, ?_⟩
+          · rw [← h, hb, D.parent_root]
+          · simp [f, h, Sym2.eq_swap]
+  rw [← Nat.card_eq_of_bijective f hf, Nat.card_eq_fintype_card, Nat.card_eq_fintype_card,
+    Fintype.card_subtype_compl, Fintype.card_subtype_eq]
+  have : 0 < Fintype.card D.Node := Fintype.card_pos_iff.mpr ⟨D.root⟩
+  omega
+
+theorem treeGraph_isTree : (treeGraph D).IsTree :=
+  SimpleGraph.isTree_iff_connected_and_card.mpr ⟨treeGraph_connected D, treeGraph_card D⟩
+
+theorem bag_connected (v : F.A ⊕ F.B) :
+    ((treeGraph D).induce {i | v ∈ D.bag i}).Connected := by
+  have key : ∀ (b : D.Node) (hb : v ∈ D.bag b),
+      ((treeGraph D).induce {i | v ∈ D.bag i}).Reachable ⟨b, hb⟩ ⟨top D v, mem_bag_top D v⟩ := by
+    intro b hb
+    obtain ⟨i, hi, hj⟩ := exists_exit D hb
+    have step : ∀ j (hji : j ≤ i), ((treeGraph D).induce {i | v ∈ D.bag i}).Reachable ⟨b, hb⟩
+        ⟨D.parent^[j] b, hj j hji⟩ := by
+      intro j
+      induction j with
+      | zero => intro _; rfl
+      | succ j ih =>
+        intro hji
+        refine (ih (by omega)).trans ?_
+        have hmem := hj (j + 1) hji
+        rw [Function.iterate_succ_apply'] at hmem
+        by_cases h : D.parent^[j] b = D.parent (D.parent^[j] b)
+        · have : (⟨D.parent^[j] b, hj j (by omega)⟩ : {i | v ∈ D.bag i}) =
+              ⟨D.parent^[j + 1] b, hj (j + 1) hji⟩ := by
+            apply Subtype.ext
+            simp only [Function.iterate_succ_apply']
+            exact h
+          rw [this]
+        · apply SimpleGraph.Adj.reachable
+          show (treeGraph D).Adj _ _
+          simp [treeGraph, h, Function.iterate_succ_apply']
+    have := step i le_rfl
+    have htop : D.parent^[i] b = top D v := eq_top D ⟨hj i le_rfl, hi⟩
+    convert this using 2
+    exact htop.symm
+  obtain ⟨b, hb⟩ := D.exists_mem_bag v
+  exact
+    { preconnected := fun x y => (key x.1 x.2).trans (key y.1 y.2).symm
+      nonempty := ⟨⟨b, hb⟩⟩ }
+
+end ToTree
+
+/--
+---
+conclusion: Lax461425.TreewidthForestwidth.treewidthLE_of_forestwidthLE
+---
+Joining every node to its parent gives a tree (connected, with one edge per non-root node),
+and the nodes whose bags contain a vertex are connected to its unique top node.
+-/
+theorem treewidthLE_of_forestwidthLE {Δ w : ℕ} {F : Pattern} (h : ForestwidthLE Δ w F) :
+    TreewidthLE w F := by
+  obtain ⟨D⟩ := h
+  have hedge : ∀ ⦃u v : F.A ⊕ F.B⦄, (underlying F).Adj u v →
+      ∃ i : D.Node, u ∈ D.bag i ∧ v ∈ D.bag i := by
+    intro u v huv
+    obtain ⟨a, b, hab, ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩⟩ := underlying_adj huv
+    · exact D.exists_edge_mem_bag a b hab
+    · obtain ⟨t, h₁, h₂⟩ := D.exists_edge_mem_bag a b hab
+      exact ⟨t, h₂, h₁⟩
+  exact ⟨⟨D.Node, treeGraph D, treeGraph_isTree D, D.bag, D.exists_mem_bag, hedge,
+    bag_connected D⟩, D.card_bag_le⟩
+
+section FromTree
+
+variable {V : Type} {T : SimpleGraph V} (hT : T.IsTree) (r : V)
+
+/-- The unique path from a node to the chosen root `r`. -/
+noncomputable def path (t : V) : T.Walk t r := (hT.existsUnique_path t r).exists.choose
+
+theorem path_isPath (t : V) : (path hT r t).IsPath := (hT.existsUnique_path t r).exists.choose_spec
+
+theorem eq_path {t : V} {q : T.Walk t r} (hq : q.IsPath) : q = path hT r t :=
+  (hT.existsUnique_path t r).unique hq (path_isPath hT r t)
+
+/-- The parent of a node: the second vertex on its path to the root. -/
+noncomputable def par (t : V) : V := (path hT r t).getVert 1
+
+theorem path_root : path hT r r = .nil := (eq_path hT r SimpleGraph.Walk.IsPath.nil).symm
+
+theorem par_root : par hT r r = r := by
+  unfold par; rw [path_root]; rfl
+
+theorem length_path_par {t : V} (ht : t ≠ r) :
+    (path hT r (par hT r t)).length + 1 = (path hT r t).length := by
+  have key : ∀ (p : T.Walk t r), p.IsPath →
+      ∃ q : T.Walk (p.getVert 1) r, q.IsPath ∧ q.length + 1 = p.length := by
+    intro p hp
+    cases p with
+    | nil => exact absurd rfl ht
+    | cons h q =>
+      exact ⟨q.copy q.getVert_zero.symm rfl, by simpa using hp.of_cons, by simp⟩
+  obtain ⟨q, hq, hl⟩ := key _ (path_isPath hT r t)
+  have e := eq_path hT r hq
+  unfold par
+  rw [← e]; exact hl
+
+theorem eq_root_of_length {t : V} (h : (path hT r t).length = 0) : t = r :=
+  SimpleGraph.Walk.eq_of_length_eq_zero h
+
+theorem length_path_iterate (t : V) (i : ℕ) :
+    (path hT r ((par hT r)^[i] t)).length = (path hT r t).length - i := by
+  induction i with
+  | zero => simp
+  | succ i ih =>
+    rw [Function.iterate_succ_apply']
+    by_cases h : (par hT r)^[i] t = r
+    · rw [h, par_root, path_root]
+      rw [h, path_root] at ih
+      simp only [SimpleGraph.Walk.length_nil] at ih ⊢
+      omega
+    · have := length_path_par hT r h
+      omega
+
+theorem par_of_adj {s t : V} (h : T.Adj s t) : par hT r s = t ∨ par hT r t = s := by
+  classical
+  by_cases hs : s ∈ (path hT r t).support
+  · right
+    have hq := (path_isPath hT r t).takeUntil hs
+    have hq' : (SimpleGraph.Walk.cons h.symm (SimpleGraph.Walk.nil : T.Walk s s)).IsPath := by
+      simp [h.ne.symm]
+    have e1 : (path hT r t).takeUntil s hs =
+        SimpleGraph.Walk.cons h.symm (SimpleGraph.Walk.nil : T.Walk s s) :=
+      congrArg Subtype.val
+        ((hT.isAcyclic.subsingleton_path t s).elim ⟨_, hq⟩ ⟨_, hq'⟩)
+    have e2 := SimpleGraph.Walk.take_spec (path hT r t) hs
+    rw [e1] at e2
+    unfold par
+    rw [← e2]
+    simp
+  · left
+    have hp : (SimpleGraph.Walk.cons h (path hT r t)).IsPath := (path_isPath hT r t).cons hs
+    unfold par
+    rw [← eq_path hT r hp]
+    simp
+
+theorem par_antisymm {a b : V} {i j : ℕ} (h₁ : (par hT r)^[i] b = a)
+    (h₂ : (par hT r)^[j] a = b) : a = b := by
+  by_contra hne
+  have l₁ := length_path_iterate hT r b i
+  have l₂ := length_path_iterate hT r a j
+  rw [h₁] at l₁
+  rw [h₂] at l₂
+  have hi : i ≠ 0 := by rintro rfl; exact hne h₁.symm
+  have hj : j ≠ 0 := by rintro rfl; exact hne h₂
+  have hb : (path hT r b).length ≠ 0 := by
+    intro hb
+    have hbr := eq_root_of_length hT r hb
+    rw [hbr, Function.iterate_fixed (par_root hT r)] at h₁
+    exact hne (h₁.symm.trans hbr.symm)
+  omega
+
+/-- Every node of a connected set `S` lies below a top node of `S`. -/
+theorem isAnc_of_top (S : Set V) (hS : (T.induce S).Connected) {a : V} (ha : a ∈ S)
+    (htop : a ≠ r → par hT r a ∉ S) {b : V} (hb : b ∈ S) : ∃ i, (par hT r)^[i] b = a := by
+  refine forall_of_connected hS (fun y : S => ∃ i, (par hT r)^[i] y.1 = a) (x₀ := ⟨a, ha⟩)
+    ⟨0, rfl⟩ ?_ ⟨b, hb⟩
+  rintro ⟨x, hx⟩ ⟨y, hy⟩ hxy ⟨i, hi⟩
+  have hxy' : T.Adj x y := hxy
+  rcases par_of_adj hT r hxy' with hp | hp
+  · by_cases hxa : x = a
+    · subst hxa
+      have hxr : x ≠ r := by
+        rintro rfl
+        rw [par_root] at hp
+        exact hxy'.ne hp
+      exact absurd (hp ▸ hy) (htop hxr)
+    · obtain _ | i := i
+      · exact absurd hi hxa
+      · refine ⟨i, ?_⟩
+        rw [Function.iterate_succ_apply, hp] at hi
+        exact hi
+  · refine ⟨i + 1, ?_⟩
+    simp only
+    rw [Function.iterate_succ_apply, hp]
+    exact hi
+
+/-- The parent map on the nodes below a new root `none`. -/
+noncomputable def oparent [DecidableEq V] : Option V → Option V
+  | none => none
+  | some t => if t = r then none else some (par hT r t)
+
+theorem oparent_iterate [DecidableEq V] :
+    ∀ (n : ℕ) (t : V), (path hT r t).length < n → (oparent hT r)^[n] (some t) = none := by
+  intro n
+  induction n with
+  | zero => intro t h; omega
+  | succ n ih =>
+    intro t h
+    rw [Function.iterate_succ_apply]
+    by_cases ht : t = r
+    · simp only [oparent, ht, if_true]
+      exact Function.iterate_fixed rfl n
+    · simp only [oparent, ht, if_false]
+      apply ih
+      have := length_path_par hT r ht
+      omega
+
+end FromTree
+
+/--
+---
+conclusion: Lax461425.TreewidthForestwidth.exists_forestwidthLE_of_treewidthLE
+---
+Root the tree at any node `r`, take as parent the next node on the unique path to `r`, and add
+a new root with an empty bag above `r`. A vertex has a unique top node because every node
+containing it lies below each of its top nodes.
+-/
+theorem exists_forestwidthLE_of_treewidthLE {w : ℕ} {F : Pattern} (h : TreewidthLE w F) :
+    ∃ Δ, 1 ≤ Δ ∧ ForestwidthLE Δ w F := by
+  classical
+  obtain ⟨TD, hcard⟩ := h
+  have := TD.nodeFintype
+  have hT := TD.isTree
+  let r : TD.Node := hT.connected.nonempty.some
+  let bag : Option TD.Node → Finset (F.A ⊕ F.B) := fun x => x.elim ∅ TD.bag
+  refine ⟨Fintype.card TD.Node + 1, by omega, ⟨{
+    Node := Option TD.Node
+    root := none
+    parent := oparent hT r
+    parent_root := rfl
+    depth_le := ?_
+    bag := bag
+    bag_root := rfl
+    card_bag_le := ?_
+    exists_mem_bag := ?_
+    exists_edge_mem_bag := ?_
+    connected := ?_ }⟩⟩
+  · rintro (_ | t)
+    · exact Function.iterate_fixed rfl _
+    · apply oparent_iterate
+      have := (path_isPath hT r t).length_lt
+      omega
+  · rintro (_ | t)
+    · simp [bag]
+    · exact hcard t
+  · intro v
+    obtain ⟨i, hi⟩ := TD.vertex_mem_bag v
+    exact ⟨some i, hi⟩
+  · intro a b hab
+    have hadj : (underlying F).Adj (Sum.inl a) (Sum.inr b) := by
+      simp only [underlying, SimpleGraph.fromRel_adj]
+      exact ⟨Sum.inl_ne_inr, Or.inl ⟨a, b, rfl, rfl, hab⟩⟩
+    obtain ⟨i, hi⟩ := TD.edge_mem_bag hadj
+    exact ⟨some i, hi⟩
+  · intro v x x' hx hpx hx' hpx'
+    obtain _ | a := x
+    · simp [bag] at hx
+    obtain _ | a' := x'
+    · simp [bag] at hx'
+    have htop : ∀ c : TD.Node, v ∉ bag (oparent hT r (some c)) →
+        c ≠ r → par hT r c ∉ {i | v ∈ TD.bag i} := by
+      intro c hc hcr
+      simpa [oparent, hcr, bag] using hc
+    obtain ⟨i, hi⟩ := isAnc_of_top hT r _ (TD.bag_indices_connected v) hx (htop a hpx) hx'
+    obtain ⟨j, hj⟩ := isAnc_of_top hT r _ (TD.bag_indices_connected v) hx' (htop a' hpx') hx
+    rw [par_antisymm hT r hi hj]
+
+end Lax461425Proofs.TreewidthForestwidth
+import Lax461425.Forestwidth
+
+/-! Basic facts about bounded-depth decompositions: depths of nodes, the ancestor relation,
+and the unique top node of each vertex. -/
+
+namespace Lax461425Proofs.TreewidthForestwidthBasic
+
+open Lax461425.HomomorphismPolynomials Lax461425.Forestwidth
+
+variable {F : Pattern} {Δ k : ℕ} (D : DepthDecomposition F Δ k)
+
+theorem iterate_root (i : ℕ) : D.parent^[i] D.root = D.root :=
+  Function.iterate_fixed D.parent_root i
+
+/-- The depth of a node: the least number of parent steps reaching the root. -/
+noncomputable def depth (t : D.Node) : ℕ := sInf {i | D.parent^[i] t = D.root}
+
+theorem iterate_depth (t : D.Node) : D.parent^[depth D t] t = D.root :=
+  Nat.sInf_mem (s := {i | D.parent^[i] t = D.root}) ⟨Δ, D.depth_le t⟩
+
+theorem depth_le_of {t : D.Node} {i : ℕ} (h : D.parent^[i] t = D.root) : depth D t ≤ i :=
+  Nat.sInf_le h
+
+theorem depth_le_Δ (t : D.Node) : depth D t ≤ Δ := depth_le_of D (D.depth_le t)
+
+theorem depth_root : depth D D.root = 0 :=
+  Nat.le_zero.mp (depth_le_of D (i := 0) rfl)
+
+theorem eq_root_of_depth_eq_zero {t : D.Node} (h : depth D t = 0) : t = D.root := by
+  have := iterate_depth D t
+  rwa [h] at this
+
+theorem depth_parent (t : D.Node) : depth D (D.parent t) = depth D t - 1 := by
+  by_cases ht : t = D.root
+  · subst ht; rw [D.parent_root]
+    simp [depth_root]
+  have h0 : depth D t ≠ 0 := fun h => ht (eq_root_of_depth_eq_zero D h)
+  have h1 : depth D (D.parent t) ≤ depth D t - 1 := by
+    apply depth_le_of
+    rw [← Function.iterate_succ_apply, Nat.succ_eq_add_one, Nat.sub_add_cancel
+      (Nat.pos_of_ne_zero h0)]
+    exact iterate_depth D t
+  have h2 : depth D t ≤ depth D (D.parent t) + 1 := by
+    apply depth_le_of
+    rw [Function.iterate_succ_apply]
+    exact iterate_depth D _
+  omega
+
+theorem depth_iterate (t : D.Node) (i : ℕ) :
+    depth D (D.parent^[i] t) = depth D t - i := by
+  induction i with
+  | zero => simp
+  | succ i ih =>
+    rw [Function.iterate_succ_apply', depth_parent, ih]
+    omega
+
+/-- `a` is an ancestor of `b` (or equal to it). -/
+def IsAnc (a b : D.Node) : Prop := ∃ i, D.parent^[i] b = a
+
+theorem isAnc_refl (a : D.Node) : IsAnc D a a := ⟨0, rfl⟩
+
+theorem isAnc_parent (b : D.Node) : IsAnc D (D.parent b) b := ⟨1, rfl⟩
+
+theorem isAnc_trans {a b c : D.Node} (h₁ : IsAnc D a b) (h₂ : IsAnc D b c) : IsAnc D a c := by
+  obtain ⟨i, rfl⟩ := h₁
+  obtain ⟨j, rfl⟩ := h₂
+  exact ⟨i + j, Function.iterate_add_apply _ _ _ _⟩
+
+theorem isAnc_total {a b c : D.Node} (h₁ : IsAnc D a c) (h₂ : IsAnc D b c) :
+    IsAnc D a b ∨ IsAnc D b a := by
+  obtain ⟨i, rfl⟩ := h₁
+  obtain ⟨j, rfl⟩ := h₂
+  rcases le_total i j with h | h
+  · right
+    refine ⟨j - i, ?_⟩
+    rw [← Function.iterate_add_apply, Nat.sub_add_cancel h]
+  · left
+    refine ⟨i - j, ?_⟩
+    rw [← Function.iterate_add_apply, Nat.sub_add_cancel h]
+
+theorem depth_le_of_isAnc {a b : D.Node} (h : IsAnc D a b) : depth D a ≤ depth D b := by
+  obtain ⟨i, rfl⟩ := h
+  rw [depth_iterate]; omega
+
+theorem depth_lt_of_isAnc {a b : D.Node} (h : IsAnc D a b) (hne : a ≠ b) :
+    depth D a < depth D b := by
+  obtain ⟨i, rfl⟩ := h
+  rw [depth_iterate]
+  have hi : i ≠ 0 := by rintro rfl; exact hne rfl
+  have hb : depth D b ≠ 0 := by
+    intro hb
+    have := eq_root_of_depth_eq_zero D hb
+    subst this
+    exact hne (iterate_root D i)
+  omega
+
+theorem isAnc_antisymm {a b : D.Node} (h₁ : IsAnc D a b) (h₂ : IsAnc D b a) : a = b := by
+  by_contra hne
+  have := depth_lt_of_isAnc D h₁ hne
+  have := depth_le_of_isAnc D h₂
+  omega
+
+theorem eq_root_of_parent_eq {t : D.Node} (h : D.parent t = t) : t = D.root := by
+  have := D.depth_le t
+  rwa [Function.iterate_fixed h] at this
+
+/-- Walking up from a node containing `v`, the vertex `v` stays in the bags until it leaves. -/
+theorem exists_exit {v : F.A ⊕ F.B} {b : D.Node} (hb : v ∈ D.bag b) :
+    ∃ i, v ∉ D.bag (D.parent (D.parent^[i] b)) ∧ ∀ j ≤ i, v ∈ D.bag (D.parent^[j] b) := by
+  set S := {i | v ∉ D.bag (D.parent^[i] b)}
+  have hS : Δ ∈ S := by
+    show v ∉ D.bag _
+    rw [D.depth_le b, D.bag_root]; simp
+  have hm : sInf S ∈ S := Nat.sInf_mem ⟨Δ, hS⟩
+  have h0 : sInf S ≠ 0 := by
+    intro h; rw [h] at hm; exact hm hb
+  refine ⟨sInf S - 1, ?_, fun j hj => ?_⟩
+  · rw [← Function.iterate_succ_apply' D.parent, Nat.succ_eq_add_one,
+      Nat.sub_add_cancel (Nat.pos_of_ne_zero h0)]
+    exact hm
+  · by_contra hc
+    have := Nat.sInf_le (s := S) hc
+    omega
+
+/-- `t` is a top node of `v`: its bag contains `v` and its parent's bag does not. -/
+def IsTop (v : F.A ⊕ F.B) (t : D.Node) : Prop := v ∈ D.bag t ∧ v ∉ D.bag (D.parent t)
+
+theorem exists_isTop (v : F.A ⊕ F.B) : ∃ t, IsTop D v t := by
+  obtain ⟨b, hb⟩ := D.exists_mem_bag v
+  obtain ⟨i, hi, hj⟩ := exists_exit D hb
+  exact ⟨_, hj i le_rfl, hi⟩
+
+/-- The unique top node of a vertex. -/
+noncomputable def top (v : F.A ⊕ F.B) : D.Node := (exists_isTop D v).choose
+
+theorem isTop_top (v : F.A ⊕ F.B) : IsTop D v (top D v) := (exists_isTop D v).choose_spec
+
+theorem mem_bag_top (v : F.A ⊕ F.B) : v ∈ D.bag (top D v) := (isTop_top D v).1
+
+theorem eq_top {v : F.A ⊕ F.B} {t : D.Node} (h : IsTop D v t) : t = top D v :=
+  D.connected v t (top D v) h.1 h.2 (isTop_top D v).1 (isTop_top D v).2
+
+theorem top_ne_root (v : F.A ⊕ F.B) : top D v ≠ D.root := by
+  intro h
+  have := mem_bag_top D v
+  rw [h, D.bag_root] at this
+  simp at this
+
+theorem isAnc_top {v : F.A ⊕ F.B} {b : D.Node} (hb : v ∈ D.bag b) : IsAnc D (top D v) b := by
+  obtain ⟨i, hi, hj⟩ := exists_exit D hb
+  exact ⟨i, eq_top D ⟨hj i le_rfl, hi⟩⟩
+
+end Lax461425Proofs.TreewidthForestwidthBasic

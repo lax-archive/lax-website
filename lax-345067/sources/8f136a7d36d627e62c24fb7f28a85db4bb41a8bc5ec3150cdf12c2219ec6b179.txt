@@ -1,0 +1,1072 @@
+import Mathlib.Data.Sym.Sym2
+import Mathlib.Data.Set.Card
+
+/-!
+---
+title: Ramsey's theorem for colourings of pairs
+type: theorem
+---
+For every number of colours *k* and every size *s* there is an *N* such
+that for every colouring of the unordered pairs of an *N*-element set with
+*k* colours there is a monochromatic subset of size *s*: a set of *s*
+elements all of whose pairs receive one and the same colour. This is
+Ramsey's theorem for pairs in its multicolour form; the number of colours
+and the requested size are arbitrary and the bound *N* depends only on
+them.
+
+# Formalization notes
+
+The colouring is a plain function on `Sym2 (Fin n)`, mathlib's type of
+unordered pairs; no notion of colouring is introduced. Colourings assign a
+colour to the degenerate pairs `s(u, u)` as well, and the conclusion
+ignores them — `Set.Pairwise` constrains distinct elements only — so
+colourings of the edges of the complete graph are exactly the functions
+considered here, restricted along an inclusion that changes nothing.
+
+Sizes are stated as "at least": a monochromatic set of size at least *s*
+contains one of size exactly *s*, and the stated form is what every
+application uses. All statements of this submission range over the
+canonical carriers `Fin n` and over all `n` beyond the bound, so the
+theorem applies to a set of any size by transport along a bijection.
+
+The Ramsey number itself is deliberately not defined. The archive's
+convention for a numeric parameter would be `sInf {N | …}`, but no
+statement of this submission consumes a numeric bound, so such a
+definition would be endorsement surface that nothing uses; the existential
+carries the whole content.
+
+No hypothesis is placed on the number of colours: for `k = 0` there is no
+colouring of the pairs of a nonempty set at all, so the statement holds
+vacuously with `N = 1`.
+-/
+
+namespace Lax345067.MulticolorRamsey
+
+/-- Ramsey's theorem for pairs: every `k`-colouring of the unordered pairs
+of a large enough finite set has a monochromatic subset of size `s`. -/
+axiom exists_monochromatic_set (k s : ℕ) :
+    ∃ N : ℕ, ∀ (n : ℕ) (c : Sym2 (Fin n) → Fin k), N ≤ n →
+      ∃ (i : Fin k) (S : Set (Fin n)), s ≤ S.ncard ∧
+        S.Pairwise fun u v => c s(u, v) = i
+
+end Lax345067.MulticolorRamsey
+import Mathlib.Order.Basic
+import Mathlib.Data.Fin.Basic
+
+/-!
+---
+title: Order type of a tuple
+type: definition
+---
+Fix a linearly ordered set and a tuple *a* = (*a*₁, …, *a*_ℓ) of its
+elements. The order type of *a* records which coordinates carry strictly
+smaller entries than which: it is the relation that holds of *i* and *j*
+when *a*ᵢ < *a*ⱼ. Two tuples have the same order type when they are
+arranged in the same way — in particular they then agree on which
+coordinates carry equal entries, since a linear order is total.
+
+# Formalization notes
+
+The order type is a `Prop`-valued relation on coordinates rather than a
+three-valued code: in a linear order the strict-order pattern determines
+the equality pattern (`a i = a j` exactly when neither `a i < a j` nor
+`a j < a i`), so recording `<` alone loses nothing and keeps
+decidability, `compare` and `Ordering` off the endorsement surface.
+
+The definition is stated for an arbitrary linearly ordered vertex type,
+not only for `Fin n`: it is a pointwise notion, and proofs that consume it
+work over intermediate carriers. Statements of this submission still
+instantiate it at the canonical carriers.
+-/
+
+namespace Lax345067.OrderTypes
+
+/-- The order type of a tuple: the relation holding of coordinates `i` and
+`j` when the `i`-th entry is strictly smaller than the `j`-th. Two tuples
+have the same order type when this relation is the same. -/
+def orderType {V : Type*} [LinearOrder V] {ℓ : ℕ} (a : Fin ℓ → V) :
+    Fin ℓ → Fin ℓ → Prop :=
+  fun i j => a i < a j
+
+end Lax345067.OrderTypes
+import Mathlib.Combinatorics.SimpleGraph.Clique
+import Mathlib.Data.Set.Card
+
+/-!
+---
+title: Ramsey's theorem
+type: theorem
+---
+For all *a* and *b* there is an *N* such that every graph on at least *N*
+vertices contains a clique on *a* vertices or an independent set on *b*
+vertices. Equivalently: colouring the edges of a large enough complete
+graph with two colours always leaves a monochromatic clique.
+
+# Formalization notes
+
+A clique is a set of pairwise adjacent vertices and an independent set a
+set of pairwise non-adjacent vertices, both in mathlib's `Set`-valued,
+`Prop`-valued form (`IsIndepSet` is by definition pairwise
+non-adjacency, so no complement graph and no decidability appear in the
+statement). Sizes are counted with `Set.ncard` and stated as "at least",
+as everywhere in this submission.
+
+Graphs range over the canonical carriers `Fin n` for all `n` beyond the
+bound, so the statement applies to a graph on any finite vertex set by
+transport along a bijection.
+
+This is the two-colour case of the multicolour concept of this
+submission — colour a pair by whether it is an edge — and it is proved
+that way, by a glue proof assuming that statement. It gets its own
+statement because it is the form the literature cites and the form
+graph-theoretic applications consume, and because a submission's headline
+should not be reachable only through a strengthening.
+-/
+
+namespace Lax345067.Ramsey
+
+/-- Ramsey's theorem: a large enough graph contains a clique on `a`
+vertices or an independent set on `b` vertices. -/
+axiom exists_clique_or_indepSet (a b : ℕ) :
+    ∃ N : ℕ, ∀ (n : ℕ) (G : SimpleGraph (Fin n)), N ≤ n →
+      (∃ S : Set (Fin n), G.IsClique S ∧ a ≤ S.ncard) ∨
+      (∃ S : Set (Fin n), G.IsIndepSet S ∧ b ≤ S.ncard)
+
+end Lax345067.Ramsey
+import Lax345067.OrderTypes
+import Mathlib.Data.Set.Card
+
+/-!
+---
+title: Ramsey's theorem for tuples
+type: theorem
+---
+For every number of colours *k*, every arity ℓ and every size *s* there is
+an *N* such that for every colouring of the ℓ-tuples over a linearly
+ordered *N*-element set with *k* colours there is a subset *I* of size *s*
+on which the colour of a tuple depends only on its order type: any two
+tuples with entries in *I* that are arranged in the same way receive the
+same colour. This is the finite Ramsey theorem for hypergraphs of
+Erdős and Rado, in the order-type form used in model theory.
+
+# Formalization notes
+
+Tuples are arbitrary functions `Fin ℓ → Fin n`, so repeated entries and
+every ordering of the entries are allowed. This is stronger than colouring
+the ℓ-element *subsets* of the ground set — that classical form is the
+special case where the colouring only depends on the increasing
+enumeration — and it is the form that applications consume, since the
+tuples they colour arise from arbitrary indexed families.
+
+Homogeneity is stated as "tuples with entries in *I* and equal order types
+receive equal colours", rather than as the existence of a function from
+order types to colours through which the colouring factors. The two are
+equivalent — such a function is obtained by choice — and the stated form
+carries no choice and needs no default colour for the order types that no
+tuple over *I* realizes.
+
+The ground set is `Fin n` with its standard linear order, the canonical
+carrier of this submission; sizes are `Set.ncard`, stated as "at least".
+As in the other statements, no hypothesis is placed on the number of
+colours: with `k = 0` there is no colouring at all.
+-/
+
+namespace Lax345067.TupleRamsey
+
+open Lax345067.OrderTypes
+
+/-- Ramsey's theorem for tuples: every `k`-colouring of the `ℓ`-tuples
+over a large enough linearly ordered finite set has a subset of size `s`
+on which the colour of a tuple depends only on its order type. -/
+axiom exists_orderType_homogeneous (k ℓ s : ℕ) :
+    ∃ N : ℕ, ∀ (n : ℕ) (c : (Fin ℓ → Fin n) → Fin k), N ≤ n →
+      ∃ I : Set (Fin n), s ≤ I.ncard ∧
+        ∀ a b : Fin ℓ → Fin n, (∀ i, a i ∈ I) → (∀ i, b i ∈ I) →
+          orderType a = orderType b → c a = c b
+
+end Lax345067.TupleRamsey
+import Lax345067.MulticolorRamsey
+import Lax345067Proofs.PairRamsey
+
+/-!
+The multicolour Ramsey theorem for pairs, in the submitted form: the ported
+list-indexed statement of `Lax345067Proofs.PairRamsey`, specialized to a constant
+list of sizes and transported from `Finset`/`Fintype.card` to `Set.ncard` over
+the canonical carriers `Fin n`.
+-/
+
+namespace Lax345067Proofs.MulticolorRamsey
+
+/--
+---
+conclusion: Lax345067.MulticolorRamsey.exists_monochromatic_set
+---
+Every colouring of the unordered pairs of a large enough finite set with `k`
+colours admits a monochromatic subset of size `s`: the multicolour Ramsey
+theorem for pairs, over the canonical carriers `Fin n` and with no hypothesis
+on the number of colours.
+
+# Proof strategy
+
+The mathematical content is the ported `Lax345067Proofs.PairRamsey.multicolor_ramsey`,
+which asks for a *list* of requested sizes, one per colour, and produces a
+`Finset` monochromatic in the colour whose entry it meets.  That statement is
+proved by induction on the list of colours from the two-colour graph form
+`Lax345067Proofs.PairRamsey.ramsey` (Erdős–Szekeres neighbourhood splitting): the
+first colour is turned into a graph, a clique in it is monochromatic of the
+first colour, and an independent set carries a colouring by the remaining
+colours to which the induction hypothesis applies.
+
+The bridge to the submitted statement instantiates the list as
+`List.replicate k s`, so that all colours request the same size `s`, and
+transports along `List.length_replicate : (List.replicate k s).length = k`,
+precomposing the given colouring with `Fin.cast` in one direction and casting
+the returned colour index back in the other.  The carrier is `Fin n`, whose
+`Fintype.card` is `n`, and the returned `Finset` is coerced to a `Set`, its
+cardinality translated by `Set.ncard_coe_finset`.
+
+The submitted statement carries no positivity hypothesis on the number of
+colours, whereas the ported one needs a nonempty list.  The case `k = 0` is
+therefore split off first and closed outright: with `N := 1` the carrier
+`Fin n` is nonempty, so the assumed colouring produces an element of `Fin 0`,
+which is absurd.
+
+# Attribution
+
+The proof is ported from the proof package of the submission
+*Monadic dependence and neighborhood complexity* (`Lax5Proofs/Ramsey.lean`),
+where it appears as Theorems 3.7 and 3.8 of the source lecture notes.  The
+theorem is due to Ramsey, *On a problem of formal logic* (Proc. London Math.
+Soc. 1930); the two-colour induction used here is the Erdős–Szekeres argument.
+-/
+theorem exists_monochromatic_set (k s : ℕ) :
+    ∃ N : ℕ, ∀ (n : ℕ) (c : Sym2 (Fin n) → Fin k), N ≤ n →
+      ∃ (i : Fin k) (S : Set (Fin n)), s ≤ S.ncard ∧
+        S.Pairwise fun u v => c s(u, v) = i := by
+  classical
+  rcases Nat.eq_zero_or_pos k with rfl | hk
+  · refine ⟨1, fun n c hn => ?_⟩
+    exact ((c s(⟨0, hn⟩, ⟨0, hn⟩)).elim0)
+  · obtain ⟨N, hN⟩ := PairRamsey.multicolor_ramsey (List.replicate k s) (by
+      simp [List.replicate_eq_nil_iff, hk.ne'])
+    have hlen : (List.replicate k s).length = k := List.length_replicate
+    refine ⟨N, fun n c hn => ?_⟩
+    have hcard : N ≤ Fintype.card (Fin n) := by simpa using hn
+    obtain ⟨i, S, hsize, hpair⟩ :=
+      hN (V := Fin n) hcard (fun e => Fin.cast hlen.symm (c e))
+    refine ⟨Fin.cast hlen i, (↑S : Set (Fin n)), ?_, ?_⟩
+    · rw [Set.ncard_coe_finset]
+      calc s = (List.replicate k s).get i := by simp
+        _ ≤ S.card := hsize
+    · intro u hu v hv huv
+      have h := hpair hu hv huv
+      simp only at h
+      exact congrArg (Fin.cast hlen) h
+
+end Lax345067Proofs.MulticolorRamsey
+import Mathlib.Combinatorics.SimpleGraph.Clique
+import Mathlib.Combinatorics.SimpleGraph.Maps
+import Mathlib.Data.Fintype.Card
+import Mathlib.Data.Fintype.EquivFin
+
+/-!
+Ramsey's theorem, in the finite unordered form used by the sparsity
+pipeline: two colors (clique versus independent set), then an arbitrary
+finite list of colors.  Both bounds are purely existential; nothing here
+depends on the submission's graph-class encoding.
+-/
+
+namespace Lax345067Proofs.PairRamsey
+
+open SimpleGraph Finset
+
+/-- The complement of an induced subgraph equals the induced subgraph
+of the complement. -/
+theorem compl_induce_eq {V : Type} {s : Set V} (G : SimpleGraph V) :
+    (G.induce s)ᶜ = Gᶜ.induce s := by
+  ext ⟨u, hu⟩ ⟨v, hv⟩
+  simp only [compl_adj, induce_adj, ne_eq, Subtype.mk.injEq]
+
+/-- Ramsey's theorem (two colors): for any `a b : ℕ` there exists `N` such that
+    every graph on at least `N` vertices either contains a clique of size `a` or
+    an independent set of size `b`. (Theorem 3.7) -/
+theorem ramsey (a b : ℕ) : ∃ N : ℕ,
+    ∀ {V : Type} [DecidableEq V] [Fintype V] (G : SimpleGraph V)
+      [DecidableRel G.Adj],
+    N ≤ Fintype.card V → ¬G.CliqueFree a ∨ ¬Gᶜ.CliqueFree b := by
+  classical
+  suffices h : ∀ n a b, a + b = n →
+      ∃ N : ℕ, ∀ {V : Type} [DecidableEq V] [Fintype V] (G : SimpleGraph V)
+        [DecidableRel G.Adj],
+      N ≤ Fintype.card V → ¬G.CliqueFree a ∨ ¬Gᶜ.CliqueFree b from
+    h (a + b) a b rfl
+  intro n
+  induction n using Nat.strongRecOn with
+  | _ n ih =>
+    intro a b hab
+    -- Base cases: a = 0 or b = 0
+    match a, b, hab with
+    | 0, _, _ =>
+      exact ⟨0, fun _ _ _ => Or.inl not_cliqueFree_zero⟩
+    | _, 0, _ =>
+      exact ⟨0, fun _ _ _ => Or.inr not_cliqueFree_zero⟩
+    | a' + 1, b' + 1, hab =>
+      -- IH for (a', b'+1) and (a'+1, b')
+      obtain ⟨N1, hN1⟩ := ih _ (by omega) a' (b' + 1) rfl
+      obtain ⟨N2, hN2⟩ := ih _ (by omega) (a' + 1) b' rfl
+      refine ⟨N1 + N2 + 1,
+        fun {V} [DecidableEq V] [Fintype V] G [DecidableRel G.Adj] hcard => ?_⟩
+      -- Pick a vertex v
+      have hne : 0 < Fintype.card V := by omega
+      obtain ⟨v⟩ := Fintype.card_pos_iff.mp hne
+      -- Neighbors and non-neighbors of v
+      set A := G.neighborFinset v with hA_def
+      set B := Finset.univ.erase v \ A with hB_def
+      -- A ⊆ univ.erase v (since v is not its own neighbor)
+      have hA_sub : A ⊆ Finset.univ.erase v := by
+        intro w hw
+        rw [Finset.mem_erase]
+        exact ⟨(G.ne_of_adj ((G.mem_neighborFinset v w).mp hw)).symm, Finset.mem_univ _⟩
+      -- |A| + |B| = |V| - 1
+      have hAB : A.card + B.card + 1 = Fintype.card V := by
+        have h1 : B ∪ A = Finset.univ.erase v :=
+          Finset.sdiff_union_of_subset hA_sub
+        have h2 : Disjoint B A := Finset.sdiff_disjoint
+        have h3 := Finset.card_union_of_disjoint h2
+        have h4 := Finset.card_erase_of_mem (Finset.mem_univ v)
+        rw [h1] at h3; rw [Finset.card_univ] at h4
+        omega
+      -- Pigeonhole: |A| ≥ N1 or |B| ≥ N2
+      rcases Nat.lt_or_ge A.card N1 with hAlt | hAge
+      · -- Case 2: |A| < N1, so |B| ≥ N2
+        have hBge : N2 ≤ B.card := by omega
+        have hcB : N2 ≤ Fintype.card ↑(B : Set V) := by
+          rw [Fintype.card_of_finset' B (fun x => Iff.rfl)]
+          exact hBge
+        rcases hN2 (G.induce (↑B : Set V)) hcB with h1 | h2
+        · exact Or.inl <| mt
+            (SimpleGraph.CliqueFree.comap
+              (G := G) (H := G.induce (↑B : Set V))
+              (SimpleGraph.Embedding.induce (G := G) (↑B : Set V)).isContained)
+            h1
+        · have h2' : ¬(Gᶜ.induce (↑B : Set V)).CliqueFree b' := by
+            simpa [compl_induce_eq G] using h2
+          obtain ⟨t, ht⟩ := Classical.not_forall.mp h2'
+          have ht : (Gᶜ.induce (↑B : Set V)).IsNClique b' t := not_not.mp ht
+          let t' : Finset V := t.map ⟨Subtype.val, Subtype.val_injective⟩
+          have ht' : Gᶜ.IsNClique b' t' := by
+            exact (ht.map (f := ⟨Subtype.val, Subtype.val_injective⟩)).mono
+              (SimpleGraph.spanningCoe_induce_le (G := Gᶜ) (↑B : Set V))
+          have hv_adj : ∀ w ∈ t', Gᶜ.Adj v w := by
+            intro w hw
+            rcases Finset.mem_map.mp hw with ⟨x, hx, rfl⟩
+            have hxB : x.1 ∈ Finset.univ.erase v \ A := by
+              exact hB_def ▸ x.2
+            have hxsdiff : x.1 ∈ Finset.univ.erase v ∧ x.1 ∉ A := by
+              exact Finset.mem_sdiff.mp hxB
+            have hxne : v ≠ x.1 := by
+              exact (Finset.mem_erase.mp hxsdiff.1).1.symm
+            have hxnotadj : ¬G.Adj v x.1 := by
+              intro hvx
+              exact hxsdiff.2 ((G.mem_neighborFinset v x.1).2 hvx)
+            rw [SimpleGraph.compl_adj]
+            exact ⟨hxne, hxnotadj⟩
+          exact Or.inr (ht'.insert hv_adj).not_cliqueFree
+      · -- Case 1: |A| ≥ N1 — apply IH to G.induce ↑A
+        have hcA : N1 ≤ Fintype.card ↑(A : Set V) := by
+          rw [Fintype.card_of_finset' A (fun x => Iff.rfl)]
+          exact hAge
+        rcases hN1 (G.induce (↑A : Set V)) hcA with h1 | h2
+        · -- Found a'-clique in induced subgraph — extend with v
+          obtain ⟨s, hs⟩ := Classical.not_forall.mp h1
+          have hs : (G.induce (↑A : Set V)).IsNClique a' s := not_not.mp hs
+          let s' : Finset V := s.map ⟨Subtype.val, Subtype.val_injective⟩
+          have hs' : G.IsNClique a' s' := by
+            exact (hs.map (f := ⟨Subtype.val, Subtype.val_injective⟩)).mono
+              (SimpleGraph.spanningCoe_induce_le (G := G) (↑A : Set V))
+          have hv_adj : ∀ w ∈ s', G.Adj v w := by
+            intro w hw
+            rcases Finset.mem_map.mp hw with ⟨x, hx, rfl⟩
+            have hxA : x.1 ∈ G.neighborFinset v := by
+              exact x.2
+            simpa using (G.mem_neighborFinset v x.1).mp hxA
+          exact Or.inl (hs'.insert hv_adj).not_cliqueFree
+        · -- Found (b'+1)-independent set — transfer to Gᶜ
+          have h2' : ¬(Gᶜ.induce (↑A : Set V)).CliqueFree (b' + 1) := by
+            simpa [compl_induce_eq G] using h2
+          exact Or.inr <| mt
+            (SimpleGraph.CliqueFree.comap
+              (G := Gᶜ) (H := Gᶜ.induce (↑A : Set V))
+              (SimpleGraph.Embedding.induce (G := Gᶜ) (↑A : Set V)).isContained)
+            h2'
+
+/-- Multicolor Ramsey theorem: for any list of natural numbers
+    `sizes = [n₁, …, nₖ]`, there exists `N` such that every `k`-coloring of
+    edges of a complete graph on at least `N` vertices yields a monochromatic
+    clique of size `nᵢ` in color `i`, for some `i`. (Theorem 3.8) -/
+theorem multicolor_ramsey (sizes : List ℕ) (hk : sizes ≠ []) :
+    ∃ N : ℕ, ∀ {V : Type} [DecidableEq V] [Fintype V],
+      N ≤ Fintype.card V →
+      ∀ (c : Sym2 V → Fin sizes.length),
+        ∃ (i : Fin sizes.length) (S : Finset V),
+          sizes.get i ≤ S.card ∧
+          (↑S : Set V).Pairwise (fun u v => c s(u, v) = i) := by
+  classical
+  induction sizes with
+  | nil =>
+      cases hk rfl
+  | cons n rest ih =>
+      cases rest with
+      | nil =>
+          refine ⟨n, ?_⟩
+          intro V _ _ hcard c
+          refine ⟨⟨0, by simp⟩, Finset.univ, ?_, ?_⟩
+          · simpa
+          · intro u _ v _ _
+            apply Fin.ext
+            simp
+      | cons m tail =>
+          obtain ⟨Nrest, hrest⟩ := ih (by simp)
+          obtain ⟨N, hN⟩ := ramsey n Nrest
+          refine ⟨N, ?_⟩
+          intro V _ _ hcard c
+          let G : SimpleGraph V := {
+            Adj := fun u v => u ≠ v ∧ c s(u, v) = 0
+            symm := ⟨by
+              intro u v huv
+              exact ⟨huv.1.symm, by simpa [Sym2.eq_swap] using huv.2⟩⟩
+            loopless := ⟨fun v hv => hv.1 rfl⟩
+          }
+          letI : DecidableRel G.Adj := fun u v => by
+            dsimp [G]
+            infer_instance
+          rcases hN G hcard with hClique | hCompl
+          · let f : (⊤ : SimpleGraph (Fin n)) ↪g G :=
+              SimpleGraph.topEmbeddingOfNotCliqueFree hClique
+            refine ⟨0, Finset.univ.map f.toEmbedding, ?_, ?_⟩
+            · simp
+            · intro u hu v hv huv
+              rcases Finset.mem_map.mp hu with ⟨a, _, rfl⟩
+              rcases Finset.mem_map.mp hv with ⟨b, _, rfl⟩
+              have hab : a ≠ b := by
+                intro hab
+                apply huv
+                simp [hab]
+              have hadj : G.Adj (f a) (f b) := by
+                exact (f.map_adj_iff).2 (by simpa [SimpleGraph.top_adj] using hab)
+              exact hadj.2
+          · let f : (⊤ : SimpleGraph (Fin Nrest)) ↪g Gᶜ :=
+              SimpleGraph.topEmbeddingOfNotCliqueFree hCompl
+            let colorRest :
+                Fin Nrest → Fin Nrest → Fin ((m :: tail).length) :=
+              fun a b =>
+                Fin.predAbove (0 : Fin ((m :: tail).length)) (c s(f a, f b))
+            have hcolorRest :
+                ∀ a b : Fin Nrest, colorRest a b = colorRest b a := by
+              intro a b
+              unfold colorRest
+              rw [Sym2.eq_swap]
+            let cRest : Sym2 (Fin Nrest) → Fin (List.length (m :: tail)) :=
+              Sym2.lift ⟨colorRest, hcolorRest⟩
+            obtain ⟨i, S, hsize, hpair⟩ := hrest (V := Fin Nrest) (by simp) cRest
+            refine ⟨i.succ, S.map f.toEmbedding, ?_, ?_⟩
+            · simpa using hsize
+            · intro u hu v hv huv
+              rcases Finset.mem_map.mp hu with ⟨a, ha, rfl⟩
+              rcases Finset.mem_map.mp hv with ⟨b, hb, rfl⟩
+              have hab : a ≠ b := by
+                intro hab
+                apply huv
+                simp [hab]
+              have hpair' : cRest s(a, b) = i := hpair ha hb hab
+              have hadjCompl : Gᶜ.Adj (f a) (f b) := by
+                exact (f.map_adj_iff).2 (by simpa [SimpleGraph.top_adj] using hab)
+              rw [SimpleGraph.compl_adj] at hadjCompl
+              have hcolor_ne_zero : c s(f a, f b) ≠ 0 := by
+                intro hzero
+                exact hadjCompl.2 ⟨hadjCompl.1, hzero⟩
+              have hpred :
+                  Fin.predAbove (0 : Fin ((m :: tail).length)) (c s(f a, f b)) = i := by
+                simpa [cRest, colorRest] using hpair'
+              calc
+                c s(f a, f b) =
+                    Fin.succ (Fin.predAbove (0 : Fin ((m :: tail).length)) (c s(f a, f b))) := by
+                      symm
+                      exact Fin.succ_predAbove_zero hcolor_ne_zero
+                _ = i.succ := by rw [hpred]
+
+
+end Lax345067Proofs.PairRamsey
+import Lax345067.Ramsey
+import Lax345067.MulticolorRamsey
+import Mathlib.Tactic.FinCases
+
+/-!
+Ramsey's theorem in its graph form, assembled from the multicolour statement
+of this submission.  This module consumes no source material: it colours a
+pair by whether it is an edge and reads the two colour classes as a clique and
+an independent set.
+-/
+
+namespace Lax345067Proofs.Ramsey
+
+open Lax345067.MulticolorRamsey
+
+/--
+---
+conclusion: Lax345067.Ramsey.exists_clique_or_indepSet
+assumptions:
+  - Lax345067.MulticolorRamsey.exists_monochromatic_set
+---
+Every large enough graph contains a clique on `a` vertices or an independent
+set on `b` vertices, derived from the multicolour Ramsey theorem for pairs of
+this submission.
+
+# Proof strategy
+
+The graph form is the two-colour case of the multicolour statement, and this
+module derives it that way rather than reproving it, so that the archive
+records the derivation.
+
+Apply `Lax345067.MulticolorRamsey.exists_monochromatic_set` with two colours and
+requested size `max a b`, and colour a pair of vertices by `0` when it is an
+edge of the graph and by `1` otherwise.  The colouring is well defined on
+unordered pairs because adjacency is symmetric, which is what `Sym2.lift`
+requires.  The resulting monochromatic set of size at least `max a b` is a
+clique when its colour is `0` and an independent set when its colour is `1`,
+since `Set.Pairwise` in either case says exactly that distinct members are
+adjacent, respectively non-adjacent; `max` then supplies the requested bound
+`a` in the first branch and `b` in the second.
+
+# Attribution
+
+Ramsey, *On a problem of formal logic* (Proc. London Math. Soc. 1930).  The
+mathematical content sits in the proof of the multicolour statement
+(`Lax345067Proofs.MulticolorRamsey`), ported from the proof package of the
+submission *Monadic dependence and neighborhood complexity*; this module is
+only the two-colour specialization.
+-/
+theorem exists_clique_or_indepSet (a b : ℕ) :
+    ∃ N : ℕ, ∀ (n : ℕ) (G : SimpleGraph (Fin n)), N ≤ n →
+      (∃ S : Set (Fin n), G.IsClique S ∧ a ≤ S.ncard) ∨
+      (∃ S : Set (Fin n), G.IsIndepSet S ∧ b ≤ S.ncard) := by
+  classical
+  obtain ⟨N, hN⟩ := exists_monochromatic_set 2 (max a b)
+  refine ⟨N, fun n G hn => ?_⟩
+  set c : Sym2 (Fin n) → Fin 2 :=
+    Sym2.lift ⟨fun u v => if G.Adj u v then 0 else 1, by
+      intro u v
+      simp [SimpleGraph.adj_comm]⟩ with hc
+  obtain ⟨i, S, hcard, hpair⟩ := hN n c hn
+  have hcval : ∀ u v : Fin n, c s(u, v) = if G.Adj u v then 0 else 1 := by
+    intro u v; rw [hc]; rfl
+  fin_cases i
+  · refine Or.inl ⟨S, ?_, le_trans (le_max_left a b) hcard⟩
+    intro u hu v hv huv
+    have := hpair hu hv huv
+    simp only [hcval] at this
+    by_cases h : G.Adj u v
+    · exact h
+    · simp [h] at this
+  · refine Or.inr ⟨S, ?_, le_trans (le_max_right a b) hcard⟩
+    intro u hu v hv huv
+    have := hpair hu hv huv
+    simp only [hcval] at this
+    by_cases h : G.Adj u v
+    · simp [h] at this
+    · exact h
+
+end Lax345067Proofs.Ramsey
+import Mathlib.Data.Finset.Card
+import Mathlib.Data.Finset.Sort
+import Mathlib.Data.Fin.Tuple.Basic
+import Mathlib.Data.Fintype.Pi
+import Mathlib.Combinatorics.Pigeonhole
+import Mathlib.Order.Monotone.Basic
+
+/-!
+Ported Erdős–Rado core: Ramsey for colourings of arbitrary `ℓ`-tuples over
+a linear order, with homogeneity up to the tuple's order type.  Chain
+building over strict-monotone tuples, then factoring an arbitrary tuple
+through its rank pattern.  Helpers only — the frontmattered proof of the
+submitted statement lives in `Lax345067Proofs.TupleRamsey`.
+-/
+
+namespace Lax345067Proofs.TupleCore
+
+/-- Order type of a tuple `a : Fin ℓ → V` (`V` linearly ordered), in the
+three-valued form used by this ported development. For each pair
+`(i, j) : Fin ℓ × Fin ℓ`, records whether `a i < a j`, `a i = a j`, or
+`a i > a j`. Mählmann p. 28 writes this as `otp(a)`. -/
+def otp {V : Type*} [LinearOrder V] {ℓ : ℕ} (a : Fin ℓ → V) :
+    Fin ℓ × Fin ℓ → Ordering :=
+  fun p => compare (a p.1) (a p.2)
+
+/-- Chain-building bound for the strict-monotone Ramsey induction.
+Given a per-size bound `ih : ℕ → ℕ`, `chainBound ih T` is the size needed
+to perform `T` iterations of the Erdős–Rado chain-building step. -/
+private def chainBound : (ℕ → ℕ) → ℕ → ℕ
+  | _,  0     => 0
+  | ih, T + 1 => ih (chainBound ih T) + 1
+
+/-- Chain-building step for the strict-monotone hypergraph Ramsey induction.
+Given an `(m'-tuple)`-level Ramsey bound `ih_fn`, build for each `T : ℕ` a
+set `I ⊆ S` of size `T` together with a coloring `cols` of its elements
+such that every strict-monotone `(m'+1)`-tuple from `I` has color
+`cols (a 0)` (the color of its minimum). -/
+private lemma buildChain (k m' : ℕ) (ih_fn : ℕ → ℕ)
+    (ih_spec : ∀ (r : ℕ) {n : ℕ} (S : Finset (Fin n)),
+      ih_fn r ≤ S.card → ∀ c : (Fin m' → Fin n) → Fin k,
+        ∃ I : Finset (Fin n), I ⊆ S ∧ r ≤ I.card ∧ ∃ col : Fin k,
+          ∀ a : Fin m' → Fin n, StrictMono a → (∀ i, a i ∈ I) → c a = col) :
+    ∀ (T : ℕ) {n : ℕ} (S : Finset (Fin n))
+      (c : (Fin (m' + 1) → Fin n) → Fin k),
+      chainBound ih_fn T ≤ S.card →
+      ∃ I : Finset (Fin n), I ⊆ S ∧ T ≤ I.card ∧
+        ∃ cols : Fin n → Fin k,
+          ∀ a : Fin (m' + 1) → Fin n, StrictMono a → (∀ i, a i ∈ I) →
+            c a = cols (a 0) := by
+  classical
+  intro T
+  induction T with
+  | zero =>
+      intro n S c _
+      refine ⟨∅, Finset.empty_subset _, ?_, fun x => c (fun _ => x), ?_⟩
+      · simp
+      · intro a _ hmem
+        exact absurd (hmem 0) (Finset.notMem_empty _)
+  | succ T' ihT =>
+      intro n S c hS
+      have hSpos : 0 < S.card := by
+        change ih_fn (chainBound ih_fn T') + 1 ≤ S.card at hS
+        omega
+      have hSne : S.Nonempty := Finset.card_pos.mp hSpos
+      let v : Fin n := S.min' hSne
+      have hvmem : v ∈ S := S.min'_mem hSne
+      let S₁ : Finset (Fin n) := S.erase v
+      have hS₁card : ih_fn (chainBound ih_fn T') ≤ S₁.card := by
+        have h1 : S₁.card = S.card - 1 :=
+          Finset.card_erase_of_mem hvmem
+        change ih_fn (chainBound ih_fn T') + 1 ≤ S.card at hS
+        omega
+      let c' : (Fin m' → Fin n) → Fin k := fun b => c (Fin.cons v b)
+      obtain ⟨J, hJsub, hJcard, col_v, hJhomo⟩ :=
+        ih_spec (chainBound ih_fn T') S₁ hS₁card c'
+      obtain ⟨I', hI'sub, hI'card, cols', hI'homo⟩ := ihT J c hJcard
+      have hvNotI' : v ∉ I' := by
+        intro hv
+        have hvJ : v ∈ J := hI'sub hv
+        have hvS₁ : v ∈ S₁ := hJsub hvJ
+        exact (Finset.notMem_erase v S) hvS₁
+      have hvLT : ∀ x ∈ S, x ≠ v → v < x := by
+        intro x hxS hxne
+        have hle : v ≤ x := S.min'_le x hxS
+        exact lt_of_le_of_ne hle (Ne.symm hxne)
+      refine ⟨insert v I', ?_, ?_, ?_⟩
+      · -- insert v I' ⊆ S
+        intro x hx
+        rcases Finset.mem_insert.mp hx with rfl | hxI'
+        · exact hvmem
+        · have hxS₁ : x ∈ S₁ := hJsub (hI'sub hxI')
+          exact (Finset.mem_erase.mp hxS₁).2
+      · -- T'+1 ≤ |insert v I'|
+        rw [Finset.card_insert_of_notMem hvNotI']
+        omega
+      · -- Homogeneity.
+        refine ⟨fun x => if x = v then col_v else cols' x, ?_⟩
+        intro a ha hmem
+        by_cases h0 : a 0 = v
+        · -- Case: a 0 = v. Tail lives in I'.
+          have h_tail_mem : ∀ i : Fin m', (Fin.tail a) i ∈ I' := by
+            intro i
+            have hmem_succ : a i.succ ∈ insert v I' := hmem i.succ
+            have hne : a i.succ ≠ v := by
+              have hlt : a 0 < a i.succ := ha (Fin.succ_pos i)
+              rw [h0] at hlt
+              exact ne_of_gt hlt
+            rcases Finset.mem_insert.mp hmem_succ with heq | hI'
+            · exact absurd heq hne
+            · exact hI'
+          have h_tail_strict : StrictMono (Fin.tail a) := by
+            intro i j hij
+            exact ha (Fin.succ_lt_succ_iff.mpr hij)
+          have h_tail_J : ∀ i, (Fin.tail a) i ∈ J := fun i =>
+            hI'sub (h_tail_mem i)
+          have hc' : c (Fin.cons v (Fin.tail a)) = col_v :=
+            hJhomo (Fin.tail a) h_tail_strict h_tail_J
+          have h_eq : a = Fin.cons v (Fin.tail a) := by
+            apply funext
+            intro i
+            refine Fin.cases ?_ ?_ i
+            · simp [Fin.cons_zero, h0]
+            · intro j; simp [Fin.cons_succ, Fin.tail]
+          have : c a = col_v := by rw [h_eq]; exact hc'
+          simp [h0, this]
+        · -- Case: a 0 ≠ v. Whole image lives in I'.
+          have h_mem_I' : ∀ i, a i ∈ I' := by
+            intro i
+            have hmem_i : a i ∈ insert v I' := hmem i
+            by_cases hi : i = 0
+            · subst hi
+              rcases Finset.mem_insert.mp hmem_i with heq | hI'
+              · exact absurd heq h0
+              · exact hI'
+            · -- a i > a 0 > v, so a i ≠ v
+              have h_a0_S : a 0 ∈ S := by
+                have : a 0 ∈ insert v I' := hmem 0
+                rcases Finset.mem_insert.mp this with heq | hI'
+                · rw [heq]; exact hvmem
+                · have hS₁ : a 0 ∈ S₁ := hJsub (hI'sub hI')
+                  exact (Finset.mem_erase.mp hS₁).2
+              have hv_lt_a0 : v < a 0 := hvLT (a 0) h_a0_S h0
+              have h_a0_lt_ai : a 0 < a i := ha (Fin.pos_of_ne_zero hi)
+              have hne : a i ≠ v := ne_of_gt (lt_trans hv_lt_a0 h_a0_lt_ai)
+              rcases Finset.mem_insert.mp hmem_i with heq | hI'
+              · exact absurd heq hne
+              · exact hI'
+          have hc' : c a = cols' (a 0) := hI'homo a ha h_mem_I'
+          have h_a0_ne_v : a 0 ≠ v := h0
+          simp [h_a0_ne_v, hc']
+
+/-- Hypergraph Ramsey for strict-monotone `m`-tuples (Finset form).
+Given a finite subset `S` of `Fin n` large enough, every `k`-coloring of
+strict-monotone `m`-tuples from `Fin n` has a monochromatic subset of `S`
+of size `M`. Proved by induction on `m` via Erdős–Rado. -/
+private lemma strictMonoRamseyFinset (k : ℕ) :
+    ∀ (m M : ℕ), ∃ Nfin : ℕ, ∀ {n : ℕ} (S : Finset (Fin n)),
+      Nfin ≤ S.card → ∀ c : (Fin m → Fin n) → Fin k,
+        ∃ I : Finset (Fin n), I ⊆ S ∧ M ≤ I.card ∧ ∃ col : Fin k,
+          ∀ a : Fin m → Fin n, StrictMono a → (∀ i, a i ∈ I) → c a = col := by
+  intro m
+  induction m with
+  | zero =>
+      intro M
+      refine ⟨M, ?_⟩
+      intro n S hS c
+      refine ⟨S, Finset.Subset.refl _, hS, c Fin.elim0, ?_⟩
+      intro a _ _
+      have : a = Fin.elim0 := funext (fun i => Fin.elim0 i)
+      rw [this]
+  | succ m' ih =>
+      classical
+      intro M
+      -- Extract ih as a function.
+      let ih_fn : ℕ → ℕ := fun r => (ih r).choose
+      have ih_spec : ∀ (r : ℕ) {n : ℕ} (S : Finset (Fin n)),
+          ih_fn r ≤ S.card → ∀ c : (Fin m' → Fin n) → Fin k,
+            ∃ I : Finset (Fin n), I ⊆ S ∧ r ≤ I.card ∧ ∃ col : Fin k,
+              ∀ a : Fin m' → Fin n, StrictMono a →
+                (∀ i, a i ∈ I) → c a = col :=
+        fun r => (ih r).choose_spec
+      -- T = M · k + 1 rounds (loose; M·k gives pigeonhole M occurrences).
+      let T : ℕ := M * k + 1
+      refine ⟨chainBound ih_fn T, ?_⟩
+      intro n S hS c
+      obtain ⟨I, hIsub, hIcard, cols, hIhomo⟩ :=
+        buildChain k m' ih_fn ih_spec T S c hS
+      -- Pigeonhole on `cols` restricted to `I`.
+      have hcard_lt : k * M < I.card := by
+        have : T ≤ I.card := hIcard
+        have : M * k + 1 ≤ I.card := this
+        have hmk : M * k = k * M := Nat.mul_comm _ _
+        omega
+      -- There is a color appearing more than `M` times in `I`.
+      have : ∃ col : Fin k, M < (I.filter (fun x => cols x = col)).card := by
+        by_contra hneg
+        push Not at hneg
+        -- Sum of (filter).card = I.card (since every elt of I has some color).
+        have hsum : ∑ col : Fin k, (I.filter (fun x => cols x = col)).card
+                    = I.card := by
+          have := @Finset.card_eq_sum_card_fiberwise _ _ _ cols I
+                    Finset.univ (fun x _ => Finset.mem_univ _)
+          simpa using this.symm
+        have hbound : ∑ col : Fin k, (I.filter (fun x => cols x = col)).card
+                      ≤ k * M := by
+          calc ∑ col : Fin k, (I.filter (fun x => cols x = col)).card
+              ≤ ∑ _col : Fin k, M := Finset.sum_le_sum (fun col _ => hneg col)
+            _ = k * M := by simp [Finset.sum_const, Finset.card_univ]
+        omega
+      obtain ⟨col, hcol⟩ := this
+      refine ⟨I.filter (fun x => cols x = col), ?_, ?_, col, ?_⟩
+      · exact (Finset.filter_subset _ _).trans hIsub
+      · exact hcol.le
+      · intro a ha hmem
+        have hmemI : ∀ i, a i ∈ I := fun i =>
+          (Finset.mem_filter.mp (hmem i)).1
+        have ha0_col : cols (a 0) = col :=
+          (Finset.mem_filter.mp (hmem 0)).2
+        rw [hIhomo a ha hmemI, ha0_col]
+
+private def Shape (ℓ : ℕ) :=
+  Σ m : Fin (ℓ + 1), {σ : Fin ℓ → Fin m.1 // Function.Surjective σ}
+
+private def Shape.arity {ℓ : ℕ} (s : Shape ℓ) : ℕ :=
+  s.1.1
+
+private def Shape.pattern {ℓ : ℕ} (s : Shape ℓ) : Fin ℓ → Fin s.arity :=
+  s.2.1
+
+private lemma Shape.pattern_surjective {ℓ : ℕ} (s : Shape ℓ) :
+    Function.Surjective s.pattern :=
+  s.2.2
+
+private instance shapeFintype (ℓ : ℕ) : Fintype (Shape ℓ) := by
+  classical
+  unfold Shape
+  infer_instance
+
+private lemma otp_comp_strictMono {α β : Type*} [LinearOrder α] [LinearOrder β]
+    {ℓ : ℕ} {σ : Fin ℓ → α} {e : α → β} (he : StrictMono e) :
+    otp (e ∘ σ) = otp σ := by
+  ext p
+  rcases lt_trichotomy (σ p.1) (σ p.2) with hlt | heq | hgt
+  · simp [otp, Function.comp, compare_lt_iff_lt.mpr hlt,
+      compare_lt_iff_lt.mpr (he hlt)]
+  · simp [otp, Function.comp, heq]
+  · simp [otp, Function.comp, compare_gt_iff_gt.mpr hgt,
+      compare_gt_iff_gt.mpr (he hgt)]
+
+private lemma factorThroughShape {ℓ m n : ℕ} {σ : Fin ℓ → Fin m}
+    (hσsurj : Function.Surjective σ) (a : Fin ℓ → Fin n)
+    (hot : otp σ = otp a) :
+    ∃ e : Fin m → Fin n, StrictMono e ∧ a = e ∘ σ := by
+  classical
+  let τ : Fin m → Fin ℓ := fun r => Classical.choose (hσsurj r)
+  have hτ : Function.RightInverse τ σ := fun r => Classical.choose_spec (hσsurj r)
+  let e : Fin m → Fin n := fun r => a (τ r)
+  have he : StrictMono e := by
+    intro r s hrs
+    have hcmp : compare (e r) (e s) = Ordering.lt := by
+      simpa [e, otp, hτ r, hτ s, compare_lt_iff_lt.mpr hrs] using
+        (congrArg (fun ot => ot (τ r, τ s)) hot).symm
+    exact compare_lt_iff_lt.mp hcmp
+  refine ⟨e, he, funext fun i => ?_⟩
+  have hcmp0 : compare (a i) (a (τ (σ i))) = compare (σ i) (σ (τ (σ i))) := by
+    simpa [otp] using (congrArg (fun ot => ot (i, τ (σ i))) hot).symm
+  have hcmp : compare (a i) (e (σ i)) = Ordering.eq := by
+    simpa [e, hτ (σ i)] using hcmp0
+  exact compare_eq_iff_eq.mp hcmp
+
+private lemma decomposeTuple {ℓ n : ℕ} (a : Fin ℓ → Fin n) :
+    ∃ s : Shape ℓ, ∃ e : Fin s.arity → Fin n, StrictMono e ∧ a = e ∘ s.pattern := by
+  classical
+  let A : Finset (Fin n) := Finset.univ.image a
+  have hAcard : A.card ≤ ℓ := by
+    simpa [A] using (Finset.card_image_le (s := (Finset.univ : Finset (Fin ℓ))) (f := a))
+  let m : Fin (ℓ + 1) := ⟨A.card, Nat.lt_succ_of_le hAcard⟩
+  let emb : Fin m.1 ↪o Fin n := A.orderEmbOfFin rfl
+  have ha_mem_range : ∀ i : Fin ℓ, a i ∈ Finset.image emb Finset.univ := by
+    intro i
+    simp [A, emb]
+  have hpre : ∀ i : Fin ℓ, ∃ j : Fin m.1, emb j = a i := by
+    intro i
+    rcases Finset.mem_image.mp (ha_mem_range i) with ⟨j, _, hj⟩
+    exact ⟨j, hj⟩
+  choose σ hσ using hpre
+  have hσsurj : Function.Surjective σ := by
+    intro j
+    have hjA : emb j ∈ A := Finset.orderEmbOfFin_mem A rfl j
+    have hjim : emb j ∈ Finset.univ.image a := by simpa [A] using hjA
+    rcases Finset.mem_image.mp hjim with ⟨i, -, hi⟩
+    refine ⟨i, ?_⟩
+    apply emb.injective
+    simpa [hσ i] using hi
+  let s : Shape ℓ := ⟨m, ⟨σ, hσsurj⟩⟩
+  refine ⟨s, emb, emb.strictMono, ?_⟩
+  ext i
+  exact congrArg Fin.val (hσ i).symm
+
+private lemma shapeRamseyFamily (k ℓ M : ℕ) (hk : 0 < k) :
+    ∀ T : Finset (Shape ℓ), ∃ Nfin : ℕ, ∀ {n : ℕ} (S : Finset (Fin n)),
+      Nfin ≤ S.card → ∀ c : (Fin ℓ → Fin n) → Fin k,
+        ∃ I : Finset (Fin n), I ⊆ S ∧ M ≤ I.card ∧
+          ∃ cols : Shape ℓ → Fin k,
+            ∀ s ∈ T, ∀ e : Fin s.arity → Fin n, StrictMono e →
+              (∀ i, e i ∈ I) → c (e ∘ s.pattern) = cols s := by
+  intro T
+  classical
+  refine Finset.induction_on T ?_ ?_
+  · refine ⟨M, ?_⟩
+    intro n S hS c
+    refine ⟨S, Finset.Subset.rfl, hS, fun _ => ⟨0, by omega⟩, ?_⟩
+    intro s hs
+    exact False.elim (Finset.notMem_empty _ hs)
+  · intro s T hs ih
+    obtain ⟨NT, hT⟩ := ih
+    obtain ⟨Ns, hspec⟩ := strictMonoRamseyFinset k s.arity NT
+    refine ⟨Ns, ?_⟩
+    intro n S hS c
+    obtain ⟨J, hJsub, hJcard, col_s, hJhom⟩ :=
+      hspec S hS (fun e => c (e ∘ s.pattern))
+    obtain ⟨I, hIsub, hIcard, colsT, hIhom⟩ :=
+      hT J hJcard c
+    refine ⟨I, hIsub.trans hJsub, hIcard, Function.update colsT s col_s, ?_⟩
+    intro t ht e he hemem
+    rcases Finset.mem_insert.mp ht with rfl | htT
+    · simp [Function.update]
+      exact hJhom e he (fun i => hIsub (hemem i))
+    · have hts : t ≠ s := by
+        intro hts
+        subst hts
+        exact hs htT
+      simp [Function.update, hts]
+      exact hIhom t htT e he hemem
+
+/-- Hypergraph Ramsey at a given size, for arbitrary (not necessarily
+strict-monotone) `ℓ`-tuples with order-type homogeneity.
+
+**Proof strategy.** Given a `k`-coloring
+`c : (Fin ℓ → Fin n) → Fin k`, factor each tuple `a : Fin ℓ → V` through
+its rank pattern: `a = ã ∘ σ` with `σ : Fin ℓ → Fin m` (`m ≤ ℓ`, the
+number of distinct values of `a`) and `ã : Fin m → V` strict-monotone.
+The pair `(m, σ)` is fully determined by `otp a`.
+
+Iterate `strictMonoRamseyFinset` over the finite shape type
+`Σ m : Fin (ℓ+1), Fin ℓ → Fin m.val`: for each shape `(m, σ)`, apply
+`strictMonoRamseyFinset k m _` to the induced coloring
+`c_σ ã := c (ã ∘ σ)` and shrink `S`. After all shapes are processed,
+define `f` on order types by looking up the color assigned to the
+shape induced by each order type. -/
+lemma tupleRamseyAtSize (k ℓ M : ℕ) (hk : 0 < k) :
+    ∃ Nfin : ℕ, ∀ {n : ℕ} (S : Finset (Fin n)),
+      Nfin ≤ S.card → ∀ c : (Fin ℓ → Fin n) → Fin k,
+        ∃ I : Finset (Fin n), I ⊆ S ∧ M ≤ I.card ∧
+          ∃ f : (Fin ℓ × Fin ℓ → Ordering) → Fin k,
+            ∀ a : Fin ℓ → Fin n, (∀ i, a i ∈ I) → c a = f (otp a) := by
+  classical
+  obtain ⟨Nfin, hNfin⟩ := shapeRamseyFamily k ℓ M hk (Finset.univ : Finset (Shape ℓ))
+  refine ⟨Nfin, ?_⟩
+  intro n S hS c
+  obtain ⟨I, hIsub, hIcard, cols, hIhom⟩ := hNfin S hS c
+  refine ⟨I, hIsub, hIcard, ?_⟩
+  refine ⟨fun ot => if h : ∃ s : Shape ℓ, otp s.pattern = ot then cols (Classical.choose h)
+    else ⟨0, hk⟩, ?_⟩
+  intro a hmem
+  have hex : ∃ s : Shape ℓ, otp s.pattern = otp a := by
+    obtain ⟨s, e, he, hfac⟩ := decomposeTuple a
+    refine ⟨s, ?_⟩
+    simpa [hfac] using (otp_comp_strictMono (σ := s.pattern) he).symm
+  let s : Shape ℓ := Classical.choose hex
+  have hs_ot : otp s.pattern = otp a := Classical.choose_spec hex
+  obtain ⟨e, he, hfac⟩ := factorThroughShape s.pattern_surjective a hs_ot
+  have hemem : ∀ i, e i ∈ I := by
+    intro i
+    rcases s.pattern_surjective i with ⟨j, rfl⟩
+    simpa [hfac] using hmem j
+  have hc : c a = cols s := by
+    rw [hfac]
+    exact hIhom s (by simp) e he hemem
+  simpa [hex] using hc
+
+end Lax345067Proofs.TupleCore
+import Lax345067.TupleRamsey
+import Lax345067Proofs.TupleCore
+
+/-!
+Ramsey's theorem for tuples in the submitted form.  The ported development of
+`Lax345067Proofs.TupleCore` records order types as `Ordering`-valued functions on
+pairs of coordinates; the submitted statement records them as `Prop`-valued
+relations.  The bridge below shows that the coarser-looking `Prop`-valued
+notion still determines the `Ordering`-valued one, which is all the transport
+needs.
+-/
+
+namespace Lax345067Proofs.TupleRamsey
+
+open Lax345067.OrderTypes
+
+/-- Equal `Prop`-valued order types force equal `Ordering`-valued ones: in a
+linear order the strict-order pattern determines the equality pattern. -/
+theorem otp_eq_of_orderType_eq {V : Type*} [LinearOrder V] {ℓ : ℕ}
+    {a b : Fin ℓ → V} (h : orderType a = orderType b) :
+    TupleCore.otp a = TupleCore.otp b := by
+  funext p
+  obtain ⟨i, j⟩ := p
+  have hij : a i < a j ↔ b i < b j := iff_of_eq (congrFun (congrFun h i) j)
+  have hji : a j < a i ↔ b j < b i := iff_of_eq (congrFun (congrFun h j) i)
+  show compare (a i) (a j) = compare (b i) (b j)
+  rcases lt_trichotomy (a i) (a j) with hlt | heq | hgt
+  · rw [compare_lt_iff_lt.mpr hlt, compare_lt_iff_lt.mpr (hij.mp hlt)]
+  · have hnij : ¬ a i < a j := by rw [heq]; exact lt_irrefl _
+    have hnji : ¬ a j < a i := by rw [heq]; exact lt_irrefl _
+    have heqb : b i = b j :=
+      le_antisymm (not_lt.mp fun hb => hnji (hji.mpr hb))
+        (not_lt.mp fun hb => hnij (hij.mpr hb))
+    rw [compare_eq_iff_eq.mpr heq, compare_eq_iff_eq.mpr heqb]
+  · rw [compare_gt_iff_gt.mpr hgt, compare_gt_iff_gt.mpr (hji.mp hgt)]
+
+/--
+---
+conclusion: Lax345067.TupleRamsey.exists_orderType_homogeneous
+---
+Every colouring of the `ℓ`-tuples over a large enough linearly ordered finite
+set with `k` colours admits a subset of size `s` on which the colour of a
+tuple depends only on its order type: the finite Ramsey theorem for
+hypergraphs of Erdős and Rado, in the order-type form.
+
+# Proof strategy
+
+The mathematical content is the ported `Lax345067Proofs.TupleCore.tupleRamseyAtSize`.
+That development first proves Ramsey for *strict-monotone* tuples by the
+Erdős–Rado chain-building induction on the arity: for arity `m + 1` one
+repeatedly extracts the minimum `v` of the current set, applies the arity-`m`
+statement to the colouring `b ↦ c (v ::ᵥ b)` on the rest, and thereby colours
+the elements of a long chain by the colour their tuples receive; a pigeonhole
+on that colouring of elements produces the homogeneous set.  An arbitrary
+tuple is then factored as `a = e ∘ σ` with `σ : Fin ℓ → Fin m` surjective (its
+rank pattern, determined by the order type) and `e` strict-monotone, and the
+strict-monotone statement is applied once per *shape* `(m, σ)` — a finite type
+— shrinking the set each time.  The resulting set is homogeneous for every
+shape at once, so the colour of a tuple is read off its shape alone.
+
+Two bridges lead from there to the submitted statement.  The ground set is
+taken to be all of `Fin n`, so the ported hypothesis `Nfin ≤ S.card` becomes
+`Nfin ≤ n` and the returned `Finset` is coerced to a `Set` with
+`Set.ncard_coe_finset`.  And the ported statement concludes with a function
+`f` from `Ordering`-valued order types to colours through which the colouring
+factors, while the submitted statement says instead that tuples with equal
+`Prop`-valued order types get equal colours.  The lemma
+`otp_eq_of_orderType_eq` closes that gap in the direction needed: if the
+strict-order patterns of two tuples agree then so do their `Ordering`-valued
+patterns, because in a linear order `a i = a j` holds exactly when neither
+`a i < a j` nor `a j < a i` does.  Both colours are then rewritten through `f`
+and coincide.
+
+The submitted statement carries no positivity hypothesis on the number of
+colours, whereas the ported one needs one to have a default colour available.
+The case `k = 0` is split off first and closed outright: with `N := 1` the
+carrier `Fin n` is nonempty, so the assumed colouring applied to the constant
+tuple produces an element of `Fin 0`, which is absurd.
+
+# Attribution
+
+The proof is ported from the proof package of the submission
+*Monadic dependence and neighborhood complexity*
+(`Lax5Proofs/TupleRamsey.lean`).  The theorem is due to Erdős and Rado,
+*Combinatorial theorems on classifications of subsets of a given set* (Proc.
+London Math. Soc. 1952); the order-type formulation followed here is the one
+of Mählmann, *Monadically stable and monadically dependent graph classes*
+(PhD thesis, TU Wien 2024), Section 4.
+-/
+theorem exists_orderType_homogeneous (k ℓ s : ℕ) :
+    ∃ N : ℕ, ∀ (n : ℕ) (c : (Fin ℓ → Fin n) → Fin k), N ≤ n →
+      ∃ I : Set (Fin n), s ≤ I.ncard ∧
+        ∀ a b : Fin ℓ → Fin n, (∀ i, a i ∈ I) → (∀ i, b i ∈ I) →
+          orderType a = orderType b → c a = c b := by
+  classical
+  rcases Nat.eq_zero_or_pos k with rfl | hk
+  · refine ⟨1, fun n c hn => ?_⟩
+    exact (c fun _ => ⟨0, hn⟩).elim0
+  · obtain ⟨Nfin, hNfin⟩ := TupleCore.tupleRamseyAtSize k ℓ s hk
+    refine ⟨Nfin, fun n c hn => ?_⟩
+    have hcard : Nfin ≤ (Finset.univ : Finset (Fin n)).card := by simpa using hn
+    obtain ⟨I, -, hIcard, f, hf⟩ := hNfin (Finset.univ : Finset (Fin n)) hcard c
+    refine ⟨(↑I : Set (Fin n)), ?_, ?_⟩
+    · rw [Set.ncard_coe_finset]
+      exact hIcard
+    · intro a b ha hb hot
+      rw [hf a fun i => Finset.mem_coe.mp (ha i),
+        hf b fun i => Finset.mem_coe.mp (hb i),
+        otp_eq_of_orderType_eq hot]
+
+end Lax345067Proofs.TupleRamsey

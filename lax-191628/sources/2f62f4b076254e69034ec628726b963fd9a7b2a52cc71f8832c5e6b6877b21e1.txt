@@ -1,0 +1,2281 @@
+import Lax191628.Geometry
+import Mathlib.Combinatorics.SimpleGraph.Coloring.Vertex
+import Mathlib.Algebra.Order.Floor.Semiring
+
+/-!
+---
+title: Chromatic number of the rectangle Delaunay graph
+type: theorem
+---
+Join two labels when a closed axis-parallel rectangle isolates their two
+points. For every sufficiently large $n$, some permutation of $n$ labels
+gives a graph of chromatic number at least $\exp(c\log n/\log\log n)$.
+Rounding up expresses the real bound as an integer.
+-/
+
+namespace Lax191628.Chromatic
+open Geometry Real
+
+def graph {n : ℕ} (π : Equiv.Perm (Fin n)) : SimpleGraph (Fin n) where
+  Adj := Isolated π
+  symm := by
+    constructor
+    rintro p q ⟨hne,a,b,c,d,h⟩
+    exact ⟨hne.symm,a,b,c,d,fun i => (h i).trans or_comm⟩
+  loopless := ⟨fun _ h => h.1 rfl⟩
+
+def Bound : Prop :=
+  ∃ c : ℝ, 0 < c ∧ ∃ n₀ : ℕ, ∀ n : ℕ, n₀ ≤ n →
+    ∃ π : Equiv.Perm (Fin n),
+      (⌈exp (c * log n / log (log n))⌉₊ : ℕ) ≤ (graph π).chromaticNumber
+
+axiom chromatic : Bound
+
+end Lax191628.Chromatic
+import Mathlib.Analysis.SpecialFunctions.Log.Basic
+
+/-!
+---
+title: Increasing covers and empty rectangles
+type: definition
+---
+For points with distinct coordinates, an increasing cover is an increasing
+pair with empty open rectangle between the endpoints. An independent set
+contains no such pair in either order. For a permutation, a proper rectangle
+colouring separates any two distinct points isolated by a closed axis-parallel
+rectangle in the real plane. The indices of the permutation label its points.
+-/
+
+namespace Lax191628.Geometry
+
+variable {V D : Type} [LinearOrder D] {n : ℕ}
+
+def Cover (x y : V → D) (p q : V) : Prop :=
+  x p < x q ∧ y p < y q ∧
+  ¬ ∃ r, x p < x r ∧ x r < x q ∧ y p < y r ∧ y r < y q
+
+def Independent (x y : V → D) (s : Finset V) : Prop :=
+  ∀ p ∈ s, ∀ q ∈ s, ¬ Cover x y p q
+
+def Isolated (π : Equiv.Perm (Fin n)) (p q : Fin n) : Prop :=
+  p ≠ q ∧ ∃ a b c d : ℝ, ∀ i : Fin n,
+    ((i.val : ℝ) ∈ Set.Icc a b ∧ ((π i).val : ℝ) ∈ Set.Icc c d) ↔ i = p ∨ i = q
+
+def Proper {r : ℕ} (π : Equiv.Perm (Fin n)) (f : Fin n → Fin r) : Prop :=
+  ∀ p q, Isolated π p q → f p ≠ f q
+
+end Lax191628.Geometry
+import Lax191628.Geometry
+
+/-!
+---
+title: Chromatic lower bound for rectangle Delaunay graphs
+type: theorem
+---
+For some absolute $c>0$ and all sufficiently large $n$, there is a
+permutation of $n$ elements whose increasing cover graph has independence
+number at most $n\exp(-c\log n/\log\log n)$. The same permutation gives an
+$n$-point set whose rectangle Delaunay graph requires at least
+$\exp(c\log n/\log\log n)$ colours.
+-/
+
+namespace Lax191628.LowerBound
+open Geometry Real
+
+def Holds : Prop :=
+  ∃ c : ℝ, 0 < c ∧ ∃ n₀ : ℕ, ∀ n : ℕ, n₀ ≤ n →
+    ∃ π : Equiv.Perm (Fin n),
+      (∀ s : Finset (Fin n), Independent id π s →
+        (s.card : ℝ) ≤ n * exp (-(c * log n / log (log n)))) ∧
+      (∀ (r : ℕ) (f : Fin n → Fin r), Proper π f →
+        exp (c * log n / log (log n)) ≤ (r : ℝ))
+
+axiom lowerBound : Holds
+
+end Lax191628.LowerBound
+import Lax191628.Geometry
+
+/-!
+---
+title: Small independent sets at dyadic scales
+type: theorem
+---
+At scale $k=2^j$ there is a nonempty partial permutation with at most
+$N_k=2^{k+512kj}100^{2(k-1)}$ points. Every independent set of its increasing cover
+graph occupies at most $\exp(-0.178k)$ of the points. The ambient coordinate
+order is arbitrary since ranking preserves all comparisons.
+-/
+
+namespace Lax191628.Scale
+open Geometry
+
+/-- Natural logarithm of the side length at k = 2^j. -/
+noncomputable def logSide (j : ℕ) :=
+  ((2:ℝ)^j + 512 * (2:ℝ)^j * j) * Real.log 2 + 2 * (2^j - (1:ℝ)) * Real.log 100
+
+def Witness (j : ℕ) : Prop :=
+  ∃ (V D : Type) (_ : Fintype V) (_ : LinearOrder D) (x y : V → D),
+    Function.Injective x ∧ Function.Injective y ∧
+    0 < Fintype.card V ∧
+    (Fintype.card V : ℝ) ≤ Real.exp (logSide j) ∧
+    ∀ s : Finset V, Independent x y s →
+      (s.card : ℝ) ≤ Fintype.card V * Real.exp (-(178 / 1000) * (2 : ℝ)^j)
+
+axiom construction : ∀ j : ℕ, Witness j
+
+end Lax191628.Scale
+import Lax191628Proofs.Probability
+
+open Finset Real
+open scoped BigOperators
+noncomputable section
+namespace Lax191628Proofs
+
+variable {X Z I A T H : Type} [Fintype X] [Nonempty X] [Fintype Z] [Nonempty Z]
+  [Fintype I] [Fintype A] [Nonempty A] [Fintype T]
+  [Fintype H] [Nonempty H] [DecidableEq H]
+
+def best (f : Z → ℝ) : Z := (exists_max_image univ f univ_nonempty).choose
+lemma best_le (f : Z → ℝ) (z : Z) : f z ≤ f (best f) :=
+  (exists_max_image univ f univ_nonempty).choose_spec.2 z (mem_univ _)
+
+/-- Sample one table entry per block on the opposing side. The responding side
+may optimize after seeing all samples. Only the sampled table enters the entropy cost. -/
+theorem replace_empirical {b q n t v e : ℝ} (hb : 0 < b) (hq : 0 < q)
+    (hn : (Fintype.card H : ℝ) = q^2) (ht : 0 < t)
+    (hc : (Fintype.card (H → T) : ℝ) ≤ exp (t * e - t^2*v))
+    (w : X → Z → I → ℝ) (u : X → I → ℝ)
+    (hw : ∀ x z i, 0 ≤ w x z i ∧ w x z i ≤ u x i)
+    (hu : ∀ x, ∑ i, u x i ≤ n)
+    (c : X → I → A → T → ℝ) (hcb : ∀ x i a r, 0 ≤ c x i a r ∧ c x i a r ≤ b)
+    (sg : ∀ (s : H → A) (r : H → T) (z : X → Z),
+      (∀ x z', ∑ i, w x z' i * (𝔼 l, c x i (s l) (r l)) ≤
+        ∑ i, w x (z x) i * (𝔼 l, c x i (s l) (r l))) →
+      SG (fun x => ∑ i, w x (z x) i * (𝔼 l, c x i (s l) (r l))) t v)
+    {P : Type} (table : P → A → T) (p : X → P) (z : X → Z)
+    {d : ℝ} (pop : ∀ (r : P) (y : X → Z),
+      (𝔼 x, ∑ i, w x (y x) i * (𝔼 a, c x i a (table r a))) ≤ d) :
+    (𝔼 x, ∑ i, w x (z x) i * (𝔼 a, c x i a (table (p x) a))) ≤ d + n*(2*b/q) + e := by
+  let g (x : X) (i : I) (r : P) (a : A) := c x i a (table r a)
+  let val (x : X) (r : P) (y : Z) := ∑ i, w x y i * (𝔼 a, g x i r a)
+  let app (s : H → A) (x : X) (r : H → T) (y : Z) :=
+    ∑ i, w x y i * (𝔼 l, c x i (s l) (r l))
+  let F (s : H → A) (x : X) (r : H → T) := app s x r (best (app s x r))
+  let tab (s : H → A) (r : P) (l : H) := table r (s l)
+  have lower (x : X) : val x (p x) (z x) ≤ 𝔼 s, F s x (tab s (p x)) := by
+    refine le_trans ?_ (avg_mono fun s => best_le (app s x (tab s (p x))) (z x))
+    unfold app val
+    rw [expect_sum_comm]
+    refine sum_le_sum fun i _ => ?_
+    change _ ≤ 𝔼 s : H → A, w x (z x) i * (𝔼 l, g x i (p x) (s l))
+    rw [← mul_expect, expect_comm]
+    simp_rw [avg_pi _ (g x i (p x)), Fintype.expect_const]
+    exact le_rfl
+  have upper (r : P) (x : X) :
+      (𝔼 s, F s x (tab s r)) ≤ val x r (best (val x r)) + n * (2*b/q) := by
+    let err (s : H → A) (i : I) := |(𝔼 l, g x i r (s l)) - 𝔼 a, g x i r a|
+    have pos (i : I) : 0 ≤ u x i := (hw x (z x) i).1.trans (hw x (z x) i).2
+    have bd (s : H → A) : F s x (tab s r) ≤ val x r (best (val x r)) + ∑ i, u x i * err s i := by
+      let y := best (app s x (tab s r))
+      refine le_trans ?_ (add_le_add_left (best_le (val x r) y) _)
+      unfold val
+      rw [← sum_add_distrib]
+      apply sum_le_sum
+      intro i _
+      change w x y i * (𝔼 l, g x i r (s l)) ≤ _
+      rw [← sub_le_iff_le_add', ← mul_sub]
+      exact (mul_le_mul_of_nonneg_left (le_abs_self _) (hw x y i).1).trans
+        (mul_le_mul_of_nonneg_right (hw x y i).2 (abs_nonneg _))
+    apply (avg_mono bd).trans
+    rw [expect_add_distrib, Fintype.expect_const, expect_sum_comm]
+    apply add_le_add_right
+    refine le_trans ?_ (mul_le_mul_of_nonneg_right (hu x) (by positivity : 0 ≤ 2*b/q))
+    rw [sum_mul]
+    refine sum_le_sum fun i _ => ?_
+    rw [← mul_expect]
+    exact mul_le_mul_of_nonneg_left (sample (g x i r) hb hq hn (fun a => hcb _ _ _ _)) (pos i)
+  apply (avg_mono lower).trans
+  rw [expect_comm]
+  refine le_trans (avg_mono fun s => max_bound (F s) (fun x => tab s (p x)) ht
+    (fun r => sg s r (fun x => best (app s x r)) fun x y => best_le (app s x r) y) hc) ?_
+  rw [expect_add_distrib, Fintype.expect_const, expect_comm]
+  apply add_le_add_left
+  apply avg_le
+  intro x
+  rw [expect_comm]
+  apply (avg_mono (upper (p x))).trans
+  rw [expect_add_distrib, Fintype.expect_const]
+  exact add_le_add_left (pop (p x) fun y => best (val y (p x))) _
+
+end Lax191628Proofs
+import Lax191628Proofs.Padding
+import Mathlib.Tactic.FieldSimp
+
+namespace Lax191628Proofs
+open Lax191628.Scale
+open Real Lax191628 Lax191628.Geometry
+
+lemma side_lower {j : ℕ} (hj : 1 ≤ j) : (2:ℝ)^j ≤ logSide j := by
+  have h2 := log_le_sub_one_of_pos (show (0:ℝ) < 2⁻¹ by norm_num)
+  rw [log_inv] at h2
+  have h₂ : (1:ℝ)/2 ≤ log 2 := by linarith
+  have h₃ : (1:ℝ) ≤ j := by exact_mod_cast hj
+  have h₄ : 1 ≤ (2:ℝ)^j := one_le_pow₀ (by norm_num)
+  unfold logSide
+  linarith [mul_le_mul_of_nonneg_left h₂ (show 0 ≤ (2:ℝ)^j + 512 * 2^j * j by positivity),
+    mul_le_mul_of_nonneg_left h₃ (show 0 ≤ (2:ℝ)^j by positivity),
+    mul_nonneg (sub_nonneg.mpr h₄) (log_pos (show (1:ℝ) < 100 by norm_num)).le]
+
+lemma side_upper {j : ℕ} (hj : 2 ≤ j) : logSide j ≤ 520 * (2:ℝ)^j * j * log 2 := by
+  have h1 := log_le_log (by norm_num : (0:ℝ) < 100) (by norm_num : (100:ℝ) ≤ 2^7)
+  rw [log_pow] at h1
+  norm_num at h1
+  have h₂ := log_pos (show (1:ℝ) < 2 by norm_num)
+  have h₃ : (2:ℝ) ≤ j := by exact_mod_cast hj
+  have h₄ : 1 ≤ (2:ℝ)^j := one_le_pow₀ (by norm_num)
+  unfold logSide
+  linarith [mul_le_mul_of_nonneg_left h1 (sub_nonneg.mpr h₄),
+    mul_le_mul_of_nonneg_left h₃ (show 0 ≤ (2:ℝ)^j * log 2 by positivity),
+    mul_pos (show 0 < (2:ℝ)^j by positivity) h₂]
+
+
+lemma bracket {x : ℝ} (hx : logSide 5 ≤ x) :
+    ∃ j : ℕ, 5 ≤ j ∧ logSide j ≤ x ∧ x < logSide (j+1) := by
+  classical
+  have he : ∃ j : ℕ, 5 ≤ j ∧ x < logSide j := by
+    obtain ⟨m, hm⟩ := exists_nat_gt x
+    refine ⟨m + 5, by omega, ?_⟩
+    apply hm.trans_le
+    refine le_trans ?_ (side_lower (by omega))
+    exact_mod_cast (show m ≤ 2^(m+5) by have h := Nat.lt_two_pow_self (n := m+5); omega)
+  have hs := Nat.find_spec he
+  have h5 : 5 < Nat.find he := lt_of_le_of_ne hs.1 (by
+    intro e
+    exact (not_lt.mpr hx) (e.symm ▸ hs.2))
+  refine ⟨Nat.find he - 1, by omega, le_of_not_gt fun h =>
+    Nat.find_min he (by omega : Nat.find he - 1 < Nat.find he) ⟨by omega, h⟩, ?_⟩
+  rw [Nat.sub_add_cancel (by omega)]
+  exact hs.2
+
+lemma rate {x : ℝ} {j : ℕ} (hj : 5 ≤ j) (hl : logSide j ≤ x) (hu : x < logSide (j+1)) :
+    2 * exp (-(178 / 1000) * (2 : ℝ)^j) ≤ exp (-(1 / 100000 * x / log x)) := by
+  have hj' : (5 : ℝ) ≤ j := by exact_mod_cast hj
+  have hk : (32 : ℝ) ≤ 2 ^ j := by
+    calc
+      _ = (2 : ℝ) ^ 5 := by norm_num
+      _ ≤ _ := pow_le_pow_right₀ (by norm_num) hj
+  have hx : (2 : ℝ) ^ j ≤ x := (side_lower (by omega)).trans hl
+  have hlog : (j : ℝ) / 2 ≤ log x := by
+    have h2 := log_le_sub_one_of_pos (show (0 : ℝ) < 2⁻¹ by norm_num)
+    rw [log_inv] at h2
+    have h := log_le_log (by positivity) hx
+    rw [log_pow] at h
+    nlinarith
+  have hlog' : 0 < log x := by linarith
+  have hx' : 1 / 100000 * x / log x ≤ (2 : ℝ)^j / 20 := by
+    apply (div_le_iff₀ hlog').mpr
+    have hb : log 2 ≤ 1 := by linarith [log_le_sub_one_of_pos (show (0:ℝ) < 2 by norm_num)]
+    replace hu := hu.trans_le ((side_upper (by omega)).trans
+      ((mul_le_mul_of_nonneg_left hb (by positivity)).trans_eq (mul_one _)))
+    rw [pow_succ, Nat.cast_add, Nat.cast_one] at hu
+    nlinarith [mul_le_mul_of_nonneg_right hlog (show (0 : ℝ) ≤ 2^j by positivity)]
+  rw [← log_le_iff_le_exp (by positivity), log_mul (by norm_num) (exp_pos _).ne', log_exp]
+  linarith [log_le_sub_one_of_pos (show (0 : ℝ) < 2 by norm_num)]
+
+theorem reduction (construction : ∀ j, Scale.Witness j) : LowerBound.Holds := by
+  obtain ⟨m,hm⟩ := exists_nat_gt (exp (logSide 5))
+  refine ⟨1/100000, by norm_num, m, fun n hn => ?_⟩
+  have hm' := hm.trans_le (show (m : ℝ) ≤ n by exact_mod_cast hn)
+  have np := (exp_pos _).trans hm'
+  obtain ⟨j,hj,hl,hu⟩ := bracket ((le_log_iff_exp_le np).mpr hm'.le)
+  obtain ⟨V,D,_,_,x,y,hx,hy,hp,hs,h⟩ := construction j
+  have hle : Fintype.card V ≤ n := by exact_mod_cast hs.trans ((le_log_iff_exp_le np).mp hl)
+  obtain ⟨π,hπ⟩ := pad x y hx hy hp hle (by positivity) h
+  have hi : ∀ s, Independent id π s →
+      (s.card : ℝ) ≤ n * exp (-(1 / 100000 * log n / log (log n))) := by
+    intro s h'
+    refine (hπ s h').trans ?_
+    rw [mul_comm 2 (n : ℝ), mul_assoc]
+    exact mul_le_mul_of_nonneg_left (rate hj hl hu) (by positivity)
+  exact ⟨π, hi, colors (hp.trans_le hle) hi⟩
+
+end Lax191628Proofs
+import Lax191628Proofs.Rule
+
+open Real Finset
+open scoped BigOperators
+noncomputable section
+namespace Lax191628Proofs
+open Lax191628.Scale
+
+def coin : Model Bool Bool Bool Bool := fun x z i j =>
+  if x then (if i = j then 0 else 1)
+  else if i = j ∧ (z = none ∨ z = some i) then 1 else 0
+
+lemma coin_valid : Valid coin := by
+  constructor
+  · intro x
+    cases x <;> simp [Partial, Bool.forall_bool,coin]
+  · intro x z i j
+    unfold coin
+    split_ifs <;> simp
+  · intro x z i j
+    cases x <;> cases i <;> cases j <;> simp [coin] <;> split <;> simp
+  · intro x s hs fr
+    cases x
+    · have h : ¬(s false false ∧ s true true) := by
+        rintro ⟨a,b⟩
+        obtain ⟨i,j,_,hi,hj,_⟩ := fr _ _ _ _ a b (by decide) (by decide)
+        cases i <;> simp_all
+      by_cases a : s false false
+      · refine ⟨false, ?_⟩
+        intro i j hij
+        have := hs i j hij
+        cases i <;> cases j <;> simp_all [coin]
+      · refine ⟨true, ?_⟩
+        intro i j hij
+        have := hs i j hij
+        cases i <;> cases j <;> simp_all [coin]
+    · refine ⟨true, ?_⟩
+      intro i j hij
+      have := hs i j hij
+      cases i <;> cases j <;> simp_all [coin]
+
+lemma coin_bound (a b c d : ℝ) :
+    a*b + a*d + c*b ≤ rateOp 1 * ((a^2+c^2)+(b^2+d^2)) := by
+  norm_num [rateOp]
+  linarith [sq_nonneg (a-b), sq_nonneg (50*a-81*d), sq_nonneg (50*b-81*c),
+    sq_nonneg a, sq_nonneg b, sq_nonneg c, sq_nonneg d]
+
+lemma coin_op : Op coin (rateOp 1) := by
+  intro z u v _ _
+  rw [expect_eq_sum_div_card,card_univ]
+  simp only [dot, energy, Fintype.sum_bool, coin, Fintype.card_bool]
+  cases hz : z false <;> norm_num [show (some false : Option Bool) ≠ none by decide, show (some true : Option Bool) ≠ none by decide]
+  · linarith [coin_bound (u false) (v false) (u true) (v true)]
+  · linarith [coin_bound (u true) (v true) (u false) (v false)]
+
+lemma coin_tail : Concentrated coin 4 := by
+  intro f b t hb ht hf
+  rw [show 4*b^2 = (2*b)^2 by ring]
+  refine bounded (fun x y => hf x y 2 (by norm_num) ?_) ht
+  intro z g B hB hg
+  have pos : 0 ≤ dot (coin y z) g :=
+    sum_nonneg fun _ _ => sum_nonneg fun _ _ => mul_nonneg (coin_valid.pos _ _ _ _) (hg _ _).1
+  apply (sub_le_self _ pos).trans
+  exact (sum_le_sum fun i _ => coin_valid.row x z i hB (f := g i) fun j => (hg i j).2).trans_eq
+    (by simp)
+
+lemma coin_stage : Stage 1 coin 4 1 (1/2) := by
+  refine ⟨coin_valid, ?_, coin_tail, coin_op, ?_, ⟨1,by norm_num,by simp⟩,
+    ⟨2,by norm_num,by norm_num [size],by norm_num [size]⟩, by norm_num [gamma,size],
+    by norm_num,by norm_num,by norm_num⟩
+  · intro a b
+    cases a <;> cases b <;> norm_num [expect_eq_sum_div_card, Fintype.sum_bool, coin]
+  · norm_num [density, size, mass, dot, expect_eq_sum_div_card, Fintype.sum_bool, coin]
+
+lemma coin_sym : SymLaw coin := by
+  refine ⟨Equiv.refl _, Equiv.refl _, ?_⟩
+  intro x z a b
+  cases a <;> cases b <;> cases x <;> cases z <;> rfl
+
+lemma stages (j : ℕ) :
+    ∃ (D X Z : Type) (_ : Fintype D) (_ : LinearOrder D) (_ : Nonempty D)
+      (_ : Fintype X) (_ : Nonempty X) (_ : Fintype Z) (_ : Nonempty Z)
+      (p : Model D D X Z) (V L g : ℝ), Stage (2^j) p V L g ∧ SymLaw p ∧ log (size D) = logSide j := by
+  classical
+  induction j with
+  | zero =>
+    refine ⟨Bool,Bool,Bool,inferInstance,inferInstance,inferInstance,inferInstance,inferInstance,
+      inferInstance,inferInstance,coin,4,1,1/2,coin_stage,coin_sym,?_⟩
+    norm_num [size,logSide]
+  | succ j ih =>
+    obtain ⟨D,X,Z,_,_,_,_,_,_,_,p,V,L,g,h,hy,hs⟩ := ih
+    let q := width (2^j)
+    let m := 100*q
+    have q0 : 0 < q := by unfold q width; positivity
+    have m0 : 0 < m := by unfold m; positivity
+    let : NeZero q := ⟨q0.ne'⟩
+    let : NeZero m := ⟨m0.ne'⟩
+    have hm : (m : ℝ) = 100*q := by unfold m; push_cast; rfl
+    have hq : (q : ℝ) = scale (2^j) ^ 512 := by simp [q,width,scale]
+    obtain ⟨s,sy⟩ := paper_step (one_le_pow₀ (by decide) : 1 ≤ 2^j) h hy hm hq
+    rw [pow_succ, mul_two]
+    refine ⟨Axis D m, Joint D X m q, JointCodes D Z m, inferInstance,inferInstance,
+      inferInstance,inferInstance,inferInstance,inferInstance,inferInstance,_,_,_,_,s,sy,?_⟩
+    rw [axis_eq,hm,hq]
+    exact growth (size_pos _) hs
+
+end Lax191628Proofs
+import Lax191628.Chromatic
+import Lax191628.LowerBound
+
+namespace Lax191628Proofs
+open Lax191628
+
+theorem ofProper (h : LowerBound.Holds) : Chromatic.Bound := by
+  obtain ⟨c, hc, n₀, hn⟩ := h
+  refine ⟨c, hc, n₀, fun n hsize => ?_⟩
+  obtain ⟨π, _, hπ⟩ := hn n hsize
+  refine ⟨π, SimpleGraph.le_chromaticNumber_iff_coloring.mpr ?_⟩
+  intro r f
+  exact Nat.ceil_le.mpr (hπ r f (fun _ _ h => f.valid h))
+
+/--
+---
+conclusion: Lax191628.Chromatic.chromatic
+---
+Every graph colouring separates each pair isolated by a rectangle.
+Apply the bound on proper colourings and round up to the nearest integer.
+-/
+theorem chromatic : Chromatic.Bound := ofProper LowerBound.lowerBound
+
+end Lax191628Proofs
+import Lax191628Proofs.Population
+
+open Finset Function Real
+open scoped BigOperators
+noncomputable section
+namespace Lax191628Proofs
+set_option linter.unusedSectionVars false
+
+variable {D X Z Y H : Type} [Fintype D] [LinearOrder D] [Fintype X] [Nonempty X]
+  [Fintype Z] [Nonempty Z] [Fintype Y] [Nonempty Y]
+  [Fintype H] [Nonempty H] [DecidableEq H]
+  {m q : ℕ} [NeZero m] [NeZero q]
+
+abbrev Axis (D : Type) (m : ℕ) := Block D m ×ₗ Block D m
+abbrev Side (D X : Type) (m q : ℕ) := Block D m → Data D X q
+abbrev Codes (D Z : Type) (m : ℕ) := Block D m → Z
+abbrev Index (D : Type) (m : ℕ) := Block D m × D × D
+
+def weight (p : Model D D X Z) (x : Side D X m q) (z : Codes D Z m) (i : Index D m) :=
+  p (x i.1).1 (some (z i.1)) i.2.1 i.2.2
+
+def values (p : Model D D X Z) (u v : Axis D m → ℝ) (y : Y → Side D X m q)
+    (i : Index D m) (s : Offset q) (a : Fin m × Y) (r : D → Z) :=
+  readShift a.1 s (fun j => u (toLex (i.1,toLex (i.2.2,j)))) *
+    offer (grow p m q) v (y a.2) (fun k => r k.1) (toLex (i.2.1,a.1)) i.1
+
+def readCodes (w : Y → Codes D Z m) (a : Fin m × Y) (k : D) := w a.2 (toLex (k,a.1))
+
+lemma rewrite_game (p : Model D D X Z) (u v : Axis D m → ℝ) (y : Y → Side D X m q)
+    (x : Side D X m q) (z : Codes D Z m) (w : Y → Codes D Z m) :
+    (𝔼 b, game (grow p m q) u v x (y b) z (w b)) =
+    m * ∑ i, weight p x z i * (𝔼 a, values p u v y i ((x i.1).2 i.2.2) a (readCodes w a)) := by
+  unfold game
+  rw [expect_sum_comm, Fintype.sum_prod_type, mul_sum]
+  apply sum_congr rfl
+  intro i _
+  simp_rw [sum_lex, expect_sum_comm, Fintype.sum_prod_type, mul_sum]
+  apply sum_congr rfl
+  intro k _
+  have aux (j : Fin m) :
+      offer (grow p m q) u x z i (toLex (k,j)) =
+      ∑ d, p (x i).1 (some (z i)) k d *
+        readShift j ((x i).2 d) (fun n => u (toLex (i,toLex (d,n)))) := by
+    unfold offer
+    rw [sum_lex]
+    apply sum_congr rfl
+    intro d _
+    simp_rw [grow, ite_mul, zero_mul]
+    simp only [readShift, mul_sum, mul_ite, mul_zero]
+    rfl
+  simp_rw [aux, sum_mul, expect_sum_comm, avg_prod, mul_left_comm (m : ℝ) (weight _ _ _ _)]
+  rw [sum_comm]
+  apply sum_congr rfl
+  intro d _
+  rw [show (m : ℝ) = Fintype.card (Fin m) by simp, Fintype.card_mul_expect, mul_sum]
+  apply sum_congr rfl
+  intro j _
+  rw [mul_expect]
+  apply expect_congr rfl
+  intro b _
+  rw [mul_assoc]
+  rfl
+
+lemma response_sg {p : Model D D X Z} {V B t : ℝ} (h : Valid p) (hc : Concentrated p V)
+    (hb : 0 ≤ B) (ht : 0 ≤ t) (g : Index D m → Offset q → ℝ)
+    (hg : ∀ i s, 0 ≤ g i s ∧ g i s ≤ B)
+    (z : Side D X m q → Codes D Z m)
+    (opt : ∀ x w, (∑ i, weight p x w i * g i ((x i.1).2 i.2.2)) ≤
+        ∑ i, weight p x (z x) i * g i ((x i.1).2 i.2.2)) :
+    SG (fun x => ∑ i, weight p x (z x) i * g i ((x i.1).2 i.2.2)) t
+      (size (Block D m) * ((V + size D) * B^2)) := by
+  apply sg_pi
+  intro j x
+  apply local_conc h hc _ hb ht
+  intro a b c h0 e
+  refine le_trans (sub_le_sub_left (opt (update x j b) (z (update x j a))) _) ?_
+  simp only [Fintype.sum_prod_type, weight]
+  rw [← sum_sub_distrib, sum_eq_single j]
+  · simp only [update_self]
+    exact e _ (fun i k => g (j,i,k)) _ hb (fun _ _ _ => hg _ _)
+  · intro k _ hkj
+    simp [hkj]
+  · simp
+
+lemma compare_side {p : Model D D X Z} {V T r t e d : ℝ} (h : Valid p) (hc : Concentrated p V)
+    (hT : 0 < T) (hr : 0 < r) (ht : 0 < t) (hn : (Fintype.card H : ℝ) = r^2)
+    (count : (Fintype.card (H → D → Z) : ℝ) ≤
+      exp (t*e - t^2*(size (Block D m) * ((V+size D)*(T^2)^2))))
+    (u v : Axis D m → ℝ) (hu : ∀ a, 0 ≤ u a ∧ u a ≤ T) (hv : ∀ a, 0 ≤ v a ∧ v a ≤ T)
+    (y : Y → Side D X m q) (z : Side D X m q → Codes D Z m)
+    (w : Side D X m q → Y → Codes D Z m)
+    (pop : ∀ (w' : Y → Codes D Z m) (z' : Side D X m q → Codes D Z m),
+      (𝔼 x, 𝔼 b, game (grow p m q) u v x (y b) (z' x) (w' b)) ≤ d) :
+    (𝔼 x, 𝔼 b, game (grow p m q) u v x (y b) (z x) (w x b)) ≤
+      d + m * (size (Block D m) * size D * (2*T^2/r) + e) := by
+  let c (x : Side D X m q) (i : Index D m) := values p u v y i ((x i.1).2 i.2.2)
+  let a (x : Side D X m q) (i : Index D m) := p (x i.1).1 none i.2.1 i.2.2
+  have hw (x : Side D X m q) (w' : Codes D Z m) (i : Index D m) :
+      0 ≤ weight p x w' i ∧ weight p x w' i ≤ a x i := ⟨h.pos _ _ _ _, h.sub _ _ _ _⟩
+  have ha (x : Side D X m q) : ∑ i, a x i ≤ size (Block D m) * size D := by
+    simp only [a, Fintype.sum_prod_type]
+    exact (sum_le_sum fun i _ => h.total (x i).1 none).trans_eq (by simp [size])
+  have hg (i s b f) : 0 ≤ values p u v y i s b f ∧ values p u v y i s b f ≤ T^2 := by
+    unfold values
+    rw [sq]
+    have hh := shift_bounds b.1 s (fun j => u (toLex (i.1,toLex (i.2.2,j)))) hT.le (fun _ => hu _)
+    exact ⟨mul_nonneg hh.1 (offer_bound (grow_valid h) hT.le hv _ _ _ _).1,
+      mul_le_mul hh.2 (offer_bound (grow_valid h) hT.le hv _ _ _ _).2
+        (offer_bound (grow_valid h) hT.le hv _ _ _ _).1 hT.le⟩
+  have hm : (0 : ℝ) < m := Nat.cast_pos.mpr (NeZero.pos _)
+  simp_rw [rewrite_game, ← mul_expect] at pop ⊢
+  have bd := replace_empirical (b := T^2) (by positivity) hr hn ht count (weight p) a hw ha c
+    (fun _ _ _ _ => hg _ _ _ _)
+    (fun s r z' opt => response_sg h hc (by positivity) ht.le
+      (fun i j => 𝔼 l, values p u v y i j (s l) (r l))
+      (fun i j => ⟨expect_nonneg fun _ _ => (hg _ _ _ _).1, avg_le fun _ => (hg _ _ _ _).2⟩) z' opt)
+    readCodes w z (d := d/m) (fun w' z' => (le_div_iff₀' hm).mpr (pop w' z'))
+  refine (mul_le_mul_of_nonneg_left bd hm.le).trans_eq ?_
+  rw [add_assoc, mul_add, mul_div_cancel₀ _ hm.ne']
+
+abbrev Joint (D X : Type) (m q : ℕ) := Side D X m q × Side D X m q
+abbrev JointCodes (D Z : Type) (m : ℕ) := Codes D Z m × Codes D Z m
+
+lemma bounded_op {p : Model D D X Z} {V T r t e l : ℝ} (h : Valid p) (hc : Concentrated p V)
+    (ho : Op p l) (hl : 0 < l)
+    (hT : 0 < T) (hr : 0 < r) (ht : 0 < t) (hn : (Fintype.card H : ℝ) = r^2)
+    (count : (Fintype.card (H → D → Z) : ℝ) ≤
+      exp (t*e - t^2*(size (Block D m) * ((V+size D)*(T^2)^2))))
+    (z : Joint D X m q → JointCodes D Z m)
+    (u v : Axis D m → ℝ) (hu : ∀ a, 0 ≤ u a ∧ u a ≤ T) (hv : ∀ a, 0 ≤ v a ∧ v a ≤ T) :
+    2 * (𝔼 x, dot (cross (grow p m q) x (some (z x))) fun a b => u a * v b) ≤
+      l^2 * (energy u + energy v) + 4 * (m * (size (Block D m) * size D * (2*T^2/r) + e)) := by
+  classical
+  let G := grow p m q
+  let R := m * (size (Block D m) * size D * (2*T^2/r) + e)
+  let d := l^2 * (energy u + energy v) / 2
+  let pay (y : Side D X m q) (a : Codes D Z m × (Side D X m q → Codes D Z m)) :=
+    𝔼 x, game G u v x y (a.2 x) a.1
+  let b (y : Side D X m q) := best (pay y)
+  have first (y : Side D X m q) :
+      (𝔼 x, game G u v x y (z (x,y)).1 (z (x,y)).2) ≤ pay y (b y) + R := by
+    have hh := compare_side h hc hT hr ht hn count u v hu hv (fun _ : Unit => y)
+      (fun x => (z (x,y)).1) (fun x _ => (z (x,y)).2) (d := pay y (b y)) (by
+        intro w z'
+        simpa using best_le (pay y) (w (),z'))
+    simpa using hh
+  have second : (𝔼 y, pay y (b y)) ≤ d + R := by
+    have hh := compare_side h hc hT hr ht hn count v u hv hu id
+      (fun y => (b y).1) (fun y => (b y).2) (d := d) (by
+        intro w z'
+        have hp := population (grow_valid (m := m) (q := q) h) (grow_op hl.le ho) hl
+          v u (fun _ => (hv _).1) (fun _ => (hu _).1) z' w
+        rw [add_comm (energy v)] at hp
+        unfold d
+        apply (le_div_iff₀' (by norm_num : (0 : ℝ) < 2)).mpr
+        exact hp)
+    unfold pay
+    simp_rw [game_swap G u v]
+    exact hh
+  rw [avg_prod, expect_comm]
+  have eq (x y : Side D X m q) : dot (cross (grow p m q) (x,y) (some (z (x,y)))) (fun a b => u a * v b) =
+      game G u v x y (z (x,y)).1 (z (x,y)).2 := game_eq G u v x y _ _
+  simp_rw [eq]
+  have hi := avg_mono first
+  rw [expect_add_distrib, Fintype.expect_const] at hi
+  change 2 * (𝔼 y, 𝔼 x, game G u v x y (z (x,y)).1 (z (x,y)).2) ≤ _ + 4*R
+  unfold d at second
+  linarith
+
+end Lax191628Proofs
+import Lax191628Proofs.Model
+
+open Finset
+noncomputable section
+namespace Lax191628Proofs
+
+variable {D E X Z : Type} {m q : ℕ}
+
+abbrev Block (D : Type) (m : ℕ) := D ×ₗ Fin m
+/-- The signed offset is the zero-based index minus q. -/
+abbrev Offset (q : ℕ) := Fin (2*q + 1)
+abbrev Data (D X : Type) (q : ℕ) := X × (D → Offset q)
+
+/-- Equation (3.1) in zero-based coordinates. No output exists outside the block. -/
+def hit (i : Fin m) (s : Offset q) (j : Fin m) : Prop :=
+  i.val + j.val + 1 + q = m + s.val
+
+instance (i : Fin m) (s : Offset q) (j : Fin m) : Decidable (hit i s j) :=
+  inferInstanceAs (Decidable (i.val + j.val + 1 + q = m + s.val))
+
+/-- Evaluate an array at the shifted index, extending by zero outside the block. -/
+def readShift (i : Fin m) (s : Offset q) (f : Fin m → ℝ) :=
+  ∑ j, if hit i s j then f j else 0
+
+def grow (p : Model D D X Z) (m q : ℕ) :
+    Model (Block D m) (Block D m) (Data D X q) Z :=
+  fun x z a b => if hit a.2 (x.2 b.1) b.2 then p x.1 z a.1 b.1 else 0
+
+/-- Intersect the expanded row and column copies. Both sides use the same
+orientation of the child matrix, interchanging the two axes on one side. -/
+def cross (p : Model D E X Z) :
+    Model (D ×ₗ E) (D ×ₗ E) ((D → X) × (D → X)) ((D → Z) × (D → Z)) :=
+  fun x z a b => p (x.1 a.1) (z.map fun h => h.1 a.1) b.1 a.2 *
+                 p (x.2 b.1) (z.map fun h => h.2 b.1) a.1 b.2
+
+variable [LinearOrder D] [LinearOrder E]
+
+omit [LinearOrder D] in
+lemma grow_mem {p : Model D D X Z} {x : Data D X q} {z : Option Z}
+    {a : Block D m} {b : Block D m} :
+    grow p m q x z a b ≠ 0 ↔ hit a.2 (x.2 b.1) b.2 ∧ p x.1 z a.1 b.1 ≠ 0 := by
+  simp [grow]
+
+lemma grow_valid {p : Model D D X Z} (h : Valid p) : Valid (grow p m q) := by
+  have bit (x : Data D X q) (z) (a b) :
+      grow p m q x z a b = 0 ∨ grow p m q x z a b = 1 := by
+    unfold grow
+    split
+    · exact h.bit _ _ _ _
+    · exact Or.inl rfl
+  refine ⟨fun x => ⟨bit x none, ?_, ?_⟩, bit, ?_, ?_⟩
+  · intro a b c hb hc
+    obtain ⟨r,s⟩ := grow_mem.mp hb
+    obtain ⟨t,u⟩ := grow_mem.mp hc
+    have e := (h.geom x.1).2.1 _ _ _ s u
+    rw [e] at r
+    unfold hit at r t
+    have eq : b.2 = c.2 := Fin.ext (by omega)
+    exact ofLex.injective (Prod.ext e eq)
+  · intro a b c ha hb
+    obtain ⟨r,s⟩ := grow_mem.mp ha
+    obtain ⟨t,u⟩ := grow_mem.mp hb
+    apply ofLex.injective
+    refine Prod.ext ((h.geom x.1).2.2 _ _ _ s u) (Fin.ext ?_)
+    unfold hit at r t
+    change a.2.val = b.2.val
+    omega
+  · intro x z a b
+    unfold grow
+    split
+    · exact h.sub _ _ _ _
+    · exact le_rfl
+  · intro x s hs free
+    let r (a b : D) := ∃ i j, s (toLex (a,i)) (toLex (b,j))
+    have mem : ∀ a b, r a b → p x.1 none a b ≠ 0 := by
+      rintro a b ⟨i,j,hij⟩
+      exact (grow_mem.mp (hs _ _ hij)).2
+    have fr : Free (p x.1 none) r := by
+      rintro a b c d ⟨i,j,l⟩ ⟨k,w,n⟩ ac bd
+      obtain ⟨⟨u,v⟩,⟨y,z⟩,e,f,g,o,t⟩ := free _ _ _ _ l n
+        (Prod.Lex.toLex_lt_toLex.mpr (.inl ac)) (Prod.Lex.toLex_lt_toLex.mpr (.inl bd))
+      obtain ⟨e,eu⟩ := grow_mem.mp e
+      obtain ⟨el,hl⟩ := grow_mem.mp (hs _ _ l)
+      obtain ⟨en,hn⟩ := grow_mem.mp (hs _ _ n)
+      change p x.1 none u y ≠ 0 at eu
+      change p x.1 none a b ≠ 0 at hl
+      change p x.1 none c d ≠ 0 at hn
+      replace f := Prod.Lex.lt_iff.mp f
+      replace g := Prod.Lex.lt_iff.mp g
+      replace o := Prod.Lex.lt_iff.mp o
+      replace t := Prod.Lex.lt_iff.mp t
+      change a < u ∨ a = u ∧ i < v at f
+      change u < c ∨ u = c ∧ v < k at g
+      change b < y ∨ b = y ∧ j < z at o
+      change y < d ∨ y = d ∧ z < w at t
+      have l1 := (h.geom x.1).2.1
+      have l2 := (h.geom x.1).2.2
+      have ne : a ≠ u := by
+        rintro rfl
+        have eq := l1 _ _ _ hl eu
+        subst y
+        change hit v (x.2 b) z at e
+        change hit i (x.2 b) j at el
+        simp only [lt_self_iff_false, false_or, true_and] at f o
+        unfold hit at el e
+        omega
+      have ne' : u ≠ c := by
+        rintro rfl
+        have eq := l1 _ _ _ eu hn
+        subst d
+        change hit v (x.2 y) z at e
+        change hit k (x.2 y) w at en
+        simp only [lt_self_iff_false, false_or, true_and] at g t
+        unfold hit at en e
+        omega
+      refine ⟨u,y,eu,f.resolve_right (fun he => ne he.1),
+        g.resolve_right (fun he => ne' he.1), ?_, ?_⟩
+      · exact o.resolve_right fun he => ne (l2 _ _ _ (he.1 ▸ hl) eu)
+      · exact t.resolve_right fun he => ne' (l2 _ _ _ (he.1 ▸ eu) hn)
+    obtain ⟨z,hz⟩ := h.code x.1 r mem fr
+    refine ⟨z, fun a b hab => ?_⟩
+    rw [grow, if_pos (grow_mem.mp (hs _ _ hab)).1]
+    exact hz _ _ ⟨a.2,b.2,hab⟩
+
+omit [LinearOrder D] [LinearOrder E] in
+lemma cross_swap (p : Model D E X Z) (x y : D → X) (a b : D ×ₗ E) :
+    cross p (x,y) none a b = cross p (y,x) none b a := mul_comm _ _
+
+lemma cross_code {p : Model D E X Z} (h : Valid p) (x y : D → X)
+    (s : D ×ₗ E → D ×ₗ E → Prop)
+    (hs : ∀ a b, s a b → cross p (x,y) none a b ≠ 0)
+    (fr : Free (cross p (x,y) none) s) :
+    ∃ z : D → Z, ∀ a b, s a b → p (x a.1) (some (z a.1)) b.1 a.2 = 1 := by
+  have step (i : D) : ∃ z, ∀ j k l, s (toLex (i,j)) (toLex (k,l)) → p (x i) (some z) k j = 1 := by
+    let r (k : D) (j : E) := ∃ l, s (toLex (i,j)) (toLex (k,l))
+    have sub : ∀ k j, r k j → p (x i) none k j ≠ 0 := by
+      rintro k j ⟨l,hk⟩
+      exact left_ne_zero_of_mul (hs _ _ hk)
+    have free : Free (p (x i) none) r := by
+      rintro k j a b ⟨l,u⟩ ⟨c,v⟩ ka jb
+      obtain ⟨⟨d,e⟩,⟨f,g⟩,m,l₁,l₂,r₁,r₂⟩ := fr _ _ _ _ u v
+        (Prod.Lex.toLex_lt_toLex.mpr (.inr ⟨rfl,jb⟩)) (Prod.Lex.toLex_lt_toLex.mpr (.inl ka))
+      replace l₁ := Prod.Lex.lt_iff.mp l₁
+      replace l₂ := Prod.Lex.lt_iff.mp l₂
+      replace r₁ := Prod.Lex.lt_iff.mp r₁
+      replace r₂ := Prod.Lex.lt_iff.mp r₂
+      change i < d ∨ i = d ∧ j < e at l₁
+      change d < i ∨ d = i ∧ e < b at l₂
+      change k < f ∨ k = f ∧ l < g at r₁
+      change f < a ∨ f = a ∧ g < c at r₂
+      have eq : d = i := by grind
+      subst d
+      have hm : p (x i) none f e ≠ 0 := left_ne_zero_of_mul m
+      have je : j < e := by grind
+      have eb : e < b := by grind
+      refine ⟨f,e,hm,?_,?_,je,eb⟩
+      · apply r₁.resolve_right
+        rintro ⟨rfl,_⟩
+        exact je.ne ((h.geom _).2.1 _ _ _ (sub _ _ ⟨l,u⟩) hm)
+      · apply r₂.resolve_right
+        rintro ⟨rfl,_⟩
+        exact eb.ne ((h.geom _).2.1 _ _ _ hm (sub _ _ ⟨c,v⟩))
+    obtain ⟨z,hz⟩ := h.code _ r sub free
+    exact ⟨z, fun j k l h' => hz _ _ ⟨l,h'⟩⟩
+  exact ⟨fun i => (step i).choose, fun a b => (step a.1).choose_spec a.2 b.1 b.2⟩
+
+lemma cross_valid [Fintype D] [Fintype E] [Fintype X] {p : Model D E X Z} (h : Valid p) : Valid (cross p) := by
+  have bit (x) (z) (a b) : cross p x z a b = 0 ∨ cross p x z a b = 1 := by
+    unfold cross
+    have aux {a b : ℝ} (ha : a = 0 ∨ a = 1) (hb : b = 0 ∨ b = 1) :
+        a*b = 0 ∨ a*b = 1 := by rcases ha with rfl|rfl <;> simp [hb]
+    exact aux (h.bit _ _ _ _) (h.bit _ _ _ _)
+  have uniq (x y : D → X) (a b c : D ×ₗ E)
+      (u : cross p (x,y) none a b ≠ 0) (v : cross p (x,y) none a c ≠ 0) : b = c := by
+    have eq : b.1 = c.1 := (h.geom (x a.1)).2.2 _ _ _ (left_ne_zero_of_mul u) (left_ne_zero_of_mul v)
+    have w : p (y b.1) none a.1 b.2 ≠ 0 := right_ne_zero_of_mul u
+    rw [eq] at w
+    exact ofLex.injective (Prod.ext eq ((h.geom _).2.1 _ _ _ w (right_ne_zero_of_mul v)))
+  refine ⟨fun x => ⟨bit _ _, uniq _ _, ?_⟩, bit, ?_, ?_⟩
+  · intro a b c u v
+    rw [cross_swap] at u v
+    exact uniq _ _ _ _ _ u v
+  · intro x z a b
+    exact mul_le_mul (h.sub _ _ _ _) (h.sub _ _ _ _) (h.pos _ _ _ _) (h.pos _ _ _ _)
+  · rintro ⟨x,y⟩ s hs fr
+    obtain ⟨z,hz⟩ := cross_code h x y s hs fr
+    have hs' (a b) (hab : s b a) : cross p (y,x) none a b ≠ 0 := by rw [cross_swap]; exact hs _ _ hab
+    have fr' : Free (cross p (y,x) none) (fun a b => s b a) := by
+      intro a b c d u v l r
+      obtain ⟨i,j,e,o,t,f,g⟩ := fr _ _ _ _ u v r l
+      exact ⟨j,i,by rw [cross_swap]; exact e,f,g,o,t⟩
+    obtain ⟨w,hw⟩ := cross_code h y x _ hs' fr'
+    refine ⟨(z,w), fun a b hab => ?_⟩
+    change p (x a.1) (some (z a.1)) b.1 a.2 * p (y b.1) (some (w b.1)) a.1 b.2 = 1
+    rw [hz _ _ hab, hw _ _ hab, one_mul]
+
+end Lax191628Proofs
+import Lax191628Proofs.Noise
+
+open Finset
+open scoped BigOperators
+noncomputable section
+namespace Lax191628Proofs
+set_option linter.unusedSectionVars false
+
+variable {D E X Z : Type} [Fintype D] [Fintype E] [Fintype X] [Nonempty X]
+  [LinearOrder D] [LinearOrder E] {m q : ℕ} [NeZero q]
+
+/-- Absolute value of the signed offset s - q. -/
+def loss (s : Offset q) := (s.val - q) + (q - s.val)
+
+/-- A chain loses exactly the absolute value of its shift. -/
+lemma count_hits (s : Offset q) :
+    (∑ i : Fin m, readShift i s (fun _ => 1)) = ((m - loss s : ℕ) : ℝ) := by
+  classical
+  have he (i : Fin m) : readShift i s (fun _ => 1) = if ∃ j, hit i s j then (1:ℝ) else 0 := by
+    split
+    · next h => obtain ⟨j,e⟩ := h; exact shift_at e _
+    · next h => exact shift_miss h _
+  simp_rw [he, sum_boole]
+  congr 1
+  let f (i : Fin (m - loss s)) : Fin m := ⟨i.val + (s.val - q), by
+    have := i.isLt; unfold loss at this; omega⟩
+  have card : (univ : Finset (Fin (m - loss s))).card =
+      (univ.filter fun i : Fin m => ∃ j, hit i s j).card := by
+    refine card_bij (fun i _ => f i) ?_ ?_ ?_
+    · intro i _
+      have := i.isLt
+      unfold loss at this
+      refine mem_filter.mpr ⟨mem_univ _, ⟨m + s.val - (f i).val - 1 - q, ?_⟩, ?_⟩
+      · simp only [f]; omega
+      · simp only [hit, f]; omega
+    · intro i _ j _ he
+      have hh := congrArg Fin.val he
+      simp only [f] at hh
+      exact Fin.ext (by omega)
+    · intro b hb
+      obtain ⟨_,j,hj⟩ := mem_filter.mp hb
+      unfold hit at hj
+      refine ⟨⟨b.val-(s.val-q), by unfold loss; omega⟩,mem_univ _,Fin.ext ?_⟩
+      simp only [f]
+      omega
+  simpa using card.symm
+
+def kept (m q : ℕ) := 𝔼 s : Offset q, ((m - loss s : ℕ) : ℝ)
+
+lemma kept_lower (hm : (m:ℝ) = 100*q) : (99/100:ℝ)*m ≤ kept m q := by
+  unfold kept
+  refine le_trans (Fintype.expect_const (ι := Offset q) _).symm.le (avg_mono ?_)
+  intro s
+  have hh : loss s ≤ q := by unfold loss; have := s.isLt; omega
+  have h1 : (m : ℝ) ≤ ((m-loss s : ℕ) : ℝ) + q := by
+    exact_mod_cast (show m ≤ m-loss s+q by omega)
+  linarith
+
+lemma grow_mass (p : Model D D X Z) :
+    mass (grow p m q) = mass p * kept m q := by
+  unfold mass
+  rw [avg_prod, expect_mul]
+  refine expect_congr rfl fun x _ => ?_
+  simp_rw [grow_dot, count_hits, dot, expect_sum_comm, ← mul_expect, mul_one, sum_mul]
+  apply sum_congr rfl; intro a _
+  apply sum_congr rfl; intro b _
+  rw [avg_pi b (fun s : Offset q => ((m - loss s : ℕ) : ℝ))]
+  rfl
+
+lemma cross_prob (p : Model D E X Z) (a b : D ×ₗ E) :
+    (𝔼 x, cross p x none a b) = (𝔼 x, p x none b.1 a.2) * (𝔼 y, p y none a.1 b.2) := by
+  rw [avg_prod]
+  change (𝔼 x : D → X, 𝔼 y : D → X, p (x a.1) none b.1 a.2 * p (y b.1) none a.1 b.2) = _
+  rw [← Fintype.expect_mul_expect, avg_pi a.1 (fun t => p t none b.1 a.2),
+    avg_pi b.1 (fun t => p t none a.1 b.2)]
+
+lemma cross_mass (p : Model D E X Z) :
+    mass (cross p) = (mass p)^2 := by
+  unfold mass dot
+  simp_rw [mul_one, expect_sum_comm, cross_prob]
+  rw [sq, sum_lex, sum_mul]
+  simp_rw [sum_lex]
+  apply sum_congr rfl
+  intro i _
+  rw [sum_comm, mul_sum]
+  apply sum_congr rfl
+  intro k _
+  rw [mul_comm, sum_mul]
+  simp_rw [mul_sum]
+  rfl
+
+lemma grow_flat {p : Model D D X Z} {g : ℝ} (h : Valid p) (hg : Flat p g) :
+    Flat (grow p m q) (g/((2:ℝ)*q+1)) := by
+  intro a b
+  rw [avg_prod]
+  refine le_trans ?_ (div_le_div_of_nonneg_right (hg a.1 b.1) (by positivity : 0 ≤ 2*(q:ℝ)+1))
+  rw [div_eq_mul_inv, expect_mul]
+  apply avg_mono
+  intro x
+  let f (s : Offset q) := if hit a.2 s b.2 then p x none a.1 b.1 else 0
+  change (𝔼 t : D → Offset q, f (t b.1)) ≤ _
+  rw [avg_pi b.1 f, ← div_eq_mul_inv, le_div_iff₀' (by positivity : (0:ℝ) < 2*q+1)]
+  have eq := Fintype.card_mul_expect f
+  simp only [Offset,Fintype.card_fin,Nat.cast_add,Nat.cast_one,Nat.cast_mul,Nat.cast_ofNat] at eq
+  rw [eq]
+  by_cases he : ∃ s : Offset q, hit a.2 s b.2
+  · obtain ⟨s,hs⟩ := he
+    rw [sum_eq_single s]
+    · simp [f,hs]
+    · intro t _ ht
+      apply if_neg
+      intro hx
+      unfold hit at hx hs
+      exact ht (Fin.ext (by omega))
+    · simp
+  · push Not at he
+    simpa [f,he] using h.pos x none a.1 b.1
+
+lemma cross_flat {p : Model D E X Z} {g : ℝ} (h : Valid p) (hg : Flat p g) :
+    Flat (cross p) (g^2) := by
+  intro a b
+  rw [cross_prob, sq]
+  have hp (i j) : 0 ≤ 𝔼 x, p x none i j := expect_nonneg fun _ _ => h.pos _ _ _ _
+  exact mul_le_mul (hg _ _) (hg _ _) (hp _ _) ((hp a.1 b.2).trans (hg _ _))
+
+end Lax191628Proofs
+import Lax191628Proofs.Base
+
+open Real Finset Lax191628.Geometry Lax191628
+open scoped BigOperators
+noncomputable section
+namespace Lax191628Proofs
+
+variable {D X Z : Type} [Fintype D] [LinearOrder D] [Nonempty D]
+  [Fintype X] [Nonempty X] [Fintype Z] [Nonempty Z]
+
+open Classical in
+def points (a : Mat D D) : Finset (D × D) := univ.filter fun q => a q.1 q.2 ≠ 0
+
+omit [LinearOrder D] [Nonempty D] in
+@[simp] lemma mem_points {a : Mat D D} {q : D × D} : q ∈ points a ↔ a q.1 q.2 ≠ 0 := by
+  classical
+  simp [points]
+
+omit [Nonempty D] [Fintype X] [Nonempty X] [Fintype Z] [Nonempty Z] in
+lemma dot_card {p : Model D D X Z} (h : Valid p) (x : X) (z : Option Z) :
+    dot (p x z) (fun _ _ => 1) = ((points (p x z)).card : ℝ) := by
+  classical
+  rw [points, card_filter, Nat.cast_sum, Fintype.sum_prod_type]
+  apply sum_congr rfl; intro i _
+  apply sum_congr rfl; intro j _
+  simp only
+  rcases h.bit x z i j with e|e <;> simp [e]
+
+lemma ratio_const : (82/100:ℝ) < (9801/10000) * exp (-(178/1000)) := by
+  have hh := (abs_le.mp (Real.exp_bound (by norm_num : |(-(178/1000):ℝ)| ≤ 1) (by decide : 0 < 5))).1
+  norm_num [Finset.sum_range_succ, Nat.factorial] at hh
+  linarith
+
+omit [Nonempty X] in
+lemma ratio {k : ℕ} {p : Model D D X Z} {V L g : ℝ} (h : Stage k p V L g) :
+    ∃ x, ∀ z, ((points (p x (some z))).card : ℝ) <
+        (points (p x none)).card * exp (-(178/1000) * (k:ℝ)) := by
+  let f (x : X) (z : Z) := ((points (p x (some z))).card : ℝ)
+  let b (x : X) := best (f x)
+  have he := h.spectral b (fun _ => 1) (fun _ => 1) (fun _ => zero_le_one) (fun _ => zero_le_one)
+  have ee : energy (fun _ : D => 1) = size D := by simp [energy,size]
+  simp only [one_mul, dot_card h.valid, ee] at he
+  have hh : (𝔼 x, f x (b x)) ≤ rateOp k * size D := by unfold f; linarith
+  have strict : rateOp k < density k * exp (-(178/1000) * (k:ℝ)) := by
+    unfold rateOp density
+    rw [mul_comm (-(178/1000):ℝ), exp_nat_mul, mul_assoc (10000/9801:ℝ), ← mul_pow]
+    exact mul_lt_mul_of_lt_of_le_of_nonneg_of_pos (by norm_num)
+      (pow_le_pow_left₀ (by norm_num) ratio_const.le _) (by positivity) (by positivity)
+  have hl : (𝔼 x, f x (b x)) < mass p * exp (-(178/1000) * (k:ℝ)) := by
+    refine hh.trans_lt ((mul_lt_mul_of_pos_right strict (size_pos _)).trans_le ?_)
+    rw [mul_right_comm]
+    exact mul_le_mul_of_nonneg_right h.dense (by positivity)
+  unfold mass at hl
+  simp_rw [dot_card h.valid, expect_mul] at hl
+  by_contra! hbad
+  apply hl.not_ge
+  apply avg_mono
+  intro x
+  obtain ⟨z,hz⟩ := hbad x
+  exact hz.trans (best_le (f x) z)
+
+omit [Nonempty D] [Fintype X] [Nonempty X] [Fintype Z] [Nonempty Z] in
+lemma independent_code {p : Model D D X Z} (h : Valid p) (x : X)
+    (s : Finset (points (p x none)))
+    (hs : Independent (fun i => i.val.1) (fun i => i.val.2) s) :
+    ∃ z, s.card ≤ (points (p x (some z))).card := by
+  let r (a b : D) := ∃ i ∈ s, i.val = (a,b)
+  have sub : ∀ a b, r a b → p x none a b ≠ 0 := by
+    rintro a b ⟨i,_,e⟩
+    have := i.property
+    rw [e] at this
+    exact mem_points.mp this
+  have free : Free (p x none) r := by
+    rintro a b c d ⟨i,hi,ei⟩ ⟨j,hj,ej⟩ l m
+    by_contra hn
+    apply hs i hi j hj
+    refine ⟨by simp [ei,ej,l], by simp [ei,ej,m], ?_⟩
+    rintro ⟨u,h₁,h₂,h₃,h₄⟩
+    dsimp only at h₁ h₂ h₃ h₄
+    rw [ei] at h₁ h₃
+    rw [ej] at h₂ h₄
+    exact hn ⟨_,_,mem_points.mp u.property,h₁,h₂,h₃,h₄⟩
+  obtain ⟨z,hz⟩ := h.code x r sub free
+  refine ⟨z,card_le_card_of_injOn Subtype.val ?_ Subtype.val_injective.injOn⟩
+  intro i hi
+  exact mem_points.mpr (by rw [hz _ _ ⟨i,hi,rfl⟩]; norm_num)
+
+/--
+---
+conclusion: Lax191628.Scale.construction
+---
+Start with the two permutations on two points. Expand each point to a shifted
+decreasing chain, then intersect independent families of rows and columns.
+The code count controls the cost of choosing the opposite side adaptively.
+An exponential moment estimate bounds the score after sampling. Taking
+constant weights then gives an outcome with the required independence ratio.
+-/
+theorem construction (j : ℕ) : Scale.Witness j := by
+  classical
+  obtain ⟨D,X,Z,_,_,_,_,_,_,_,p,V,L,g,h,_,hd⟩ := stages j
+  obtain ⟨x,hx⟩ := ratio h
+  let P := points (p x none)
+  have part := h.valid.geom x
+  have left : Function.Injective (fun i : P => i.val.1) := by
+    intro i j e
+    have hi := mem_points.mp i.property
+    have hj := mem_points.mp j.property
+    change i.val.1 = j.val.1 at e
+    rw [e] at hi
+    exact Subtype.ext (Prod.ext e (part.2.1 _ _ _ hi hj))
+  have right : Function.Injective (fun i : P => i.val.2) := by
+    intro i j e
+    have hi := mem_points.mp i.property
+    have hj := mem_points.mp j.property
+    change i.val.2 = j.val.2 at e
+    rw [e] at hi
+    exact Subtype.ext (Prod.ext (part.2.2 _ _ _ hi hj) e)
+  refine ⟨P,D,inferInstance,inferInstance,_,_,left,right,?_,?_,?_⟩
+  · rw [Fintype.card_coe]
+    obtain ⟨z⟩ := ‹Nonempty Z›
+    by_contra! h0
+    have he : (points (p x none)).card = 0 := Nat.eq_zero_of_le_zero h0
+    have hh := hx z
+    rw [he,Nat.cast_zero,zero_mul] at hh
+    exact (Nat.cast_nonneg _).not_gt hh
+  · exact (Nat.cast_le.mpr (Fintype.card_le_of_injective _ left)).trans
+      ((log_le_iff_le_exp (size_pos D)).mp hd.le)
+  · intro s hs
+    obtain ⟨z,hz⟩ := independent_code h.valid x s hs
+    rw [Fintype.card_coe]
+    simpa only [Nat.cast_pow, Nat.cast_ofNat] using (Nat.cast_le.mpr hz).trans (hx z).le
+
+/--
+---
+conclusion: Lax191628.LowerBound.lowerBound
+---
+Choose a dyadic scale using the size estimate. Take ordered copies, retain
+exactly $n$ points, and rank their coordinates. Every colour class avoids
+increasing covers since each cover is isolated by its closed bounding box.
+-/
+theorem lowerBound : LowerBound.Holds := reduction Scale.construction
+
+end Lax191628Proofs
+import Lax191628Proofs.Parameters
+
+open Real Finset
+open scoped BigOperators
+noncomputable section
+namespace Lax191628Proofs
+set_option linter.unusedSectionVars false
+
+variable {D X Z : Type} [Fintype D] [LinearOrder D] [Nonempty D]
+  [Fintype X] [Nonempty X] [Fintype Z] [Nonempty Z]
+
+/-- Here B is the manuscript's D_k, V is A_k, and L is the bit length. -/
+def Counts (k : ℕ) (d V L : ℝ) : Prop :=
+  ∃ B : ℝ, 2 ≤ B ∧ L * B = k * d ∧ V ≤ (2*(k:ℝ)-1) * d * B
+
+def gamma (k : ℕ) := (2500 : ℝ)^k / 2500
+
+structure Stage (k : ℕ) (p : Model D D X Z) (V L g : ℝ) : Prop where
+  valid : Valid p
+  spread : Flat p g
+  tail : Concentrated p V
+  spectral : Op p (rateOp k)
+  dense : density k * size D ≤ mass p
+  bits : ∃ l : ℕ, L = l ∧ Fintype.card Z = 2^l
+  counts : Counts k (size D) V L
+  thin : g * size D ≤ gamma k
+  vp : 0 ≤ V
+  lp : 0 < L
+  gp : 0 ≤ g
+
+lemma size_block (D : Type) [Fintype D] (m : ℕ) : size (Block D m) = size D * m := by
+  simp [Block,size]
+
+lemma axis_eq (D : Type) [Fintype D] (m : ℕ) :
+    size (Axis D m) = (size D * m)^2 := by simp [size,Axis,Block,sq]
+
+lemma count_step {k : ℕ} {d V L m : ℝ} (hd : 0 < d) (hm : 1 ≤ m)
+    (h : Counts k d V L) :
+    Counts (k+k) ((d*m)^2) (2*(d*m)*((V+d)*m^2)) (2*(d*m)*L) := by
+  obtain ⟨B,hb,eq,hv⟩ := h
+  have mp : 0 < m := by linarith
+  refine ⟨m*B, by nlinarith, ?_, ?_⟩
+  · rw [Nat.cast_add]; linarith [congrArg (fun x => 2*d*m^2*x) eq]
+  · rw [Nat.cast_add]
+    linarith [mul_le_mul_of_nonneg_left hv (show 0 ≤ 2*d*m^3 by positivity),
+      mul_le_mul_of_nonneg_right hb (show 0 ≤ d^2*m^3 by positivity)]
+
+lemma count_product {k : ℕ} {d V L : ℝ} (hd : 0 < d) (hl : 0 < L)
+    (h : Counts k d V L) : L*(V+d) ≤ 2*scale k^6*d^2 := by
+  obtain ⟨B,hb,eq,hv⟩ := h
+  have e : V+d ≤ 2*(k:ℝ)*d*B := by nlinarith
+  have hk : (k : ℝ) ≤ scale k := by
+    unfold scale
+    exact_mod_cast (Nat.lt_two_pow_self (n := k)).le
+  have hs : (k:ℝ)^2 ≤ scale k^6 :=
+    (pow_le_pow_left₀ (by positivity) hk 2).trans
+      (pow_le_pow_right₀ (by unfold scale; exact one_le_pow₀ (by norm_num)) (by decide))
+  linarith [mul_le_mul_of_nonneg_left e hl.le, congrArg (fun x => 2*(k:ℝ)*d*x) eq,
+    mul_le_mul_of_nonneg_right hs (sq_nonneg d)]
+
+lemma gamma_step {k : ℕ} {d m q g : ℝ} (hd : 0 < d) (hq : 0 < q)
+    (hm : m = 100*q) (hg : 0 ≤ g) (ht : g*d ≤ gamma k) :
+    (g/(2*q+1))^2*(d*m)^2 ≤ gamma (k+k) := by
+  have hi : g/(2*q+1)*(d*m) ≤ gamma k*50 := by
+    apply le_trans _ (mul_le_mul_of_nonneg_right ht (by norm_num : (0:ℝ) ≤ 50))
+    rw [hm,div_mul_eq_mul_div,div_le_iff₀ (by positivity)]
+    linarith [mul_nonneg hg hd.le]
+  rw [← mul_pow]
+  refine (pow_le_pow_left₀ (by rw [hm]; positivity) hi 2).trans_eq ?_
+  unfold gamma
+  rw [pow_add]
+  ring
+
+lemma gamma_le (k : ℕ) : gamma (k+k) ≤ scale k ^ 24 := by
+  unfold gamma scale
+  rw [pow_add, ← sq, show ((2:ℝ)^k)^24 = ((2^12)^k)^2 by rw [← pow_mul, ← pow_mul, ← pow_mul]; ring_nf]
+  have h : (2500:ℝ)^k ≤ (2^12:ℝ)^k := pow_le_pow_left₀ (by norm_num) (by norm_num) _
+  exact (div_le_self (by positivity) (by norm_num)).trans (pow_le_pow_left₀ (by positivity) h _)
+
+lemma step {p : Model D D X Z} {k m q : ℕ} [NeZero m] [NeZero q]
+    {V L g : ℝ} (hk : 1 ≤ k) (h : Stage k p V L g)
+    (hm : (m : ℝ) = 100*q) (hq : (q : ℝ) = scale k ^ 512) :
+    Stage (k+k) (cross (grow p m q)) (2*size (Block D m)*((V+size D)*m^2))
+      (2*size (Block D m)*L) ((g/(2*q+1))^2) := by
+  classical
+  have hd := size_pos D
+  have hb := size_pos (Block D m)
+  have hn := size_pos (Axis D m)
+  have mq : (0:ℝ) < q := Nat.cast_pos.mpr (NeZero.pos _)
+  have mp : (0:ℝ) < m := Nat.cast_pos.mpr (NeZero.pos _)
+  have hs := scale_ge hk
+  have sp : 0 < scale k := by linarith
+  have hp := h.lp
+  have hv := h.vp
+  have prod := count_product hd hp h.counts
+  obtain ⟨l,hl,hcard⟩ := h.bits
+  have codes : size Z ≤ exp L := by
+    rw [hl, size, hcard, Nat.cast_pow, Nat.cast_ofNat, ← mul_one (l : ℝ), exp_nat_mul]
+    exact pow_le_pow_left₀ (by norm_num) (by linarith [add_one_le_exp 1]) _
+  have hv' := grow_valid (m := m) (q := q) h.valid
+  have vg := cross_valid hv'
+  have fg := cross_flat hv' (grow_flat h.valid h.spread)
+  have hn' := axis_eq D m
+  have thin := gamma_step hd mq hm h.gp h.thin
+  rw [← hn'] at thin
+  refine ⟨vg,fg,cross_conc hv' (grow_conc h.valid h.tail),?_,?_,?_,?_,thin,
+    by positivity,by positivity,sq_nonneg _⟩
+  · let r := scale k ^ 120
+    have rp : 0 < r := by unfold r; positivity
+    let H := Fin ((samples k)^2)
+    have hne : 0 < (samples k)^2 := by unfold samples; positivity
+    let : Nonempty H := ⟨⟨0,hne⟩⟩
+    have hr : (Fintype.card H : ℝ) = r^2 := by
+      rw [show Fintype.card H = (samples k)^2 from Fintype.card_fin _]
+      simp [r,samples,scale]
+    obtain ⟨t,ht,entropy⟩ := entropy_cost hs hd hp prod (hm.trans (by rw [hq]))
+    rw [← size_block D m] at entropy
+    have ct := count_cost (D := D) (H := H) codes (by rw [size,hr]; exact entropy :
+      size H * (size D * L) ≤ t*(size (Block D m)*size D/scale k^24) -
+        t^2*(size (Block D m)*((V+size D)*((scale k^48)^2)^2)))
+    have lp : 0 < rateOp k := by unfold rateOp; positivity
+    have bd := bounded_op h.valid h.tail h.spectral lp (by positivity : 0 < scale k^48)
+      rp ht hr ct (q := q)
+    refine uncap vg fg (sq_nonneg _) (by positivity) (sq_nonneg _) bd ?_
+    rw [size_block]
+    have gg := thin.trans (gamma_le k)
+    apply op_cost hk hd mp hn _ gg
+    exact hn'.symm.le
+  · rw [cross_mass, grow_mass, hn']
+    have dd := h.dense
+    have low := kept_lower (m := m) (q := q) hm
+    have dp : 0 ≤ density k * size D := by unfold density; positivity
+    have mp' : 0 ≤ (99/100:ℝ)*m := by positivity
+    refine le_trans ?_ (pow_le_pow_left₀ (mul_nonneg dp mp')
+      (mul_le_mul dd low mp' (dp.trans dd)) 2)
+    unfold density
+    rw [pow_add]
+    exact le_of_eq (by ring)
+  · refine ⟨2 * Fintype.card (Block D m) * l, ?_, ?_⟩
+    · simp [size,hl]
+    · rw [Fintype.card_prod, Fintype.card_fun, hcard, ← pow_mul, two_mul,
+        add_mul, pow_add, Nat.mul_comm l]
+  · rw [hn',size_block]
+    exact count_step hd (by exact_mod_cast (NeZero.one_le : 1 ≤ m)) h.counts
+
+end Lax191628Proofs
+import Lax191628Proofs.Adaptivity
+import Lax191628.Geometry
+import Mathlib.Data.Prod.Lex
+import Mathlib.Data.Finset.Sort
+
+open Finset Real
+open scoped BigOperators
+noncomputable section
+namespace Lax191628Proofs
+
+abbrev Mat (D E : Type) := D → E → ℝ
+/-- The entry at `none` is the full incidence matrix. The entry at `some z` is the
+submatrix selected by code `z`. All random choices are uniform on the finite type `X`. -/
+abbrev Model (D E X Z : Type) := X → Option Z → Mat D E
+
+variable {D E X Z : Type}
+
+def Partial (p : Mat D E) : Prop :=
+  (∀ a b, p a b = 0 ∨ p a b = 1) ∧
+  (∀ a b c, p a b ≠ 0 → p a c ≠ 0 → b = c) ∧
+  (∀ a b c, p a c ≠ 0 → p b c ≠ 0 → a = b)
+
+def Free [LinearOrder D] [LinearOrder E] (p : Mat D E) (s : D → E → Prop) : Prop :=
+  ∀ a b c d, s a b → s c d → a < c → b < d →
+    ∃ i j, p i j ≠ 0 ∧ a < i ∧ i < c ∧ b < j ∧ j < d
+
+structure Valid [LinearOrder D] [LinearOrder E] (p : Model D E X Z) : Prop where
+  geom : ∀ x, Partial (p x none)
+  bit : ∀ x z a b, p x z a b = 0 ∨ p x z a b = 1
+  sub : ∀ x z a b, p x z a b ≤ p x none a b
+  code : ∀ x s, (∀ a b, s a b → p x none a b ≠ 0) → Free (p x none) s →
+    ∃ z, ∀ a b, s a b → p x (some z) a b = 1
+
+variable [Fintype D] [Fintype E] [Fintype X]
+
+def dot (p f : Mat D E) := ∑ a, ∑ b, p a b * f a b
+def energy (u : D → ℝ) := ∑ a, (u a)^2
+def mass (p : Model D E X Z) := 𝔼 x, dot (p x none) (fun _ _ => 1)
+/-- Weighted independent-set estimate in homogeneous quadratic form. A policy
+may use the entire outcome when choosing its code. -/
+def Op (p : Model D E X Z) (l : ℝ) : Prop :=
+  ∀ (z : X → Z) (u : D → ℝ) (v : E → ℝ), (∀ a, 0 ≤ u a) → (∀ b, 0 ≤ v b) →
+    2 * (𝔼 x, dot (p x (some (z x))) fun a b => u a * v b) ≤ l * (energy u + energy v)
+
+def Flat (p : Model D E X Z) (g : ℝ) : Prop :=
+  ∀ a b, (𝔼 x, p x none a b) ≤ g
+
+/-- Directed loss under a change of random data, tested against bounded costs. -/
+def Change (p : Model D E X Z) (x y : X) (c : ℝ) : Prop :=
+  ∀ z (f : Mat D E) (b : ℝ), 0 ≤ b → (∀ i j, 0 ≤ f i j ∧ f i j ≤ b) →
+    dot (p x z) f - dot (p y z) f ≤ c * b
+
+def Concentrated (p : Model D E X Z) (v : ℝ) : Prop :=
+  ∀ (f : X → ℝ) (b t : ℝ), 0 ≤ b → 0 ≤ t →
+    (∀ x y c, 0 ≤ c → Change p x y c → f x - f y ≤ c*b) → SG f t (v*b^2)
+
+def size (D : Type) [Fintype D] : ℝ := Fintype.card D
+
+lemma size_pos (D : Type) [Fintype D] [Nonempty D] : 0 < size D :=
+  Nat.cast_pos.mpr Fintype.card_pos
+
+lemma sum_lex (f : D ×ₗ E → ℝ) :
+    ∑ a, f a = ∑ i, ∑ j, f (toLex (i,j)) := by
+  rw [← Fintype.sum_prod_type' (fun i j => f (toLex (i,j)))]
+  exact (Fintype.sum_equiv toLex _ _ (fun _ => rfl)).symm
+
+omit [Fintype D] in
+lemma row_est {p : Mat D E} {a : D} (h : ∀ b, p a b = 0 ∨ p a b = 1)
+    (hu : ∀ b c, p a b ≠ 0 → p a c ≠ 0 → b = c)
+    {f : E → ℝ} {t : ℝ} (ht : 0 ≤ t) (hf : ∀ b, f b ≤ t) :
+    ∑ b, p a b * f b ≤ t := by
+  by_cases hh : ∃ b, p a b ≠ 0
+  · obtain ⟨b,hb⟩ := hh
+    rw [sum_eq_single b, (h b).resolve_left hb, one_mul]
+    · exact hf b
+    · intro c _ hc
+      rw [show p a c = 0 from by_contra fun h' => hc (hu c b h' hb), zero_mul]
+    · simp
+  · push Not at hh
+    simpa [hh] using ht
+
+section
+variable [LinearOrder D] [LinearOrder E] {p : Model D E X Z}
+
+omit [Fintype D] [Fintype E] [Fintype X] in
+lemma Valid.pos (h : Valid p) (x : X) (z : Option Z) (i : D) (j : E) : 0 ≤ p x z i j := by
+  rcases h.bit x z i j with e|e <;> simp [e]
+
+omit [Fintype D] [Fintype E] [Fintype X] in
+lemma Valid.support (h : Valid p) {x : X} {z : Option Z} {i : D} {j : E}
+    (hne : p x z i j ≠ 0) : p x none i j ≠ 0 := by
+  have := h.sub x z i j
+  rw [(h.bit x z i j).resolve_left hne] at this
+  linarith
+
+omit [Fintype D] [Fintype X] in
+lemma Valid.row (h : Valid p) (x : X) (z : Option Z) (i : D)
+    {f : E → ℝ} {b : ℝ} (hb : 0 ≤ b) (hf : ∀ j, f j ≤ b) :
+    ∑ j, p x z i j * f j ≤ b :=
+  row_est (h.bit x z i) (fun j k a b => (h.geom x).2.1 i j k (h.support a) (h.support b)) hb hf
+
+omit [Fintype E] [Fintype X] in
+lemma Valid.col (h : Valid p) (x : X) (z : Option Z) (j : E)
+    {f : D → ℝ} {b : ℝ} (hb : 0 ≤ b) (hf : ∀ i, f i ≤ b) :
+    ∑ i, p x z i j * f i ≤ b :=
+  row_est (p := fun j i => p x z i j) (a := j) (fun i => h.bit x z i j)
+    (fun i k a b => (h.geom x).2.2 i k j (h.support a) (h.support b)) hb hf
+
+omit [Fintype X] in
+lemma Valid.total (h : Valid p) (x : X) (z : Option Z) :
+    ∑ i, ∑ j, p x z i j ≤ size D := by
+  have he (i : D) : ∑ j, p x z i j ≤ 1 := by
+    simpa using h.row x z i (f := fun _ => 1) zero_le_one fun _ => le_rfl
+  exact (sum_le_sum fun i _ => he i).trans_eq (by simp [size])
+
+end
+end Lax191628Proofs
+import Lax191628Proofs.Composition
+
+open Finset Function
+open scoped BigOperators
+noncomputable section
+namespace Lax191628Proofs
+set_option linter.unusedSectionVars false
+
+variable {D E X Z : Type} [Fintype D] [Fintype E] [Fintype X] [Nonempty X]
+  [LinearOrder D] [LinearOrder E] {m q : ℕ} [NeZero q]
+
+
+lemma shift_at {i j : Fin m} {s : Offset q} (e : hit i s j) (f : Fin m → ℝ) :
+    readShift i s f = f j := by
+  unfold readShift
+  rw [sum_eq_single j, if_pos e]
+  · intro l _ hl
+    apply if_neg
+    intro el
+    unfold hit at e el
+    exact hl (Fin.ext (by omega))
+  · simp
+
+lemma shift_miss {i : Fin m} {s : Offset q} (e : ¬∃ j, hit i s j) (f : Fin m → ℝ) :
+    readShift i s f = 0 := by
+  push Not at e
+  simp [readShift,e]
+
+lemma shift_bounds (i : Fin m) (s : Offset q) (f : Fin m → ℝ) {B : ℝ} (hb : 0 ≤ B)
+    (hf : ∀ j, 0 ≤ f j ∧ f j ≤ B) :
+    0 ≤ readShift i s f ∧ readShift i s f ≤ B := by
+  by_cases h : ∃ j, hit i s j
+  · obtain ⟨j,e⟩ := h
+    rw [shift_at e]; exact hf _
+  · rw [shift_miss h]; exact ⟨le_rfl,hb⟩
+
+lemma shift_energy (s : Offset q) (f : Fin m → ℝ) :
+    ∑ i, (readShift i s f)^2 ≤ ∑ j, (f j)^2 := by
+  have he (i : Fin m) : (readShift i s f)^2 = readShift i s (fun j => (f j)^2) := by
+    by_cases h : ∃ j, hit i s j
+    · obtain ⟨j,e⟩ := h
+      rw [shift_at e, shift_at e]
+    · rw [shift_miss h, shift_miss h]; norm_num
+  simp_rw [he, readShift]
+  rw [sum_comm]
+  apply sum_le_sum
+  intro j _
+  by_cases h : ∃ i, hit i s j
+  · obtain ⟨i,e⟩ := h
+    rw [sum_eq_single i, if_pos e]
+    · intro l _ hl
+      apply if_neg
+      intro el
+      unfold hit at e el
+      exact hl (Fin.ext (by omega))
+    · simp
+  · push Not at h
+    simpa [h] using sq_nonneg (f j)
+
+lemma shift_linear (i : Fin m) (s : Offset q) (a : ℝ) (f : Fin m → ℝ) :
+    readShift i s (fun j => a * f j) = a * readShift i s f := by
+  simp [readShift, mul_sum, mul_ite]
+
+lemma grow_dot (p : Model D D X Z) (x : Data D X q) (z : Option Z)
+    (f : Mat (Block D m) (Block D m)) :
+    dot (grow p m q x z) f = dot (p x.1 z) (fun a b =>
+      ∑ i, readShift i (x.2 b) (fun j => f (toLex (a,i)) (toLex (b,j)))) := by
+  unfold dot
+  rw [sum_lex]
+  apply sum_congr rfl
+  intro a _
+  simp_rw [sum_lex, grow, ite_mul, zero_mul, mul_sum]
+  rw [sum_comm]
+  apply sum_congr rfl; intro y _; apply sum_congr rfl; intro i _
+  simp only [readShift, mul_sum, mul_ite, mul_zero]
+  rfl
+
+def LocalChange (p : Model D D X Z) (x y : Data D X q) (c : ℝ) : Prop :=
+  ∀ z (f : D → D → Offset q → ℝ) (b : ℝ), 0 ≤ b → (∀ i j s, 0 ≤ f i j s ∧ f i j s ≤ b) →
+    dot (p x.1 z) (fun i j => f i j (x.2 j)) -
+    dot (p y.1 z) (fun i j => f i j (y.2 j)) ≤ c*b
+
+lemma local_conc {p : Model D D X Z} {v b t : ℝ} (h : Valid p) (hc : Concentrated p v)
+    (f : Data D X q → ℝ) (hb : 0 ≤ b) (ht : 0 ≤ t)
+    (hf : ∀ x y c, 0 ≤ c → LocalChange p x y c → f x - f y ≤ c*b) :
+    SG f t ((v+size D)*b^2) := by
+  rw [add_mul]
+  apply sg_pair
+  · intro x
+    apply sg_pi
+    intro i y
+    rw [← one_mul (b^2), show 1*b^2 = (1*b)^2 by ring]
+    refine bounded (fun a d => hf _ _ 1 zero_le_one ?_) ht
+    intro z g B hB hg
+    dsimp only
+    unfold dot
+    rw [sum_comm, sum_comm (f := fun a j => p x z a j * g a j (update y i d j)),
+      ← sum_sub_distrib, sum_eq_single i]
+    · rw [one_mul]
+      exact (sub_le_self _ (sum_nonneg fun j _ => mul_nonneg (h.pos _ _ _ _) (hg _ _ _).1)).trans
+        (h.col _ _ _ hB fun j => (hg _ _ _).2)
+    · intro j _ hj
+      simp [hj]
+    · simp
+  · intro s
+    exact hc (fun x => f (x,s)) b t hb ht fun x y c h0 e =>
+      hf _ _ _ h0 fun z g B hB hg => e z (fun i j => g i j (s j)) B hB fun i j => hg _ _ _
+
+lemma grow_conc {p : Model D D X Z} {v : ℝ} (h : Valid p) (hc : Concentrated p v) :
+    Concentrated (grow p m q) ((v+size D)*m^2) := by
+  intro f b t hb ht hf
+  rw [mul_assoc, ← mul_pow]
+  refine local_conc h hc f (by positivity) ht ?_
+  intro x y c h0 e
+  rw [← mul_assoc]
+  apply hf _ _ _ (by positivity)
+  intro z g B hB hg
+  rw [grow_dot, grow_dot, mul_assoc]
+  refine e z (fun a d s => ∑ i, readShift i s (fun j => g (toLex (a,i)) (toLex (d,j)))) _ (by positivity) ?_
+  intro a d s
+  have hh (i : Fin m) := shift_bounds i s (fun j => g (toLex (a,i)) (toLex (d,j))) hB
+    (fun j => hg _ _)
+  exact ⟨sum_nonneg fun i _ => (hh i).1, (sum_le_sum fun i _ => (hh i).2).trans_eq (by simp)⟩
+
+lemma cross_dot (p : Model D E X Z) (x y : D → X) (z : Option ((D → Z) × (D → Z)))
+    (f : Mat (D ×ₗ E) (D ×ₗ E)) :
+    dot (cross p (x,y) z) f =
+      ∑ i, dot (p (x i) (z.map fun h => h.1 i)) (fun k j =>
+        ∑ l, p (y k) (z.map fun h => h.2 k) i l * f (toLex (i,j)) (toLex (k,l))) := by
+  unfold dot
+  rw [sum_lex]
+  apply sum_congr rfl
+  intro i _
+  simp_rw [sum_lex, cross, mul_assoc, mul_sum]
+  exact sum_comm
+
+lemma cross_flip (p : Model D E X Z) (x y : D → X) (z : Option ((D → Z) × (D → Z)))
+    (f : Mat (D ×ₗ E) (D ×ₗ E)) :
+    dot (cross p (x,y) z) f = dot (cross p (y,x) (z.map Prod.swap)) (fun i j => f j i) := by
+  unfold dot
+  rw [sum_comm]
+  cases z <;> simp [cross, mul_comm]
+
+lemma cross_change {p : Model D E X Z} (h : Valid p) (x y : D → X) (i : D)
+    {a b : X} {c : ℝ} (e : Change p a b c) :
+    Change (cross p) (update x i a,y) (update x i b,y) c := by
+  intro z f B hB hf
+  rw [cross_dot, cross_dot, ← sum_sub_distrib, sum_eq_single i]
+  · simp only [update_self]
+    apply e _ _ _ hB
+    intro k j
+    exact ⟨sum_nonneg fun _ _ => mul_nonneg (h.pos _ _ _ _) (hf _ _).1,
+      h.row _ _ _ hB fun _ => (hf _ _).2⟩
+  · intro j _ hj
+    simp [hj]
+  · simp
+
+lemma cross_conc {p : Model D E X Z} {v : ℝ} (h : Valid p) (hc : Concentrated p v) :
+    Concentrated (cross p) (2 * size D * v) := by
+  intro f b t hb ht hf
+  rw [show 2*size D*v*b^2 = size D*(v*b^2) + size D*(v*b^2) by ring]
+  apply sg_pair
+  · intro y
+    apply sg_pi
+    intro i x
+    refine hc _ b t hb ht fun a d c h0 e => hf _ _ _ h0 ?_
+    intro z g B hB hg
+    rw [cross_flip, cross_flip p y]
+    exact cross_change h x y i e _ _ _ hB fun _ _ => hg _ _
+  · intro y
+    apply sg_pi
+    intro i x
+    exact hc _ b t hb ht fun a d c h0 e => hf _ _ _ h0 (cross_change h x y i e)
+
+end Lax191628Proofs
+import Lax191628.LowerBound
+import Lax191628.Scale
+import Mathlib.Data.Finset.Sort
+import Mathlib.Data.Prod.Lex
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.GCongr
+
+namespace Lax191628Proofs
+open Lax191628.Geometry Finset
+variable {n : ℕ}
+
+theorem isolated_of_cover (π : Equiv.Perm (Fin n)) {p q : Fin n} (h : Cover id π p q) :
+    Isolated π p q := by
+  obtain ⟨hp, hq, hn⟩ := h
+  change p < q at hp
+  refine ⟨hp.ne, p.val, q.val, (π p).val, (π q).val, fun i => ?_⟩
+  simp only [Set.mem_Icc, Nat.cast_le, ← Fin.le_def]
+  constructor
+  · rintro ⟨⟨a,b⟩, c,d⟩
+    by_contra! h
+    exact hn ⟨i, lt_of_le_of_ne a (Ne.symm h.1), lt_of_le_of_ne b h.2,
+      lt_of_le_of_ne c (π.injective.ne (Ne.symm h.1)), lt_of_le_of_ne d (π.injective.ne h.2)⟩
+  · rintro (rfl | rfl) <;> simp [hp.le, hq.le]
+
+theorem fiber_bound {A B : Type} [Fintype B] [DecidableEq B] (s : Finset A) (f : A → B)
+    {b : ℝ} (h : ∀ i, ((s.filter fun a => f a = i).card : ℝ) ≤ b) :
+    (s.card : ℝ) ≤ Fintype.card B * b := by
+  have hc := card_eq_sum_card_fiberwise (s := s) (t := univ) (f := f) (by simp [Set.MapsTo])
+  rw [hc, Nat.cast_sum]
+  exact (sum_le_sum (fun i _ => h i)).trans_eq (by simp)
+
+theorem colors {π : Equiv.Perm (Fin n)} (hn : 0 < n) {a : ℝ}
+    (h : ∀ s, Independent id π s → (s.card : ℝ) ≤ n * Real.exp (-a))
+    (r : ℕ) (f : Fin n → Fin r) (hf : Proper π f) : Real.exp a ≤ r := by
+  have hb : ((univ : Finset (Fin n)).card : ℝ) ≤ Fintype.card (Fin r) * (n * Real.exp (-a)) := by
+    refine fiber_bound univ f fun i => h _ ?_
+    intro p hp q hq hc
+    exact hf _ _ (isolated_of_cover _ hc) ((mem_filter.mp hp).2.trans (mem_filter.mp hq).2.symm)
+  rw [card_univ, Fintype.card_fin, Fintype.card_fin, Real.exp_neg, ← div_eq_mul_inv,
+    ← mul_div_assoc, le_div_iff₀ (Real.exp_pos _), mul_comm (r : ℝ)] at hb
+  exact le_of_mul_le_mul_left hb (by exact_mod_cast hn : (0 : ℝ) < n)
+
+theorem rank {D : Type} [LinearOrder D] (x : Fin n → D) (hx : Function.Injective x) :
+    ∃ e : Equiv.Perm (Fin n), ∀ i j, e i < e j ↔ x i < x j := by
+  classical
+  let e := Equiv.ofInjective x hx
+  let : Fintype (Set.range x) := Fintype.ofEquiv _ e
+  let o := Fintype.orderIsoFinOfCardEq (Set.range x)
+    ((Fintype.card_congr e.symm).trans (Fintype.card_fin n))
+  exact ⟨e.trans o.symm.toEquiv, fun i j => o.symm.lt_iff_lt⟩
+
+theorem ranked {D : Type} [LinearOrder D] (x y : Fin n → D)
+    (hx : Function.Injective x) (hy : Function.Injective y) {b : ℝ}
+    (h : ∀ s, Independent x y s → (s.card : ℝ) ≤ b) :
+    ∃ π : Equiv.Perm (Fin n), ∀ s, Independent id π s → (s.card : ℝ) ≤ b := by
+  obtain ⟨e,he⟩ := rank x hx
+  obtain ⟨g,hg⟩ := rank y hy
+  refine ⟨e.symm.trans g, ?_⟩
+  intro s hs
+  rw [← card_map (f := e.symm.toEmbedding)]
+  apply h
+  intro p hp q hq hc
+  obtain ⟨i,hi,rfl⟩ := mem_map.mp hp
+  obtain ⟨j,hj,rfl⟩ := mem_map.mp hq
+  have he' : ∀ a b, a < b ↔ x (e.symm a) < x (e.symm b) := fun a b => by
+    simpa using he (e.symm a) (e.symm b)
+  refine hs i hi j hj ⟨(he' i j).mpr hc.1, (hg _ _).mpr hc.2.1, ?_⟩
+  rintro ⟨k, a, b, c, d⟩
+  exact hc.2.2 ⟨e.symm k, (he' _ _).mp a, (he' _ _).mp b, (hg _ _).mp c, (hg _ _).mp d⟩
+
+/-- Each block has the order of the original set along both axes. -/
+theorem pad {V D : Type} [Fintype V] [LinearOrder D] (x y : V → D)
+    (hx : Function.Injective x) (hy : Function.Injective y)
+    (hp : 0 < Fintype.card V) (hle : Fintype.card V ≤ n) {a : ℝ} (ha : 0 ≤ a)
+    (h : ∀ s, Independent x y s → (s.card : ℝ) ≤ Fintype.card V * a) :
+    ∃ π : Equiv.Perm (Fin n), ∀ s, Independent id π s → (s.card : ℝ) ≤ 2 * n * a := by
+  classical
+  let t := n / Fintype.card V + 1
+  have ht : n ≤ t * Fintype.card V := by
+    have := Nat.mod_lt n hp
+    have := Nat.mod_add_div n (Fintype.card V)
+    unfold t
+    rw [add_mul, one_mul, mul_comm (n / _)]
+    omega
+  have ht' : t * Fintype.card V ≤ 2 * n := by
+    unfold t
+    rw [add_mul, one_mul]
+    have := Nat.div_mul_le_self n (Fintype.card V)
+    omega
+  obtain ⟨e⟩ := Function.Embedding.nonempty_of_card_le
+    (show Fintype.card (Fin n) ≤ Fintype.card (Fin t × V) by simpa using ht)
+  let f (i : Fin n) := (e i).1
+  let g (i : Fin n) := (e i).2
+  let lift (u : V → D) (i : Fin n) := toLex (f i, u (g i))
+  have inj (u : V → D) (hu : Function.Injective u) : Function.Injective (lift u) := by
+    intro i j hij
+    have hh := toLex.injective hij
+    exact e.injective (Prod.ext (Prod.mk.inj hh).1 (hu (Prod.mk.inj hh).2))
+  refine ranked (lift x) (lift y) (inj x hx) (inj y hy) ?_
+  intro s hs
+  have hh (i : Fin t) : (↑(s.filter fun p => f p = i).card : ℝ) ≤ Fintype.card V * a := by
+    let u := s.filter fun p => f p = i
+    have hi : Set.InjOn g u := by
+      intro p hp q hq eq
+      exact e.injective (Prod.ext ((mem_filter.mp hp).2.trans (mem_filter.mp hq).2.symm) eq)
+    rw [← card_image_of_injOn hi]
+    apply h
+    intro p h₁ q h₂ hc
+    obtain ⟨p,hp,rfl⟩ := mem_image.mp h₁
+    obtain ⟨q,hq,rfl⟩ := mem_image.mp h₂
+    obtain ⟨hp,hpi⟩ := mem_filter.mp hp
+    obtain ⟨hq,hqi⟩ := mem_filter.mp hq
+    apply hs p hp q hq
+    simp only [Cover, lift, Prod.Lex.toLex_lt_toLex, hpi, hqi, lt_self_iff_false,
+      false_or, true_and]
+    refine ⟨hc.1, hc.2.1, ?_⟩
+    rintro ⟨r, l, m, o, z⟩
+    apply hc.2.2
+    refine ⟨g r, ?_⟩
+    grind
+  refine (fiber_bound s f hh).trans ?_
+  rw [Fintype.card_fin, ← mul_assoc]
+  exact mul_le_mul_of_nonneg_right (by exact_mod_cast ht') ha
+
+end Lax191628Proofs
+import Lax191628Proofs.Truncation
+import Lax191628Proofs.Asymptotic
+
+open Real
+noncomputable section
+namespace Lax191628Proofs
+open Lax191628.Scale
+
+def scale (k : ℕ) := (2 : ℝ)^k
+def density (k : ℕ) := (10000/9801 : ℝ) * (9801/10000)^k
+def rateOp (k : ℕ) := (81/82 : ℝ) * (82/100)^k
+def width (k : ℕ) := (2^k : ℕ)^512
+def samples (k : ℕ) := (2^k : ℕ)^120
+
+lemma scale_ge {k : ℕ} (hk : 1 ≤ k) : 2 ≤ scale k :=
+  (show (2 : ℝ) = 2^1 by norm_num).trans_le (pow_le_pow_right₀ (by norm_num) hk)
+
+lemma op_slack {k : ℕ} (hk : 1 ≤ k) :
+    rateOp k ^ 2 + 1 / (scale k)^16 ≤ rateOp (k+k) := by
+  have hs := scale_ge hk
+  have hp : 0 < scale k := by linarith
+  have hh : (1:ℝ) ≤ scale k * (82/100)^k := by
+    unfold scale
+    rw [← mul_pow]
+    exact one_le_pow₀ (by norm_num)
+  have he : (2:ℝ)^14 ≤ scale k^14 := pow_le_pow_left₀ (by norm_num) hs _
+  have hx : (2:ℝ)^14 ≤ (scale k*(82/100)^k)^2 * scale k^14 :=
+    he.trans (le_mul_of_one_le_left (by positivity) (one_le_pow₀ hh))
+  unfold rateOp
+  rw [pow_add, ← le_sub_iff_add_le', div_le_iff₀ (by positivity)]
+  linarith
+
+lemma entropy_cost {s d v L m : ℝ} (hs : 2 ≤ s) (hd : 0 < d) (hl : 0 < L)
+    (hprod : L*(v+d) ≤ 2*s^6*d^2) (hm : m = 100*s^512) :
+    ∃ t : ℝ, 0 < t ∧ (s^120)^2 * (d*L) ≤
+      t * (d*m*d/s^24) - t^2 * (d*m*((v+d)*((s^48)^2)^2)) := by
+  have sp : 0 < s := by linarith
+  have mp : 0 < m := hm.symm ▸ (by positivity : 0 < 100*s^512)
+  let a := (s^120)^2 * (d*L)
+  let e := d*m*d/s^24
+  let W := d*m*((v+d)*((s^48)^2)^2)
+  have ap : 0 < a := by unfold a; positivity
+  have ep : 0 < e := by unfold e; positivity
+  have hh : 4 * a * W ≤ e^2 := by
+    have hc : 4*s^480*(L*(v+d)) ≤ d^2*m := by
+      refine (mul_le_mul_of_nonneg_left hprod (by positivity : 0 ≤ 4*s^480)).trans ?_
+      rw [hm, show 4*s^480*(2*s^6*d^2) = 8*s^486*d^2 by ring]
+      have h := pow_le_pow_right₀ (by linarith : 1 ≤ s) (by decide : 486 ≤ 512)
+      nlinarith [mul_le_mul_of_nonneg_right h (sq_nonneg d), show 0 ≤ s^512*d^2 by positivity]
+    unfold e W a
+    rw [div_pow, le_div_iff₀ (by positivity)]
+    convert mul_le_mul_of_nonneg_right hc (show 0 ≤ d^2*m by positivity) using 1 <;> ring
+  refine ⟨2*a/e, by positivity, ?_⟩
+  change a ≤ 2*a/e * e - (2*a/e)^2*W
+  rw [div_mul_cancel₀ _ ep.ne', div_pow, div_mul_eq_mul_div, le_sub_comm,
+    div_le_iff₀ (by positivity)]
+  nlinarith [mul_le_mul_of_nonneg_left hh ap.le]
+
+lemma count_cost {H D Z : Type} [Fintype H] [DecidableEq H] [Fintype D] [DecidableEq D]
+    [Fintype Z] {L A : ℝ} (hz : size Z ≤ exp L) (ha : size H * (size D * L) ≤ A) :
+    (Fintype.card (H → D → Z) : ℝ) ≤ exp A := by
+  rw [Fintype.card_fun, Fintype.card_fun, Nat.cast_pow, Nat.cast_pow]
+  apply le_trans _ (exp_le_exp.mpr ha)
+  unfold size at *
+  rw [exp_nat_mul, exp_nat_mul]
+  exact pow_le_pow_left₀ (by positivity) (pow_le_pow_left₀ (by positivity) hz _) _
+
+lemma op_cost {k : ℕ} {d m n g : ℝ} (hk : 1 ≤ k) (hd : 0 < d) (hm : 0 < m)
+    (hn : 0 < n) (hn' : (d*m)^2 ≤ n) (hg : g*n ≤ (scale k)^24) :
+    rateOp k ^ 2 * n +
+      4 * (m * (d*m*d*(2*(scale k^48)^2/scale k^120) + d*m*d/scale k^24)) +
+      2 * (g*(n*n/scale k^48)) ≤ rateOp (k+k) * n := by
+  have hp := scale_ge hk
+  have hs : 0 < scale k := by linarith
+  have hh : g*(n*n/scale k^48) ≤ n/scale k^24 := by
+    field_simp
+    nlinarith
+  have eq : m * (d*m*d*(2*(scale k^48)^2/scale k^120) + d*m*d/scale k^24) =
+      3 * ((d*m)^2 / scale k^24) := by field_simp; ring
+  rw [eq]
+  have small : 14 / (scale k)^24 ≤ 1 / (scale k)^16 := by
+    have h8 : 2^8 ≤ scale k^8 := pow_le_pow_left₀ (by norm_num) hp 8
+    field_simp
+    linarith
+  have he := (add_le_add_right small (rateOp k ^ 2)).trans (op_slack hk)
+  have h := mul_le_mul_of_nonneg_right he hn.le
+  rw [add_mul, div_mul_eq_mul_div, mul_div_assoc] at h
+  linarith [div_le_div_of_nonneg_right hn' (show 0 ≤ scale k^24 by positivity)]
+
+/-- Exact side length at k = 2^j leaves, in natural logarithms. -/
+lemma growth {j : ℕ} {d : ℝ} (hd : 0 < d) (h : log d = logSide j) :
+    log ((d * (100 * scale (2^j)^512))^2) = logSide (j+1) := by
+  unfold scale
+  rw [log_pow, log_mul hd.ne' (by positivity), h, log_mul (by norm_num) (by positivity),
+    log_pow, log_pow]
+  unfold logSide
+  push_cast
+  rw [pow_succ]
+  ring
+
+end Lax191628Proofs
+import Lax191628Proofs.Noise
+
+open Finset Function
+open scoped BigOperators
+noncomputable section
+namespace Lax191628Proofs
+set_option linter.unusedSectionVars false
+
+variable {D E X Z : Type} [Fintype D] [Fintype E] [Fintype X] [Nonempty X]
+  [LinearOrder D] [LinearOrder E] {m q : ℕ} [NeZero q]
+
+lemma grow_op {p : Model D D X Z} {l : ℝ} (hl : 0 ≤ l) (h : Op p l) :
+    Op (grow p m q) l := by
+  intro z u v hu hv
+  rw [avg_prod, expect_comm, mul_expect]
+  apply avg_le
+  intro s
+  let U (i : Fin m) (a : D) := u (toLex (a,i))
+  let V (i : Fin m) (a : D) := readShift i (s a) (fun j => v (toLex (a,j)))
+  have eq (x : X) : dot (grow p m q (x,s) (some (z (x,s)))) (fun a b => u a * v b)
+      = ∑ i, dot (p x (some (z (x,s)))) (fun a b => U i a * V i b) := by
+    rw [grow_dot]
+    simp_rw [shift_linear]
+    unfold dot
+    simp_rw [mul_sum]
+    rw [sum_comm (s := (univ : Finset (Fin m)))]
+    exact sum_congr rfl fun a _ => sum_comm
+  simp_rw [eq]
+  rw [expect_sum_comm, mul_sum]
+  have vp (i : Fin m) (a : D) : 0 ≤ V i a := by
+    unfold V readShift
+    exact sum_nonneg fun _ _ => by split; exact hv _; exact le_rfl
+  have hi (i : Fin m) := h (fun x => z (x,s)) (U i) (V i) (fun _ => hu _) (vp i)
+  refine (sum_le_sum (fun i _ => hi i)).trans ?_
+  rw [← mul_sum, sum_add_distrib]
+  apply mul_le_mul_of_nonneg_left _ hl
+  unfold energy
+  rw [sum_comm, sum_comm (f := fun i a => V i a ^ 2), sum_lex, sum_lex]
+  apply add_le_add (le_refl _)
+  apply sum_le_sum
+  intro a _
+  exact shift_energy (s a) (fun j => v (toLex (a,j)))
+
+def offer (p : Model D E X Z) (u : D ×ₗ E → ℝ) (x : D → X) (z : D → Z) (i k : D) :=
+  ∑ j, p (x i) (some (z i)) k j * u (toLex (i,j))
+
+def game (p : Model D E X Z) (u v : D ×ₗ E → ℝ) (x y : D → X) (z w : D → Z) :=
+  ∑ i, ∑ k, offer p u x z i k * offer p v y w k i
+
+lemma game_swap (p : Model D E X Z) (u v : D ×ₗ E → ℝ) (x y : D → X) (z w : D → Z) :
+    game p u v x y z w = game p v u y x w z := by
+  unfold game
+  rw [sum_comm]
+  simp_rw [mul_comm]
+
+lemma game_eq (p : Model D E X Z) (u v : D ×ₗ E → ℝ) (x y : D → X) (z w : D → Z) :
+    dot (cross p (x,y) (some (z,w))) (fun a b => u a * v b) = game p u v x y z w := by
+  rw [cross_dot]
+  unfold dot game offer
+  simp only [Option.map_some, mul_sum, sum_mul]
+  apply sum_congr rfl; intro i _
+  apply sum_congr rfl; intro k _
+  rw [sum_comm]
+  apply sum_congr rfl; intro a _
+  apply sum_congr rfl; intro b _
+  ring
+
+lemma offer_bound {p : Model D E X Z} (h : Valid p) {u : D ×ₗ E → ℝ}
+    {T : ℝ} (hT : 0 ≤ T) (hu : ∀ a, 0 ≤ u a ∧ u a ≤ T) (x : D → X)
+    (z : D → Z) (i k : D) : 0 ≤ offer p u x z i k ∧ offer p u x z i k ≤ T :=
+  ⟨sum_nonneg fun _ _ => mul_nonneg (h.pos _ _ _ _) (hu _).1, h.row _ _ _ hT fun _ => (hu _).2⟩
+
+lemma offer_energy {p : Model D E X Z} {l : ℝ} (h : Valid p) (ho : Op p l)
+    (hl : 0 < l) (u : D ×ₗ E → ℝ) (hu : ∀ a, 0 ≤ u a) (z : (D → X) → D → Z) :
+    ∑ i, ∑ k, (𝔼 x, offer p u x (z x) i k)^2 ≤ l^2 * energy u := by
+  unfold energy
+  rw [sum_lex, mul_sum]
+  refine sum_le_sum fun i _ => ?_
+  let a (k : D) := 𝔼 x, offer p u x (z x) i k
+  let b (j : E) := u (toLex (i,j))
+  have ha (k : D) : 0 ≤ a k :=
+    expect_nonneg fun x _ => sum_nonneg fun _ _ => mul_nonneg (h.pos _ _ _ _) (hu _)
+  have hh : 2 * (𝔼 x, dot (p (x i) (some (z x i))) (fun k j => a k * (l * b j))) ≤
+      l * (energy a + energy (fun j => l*b j)) := by
+    rw [← avg_update i, mul_expect]
+    apply avg_le
+    intro x
+    simp only [update_self]
+    exact ho (fun y => z (update x i y) i) a _ ha fun _ => mul_nonneg hl.le (hu _)
+  have eq (x : D → X) : dot (p (x i) (some (z x i))) (fun k j => a k * (l * b j)) =
+      ∑ k, (a k * l) * offer p u x (z x) i k := by
+    unfold dot offer b
+    simp_rw [mul_sum]
+    exact sum_congr rfl fun k _ => sum_congr rfl fun j _ => by ring
+  simp_rw [eq, expect_sum_comm, ← mul_expect] at hh
+  change 2 * (∑ k, a k * l * a k) ≤ _ at hh
+  simp_rw [show ∀ k, a k * l * a k = l * (a k)^2 from fun k => by ring,
+    ← mul_sum, energy, mul_pow, ← mul_sum] at hh
+  change ∑ k, a k ^ 2 ≤ l^2 * ∑ j, b j ^ 2
+  apply le_of_mul_le_mul_left _ hl
+  linarith
+
+lemma population {p : Model D E X Z} {l : ℝ} (h : Valid p) (ho : Op p l) (hl : 0 < l)
+    (u v : D ×ₗ E → ℝ) (hu : ∀ a, 0 ≤ u a) (hv : ∀ a, 0 ≤ v a)
+    (z w : (D → X) → D → Z) :
+    2 * (𝔼 x, 𝔼 y, game p u v x y (z x) (w y)) ≤ l^2 * (energy u + energy v) := by
+  rw [mul_add]
+  refine le_trans ?_ (add_le_add (offer_energy h ho hl _ hu z) (offer_energy h ho hl _ hv w))
+  unfold game
+  simp_rw [expect_sum_comm, ← Fintype.expect_mul_expect]
+  rw [sum_comm (f := fun i k => (𝔼 x, offer p v x (w x) i k)^2), ← sum_add_distrib, mul_sum]
+  apply sum_le_sum; intro i _
+  rw [← sum_add_distrib, mul_sum]
+  apply sum_le_sum; intro j _
+  nlinarith [sq_nonneg ((𝔼 x, offer p u x (z x) i j) - 𝔼 y, offer p v y (w y) j i)]
+
+end Lax191628Proofs
+import Mathlib.Algebra.Order.BigOperators.Expect
+import Mathlib.Analysis.SpecialFunctions.Log.Basic
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.GCongr
+
+open Finset Real Function
+open scoped BigOperators
+noncomputable section
+namespace Lax191628Proofs
+
+variable {A B I : Type} [Fintype A] [Fintype B] [Fintype I]
+
+lemma avg_prod (f : A × B → ℝ) :
+    (𝔼 x, f x) = 𝔼 a, 𝔼 b, f (a,b) := by
+  rw [← univ_product_univ, expect_product]
+
+lemma avg_mono {f g : A → ℝ} (h : ∀ i, f i ≤ g i) : (𝔼 i, f i) ≤ 𝔼 i, g i :=
+  expect_le_expect fun i _ => h i
+
+lemma avg_le [Nonempty A] {f : A → ℝ} {a : ℝ} (h : ∀ i, f i ≤ a) : (𝔼 i, f i) ≤ a :=
+  expect_le univ_nonempty fun i _ => h i
+
+variable [Nonempty A] [Nonempty B]
+
+lemma avg_update [DecidableEq I] (i : I) (f : (I → A) → ℝ) :
+    (𝔼 x, 𝔼 a, f (update x i a)) = 𝔼 x, f x := by
+  let sw (p : (I → A) × A) := (update p.1 i p.2, p.1 i)
+  have inv : Involutive sw := by intro p; simp [sw]
+  have h := Fintype.expect_equiv (inv.toPerm)
+    (fun p => f (sw p).1) (fun p => f p.1) (fun _ => rfl)
+  simpa only [avg_prod, Fintype.expect_const] using h
+
+lemma avg_pi [DecidableEq I] (i : I) (f : A → ℝ) :
+    (𝔼 x : I → A, f (x i)) = 𝔼 a, f a := by
+  rw [← avg_update i (fun x => f (x i))]
+  simp
+
+lemma exp_avg (f : A → ℝ) : exp (𝔼 x, f x) ≤ 𝔼 x, exp (f x) := by
+  let a := 𝔼 x, f x
+  have h := avg_mono (fun x => mul_le_mul_of_nonneg_right (add_one_le_exp (f x - a)) (exp_pos a).le)
+  simp_rw [← exp_add, sub_add_cancel] at h
+  rw [← expect_mul, expect_add_distrib, expect_sub_distrib,
+    Fintype.expect_const, Fintype.expect_const] at h
+  simpa [a] using h
+
+/-- Exponential moment bound at scale t. -/
+def SG (f : A → ℝ) (t v : ℝ) : Prop :=
+  (𝔼 x, exp (t * (f x - 𝔼 a, f a))) ≤ exp (t ^ 2 * v)
+
+lemma bounded {f : A → ℝ} {c : ℝ} (h : ∀ x y, f x - f y ≤ c)
+    {t : ℝ} (ht : 0 ≤ t) : SG f t (c^2) := by
+  let g (x : A) := t * (f x - 𝔼 a, f a)
+  have hg (x : A) : |g x| ≤ t * c := by
+    refine abs_le.mpr ⟨?_, ?_⟩
+    · have hh := avg_le (fun a => h a x)
+      rw [expect_sub_distrib, Fintype.expect_const] at hh
+      unfold g
+      nlinarith
+    · have hh := avg_le (fun a => h x a)
+      rw [expect_sub_distrib, Fintype.expect_const] at hh
+      exact mul_le_mul_of_nonneg_left hh ht
+  change (𝔼 x, exp (g x)) ≤ _
+  by_cases hh : t*c ≤ 1
+  · have h' (x : A) : exp (g x) ≤ g x + 1 + (t*c)^2 := by
+      have ha := (abs_le.mp (abs_exp_sub_one_sub_id_le ((hg x).trans hh))).2
+      nlinarith [sq_le_sq' (abs_le.mp (hg x)).1 (abs_le.mp (hg x)).2]
+    have hz : (𝔼 x, g x) = 0 := by
+      unfold g
+      rw [← mul_expect, expect_sub_distrib, Fintype.expect_const, sub_self, mul_zero]
+    apply (avg_mono h').trans
+    rw [expect_add_distrib, expect_add_distrib, hz, Fintype.expect_const, Fintype.expect_const]
+    nlinarith [add_one_le_exp (t^2*c^2)]
+  · refine avg_le fun x => exp_le_exp.mpr ?_
+    have := (abs_le.mp (hg x)).2
+    nlinarith [show 1 < t*c by linarith]
+
+omit [Nonempty A] in
+lemma sg_avg {t v : ℝ} (f : B → A → ℝ) (h : ∀ b, SG (f b) t v) :
+    SG (fun a => 𝔼 b, f b a) t v := by
+  unfold SG
+  rw [expect_comm (f := fun a b => f b a)]
+  refine le_trans ?_ (avg_le h)
+  unfold SG at h
+  change _ ≤ 𝔼 b, 𝔼 a, exp (t * (f b a - 𝔼 x, f b x))
+  rw [expect_comm (f := fun b a => exp (t * (f b a - 𝔼 x, f b x)))]
+  apply avg_mono
+  intro a
+  rw [← expect_sub_distrib, mul_expect]
+  apply exp_avg
+
+omit [Nonempty A] in
+lemma sg_pair {f : A × B → ℝ} {t v w : ℝ}
+    (h : ∀ a, SG (fun b => f (a,b)) t w) (g : ∀ b, SG (fun a => f (a,b)) t v) :
+    SG f t (v+w) := by
+  have hh := sg_avg _ g
+  unfold SG at hh ⊢
+  rw [avg_prod, avg_prod f, mul_add, exp_add]
+  refine le_trans ?_ (mul_le_mul_of_nonneg_right hh (exp_pos _).le)
+  rw [expect_mul]
+  apply avg_mono
+  intro a
+  refine le_trans ?_ (mul_le_mul_of_nonneg_left (h a) (exp_pos _).le)
+  rw [mul_expect]
+  apply avg_mono
+  intro b
+  rw [← exp_add]
+  exact le_of_eq (congrArg exp (by ring))
+
+/-- Tensorization over independent uniform coordinates, by deleting one coordinate at a time. -/
+lemma sg_pi [DecidableEq I] {t v : ℝ} (f : (I → A) → ℝ)
+    (step : ∀ i x, SG (fun a => f (update x i a)) t v) :
+    SG f t (Fintype.card I * v) := by
+  suffices hh : ∀ (u : Finset I) (g : (I → A) → ℝ),
+      (∀ x y, (∀ i ∈ u, x i = y i) → g x = g y) →
+      (∀ i ∈ u, ∀ x, SG (fun a => g (update x i a)) t v) →
+      SG g t (u.card * v) from by
+    simpa using hh univ f (fun x y h => congrArg f (funext fun i => h i (mem_univ i)))
+      (fun i _ => step i)
+  intro u
+  induction u using Finset.induction_on with
+  | empty =>
+    intro g h _
+    apply avg_le
+    intro x
+    have e : (𝔼 y, g y) = g x := (expect_congr rfl fun y _ => h y x (by simp)).trans
+      (Fintype.expect_const _)
+    simp [e]
+  | @insert i u hi ih =>
+    intro g dep ok
+    let m (x : I → A) := 𝔼 a, g (update x i a)
+    have md (x y : I → A) (he : ∀ j ∈ u, x j = y j) : m x = m y := by
+      refine expect_congr rfl fun a _ => dep _ _ ?_
+      intro j hj
+      rcases mem_insert.mp hj with rfl | hj
+      · simp
+      · have hji : j ≠ i := by rintro rfl; contradiction
+        simp [hji, he j hj]
+    have mo (j : I) (hj : j ∈ u) (x : I → A) :
+        SG (fun a => m (update x j a)) t v := by
+      have hji : j ≠ i := by rintro rfl; contradiction
+      have hb (b : A) := ok j (mem_insert_of_mem hj) (update x i b)
+      unfold m
+      simp_rw [update_comm hji]
+      exact sg_avg _ hb
+    have ii := ih m md mo
+    unfold SG at ii ⊢
+    have em : (𝔼 x, m x) = 𝔼 x, g x := avg_update i g
+    rw [← em, ← avg_update i, card_insert_of_notMem hi, Nat.cast_add, Nat.cast_one,
+      add_mul, one_mul, mul_add, exp_add]
+    refine le_trans ?_ (mul_le_mul_of_nonneg_right ii (exp_pos _).le)
+    rw [expect_mul]
+    refine avg_mono fun x => ?_
+    refine le_trans ?_ (mul_le_mul_of_nonneg_left (ok i (mem_insert_self _ _) x) (exp_pos _).le)
+    rw [mul_expect]
+    apply avg_mono
+    intro a
+    rw [← exp_add]
+    apply le_of_eq
+    congr 1
+    change t * (g _ - _) = _ + t * (g _ - m x)
+    ring
+
+
+/-- The selected index may depend on the entire outcome. -/
+lemma max_bound {t v e : ℝ} (f : A → I → ℝ) (sel : A → I)
+    (ht : 0 < t) (h : ∀ i, SG (fun a => f a i) t v)
+    (hc : (Fintype.card I : ℝ) ≤ exp (t * e - t^2*v)) :
+    (𝔼 a, f a (sel a)) ≤ (𝔼 a, 𝔼 b, f b (sel a)) + e := by
+  let g (a : A) (i : I) := t * (f a i - 𝔼 b, f b i)
+  have he : exp (𝔼 a, g a (sel a)) ≤ exp (t*e) := by
+    refine (exp_avg _).trans ?_
+    have h1 (a : A) := single_le_sum (f := fun i => exp (g a i))
+      (fun i _ => (exp_pos _).le) (mem_univ (sel a))
+    refine (avg_mono h1).trans ?_
+    rw [expect_sum_comm]
+    have h2 : (∑ i, 𝔼 a, exp (g a i)) ≤ ∑ _i : I, exp (t^2*v) := sum_le_sum fun i _ => h i
+    refine h2.trans ?_
+    rw [sum_const, card_univ, nsmul_eq_mul]
+    exact (mul_le_mul_of_nonneg_right hc (exp_pos _).le).trans_eq
+      (by rw [← exp_add, sub_add_cancel])
+  unfold g at he
+  rw [exp_le_exp, ← mul_expect, expect_sub_distrib] at he
+  linarith [le_of_mul_le_mul_left he ht]
+
+/-- A mean of h independent observations has mean absolute error at most 2B/√h. -/
+lemma sample [DecidableEq I] [Nonempty I] (f : A → ℝ) {b q : ℝ} (hb : 0 < b) (hq : 0 < q)
+    (hn : (Fintype.card I : ℝ) = q^2) (hf : ∀ a, 0 ≤ f a ∧ f a ≤ b) :
+    (𝔼 x : I → A, |(𝔼 i, f (x i)) - 𝔼 a, f a|) ≤ 2*b/q := by
+  let g (x : I → A) := 𝔼 i, f (x i)
+  have eg : (𝔼 x, g x) = 𝔼 a, f a := by
+    unfold g
+    rw [expect_comm]
+    simp_rw [avg_pi _ f]
+    exact Fintype.expect_const _
+  have diff (i : I) (x : I → A) (a c : A) :
+      g (update x i a) - g (update x i c) ≤ b / q^2 := by
+    apply (le_div_iff₀ (by positivity)).mpr
+    rw [mul_comm, ← hn, ← expect_sub_distrib, Fintype.card_mul_expect]
+    rw [sum_eq_single i]
+    · simp
+      linarith [(hf a).2, (hf c).1]
+    · intro j _ hj
+      simp [hj]
+    · simp
+  let F (x : I → A) (s : Bool) := if s then g x else -g x
+  let sel (x : I → A) := decide ((𝔼 a, f a) ≤ g x)
+  have step (s : Bool) : SG (fun x => F x s) (q/b) (Fintype.card I * (b/q^2)^2) := by
+    refine sg_pi _ fun i x => bounded (fun a c => ?_) (by positivity)
+    cases s
+    · simpa [F] using (show -g (update x i a) - -g (update x i c) ≤ b/q^2 by
+        linarith [diff i x c a])
+    · exact diff i x a c
+  have hh := max_bound F sel (e := 2*b/q) (by positivity) step (by
+    rw [hn]
+    have he : q/b*(2*b/q) - (q/b)^2 * (q^2*(b/q^2)^2) = 1 := by field_simp; ring
+    rw [he, Fintype.card_bool]
+    norm_num
+    linarith [add_one_le_exp 1])
+  have eq (x : I → A) : |g x - 𝔼 a, f a| = F x (sel x) - 𝔼 y, F y (sel x) := by
+    by_cases h : (𝔼 a, f a) ≤ g x
+    · simp [sel, F, h, eg, abs_of_nonneg (sub_nonneg.mpr h)]
+    · simp [sel, F, h, expect_neg_distrib, eg, abs_of_neg (sub_neg.mpr (not_le.mp h))]
+      ring
+  change (𝔼 x, |g x - 𝔼 a, f a|) ≤ _
+  simp_rw [eq]
+  rw [expect_sub_distrib]
+  linarith
+
+end Lax191628Proofs
+import Lax191628Proofs.Iteration
+
+open Finset Real
+open scoped BigOperators
+noncomputable section
+namespace Lax191628Proofs
+set_option linter.unusedSectionVars false
+
+variable {D X Z : Type}
+
+/-- Transposition is realised by bijections on the uniform outcomes and
+on codes, including the case of the entire point set. -/
+def SymLaw (p : Model D D X Z) : Prop :=
+  ∃ (e : X ≃ X) (t : Z ≃ Z), ∀ x z a b, p (e x) (z.map t) a b = p x z b a
+
+def reindex (p : Model D D X Z) (e : X ≃ X) (t : Z ≃ Z) : Model D D X Z :=
+  fun x z => p (e x) (z.map t)
+
+lemma SymLaw.relabel {p : Model D D X Z} (h : SymLaw p) (e : X ≃ X) (t : Z ≃ Z) :
+    SymLaw (reindex p e t) := by
+  obtain ⟨f,u,s⟩ := h
+  refine ⟨(e.trans f).trans e.symm, (t.trans u).trans t.symm, ?_⟩
+  intro x z a b
+  have eq := s (e x) (z.map t) a b
+  cases z <;> simpa [reindex] using eq
+
+lemma cross_sym (p : Model D D X Z) : SymLaw (cross p) := by
+  refine ⟨Equiv.prodComm _ _, Equiv.prodComm _ _, ?_⟩
+  intro x z a b
+  cases z <;> exact mul_comm _ _
+
+variable [Fintype D] [LinearOrder D] [Nonempty D]
+  [Fintype X] [Nonempty X] [Fintype Z] [Nonempty Z]
+
+lemma avg_re (e : X ≃ X) (f : X → ℝ) : (𝔼 x, f (e x)) = 𝔼 x, f x :=
+  Fintype.expect_equiv e _ _ fun _ => rfl
+
+lemma Stage.relabel {p : Model D D X Z} {k : ℕ} {V L g : ℝ} (h : Stage k p V L g)
+    (e : X ≃ X) (t : Z ≃ Z) : Stage k (reindex p e t) V L g := by
+  refine ⟨?_,?_,?_,?_,?_,h.bits,h.counts,h.thin,h.vp,h.lp,h.gp⟩
+  · refine ⟨fun x => h.valid.geom (e x), fun x z => h.valid.bit (e x) (z.map t),
+      fun x z => h.valid.sub (e x) (z.map t), ?_⟩
+    intro x s hs fr
+    obtain ⟨z,hz⟩ := h.valid.code (e x) s hs fr
+    refine ⟨t.symm z, ?_⟩
+    simpa [reindex] using hz
+  · intro a b
+    exact (avg_re e (fun x => p x none a b)).trans_le (h.spread a b)
+  · intro f b u hb hu hf
+    have H := h.tail (fun x => f (e.symm x)) b u hb hu (by
+      intro x y c hc hy
+      apply hf _ _ _ hc
+      intro z w B hB hw
+      simpa [reindex] using hy (z.map t) w B hB hw)
+    unfold SG at H ⊢
+    rw [avg_re e.symm f] at H
+    exact (avg_re e.symm (fun x => exp (u * (f x - 𝔼 a, f a)))).symm.trans_le H
+  · intro z u v hu hv
+    have H := h.spectral (fun x => t (z (e.symm x))) u v hu hv
+    rw [← avg_re e] at H
+    simpa [reindex] using H
+  · exact h.dense.trans_eq (avg_re e (fun x => dot (p x none) (fun _ _ => 1))).symm
+
+/-- The paper's rule (3.1). For coordinates x=(a,i,b,j), y=(b',j',a',i'),
+the first factor tests the column copy at (b,b') with shift indexed by b.
+The second tests the row copy at (a,a') with shift indexed by a'. -/
+def paperStep (p : Model D D X Z) (m q : ℕ) :
+    Model (Axis D m) (Axis D m) (Joint D X m q) (JointCodes D Z m) :=
+  fun ω z x y =>
+    (if hit y.1.2 ((ω.1 x.1).2 x.2.1) x.2.2 then
+      p (ω.1 x.1).1 (z.map fun h => h.1 x.1) x.2.1 y.1.1 else 0) *
+    grow p m q (ω.2 y.1) (z.map fun h => h.2 y.1) x.1 y.2
+
+lemma paper_step {p : Model D D X Z} {k m q : ℕ} [NeZero m] [NeZero q]
+    {V L g : ℝ} (hk : 1 ≤ k) (h : Stage k p V L g) (hs : SymLaw p)
+    (hm : (m : ℝ) = 100*q) (hq : (q : ℝ) = scale k ^ 512) :
+    Stage (k+k) (paperStep p m q) (2*size (Block D m)*((V+size D)*m^2))
+      (2*size (Block D m)*L) ((g/(2*q+1))^2) ∧ SymLaw (paperStep p m q) := by
+  obtain ⟨e,t,he⟩ := hs
+  let E : Joint D X m q ≃ Joint D X m q := Equiv.prodCongr
+    (Equiv.arrowCongr (Equiv.refl _) (Equiv.prodCongr e (Equiv.refl _))) (Equiv.refl _)
+  let T : JointCodes D Z m ≃ JointCodes D Z m := Equiv.prodCongr
+    (Equiv.arrowCongr (Equiv.refl _) t) (Equiv.refl _)
+  have heq : paperStep p m q = reindex (cross (grow p m q)) E T := by
+    funext ω z x y
+    have eq := he (ω.1 x.1).1 (z.map fun h => h.1 x.1) y.1.1 x.2.1
+    unfold paperStep reindex cross grow
+    rw [← eq]
+    cases z <;> rfl
+  rw [heq]
+  exact ⟨(step hk h hm hq).relabel _ _, (cross_sym _).relabel _ _⟩
+
+end Lax191628Proofs
+import Lax191628Proofs.Density
+import Lax191628Proofs.Comparison
+
+open Finset Real
+open scoped BigOperators
+noncomputable section
+namespace Lax191628Proofs
+set_option linter.unusedSectionVars false
+
+variable {D X Z : Type} [Fintype D] [LinearOrder D] [Nonempty D] [Fintype X] [Nonempty X]
+
+lemma energy_nn (u : D → ℝ) : 0 ≤ energy u := sum_nonneg fun _ _ => sq_nonneg _
+
+lemma op_normalize {p : Model D D X Z} {l : ℝ}
+    (h : ∀ (z : X → Z) (u v : D → ℝ), (∀ a, 0 ≤ u a) → (∀ b, 0 ≤ v b) →
+      energy u + energy v = size D →
+      2 * (𝔼 x, dot (p x (some (z x))) fun a b => u a * v b) ≤ l * size D) : Op p l := by
+  intro z u v hu hv
+  rcases (add_nonneg (energy_nn u) (energy_nn v)).eq_or_lt with he|he
+  · have eq (a : D) : u a = 0 := by
+      have hh : u a ^ 2 ≤ energy u :=
+        single_le_sum (f := fun i => u i ^ 2) (fun _ _ => sq_nonneg _) (mem_univ _)
+      nlinarith [energy_nn v]
+    simp [eq,dot,← he]
+  let r := √(size D / (energy u + energy v))
+  have hr : 0 < r := sqrt_pos.2 (div_pos (size_pos _) he)
+  have heq : r^2 * (energy u + energy v) = size D := by
+    rw [show r^2 = _ from sq_sqrt (div_pos (size_pos D) he).le, div_mul_cancel₀ _ he.ne']
+  have hh := h z (fun a => r*u a) (fun b => r*v b) (fun _ => mul_nonneg hr.le (hu _))
+    (fun _ => mul_nonneg hr.le (hv _)) (by simp_rw [energy, mul_pow, ← mul_sum]; rw [← mul_add]; exact heq)
+  have e (x : X) : dot (p x (some (z x))) (fun a b => r*u a * (r*v b)) =
+      r^2 * dot (p x (some (z x))) (fun a b => u a * v b) := by
+    unfold dot
+    simp_rw [mul_sum]
+    exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
+  simp_rw [e, ← mul_expect] at hh
+  apply le_of_mul_le_mul_left _ (pow_pos hr 2)
+  rw [← heq] at hh
+  linarith
+
+lemma cap {a b T : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) (ht : 0 < T) :
+    a*b ≤ min a T * min b T + (a^2*b + a*b^2) / T := by
+  have hh := mul_nonneg (le_min ha ht.le) (le_min hb ht.le)
+  by_cases h : a ≤ T
+  · by_cases g : b ≤ T
+    · rw [min_eq_left h, min_eq_left g]
+      exact le_add_of_nonneg_right (by positivity)
+    · apply le_add_of_nonneg_of_le hh
+      apply (le_div_iff₀ ht).mpr
+      nlinarith [mul_le_mul_of_nonneg_left (le_of_not_ge g) (mul_nonneg ha hb), mul_nonneg (sq_nonneg a) hb]
+  · apply le_add_of_nonneg_of_le hh
+    apply (le_div_iff₀ ht).mpr
+    nlinarith [mul_le_mul_of_nonneg_left (le_of_not_ge h) (mul_nonneg ha hb), mul_nonneg ha (sq_nonneg b)]
+
+lemma l1le (u : D → ℝ) (hu : energy u ≤ size D) : ∑ a, u a ≤ size D := by
+  have hh := sum_le_sum (s := univ) (fun a _ => show 2*u a ≤ 1 + u a^2 by
+    nlinarith [sq_nonneg (u a - 1)])
+  rw [← mul_sum, sum_add_distrib, sum_const, card_univ, nsmul_eq_mul, mul_one] at hh
+  unfold energy size at *
+  linarith
+
+lemma uncap {p : Model D D X Z} {g T l R l' : ℝ} (h : Valid p) (hg : Flat p g)
+    (hg0 : 0 ≤ g) (ht : 0 < T) (hl : 0 ≤ l)
+    (bd : ∀ (z : X → Z) (u v : D → ℝ), (∀ a, 0 ≤ u a ∧ u a ≤ T) →
+      (∀ a, 0 ≤ v a ∧ v a ≤ T) →
+      2 * (𝔼 x, dot (p x (some (z x))) fun a b => u a * v b) ≤ l * (energy u + energy v) + R)
+    (arith : l * size D + R + 2 * (g * (size D * size D / T)) ≤ l' * size D) :
+    Op p l' := by
+  apply op_normalize
+  intro z u v hu hv eq
+  let U (a : D) := min (u a) T
+  let W (a : D) := min (v a) T
+  have eu : energy U ≤ energy u := sum_le_sum fun i _ =>
+    pow_le_pow_left₀ (le_min (hu _) ht.le) (min_le_left _ _) _
+  have ev : energy W ≤ energy v := sum_le_sum fun i _ =>
+    pow_le_pow_left₀ (le_min (hv _) ht.le) (min_le_left _ _) _
+  have hb := bd z U W (fun _ => ⟨le_min (hu _) ht.le, min_le_right _ _⟩)
+    (fun _ => ⟨le_min (hv _) ht.le, min_le_right _ _⟩)
+  let err (a b : D) := (u a ^ 2 * v b + u a * v b ^ 2) / T
+  have pos (a b : D) : 0 ≤ err a b := by unfold err; have := hu a; have := hv b; positivity
+  have he (x : X) :
+      dot (p x (some (z x))) (fun a b => u a * v b) ≤
+      dot (p x (some (z x))) (fun a b => U a * W b) + dot (p x none) err := by
+    unfold dot
+    simp_rw [← sum_add_distrib]
+    refine sum_le_sum fun i _ => sum_le_sum fun j _ => ?_
+    have hh := mul_le_mul_of_nonneg_left (cap (hu i) (hv j) ht) (h.pos x (some (z x)) i j)
+    rw [mul_add] at hh
+    exact hh.trans (add_le_add_right (mul_le_mul_of_nonneg_right (h.sub _ _ _ _) (pos i j)) _)
+  have e1 : (𝔼 x, dot (p x none) err) ≤ g * (size D * size D / T) := by
+    unfold dot
+    simp_rw [expect_sum_comm, ← expect_mul]
+    refine le_trans (sum_le_sum fun i _ => sum_le_sum fun j _ =>
+      mul_le_mul_of_nonneg_right (hg i j) (pos i j)) ?_
+    simp_rw [← mul_sum]
+    apply mul_le_mul_of_nonneg_left _ hg0
+    simp_rw [err, div_eq_mul_inv, ← sum_mul, sum_add_distrib, ← mul_sum, ← sum_mul]
+    rw [← div_eq_mul_inv, ← div_eq_mul_inv]
+    apply div_le_div_of_nonneg_right _ ht.le
+    change energy u * (∑ j, v j) + (∑ i, u i) * energy v ≤ _
+    have hv' := l1le v (by linarith [energy_nn u])
+    have hu' := l1le u (by linarith [energy_nn v])
+    linarith [congrArg (fun r => r * size D) eq, mul_le_mul_of_nonneg_left hv' (energy_nn u), mul_le_mul_of_nonneg_right hu' (energy_nn v)]
+  have he' := avg_mono he
+  rw [expect_add_distrib] at he'
+  linarith [mul_le_mul_of_nonneg_left ((add_le_add eu ev).trans_eq eq) hl]
+
+end Lax191628Proofs

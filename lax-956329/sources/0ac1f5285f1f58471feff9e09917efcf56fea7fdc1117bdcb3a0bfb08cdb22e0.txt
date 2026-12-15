@@ -1,0 +1,380 @@
+import Lax956329Proofs.PowerQueries
+
+namespace Lax956329Proofs.WalkPower
+
+open Lax956329 Lax956329.Hierarchy Lax956329.Amplification Lax956329.OccurrenceLayout Lax956329.WalkPower
+open Lax323828Proofs.PCPFoundation.Complexity
+
+set_option backward.isDefEq.respectTransparency false in
+theorem readablePower (lam : ℝ) (lo : 0 ≤ lam) (hi : lam < 1) (gain : ℕ) (hg : 0 < gain) :
+    ∃ cutoff : ℝ, 0 < cutoff ∧ ∃ a d : ℕ, 0 < a ∧ 0 < d ∧ ∃ word : Fin d → List Port,
+    ∃ test : ∀ {b : ℕ} (S : System b), Fin d → Owner S.m → Fin a → Fin a → Bool,
+      (∀ b, RoundQueries.Readable (@test b)) ∧ ∀ {b : ℕ} (S : System b), Spectral S lam →
+        (S.satisfied → ∃ σ : Owner S.m → Fin a, ∀ i x, test S i x (σ x) (σ (walk S (word i) x)) = true) ∧
+        ∀ g : ℝ, 0 ≤ g → LowerBound S g → ∀ σ,
+          (gain : ℝ) * min g cutoff * (d*S.order) ≤ bad S word (test S) σ := by
+  classical
+  obtain ⟨q,hq,slope,floor⟩ := parameters lam hi gain
+  let T := powT 8 q
+  let H := powH 8 q
+  let a := Fintype.card (Opinion T)
+  let d := Fintype.card (Darts q T)
+  have qpos : 0 < q := by omega
+  letI : NeZero q := ⟨qpos.ne'⟩
+  let E := Fintype.equivFin (Darts q T)
+  let A := Fintype.equivFin (Opinion T)
+  let W (i : Fin d) := portWord (E.symm i)
+  let δ := RegCSP.powFloor (RegCSP.powConst q Label) T lam / gain
+  have gainpos : (0:ℝ) < gain := by exact_mod_cast hg
+  refine ⟨δ,div_pos floor gainpos,a,d,Fintype.card_pos,Fintype.card_pos,W,
+    fun S i x c d => (csp S).killedPow q T qpos |>.rel x (E.symm i) (A.symm c) (A.symm d),
+    fun b => PowerQueries.numbered qpos E A,?_⟩
+  intro b S spectral
+  let R := csp S
+  let P := R.killedPow q T qpos
+  let test (i : Fin d) (x : Owner S.m) (c d' : Fin a) := P.rel x (E.symm i) (A.symm c) (A.symm d')
+  have fin (x : Owner S.m) (i : Fin d) : P.graph.nbr x (E.symm i) = walk S (W i) x := endpoint S _ _ _ _ _
+  refine ⟨?_,?_⟩
+  · rintro ⟨σ,h⟩
+    have complete : R.Satisfiable := ⟨σ,fun ⟨v,i⟩ => h i v⟩
+    obtain ⟨z,ok⟩ := R.satisfiable_killedPow_of_satisfiable _ _ qpos complete
+    refine ⟨fun x => A (z x),fun i x => ?_⟩
+    change P.rel x (E.symm i) (A.symm (A (z x))) (A.symm (A (z (walk S (W i) x)))) = true
+    apply Eq.trans (congrArg₂ (P.rel x (E.symm i)) (A.symm_apply_apply (z x))
+      (A.symm_apply_apply (z (walk S (W i) x))))
+    exact (congrArg (fun v => P.rel x (E.symm i) (z x) (z v)) (fin x i).symm).trans (ok (x,E.symm i))
+  · intro g nonneg low σ
+    let z : P.Assignment := fun x => A.symm (σ x)
+    have hpos : 0 < R.graph.order := by rw [show R.graph.order = S.order from order S]; exact Nat.mul_pos S.positive S.positive
+    obtain ⟨h₁,h₂,h₃,h₄⟩ := powering_params_spec (K := 8) (by decide) hq 20
+    have sp : R.graph.SpectralBound lam := spectral
+    have lower := R.le_unsatVal_killedPow_min q T qpos h₁ h₂ h₃ lo hi sp hpos qpos h₄
+    have uv := val_bound S g low
+    have cmp : (gain:ℝ)*min g δ ≤ (P.unsatFrac z : ℚ) := by
+      apply le_trans _ (lower.trans (by exact_mod_cast P.unsatVal_le z))
+      apply le_min
+      · exact mul_le_mul slope ((min_le_left g δ).trans uv) (le_min nonneg (div_pos floor gainpos).le)
+          (le_trans gainpos.le slope)
+      · change _ ≤ RegCSP.powFloor (RegCSP.powConst q Label) T lam
+        exact (mul_le_mul_of_nonneg_left (min_le_right g δ) gainpos.le).trans_eq (by dsimp [δ]; field_simp)
+    have ct : (P.unsatDarts z).card = bad S W test σ := by
+      unfold RegCSP.unsatDarts bad
+      apply Finset.card_equiv ((Equiv.refl (Owner S.m)).prodCongr E)
+      rintro ⟨v,i⟩
+      rw [Finset.mem_filter,Finset.mem_filter]
+      simp only [Finset.mem_univ,true_and]
+      change (¬ P.rel v i (z v) (z (P.graph.nbr v i)) = true) ↔
+        P.rel v (E.symm (E i)) (z v) (z (walk S (W (E i)) v)) = false
+      have act : P.graph.nbr v i = walk S (W (E i)) v :=
+        (congrArg (P.graph.nbr v) (E.symm_apply_apply i).symm).trans (fin v (E i))
+      rw [E.symm_apply_apply,← act]
+      exact Iff.of_eq (Bool.not_eq_true _)
+    have po : P.graph.order = S.order := order S
+    have pd : P.graph.deg = d := rfl
+    rw [frac,po,pd,ct] at cmp
+    have sz : (0:ℝ) < S.order := by exact_mod_cast Nat.mul_pos S.positive S.positive
+    have dp : (0:ℝ) < d := by exact_mod_cast (Fintype.card_pos : 0 < Fintype.card (Darts q T))
+    simpa only [mul_comm (S.order : ℝ) d] using (le_div_iff₀ (mul_pos sz dp)).mp cmp
+
+
+/--
+---
+conclusion: Lax956329.WalkPower.power
+---
+Regard each directed port as a dart of a regular constraint graph. Apply the
+registered stopped-walk powering bound and choose its stopping rate for the
+requested gain. Each walk's endpoint is the composition of a fixed word of
+input permutations. Numbering the walks and their opinion labels gives the
+same test count, perfect completeness and quantitative lower bound.
+-/
+theorem power (lam : ℝ) (lo : 0 ≤ lam) (hi : lam < 1) (gain : ℕ) (hg : 0 < gain) :
+    ∃ cutoff : ℝ, 0 < cutoff ∧ ∃ a d : ℕ, 0 < a ∧ 0 < d ∧ ∃ word : Fin d → List Port,
+    ∀ {b : ℕ} (S : System b), Spectral S lam →
+      ∃ test : Fin d → Owner S.m → Fin a → Fin a → Bool,
+        (S.satisfied → ∃ σ : Owner S.m → Fin a, ∀ i x, test i x (σ x) (σ (walk S (word i) x)) = true) ∧
+        ∀ g : ℝ, 0 ≤ g → LowerBound S g → ∀ σ,
+          (gain : ℝ) * min g cutoff * (d*S.order) ≤ bad S word test σ := by
+  obtain ⟨δ,hδ,a,d,ha,hd,w,p,_,spec⟩ := readablePower lam lo hi gain hg
+  exact ⟨δ,hδ,a,d,ha,hd,w,fun S spectral => ⟨p S,spec S spectral⟩⟩
+
+end Lax956329Proofs.WalkPower
+import Lax956329Proofs.GraphReader
+import Lax323828Proofs.PCPFoundation.Classes.P.Iterate
+
+namespace Lax956329Proofs.WordIteration
+
+open Lax434930.PolynomialTime Lax323828Proofs.PCPFoundation.Complexity
+open WordTables TableScan
+
+variable {X : Type} {enc : X → Word}
+
+/-- The loop body receives the original word, the preceding output, and
+the number of completed iterations. -/
+def register (w state : Word) (j : ℕ) := pair (pair w state) (List.replicate j true)
+
+theorem source {a s : X → Word} {j : X → ℕ} : Writes (fun x => register (a x) (s x) (j x)) a :=
+  ⟨_,mem_FP_comp pairFst_mem_FP pairFst_mem_FP,fun _ => by simp [register,Function.comp_def]⟩
+theorem state {a s : X → Word} {j : X → ℕ} : Writes (fun x => register (a x) (s x) (j x)) s :=
+  ⟨_,mem_FP_comp pairFst_mem_FP pairSnd_mem_FP,fun _ => by simp [register,Function.comp_def]⟩
+theorem index {a s : X → Word} {j : X → ℕ} : Reads (fun x => register (a x) (s x) (j x)) j :=
+  ⟨_,UnaryFn.index,fun _ => by simp [register]⟩
+
+private def foldState (start body : Word → Word) (z : Word) : Word → Word
+  | [] => start z
+  | _ :: t => body (pair (pair z (foldState start body z t)) t)
+
+/-- Clamp each output to the explicit uniform length bound. The clamp is
+inactive at every valid state, and enforces a polynomial running time on all inputs. -/
+theorem loop {n cap : X → ℕ} {s : X → ℕ → Word} (rounds : Reads enc n) (hc : Reads enc cap)
+    (init : Writes enc (fun x => s x 0)) (bound : ∀ x j, j ≤ n x → (s x j).length ≤ cap x)
+    (step : Writes (fun z : Row n => register (enc z.1) (s z.1 z.2.val) z.2.val)
+      (fun z => s z.1 (z.2.val+1))) : Writes enc (fun x => s x (n x)) := by
+  obtain ⟨num,hnum,ne⟩ := rounds
+  obtain ⟨c,hc,ce⟩ := hc
+  obtain ⟨a,ha,ae⟩ := init
+  obtain ⟨f,hf,fe⟩ := step
+  let start (z : Word) := (a z).take (c z)
+  let body (z : Word) := (f z).take (c (pairFst (pairFst z)))
+  let run := foldState start body
+  have hs : start ∈ FP := Cobham.takeLenFn_mem_FP hc.mem_FP ha |> fun h => mem_FP_of_eq h fun _ => by simp [start]
+  have capStep := (hc.comp (mem_FP_comp pairFst_mem_FP pairFst_mem_FP)).mem_FP
+  have hb : body ∈ FP := Cobham.takeLenFn_mem_FP capStep hf |> fun h => mem_FP_of_eq h fun _ => by simp [body,Function.comp_def]
+  obtain ⟨p,hp⟩ := Cobham.output_length_poly_of_mem_FP hc.mem_FP
+  have sz (z t : Word) : (run z t).length ≤ c z := by
+    cases t with
+    | nil => exact List.length_take_le (c z) (a z)
+    | cons b t =>
+      change ((f (pair (pair z (run z t)) t)).take (c (pairFst (pairFst (pair (pair z (run z t)) t))))).length ≤ _
+      rw [pairFst_pair,pairFst_pair]
+      exact List.length_take_le _ _
+  have hrun := recFold_mem_FP_of_bound (A := body) (B := body) (w := id) (g := run)
+    hb hb hs (CobhamFP_subset_FP (Cobham.proj (0 : Fin 1))) hnum.mem_FP (fun _ => rfl)
+    (fun _ _ => rfl) (fun _ _ => rfl) (PolyBound.eval p)
+    (fun z t _ => (sz z t).trans (by simpa using hp z))
+  refine ⟨_,hrun,fun x => ?_⟩
+  rw [ne]
+  have ok (j : ℕ) (le : j ≤ n x) : run (enc x) (List.replicate j true) = s x j := by
+    induction j with
+    | zero =>
+      change (a (enc x)).take (c (enc x)) = _
+      rw [ae,ce,List.take_of_length_le (bound x 0 le)]
+    | succ j ih =>
+      rw [List.replicate_succ]
+      change (f (pair (pair _ (run _ _)) _)).take (c (pairFst (pairFst (pair (pair _ _) _)))) = _
+      rw [ih (by omega)]
+      simp only [pairFst_pair]
+      rw [show f (pair (pair (enc x) (s x j)) (List.replicate j true)) = s x (j+1) from fe ⟨x,⟨j,le⟩⟩,
+        ce,List.take_of_length_le (bound x _ le)]
+  exact ok _ le_rfl
+
+end Lax956329Proofs.WordIteration
+import Lax956329.Instances
+import Lax323828Proofs.PCPFoundation.Classes.P.Pairing
+import Lax323828Proofs.PCPFoundation.Classes.P.Unary
+import Lax323828Proofs.RegisteredBridge.MultitapeTransducer
+import Mathlib.Data.List.OfFn
+import Mathlib.Data.List.FinRange
+
+namespace Lax956329Proofs.WordTables
+
+open Lax956329.Instances Lax434930.PolynomialTime
+open Lax323828Proofs.PCPFoundation.Complexity
+
+variable {X : Type} {enc : X → Word}
+
+def Writes (enc : X → Word) (w : X → Word) : Prop :=
+  ∃ f ∈ FP, ∀ x, f (enc x) = w x
+
+def Reads (enc : X → Word) (n : X → ℕ) : Prop :=
+  ∃ f, UnaryFn f ∧ ∀ x, f (enc x) = n x
+
+def Tests (enc : X → Word) (p : X → Prop) : Prop :=
+  ∃ q, FPPred q ∧ ∀ x, q (enc x) ↔ p x
+
+theorem Writes.machine {w : X → Word} (h : Writes enc w) : ∃ f, Poly f ∧ ∀ x, f (enc x) = w x := by
+  obtain ⟨f,hf,e⟩ := h
+  exact ⟨f,Lax323828Proofs.RegisteredBridge.FP_registered_computer hf,e⟩
+
+theorem Writes.input (enc : X → Word) : Writes enc enc := by
+  exact ⟨id,CobhamFP_subset_FP (Cobham.proj (0 : Fin 1)),fun _ => rfl⟩
+
+theorem Writes.const (w : Word) : Writes enc (fun _ => w) :=
+  ⟨_,constFn_mem_FP w,fun _ => rfl⟩
+
+theorem Writes.append {a b : X → Word} (h : Writes enc a) (k : Writes enc b) :
+    Writes enc (fun x => a x ++ b x) := by
+  obtain ⟨f,hf,e⟩ := h
+  obtain ⟨g,hg,t⟩ := k
+  exact ⟨_,Cobham.appendFn_mem_FP hf hg,fun x => congrArg₂ (· ++ ·) (e x) (t x)⟩
+
+theorem Writes.length {a : X → Word} (h : Writes enc a) : Reads enc (fun x => (a x).length) := by
+  obtain ⟨f,hf,e⟩ := h
+  exact ⟨_,UnaryFn.length hf,fun x => congrArg List.length (e x)⟩
+
+theorem Reads.const (a : ℕ) : Reads enc (fun _ => a) := ⟨_,UnaryFn.const a,fun _ => rfl⟩
+
+theorem Reads.add {a b : X → ℕ} (h : Reads enc a) (k : Reads enc b) :
+    Reads enc (fun x => a x + b x) := by
+  obtain ⟨f,hf,e⟩ := h
+  obtain ⟨g,hg,t⟩ := k
+  exact ⟨_,UnaryFn.add hf hg,fun x => by simp only [e,t]⟩
+
+theorem Reads.sub {a b : X → ℕ} (h : Reads enc a) (k : Reads enc b) :
+    Reads enc (fun x => a x - b x) := by
+  obtain ⟨f,hf,e⟩ := h
+  obtain ⟨g,hg,t⟩ := k
+  exact ⟨_,UnaryFn.sub hf hg,fun x => by simp only [e,t]⟩
+
+theorem Reads.mul {a b : X → ℕ} (h : Reads enc a) (k : Reads enc b) :
+    Reads enc (fun x => a x * b x) := by
+  obtain ⟨f,hf,e⟩ := h
+  obtain ⟨g,hg,t⟩ := k
+  exact ⟨_,UnaryFn.mul hf hg,fun x => by simp only [e,t]⟩
+
+theorem Reads.div {a b : X → ℕ} (h : Reads enc a) (k : Reads enc b) :
+    Reads enc (fun x => a x / b x) := by
+  obtain ⟨f,hf,e⟩ := h
+  obtain ⟨g,hg,t⟩ := k
+  exact ⟨_,UnaryFn.div hf hg,fun x => by simp only [e,t]⟩
+
+theorem Reads.mod {a b : X → ℕ} (h : Reads enc a) (k : Reads enc b) :
+    Reads enc (fun x => a x % b x) := by
+  obtain ⟨f,hf,e⟩ := h
+  obtain ⟨g,hg,t⟩ := k
+  exact ⟨_,UnaryFn.mod hf hg,fun x => by simp only [e,t]⟩
+
+theorem Reads.min {a b : X → ℕ} (h : Reads enc a) (k : Reads enc b) :
+    Reads enc (fun x => Min.min (a x) (b x)) := by
+  obtain ⟨f,hf,e⟩ := h
+  obtain ⟨g,hg,t⟩ := k
+  exact ⟨_,UnaryFn.min hf hg,fun x => by simp only [e,t]⟩
+
+theorem Reads.lt {a b : X → ℕ} (h : Reads enc a) (k : Reads enc b) :
+    Tests enc (fun x => a x < b x) := by
+  obtain ⟨f,hf,e⟩ := h
+  obtain ⟨g,hg,t⟩ := k
+  exact ⟨_,FPPred.lt hf hg,fun x => by simp only [e,t]⟩
+
+theorem Reads.eq {a b : X → ℕ} (h : Reads enc a) (k : Reads enc b) :
+    Tests enc (fun x => a x = b x) := by
+  obtain ⟨f,hf,e⟩ := h
+  obtain ⟨g,hg,t⟩ := k
+  exact ⟨_,FPPred.eq hf hg,fun x => by simp only [e,t]⟩
+
+theorem Tests.and {a b : X → Prop} (h : Tests enc a) (k : Tests enc b) : Tests enc (fun x => a x ∧ b x) := by
+  obtain ⟨f,hf,e⟩ := h
+  obtain ⟨g,hg,t⟩ := k
+  exact ⟨_,hf.and hg,fun x => and_congr (e x) (t x)⟩
+
+theorem Tests.or {a b : X → Prop} (h : Tests enc a) (k : Tests enc b) : Tests enc (fun x => a x ∨ b x) := by
+  obtain ⟨f,hf,e⟩ := h
+  obtain ⟨g,hg,t⟩ := k
+  exact ⟨_,hf.or hg,fun x => or_congr (e x) (t x)⟩
+
+theorem Tests.congr {p q : X → Prop} (h : Tests enc p) (e : ∀ x, p x ↔ q x) : Tests enc q := by
+  obtain ⟨a,ha,t⟩ := h
+  exact ⟨a,ha,fun x => (t x).trans (e x)⟩
+
+theorem Tests.choose {p : X → Prop} [DecidablePred p] {a b : X → ℕ} (h : Tests enc p)
+    (k : Reads enc a) (l : Reads enc b) : Reads enc (fun x => if p x then a x else b x) := by
+  classical
+  obtain ⟨q,hq,e⟩ := h
+  obtain ⟨f,hf,t⟩ := k
+  obtain ⟨g,hg,u⟩ := l
+  exact ⟨_,UnaryFn.ite hq hf hg,fun x => by simp only [e,t,u]⟩
+
+theorem Tests.branch {p a b : X → Prop} [DecidablePred p] (h : Tests enc p) (k : Tests enc a) (l : Tests enc b) :
+    Tests enc (fun x => if p x then a x else b x) := by
+  obtain ⟨q,hq,e⟩ := h
+  obtain ⟨f,hf,t⟩ := k
+  obtain ⟨g,hg,u⟩ := l
+  refine ⟨_,(hq.and hf).or (hq.not.and hg),fun x => ?_⟩
+  simp only [e,t,u]
+  split_ifs <;> simp_all
+
+theorem Tests.write {p : X → Prop} [DecidablePred p] (h : Tests enc p) :
+    Writes enc (fun x => [decide (p x)]) := by
+  classical
+  obtain ⟨q,hq,e⟩ := h
+  exact ⟨_,hq.flag_mem_FP,fun x => by simp only [e]⟩
+
+theorem Reads.numeral {a : X → ℕ} (h : Reads enc a) : Writes enc (fun x => numeral (a x)) := by
+  obtain ⟨f,hf,e⟩ := h
+  exact (Writes.append (a := fun x => List.replicate (a x) true)
+    ⟨_,hf.mem_FP,fun x => by simp only [e]⟩ (Writes.const [false]))
+
+theorem Writes.drop {a : X → Word} {n : X → ℕ} (h : Writes enc a) (k : Reads enc n) :
+    Writes enc (fun x => (a x).drop (n x)) := by
+  obtain ⟨f,hf,e⟩ := h
+  obtain ⟨g,hg,t⟩ := k
+  exact ⟨_,dropLenFn_mem_FP hg.mem_FP hf,fun x => by simp only [List.length_replicate,e,t]⟩
+
+private theorem read_bit {a : Word → Word} {n : Word → ℕ} (h : a ∈ FP) (k : UnaryFn n) :
+    FPPred (fun z => bitOf (a z) (n z) = true) := by
+  apply FPPred.of_flag
+  have hread := binFn_mem_FP (g := bitAt) Cobham.bitAtFn k.mem_FP h
+  simpa only [bitAt_eq,List.length_replicate] using hread
+
+theorem Writes.bit {a : X → Word} {n : X → ℕ} (h : Writes enc a) (k : Reads enc n) :
+    Tests enc (fun x => bitOf (a x) (n x) = true) := by
+  obtain ⟨f,hf,e⟩ := h
+  obtain ⟨g,hg,t⟩ := k
+  exact ⟨_,read_bit hf hg,fun x => by simp only [e,t]⟩
+
+/-- Read a unary field from the front of a computed suffix. -/
+theorem readNumeral {n : X → ℕ} {tail : X → Word}
+    (h : Writes enc (fun x => numeral (n x) ++ tail x)) : Reads enc n := by
+  obtain ⟨f,hf,corr⟩ := h
+  let p := fun w : Word => ¬ bitOf (f (pairFst w)) (pairSnd w).length = true
+  have hp : FPPred p := (read_bit (mem_FP_comp pairFst_mem_FP hf) UnaryFn.index).not
+  refine ⟨_,(UnaryFn.length hf).find hp,fun x => ?_⟩
+  have len : n x < (f (enc x)).length := by simp [corr,numeral,Lax429075.Encoding.encodeNat]
+  apply (List.findIdx_eq (by simpa only [List.length_range] using len)).mpr
+  simp only [List.getElem_range,p,pairFst_pair,pairSnd_pair,List.length_replicate,corr]
+  have test (i : ℕ) (hi : i ≤ n x) :
+      bitOf (numeral (n x) ++ tail x) i = decide (i < n x) := by
+    rw [bitOf_append_left (by simp [numeral,Lax429075.Encoding.encodeNat]; omega)]
+    unfold numeral Lax429075.Encoding.encodeNat
+    by_cases lt : i < n x
+    · rw [bitOf_append_left (by simpa using lt),bitOf_eq_getElem (by simpa using lt)]
+      simp [lt]
+    · have ei : i = n x := by omega
+      subst i
+      rw [bitOf_append_right (by simp)]
+      simp [bitOf]
+  constructor
+  · simp [test _ le_rfl]
+  · intro j hj
+    simp [test _ hj.le,hj]
+
+abbrev Row {X : Type} (n : X → ℕ) := (x : X) × Fin (n x)
+
+def withIndex {n : X → ℕ} (enc : X → Word) (z : Row n) : Word :=
+  pair (enc z.1) (List.replicate z.2.val true)
+
+theorem Writes.lift {n : X → ℕ} {a : X → Word} (h : Writes enc a) :
+    Writes (withIndex (n := n) enc) (fun z => a z.1) := by
+  obtain ⟨f,hf,e⟩ := h
+  exact ⟨_,mem_FP_comp pairFst_mem_FP hf,fun z => by simpa [withIndex,Function.comp_def] using e z.1⟩
+
+theorem Reads.lift {n : X → ℕ} {a : X → ℕ} (h : Reads enc a) :
+    Reads (withIndex (n := n) enc) (fun z => a z.1) := by
+  obtain ⟨f,hf,e⟩ := h
+  exact ⟨_,hf.comp pairFst_mem_FP,fun z => by simpa [withIndex] using e z.1⟩
+
+theorem Reads.index (n : X → ℕ) (enc : X → Word) :
+    Reads (withIndex (n := n) enc) (fun z => z.2.val) :=
+  ⟨_,UnaryFn.index,fun z => by simp [withIndex]⟩
+
+theorem rows {n : X → ℕ} {a : Row n → Word} (hn : Reads enc n) (h : Writes (withIndex enc) a) :
+    Writes enc (fun x => (List.ofFn fun i => a ⟨x,i⟩).flatten) := by
+  obtain ⟨m,hm,count⟩ := hn
+  obtain ⟨f,hf,e⟩ := h
+  refine ⟨_,flatMap_range_mem_FP hf hm.mem_FP,fun x => ?_⟩
+  simp only [List.length_replicate,count]
+  apply congrArg List.flatten
+  apply List.ext_getElem (by simp)
+  intro i hi hi'
+  simpa [withIndex] using e ⟨x,⟨i,by simpa using hi⟩⟩
+
+end Lax956329Proofs.WordTables

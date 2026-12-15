@@ -1,0 +1,2501 @@
+/-
+The data of the walking transducer of an mso transduction, and its correctness:
+the hard half of Theorem `thm:logic-regular-functions` of *Transducers* (M. Bojańczyk).
+
+After the normalisation of the type `τ` (`RequestProject/PartC/MSONorm.lean`,
+Lemma `lem:logic-reduction-to-type-n`) an mso transduction is presented by a finite set of tags, a
+universe formula and letter formulas with one free variable, and an order
+formula with two free variables (`NormT`).  The questions that the walking
+transducer of `RequestProject/PartC/WalkAut.lean` asks -- "is this element the
+last one?", "where is its successor?" -- are the mso formulas built in
+`RequestProject/PartC/MSOWalkForms.lean`; by Lemma `lem:logic-precomputation` the unary ones are
+precomputed into the letters of a rational, letter-to-letter function `pre`, and
+the binary ones become regular languages of infixes of `pre w`, read by a finite
+family of deterministic automata.
+
+This file assembles those answers into a `WalkAut.Data` and checks the nine
+hypotheses of `WalkAut.computes_of_spec`, so that the walking transducer
+computes the output of the transduction on every input of the form `pre w`.
+The product of the family of automata is taken with an extra component
+remembering the last letter read, which is what answers the unary question
+"is this the first element of the output order?" at the end of a rightward
+scan.
+-/
+import Lax314295Proofs.Source.PartC.MSOWalkForms
+import Lax314295Proofs.Source.PartC.WalkAut
+open Lax765601Proofs Lax765601Proofs.Transducers
+open Lax132576Proofs Lax132576Proofs.Transducers
+open Lax916827Proofs Lax916827Proofs.Transducers
+
+namespace Lax314295Proofs.Transducers
+
+namespace MSOWalk
+
+open MSO NormT WalkAut
+
+/-! ## The product of a finite family of deterministic automata -/
+
+section ProdAut
+
+variable {C K : Type} {sig : K → Type} (Mach : (k : K) → DFA C (sig k))
+
+/-- The state of the product automaton: the last letter read, together with the
+state of every automaton of the family. -/
+abbrev PSt (C K : Type) (sig : K → Type) : Type := Option C × ((k : K) → sig k)
+
+/-- The transition function of the product automaton. -/
+def pstep (s : PSt C K sig) (c : C) : PSt C K sig :=
+  (some c, fun k => (Mach k).step (s.2 k) c)
+
+/-- The initial state of the product automaton. -/
+def pstart : PSt C K sig := (none, fun k => (Mach k).start)
+
+lemma foldl_pstep_snd (z : List C) (l : Option C) (s : (k : K) → sig k) (k : K) :
+    (List.foldl (pstep Mach) (l, s) z).2 k = (Mach k).evalFrom (s k) z := by
+  induction z generalizing l s with
+  | nil => rfl
+  | cons c z ih => exact ih (some c) (fun k => (Mach k).step (s k) c)
+
+lemma foldl_pstep_fst (z : List C) (l : Option C) (s : (k : K) → sig k) :
+    (List.foldl (pstep Mach) (l, s) z).1 = if z = [] then l else z.getLast? := by
+  induction z generalizing l s with
+  | nil => simp
+  | cons c z ih =>
+      rw [List.foldl_cons,
+        show pstep Mach (l, s) c = (some c, fun k => (Mach k).step (s k) c) from rfl,
+        ih (some c) (fun k => (Mach k).step (s k) c)]
+      cases z with
+      | nil => simp
+      | cons d z => simp [List.getLast?_cons_cons]
+
+end ProdAut
+
+/-! ## The tags of a normalised transduction -/
+
+/-- A list of all the tags of a normalised transduction. -/
+noncomputable def tagList {A B : Type} (N : NormT A B) : List N.Tag :=
+  letI : Fintype N.Tag := @Fintype.ofFinite _ N.finTag
+  Finset.univ.toList
+
+lemma mem_tagList {A B : Type} (N : NormT A B) (t : N.Tag) : t ∈ tagList N := by
+  letI : Fintype N.Tag := @Fintype.ofFinite _ N.finTag
+  simp [tagList]
+
+/-! ## The data of the walk -/
+
+/-- The index of the two families of binary questions: "is the element with tag
+`t'` at the marked position to the right the successor of the element with tag
+`t` at the marked position to the left?", and the mirror question. -/
+abbrev QIdx {A B : Type} (N : NormT A B) : Type := (N.Tag × N.Tag) ⊕ (N.Tag × N.Tag)
+
+section Build
+
+variable {A B C : Type} (N : NormT A B) {sig : QIdx N → Type}
+  (Mach : (k : QIdx N) → DFA C (sig k)) (nilOut : List B)
+  (Flb : N.Tag → B → Set C) (FMax FMin FR : N.Tag → Set C) (FH : N.Tag → N.Tag → Set C)
+
+open scoped Classical in
+/-- The data of the walking transducer of a normalised mso transduction, built
+from the precomputed answers to the unary questions (the sets `Flb`, `FMax`,
+`FMin`, `FR` and `FH` of letters) and to the binary questions (the family
+`Mach` of automata). -/
+noncomputable def walkData [Nonempty B] :
+    Data C B N.Tag (PSt C (QIdx N) sig) where
+  lb := fun i c => if h : ∃ b, c ∈ Flb i b then h.choose else Classical.arbitrary B
+  isMax := fun i c => c ∈ FMax i
+  succH := fun i j c => c ∈ FH i j
+  succR := fun i c => c ∈ FR i
+  Dstep := pstep Mach
+  Dstart := pstart Mach
+  accR := fun o j s =>
+    match o with
+    | none => ∃ c, s.1 = some c ∧ c ∈ FMin j
+    | some i => s.2 (Sum.inl (i, j)) ∈ (Mach (Sum.inl (i, j))).accept
+  accL := fun i j s => s.2 (Sum.inr (i, j)) ∈ (Mach (Sum.inr (i, j))).accept
+  outNil := nilOut
+
+variable [Nonempty B]
+
+open scoped Classical in
+lemma walkData_lb_of_exists (i : N.Tag) (c : C) (h : ∃ b, c ∈ Flb i b) :
+    (walkData N Mach nilOut Flb FMax FMin FR FH).lb i c = h.choose := dif_pos h
+
+@[simp] lemma walkData_isMax (i : N.Tag) (c : C) :
+    (walkData N Mach nilOut Flb FMax FMin FR FH).isMax i c ↔ c ∈ FMax i := Iff.rfl
+
+@[simp] lemma walkData_succH (i j : N.Tag) (c : C) :
+    (walkData N Mach nilOut Flb FMax FMin FR FH).succH i j c ↔ c ∈ FH i j := Iff.rfl
+
+@[simp] lemma walkData_succR (i : N.Tag) (c : C) :
+    (walkData N Mach nilOut Flb FMax FMin FR FH).succR i c ↔ c ∈ FR i := Iff.rfl
+
+@[simp] lemma walkData_accR_some (i j : N.Tag) (s : PSt C (QIdx N) sig) :
+    (walkData N Mach nilOut Flb FMax FMin FR FH).accR (some i) j s ↔
+      s.2 (Sum.inl (i, j)) ∈ (Mach (Sum.inl (i, j))).accept := Iff.rfl
+
+@[simp] lemma walkData_accR_none (j : N.Tag) (s : PSt C (QIdx N) sig) :
+    (walkData N Mach nilOut Flb FMax FMin FR FH).accR none j s ↔
+      ∃ c, s.1 = some c ∧ c ∈ FMin j := Iff.rfl
+
+@[simp] lemma walkData_accL (i j : N.Tag) (s : PSt C (QIdx N) sig) :
+    (walkData N Mach nilOut Flb FMax FMin FR FH).accL i j s ↔
+      s.2 (Sum.inr (i, j)) ∈ (Mach (Sum.inr (i, j))).accept := Iff.rfl
+
+@[simp] lemma walkData_outNil :
+    (walkData N Mach nilOut Flb FMax FMin FR FH).outNil = nilOut := rfl
+
+lemma segFold_walkData_snd (u : List C) (a b : ℕ) (k : QIdx N) :
+    (segFold (walkData N Mach nilOut Flb FMax FMin FR FH) u a b).2 k
+      = (Mach k).eval ((u.take b).drop a) :=
+  foldl_pstep_snd Mach _ none (fun k => (Mach k).start) k
+
+lemma segFold_walkData_fst (u : List C) (a b : ℕ) :
+    (segFold (walkData N Mach nilOut Flb FMax FMin FR FH) u a b).1
+      = if (u.take b).drop a = [] then none else ((u.take b).drop a).getLast? :=
+  foldl_pstep_fst Mach _ none (fun k => (Mach k).start)
+
+end Build
+
+/-! ## Auxiliary lemmas -/
+
+lemma nodup_index {α : Type} {l : List α} (h : l.Nodup) {r r' : ℕ} {x : α}
+    (h1 : l[r]? = some x) (h2 : l[r']? = some x) : r = r' := by
+  obtain ⟨hr, hre⟩ := List.getElem?_eq_some_iff.1 h1
+  obtain ⟨hr', hre'⟩ := List.getElem?_eq_some_iff.1 h2
+  exact h.getElem_inj_iff.1 (hre.trans hre'.symm)
+
+/-- The letter form of the unary part of Lemma `lem:logic-precomputation`: a formula with one free
+variable holds at a position if and only if the letter of the precomputed
+string at that position belongs to the corresponding set. -/
+lemma letter_mem_iff {A C : Type} {pre : List A → List C} {F : Set C} {φ : MSO A}
+    (hF : ∀ (w : List A) (x : ℕ), x < w.length →
+      (MSO.Sat w (fun _ => x) (fun _ => ∅) φ ↔ ∃ c ∈ F, (pre w)[x]? = some c))
+    (w : List A) (x : ℕ) (hx : x < w.length) (a : C) (ha : (pre w)[x]? = some a) :
+    (a ∈ F ↔ MSO.Sat w (fun _ => x) (fun _ => ∅) φ) := by
+  rw [hF w x hx]
+  constructor
+  · intro h; exact ⟨a, h, ha⟩
+  · rintro ⟨c, hc, hcx⟩
+    rw [ha, Option.some_inj] at hcx
+    exact hcx ▸ hc
+
+/-! ## The walking transducer computes the transduction -/
+
+section Computes
+
+variable {A B C : Type} [Nonempty B] (N : NormT A B) {sig : QIdx N → Type}
+  (Mach : (k : QIdx N) → DFA C (sig k))
+  (pre : List A → List C) (fv : List A → List B) (esf : List A → List N.Elt)
+  (Flb : N.Tag → B → Set C) (FMax FMin FR : N.Tag → Set C) (FH : N.Tag → N.Tag → Set C)
+
+/-- **The walking transducer computes the output of the normalised mso
+transduction**, on every string of the form `pre w`.  The hypotheses are the
+specifications of the precomputed answers: `hFlb`, `hFMax`, `hFMin`, `hFR` and
+`hFH` for the unary questions, `hMS` and `hML` for the binary ones. -/
+theorem computes_walkData
+    (hlenpre : ∀ w, (pre w).length = w.length)
+    (hProp : ∀ w : List A, 0 < w.length → N.Proper w)
+    (hPres : ∀ w : List A, 0 < w.length → N.Presents w (esf w) (fv w))
+    (hFlb : ∀ (t : N.Tag) (b : B) (w : List A) (x : ℕ), x < w.length → ∀ a : C,
+      (pre w)[x]? = some a →
+        (a ∈ Flb t b ↔ MSO.Sat w (fun _ => x) (fun _ => ∅) (N.Lb t b)))
+    (hFMax : ∀ (t : N.Tag) (w : List A) (x : ℕ), x < w.length → ∀ a : C,
+      (pre w)[x]? = some a →
+        (a ∈ FMax t ↔ MSO.Sat w (fun _ => x) (fun _ => ∅) (N.isMaxF (tagList N) t)))
+    (hFMin : ∀ (t : N.Tag) (w : List A) (x : ℕ), x < w.length → ∀ a : C,
+      (pre w)[x]? = some a →
+        (a ∈ FMin t ↔ MSO.Sat w (fun _ => x) (fun _ => ∅) (N.isMinF (tagList N) t)))
+    (hFR : ∀ (t : N.Tag) (w : List A) (x : ℕ), x < w.length → ∀ a : C,
+      (pre w)[x]? = some a →
+        (a ∈ FR t ↔ MSO.Sat w (fun _ => x) (fun _ => ∅) (N.succRF (tagList N) t)))
+    (hFH : ∀ (t t' : N.Tag) (w : List A) (x : ℕ), x < w.length → ∀ a : C,
+      (pre w)[x]? = some a →
+        (a ∈ FH t t' ↔ MSO.Sat w (fun _ => x) (fun _ => ∅) (N.succHF (tagList N) t t')))
+    (hMS : ∀ (t t' : N.Tag) (w : List A) (x y : ℕ), x ≤ y → y < w.length →
+      (MSO.Sat w (fun i => if i = 0 then x else y) (fun _ => ∅) (N.isSuccF (tagList N) t t') ↔
+        ((pre w).take (y + 1)).drop x ∈ (Mach (Sum.inl (t, t'))).accepts))
+    (hML : ∀ (t t' : N.Tag) (w : List A) (x y : ℕ), x ≤ y → y < w.length →
+      (MSO.Sat w (fun i => if i = 0 then x else y) (fun _ => ∅)
+          (N.isSuccSwapF (tagList N) t t') ↔
+        ((pre w).take (y + 1)).drop x ∈ (Mach (Sum.inr (t, t'))).accepts))
+    (w : List A) :
+    (aut (walkData N Mach (fv []) Flb FMax FMin FR FH)).Computes (pre w) (fv w) := by
+  classical
+  by_cases hw : 0 < w.length
+  swap
+  · have hw0 : w = [] := List.eq_nil_of_length_eq_zero (by omega)
+    subst hw0
+    have hp0 : pre [] = [] := List.eq_nil_of_length_eq_zero (by simp [hlenpre])
+    rw [hp0]
+    exact computes_nil _
+  set D := walkData N Mach (fv []) Flb FMax FMin FR FH with hD
+  have hProp' : N.Proper w := hProp w hw
+  have hPres' : N.Presents w (esf w) (fv w) := hPres w hw
+  have hnodup : (esf w).Nodup := hPres'.1
+  have hmem : ∀ x, x ∈ esf w ↔ N.sel w x := hPres'.2.1
+  have hlenev : (esf w).length = (fv w).length := hPres'.2.2.2.1
+  have hlabs := hPres'.2.2.2.2
+  have hulen : (pre w).length = w.length := hlenpre w
+  have hposw : ∀ x ∈ esf w, x.2 < w.length := fun x hx => ((hmem x).1 hx).1
+  have hmemof : ∀ (r : ℕ) (x : N.Elt), (esf w)[r]? = some x → x ∈ esf w :=
+    fun r x h => List.mem_iff_getElem?.2 ⟨r, h⟩
+  have hgetu : ∀ p, p < w.length → ∃ a, (pre w)[p]? = some a := by
+    intro p hp
+    exact ⟨_, List.getElem?_eq_getElem (by rw [hulen]; exact hp)⟩
+  have hu : 0 < (pre w).length := by rw [hulen]; exact hw
+  -- the length of the enumeration
+  have hlen0 : (esf w).length = (fv w).length := hlenev
+  -- the positions of the elements
+  have hpos : ∀ x ∈ esf w, x.2 < (pre w).length := by
+    intro x hx; rw [hulen]; exact hposw x hx
+  -- the letters
+  have hlab : ∀ (r : ℕ) (i : N.Tag) (p : ℕ) (a : C), (esf w)[r]? = some (i, p) →
+      (pre w)[p]? = some a → (fv w)[r]? = some (D.lb i a) := by
+    intro r i p a hes ha
+    obtain ⟨hr, hre⟩ := List.getElem?_eq_some_iff.1 hes
+    have hrv : r < (fv w).length := by rw [← hlenev]; exact hr
+    have hmemx : (i, p) ∈ esf w := hre ▸ List.getElem_mem hr
+    have hp : p < w.length := hposw _ hmemx
+    have hsel : N.sel w (i, p) := (hmem _).1 hmemx
+    have hlabv : N.lab w (i, p) (fv w)[r] := by
+      have := hlabs r hr hrv
+      rw [hre] at this
+      exact this
+    have hin : a ∈ Flb i (fv w)[r] := (hFlb i (fv w)[r] w p hp a ha).2 hlabv
+    have hex : ∃ b, a ∈ Flb i b := ⟨(fv w)[r], hin⟩
+    have hlab2 : N.lab w (i, p) hex.choose := (hFlb i hex.choose w p hp a ha).1 hex.choose_spec
+    have heq : hex.choose = (fv w)[r] := hProp'.1 (i, p) _ _ hsel hlab2 hlabv
+    have hDlb : D.lb i a = hex.choose := by
+      rw [hD]; exact walkData_lb_of_exists N Mach (fv []) Flb FMax FMin FR FH i a hex
+    rw [List.getElem?_eq_getElem hrv, hDlb, heq]
+  -- the last element
+  have hmax : ∀ (r : ℕ) (i : N.Tag) (p : ℕ) (a : C), (esf w)[r]? = some (i, p) →
+      (pre w)[p]? = some a → (D.isMax i a ↔ r + 1 = (esf w).length) := by
+    intro r i p a hes ha
+    have hp : p < w.length := hposw _ (hmemof _ _ hes)
+    rw [hD, walkData_isMax, hFMax i w p hp a ha, sat_isMaxF (mem_tagList N) hProp' hPres' i hp]
+    constructor
+    · rintro ⟨r', hr', hlast⟩
+      rw [nodup_index hnodup hes hr']
+      exact hlast
+    · intro h
+      exact ⟨r, hes, h⟩
+  -- the successor in the same position
+  have hsuccH : ∀ (r : ℕ) (i : N.Tag) (p : ℕ) (a : C) (i₁ : N.Tag) (p₁ : ℕ),
+      (esf w)[r]? = some (i, p) → (esf w)[r + 1]? = some (i₁, p₁) → (pre w)[p]? = some a →
+      ∀ j, (D.succH i j a ↔ (p₁ = p ∧ i₁ = j)) := by
+    intro r i p a i₁ p₁ hes hes1 ha j
+    have hp : p < w.length := hposw _ (hmemof _ _ hes)
+    rw [hD, walkData_succH, hFH i j w p hp a ha, sat_succHF (mem_tagList N) hProp' hPres' i j hp]
+    constructor
+    · rintro ⟨r', hr0, hr1⟩
+      have hrr : r' = r := nodup_index hnodup hr0 hes
+      subst hrr
+      have hcon := hes1.symm.trans hr1
+      rw [Option.some_inj, Prod.ext_iff] at hcon
+      exact ⟨hcon.2, hcon.1⟩
+    · rintro ⟨rfl, rfl⟩
+      exact ⟨r, hes, hes1⟩
+  -- the successor to the right
+  have hsuccR : ∀ (r : ℕ) (i : N.Tag) (p : ℕ) (a : C) (i₁ : N.Tag) (p₁ : ℕ),
+      (esf w)[r]? = some (i, p) → (esf w)[r + 1]? = some (i₁, p₁) → (pre w)[p]? = some a →
+      (D.succR i a ↔ p < p₁) := by
+    intro r i p a i₁ p₁ hes hes1 ha
+    have hp : p < w.length := hposw _ (hmemof _ _ hes)
+    rw [hD, walkData_succR, hFR i w p hp a ha, sat_succRF (mem_tagList N) hProp' hPres' i hp]
+    constructor
+    · rintro ⟨r', q, t', hr0, hr1, hlt⟩
+      have hrr : r' = r := nodup_index hnodup hr0 hes
+      subst hrr
+      have hcon := hes1.symm.trans hr1
+      rw [Option.some_inj, Prod.ext_iff] at hcon
+      omega
+    · intro h
+      exact ⟨r, p₁, i₁, hes, hes1, h⟩
+  -- the rightward search for the successor
+  have haccR : ∀ (r : ℕ) (i : N.Tag) (p : ℕ) (i₁ : N.Tag) (p₁ : ℕ),
+      (esf w)[r]? = some (i, p) → (esf w)[r + 1]? = some (i₁, p₁) →
+      ∀ q, p ≤ q → q < (pre w).length → ∀ j,
+        (D.accR (some i) j (segFold D (pre w) p (q + 1)) ↔ (j = i₁ ∧ q = p₁)) := by
+    intro r i p i₁ p₁ hes hes1 q hpq hq j
+    have hqw : q < w.length := by rwa [hulen] at hq
+    have hp : p < w.length := hposw _ (hmemof _ _ hes)
+    have hfo0 : (if (0 : ℕ) = 0 then p else q) = p := by norm_num
+    have hfo1 : (if (1 : ℕ) = 0 then p else q) = q := by norm_num
+    rw [hD, walkData_accR_some, segFold_walkData_snd, ← DFA.mem_accepts,
+      ← hMS i j w p q hpq hqw,
+      sat_isSuccF (mem_tagList N) hProp' hPres' i j (by rw [hfo0]; exact hp)
+        (by rw [hfo1]; exact hqw), hfo0, hfo1]
+    constructor
+    · rintro ⟨r', hr0, hr1⟩
+      have hrr : r' = r := nodup_index hnodup hr0 hes
+      subst hrr
+      have hcon := hes1.symm.trans hr1
+      rw [Option.some_inj, Prod.ext_iff] at hcon
+      exact ⟨hcon.1.symm, hcon.2.symm⟩
+    · rintro ⟨rfl, rfl⟩
+      exact ⟨r, hes, hes1⟩
+  -- the leftward search for the successor
+  have haccL : ∀ (r : ℕ) (i : N.Tag) (p : ℕ) (i₁ : N.Tag) (p₁ : ℕ),
+      (esf w)[r]? = some (i, p) → (esf w)[r + 1]? = some (i₁, p₁) →
+      ∀ q, q ≤ p → ∀ j,
+        (D.accL i j (segFold D (pre w) q (p + 1)) ↔ (j = i₁ ∧ q = p₁)) := by
+    intro r i p i₁ p₁ hes hes1 q hqp j
+    have hp : p < w.length := hposw _ (hmemof _ _ hes)
+    have hfo0 : (if (0 : ℕ) = 0 then q else p) = q := by norm_num
+    have hfo1 : (if (1 : ℕ) = 0 then q else p) = p := by norm_num
+    rw [hD, walkData_accL, segFold_walkData_snd, ← DFA.mem_accepts,
+      ← hML i j w q p hqp hp,
+      sat_isSuccSwapF (mem_tagList N) hProp' hPres' i j (by rw [hfo0]; exact hqp.trans_lt hp)
+        (by rw [hfo1]; exact hp), hfo0, hfo1]
+    constructor
+    · rintro ⟨r', hr0, hr1⟩
+      have hrr : r' = r := nodup_index hnodup hr0 hes
+      subst hrr
+      have hcon := hes1.symm.trans hr1
+      rw [Option.some_inj, Prod.ext_iff] at hcon
+      exact ⟨hcon.1.symm, hcon.2.symm⟩
+    · rintro ⟨rfl, rfl⟩
+      exact ⟨r, hes, hes1⟩
+  -- the search for the first element
+  have haccRmin : ∀ q, q < (pre w).length → ∀ j,
+      (D.accR none j (segFold D (pre w) 0 (q + 1)) ↔ (esf w)[0]? = some (j, q)) := by
+    intro q hq j
+    have hqw : q < w.length := by rwa [hulen] at hq
+    obtain ⟨a, ha⟩ := hgetu q hqw
+    have hne : ((pre w).take (q + 1)).drop 0 ≠ [] := by
+      rw [List.drop_zero]
+      intro hcon
+      have hl : ((pre w).take (q + 1)).length = 0 := by rw [hcon]; rfl
+      rw [List.length_take] at hl
+      omega
+    rw [hD, walkData_accR_none, segFold_walkData_fst, if_neg hne, List.drop_zero,
+      WalkAut.getLast?_take_pos (by omega) (by omega)]
+    simp only [Nat.add_sub_cancel, ha, Option.some_inj]
+    rw [show (∃ c, a = c ∧ c ∈ FMin j) ↔ a ∈ FMin j from ⟨by rintro ⟨c, rfl, hc⟩; exact hc,
+      fun h => ⟨a, rfl, h⟩⟩]
+    rw [hFMin j w q hqw a ha, sat_isMinF (mem_tagList N) hProp' hPres' j hqw]
+  exact computes_of_spec (D := D) (es := esf w) hlen0 hpos hlab hmax hsuccH hsuccR haccR haccL
+    haccRmin hu
+
+end Computes
+
+end MSOWalk
+
+end Lax314295Proofs.Transducers
+/- The mso formulas that the walking transducer of the hard half of Theorem
+`thm:logic-regular-functions` asks about.
+
+For a normalised mso transduction (`NormT`, see
+`RequestProject/PartC/MSONorm.lean`) the walking transducer needs to know, of a
+position and a tag, whether the corresponding element is the first or the last
+element of the output order, and where the successor of that element sits.  All
+these questions are expressed by mso formulas with one or two free first-order
+variables, built here from the universe and order formulas of the transduction;
+their meaning is expressed in terms of the sorted enumeration of the selected
+elements, through the dictionary of `RequestProject/PartC/SortedEnum.lean`.
+-/
+import Lax314295Proofs.Source.PartC.MSONorm
+import Lax314295Proofs.Source.PartC.SortedEnum
+open Lax765601Proofs Lax765601Proofs.Transducers
+open Lax132576Proofs Lax132576Proofs.Transducers
+open Lax916827Proofs Lax916827Proofs.Transducers
+
+namespace Lax314295Proofs.Transducers
+
+namespace MSO
+
+variable {A : Type} {w : List A} {fo : ℕ → ℕ} {so : ℕ → Set ℕ}
+
+/-! ## Elementary connectives -/
+
+/-- The always true formula. -/
+def ttF (A : Type) : MSO A := le 0 0
+
+/-- The always false formula. -/
+def ffF (A : Type) : MSO A := not (le 0 0)
+
+@[simp] lemma sat_ttF : Sat w fo so (ttF A) := le_refl _
+
+@[simp] lemma sat_ffF : ¬ Sat w fo so (ffF A) := by
+  simp only [ffF, Sat, not_not]
+  exact le_refl _
+
+/-- Implication. -/
+def imp (φ ψ : MSO A) : MSO A := or (not φ) ψ
+
+lemma sat_imp (φ ψ : MSO A) :
+    Sat w fo so (imp φ ψ) ↔ (Sat w fo so φ → Sat w fo so ψ) := by
+  simp only [imp, Sat]
+  tauto
+
+/-- Universal quantification over the positions. -/
+def exAll (v : ℕ) (φ : MSO A) : MSO A := not (exFO v (not φ))
+
+lemma sat_exAll (v : ℕ) (φ : MSO A) :
+    Sat w fo so (exAll v φ) ↔ ∀ p < w.length, Sat w (Function.update fo v p) so φ := by
+  simp only [exAll, Sat, not_exists, not_and, not_not]
+
+/-- A finite conjunction. -/
+def bigAndF {ι : Type} (L : List ι) (g : ι → MSO A) : MSO A :=
+  L.foldr (fun t φ => and (g t) φ) (ttF A)
+
+lemma sat_bigAndF {ι : Type} (L : List ι) (g : ι → MSO A) :
+    Sat w fo so (bigAndF L g) ↔ ∀ t ∈ L, Sat w fo so (g t) := by
+  induction L with
+  | nil => simp [bigAndF]
+  | cons a L ih =>
+      simp only [bigAndF, List.foldr_cons, Sat, List.mem_cons, forall_eq_or_imp]
+      rw [show L.foldr (fun t φ => and (g t) φ) (ttF A) = bigAndF L g from rfl, ih]
+
+/-- A finite disjunction. -/
+def bigOrF {ι : Type} (L : List ι) (g : ι → MSO A) : MSO A :=
+  L.foldr (fun t φ => or (g t) φ) (ffF A)
+
+lemma sat_bigOrF {ι : Type} (L : List ι) (g : ι → MSO A) :
+    Sat w fo so (bigOrF L g) ↔ ∃ t ∈ L, Sat w fo so (g t) := by
+  induction L with
+  | nil => simp [bigOrF]
+  | cons a L ih =>
+      simp only [bigOrF, List.foldr_cons, Sat, List.mem_cons, exists_eq_or_imp]
+      rw [show L.foldr (fun t φ => or (g t) φ) (ffF A) = bigOrF L g from rfl, ih]
+
+end MSO
+
+/-! ## The questions of the walking transducer -/
+
+namespace NormT
+
+open MSO
+
+variable {A B : Type} (N : NormT A B)
+
+/-- "The element with tag `t` in the position `x_a` is selected." -/
+def selAt (a : ℕ) (t : N.Tag) : MSO A := MSO.atv a (N.U t)
+
+/-- "The element with tag `t` in the position `x_a` is before the element with
+tag `t'` in the position `x_b`." -/
+def ordAt (a b : ℕ) (t t' : N.Tag) : MSO A := MSO.atv2 a b (N.Ord t t')
+
+variable {N}
+variable {w : List A} {fo : ℕ → ℕ} {so : ℕ → Set ℕ}
+
+lemma sat_selAt {a : ℕ} (t : N.Tag) (ha : fo a < w.length) :
+    MSO.Sat w fo so (N.selAt a t) ↔ N.sel w (t, fo a) := by
+  rw [selAt, MSO.sat_atv w a _ _ _ ha]
+  exact ⟨fun h => ⟨ha, h⟩, fun h => h.2⟩
+
+lemma sat_ordAt {a b : ℕ} (t t' : N.Tag) (ha : fo a < w.length) (hb : fo b < w.length) :
+    MSO.Sat w fo so (N.ordAt a b t t') ↔ N.ord w (t, fo a) (t', fo b) := by
+  rw [ordAt, MSO.sat_atv2 w a b _ _ _ ha hb]
+  rfl
+
+variable (N)
+
+/-- "The element with tag `t` in the position `x₀` is the first element of the
+output order." -/
+def isMinF (L : List N.Tag) (t : N.Tag) : MSO A :=
+  MSO.and (N.selAt 0 t)
+    (exAll 1 (bigAndF L (fun t' => imp (N.selAt 1 t') (N.ordAt 0 1 t t'))))
+
+/-- "The element with tag `t` in the position `x₀` is the last element of the
+output order." -/
+def isMaxF (L : List N.Tag) (t : N.Tag) : MSO A :=
+  MSO.and (N.selAt 0 t)
+    (exAll 1 (bigAndF L (fun t' => imp (N.selAt 1 t') (N.ordAt 1 0 t' t))))
+
+/-- "The element with tag `t'` in the position `x₁` is the successor, in the
+output order, of the element with tag `t` in the position `x₀`." -/
+def isSuccF (L : List N.Tag) (t t' : N.Tag) : MSO A :=
+  MSO.and (N.selAt 0 t)
+    (MSO.and (N.selAt 1 t')
+      (MSO.and (MSO.not (N.ordAt 1 0 t' t))
+        (exAll 2 (bigAndF L (fun t'' =>
+          MSO.not (MSO.and (N.selAt 2 t'')
+            (MSO.and (MSO.not (N.ordAt 2 0 t'' t)) (MSO.not (N.ordAt 1 2 t' t'')))))))))
+
+/-- "The element with tag `t'` in the position `x₀` is the successor, in the
+output order, of the element with tag `t` in the position `x₁`."  This is
+`isSuccF` with the two free variables exchanged. -/
+def isSuccSwapF (L : List N.Tag) (t t' : N.Tag) : MSO A :=
+  MSO.rename (Equiv.swap 0 1) (N.isSuccF L t t')
+
+/-- "The successor of the element with tag `t` in the position `x₀` sits in the
+same position and has the tag `t'`." -/
+def succHF (L : List N.Tag) (t t' : N.Tag) : MSO A := MSO.atv 0 (N.isSuccF L t t')
+
+/-- "The successor of the element with tag `t` in the position `x₀` sits in a
+position further to the right." -/
+def succRF (L : List N.Tag) (t : N.Tag) : MSO A :=
+  MSO.exFO 1 (MSO.and (bigOrF L (fun t' => N.isSuccF L t t')) (MSO.not (MSO.le 1 0)))
+
+/-! ## The meaning of the questions -/
+
+section Spec
+
+variable {N}
+variable {es : List N.Elt} {v : List B} {L : List N.Tag}
+  (hL : ∀ t, t ∈ L) (hProp : N.Proper w) (hPres : N.Presents w es v)
+
+include hProp hPres
+
+omit hProp in
+lemma mem_es_iff (x : N.Elt) : x ∈ es ↔ N.sel w x := hPres.2.1 x
+
+omit hProp in
+lemma pos_lt_of_mem {x : N.Elt} (hx : x ∈ es) : x.2 < w.length := ((hPres.2.1 x).1 hx).1
+
+/-- The sorted enumeration of the selected elements. -/
+lemma spec_es : SortedEnum.Spec (N.ord w) es := by
+  obtain ⟨hnodup, hmem, hsorted, -, -⟩ := hPres
+  obtain ⟨-, hrefl, hanti, htot⟩ := hProp
+  exact
+    { nodup := hnodup
+      sorted := hsorted
+      refl := fun x hx => hrefl x ((hmem x).1 hx)
+      antisymm := fun x hx y hy => hanti x y ((hmem x).1 hx) ((hmem y).1 hy)
+      total := fun x hx y hy => htot x y ((hmem x).1 hx) ((hmem y).1 hy) }
+
+include hL
+
+lemma sat_isSuccF (t t' : N.Tag) (h0 : fo 0 < w.length) (h1 : fo 1 < w.length) :
+    MSO.Sat w fo so (N.isSuccF L t t') ↔
+      ∃ r, es[r]? = some (t, fo 0) ∧ es[r + 1]? = some (t', fo 1) := by
+  have hspec := spec_es hProp hPres
+  have key : MSO.Sat w fo so (N.isSuccF L t t') ↔
+      ((t, fo 0) ∈ es ∧ (t', fo 1) ∈ es ∧ ¬ N.ord w (t', fo 1) (t, fo 0) ∧
+        ∀ z ∈ es, ¬ (¬ N.ord w z (t, fo 0) ∧ ¬ N.ord w (t', fo 1) z)) := by
+    simp only [isSuccF, MSO.Sat, sat_exAll, sat_bigAndF, sat_selAt _ h0, sat_selAt _ h1,
+      sat_ordAt _ _ h1 h0]
+    rw [mem_es_iff hPres, mem_es_iff hPres]
+    refine and_congr_right (fun _ => and_congr_right (fun _ => and_congr_right (fun _ => ?_)))
+    constructor
+    · rintro h ⟨t'', z⟩ hz
+      have hzlt : z < w.length := pos_lt_of_mem hPres hz
+      have := h z hzlt t'' (hL t'')
+      rw [sat_selAt (fo := Function.update fo 2 z) t''
+          (by rw [Function.update_self]; exact hzlt)] at this
+      rw [sat_ordAt (fo := Function.update fo 2 z) t'' t
+          (by rw [Function.update_self]; exact hzlt)
+          (by rw [Function.update_of_ne (by omega)]; exact h0)] at this
+      rw [sat_ordAt (fo := Function.update fo 2 z) t' t''
+          (by rw [Function.update_of_ne (by omega)]; exact h1)
+          (by rw [Function.update_self]; exact hzlt)] at this
+      simp only [Function.update_self] at this
+      rintro ⟨hz1, hz2⟩
+      exact this ⟨(mem_es_iff hPres _).1 hz, hz1, hz2⟩
+    · intro h z hz t'' _
+      rw [sat_selAt (fo := Function.update fo 2 z) t''
+          (by rw [Function.update_self]; exact hz)]
+      rw [sat_ordAt (fo := Function.update fo 2 z) t'' t
+          (by rw [Function.update_self]; exact hz)
+          (by rw [Function.update_of_ne (by omega)]; exact h0)]
+      rw [sat_ordAt (fo := Function.update fo 2 z) t' t''
+          (by rw [Function.update_of_ne (by omega)]; exact h1)
+          (by rw [Function.update_self]; exact hz)]
+      simp only [Function.update_self]
+      rintro ⟨hsel, hz1, hz2⟩
+      exact h (t'', z) ((mem_es_iff hPres _).2 hsel) ⟨hz1, hz2⟩
+  rw [key]
+  constructor
+  · rintro ⟨hx, hy, h1', h2'⟩
+    obtain ⟨r, hr, hres⟩ := SortedEnum.mem_index hx
+    obtain ⟨s, hs, hses⟩ := SortedEnum.mem_index hy
+    have : s = r + 1 := by
+      rw [← SortedEnum.succ_iff hspec hr hs]
+      refine ⟨?_, ?_⟩
+      · rw [hres, hses]; exact h1'
+      · intro z hz
+        rw [hres, hses]
+        exact h2' z hz
+    refine ⟨r, ?_, ?_⟩
+    · rw [List.getElem?_eq_getElem hr, hres]
+    · rw [← this, List.getElem?_eq_getElem hs, hses]
+  · rintro ⟨r, hr0, hr1⟩
+    obtain ⟨hr, hres⟩ := List.getElem?_eq_some_iff.1 hr0
+    obtain ⟨hs, hses⟩ := List.getElem?_eq_some_iff.1 hr1
+    have hsucc := (SortedEnum.succ_iff hspec hr hs).2 rfl
+    rw [hres, hses] at hsucc
+    exact ⟨hres ▸ List.getElem_mem hr, hses ▸ List.getElem_mem hs, hsucc.1, hsucc.2⟩
+
+lemma sat_isMinF (t : N.Tag) (h0 : fo 0 < w.length) :
+    MSO.Sat w fo so (N.isMinF L t) ↔ es[0]? = some (t, fo 0) := by
+  have hspec := spec_es hProp hPres
+  have key : MSO.Sat w fo so (N.isMinF L t) ↔
+      ((t, fo 0) ∈ es ∧ ∀ z ∈ es, N.ord w (t, fo 0) z) := by
+    simp only [isMinF, MSO.Sat, sat_exAll, sat_bigAndF, sat_imp, sat_selAt _ h0]
+    rw [mem_es_iff hPres]
+    refine and_congr_right (fun _ => ?_)
+    constructor
+    · rintro h ⟨t'', z⟩ hz
+      have hzlt : z < w.length := pos_lt_of_mem hPres hz
+      have := h z hzlt t'' (hL t'')
+      rw [sat_selAt (fo := Function.update fo 1 z) t''
+          (by rw [Function.update_self]; exact hzlt),
+        sat_ordAt (fo := Function.update fo 1 z) t t''
+          (by rw [Function.update_of_ne (by omega)]; exact h0)
+          (by rw [Function.update_self]; exact hzlt)] at this
+      simp only [Function.update_self] at this
+      exact this ((mem_es_iff hPres _).1 hz)
+    · intro h z hz t'' _
+      rw [sat_selAt (fo := Function.update fo 1 z) t''
+          (by rw [Function.update_self]; exact hz),
+        sat_ordAt (fo := Function.update fo 1 z) t t''
+          (by rw [Function.update_of_ne (by omega)]; exact h0)
+          (by rw [Function.update_self]; exact hz)]
+      simp only [Function.update_self]
+      intro hsel
+      exact h (t'', z) ((mem_es_iff hPres _).2 hsel)
+  rw [key]
+  constructor
+  · rintro ⟨hx, hmin⟩
+    obtain ⟨r, hr, hres⟩ := SortedEnum.mem_index hx
+    have hr0 : r = 0 := by
+      rw [← SortedEnum.isMin_iff hspec hr]
+      intro z hz
+      rw [hres]
+      exact hmin z hz
+    subst hr0
+    rw [List.getElem?_eq_getElem hr, hres]
+  · intro h
+    obtain ⟨hr, hres⟩ := List.getElem?_eq_some_iff.1 h
+    refine ⟨hres ▸ List.getElem_mem hr, ?_⟩
+    have := (SortedEnum.isMin_iff hspec hr).2 rfl
+    rw [hres] at this
+    exact this
+
+lemma sat_isMaxF (t : N.Tag) (h0 : fo 0 < w.length) :
+    MSO.Sat w fo so (N.isMaxF L t) ↔
+      ∃ r, es[r]? = some (t, fo 0) ∧ r + 1 = es.length := by
+  have hspec := spec_es hProp hPres
+  have key : MSO.Sat w fo so (N.isMaxF L t) ↔
+      ((t, fo 0) ∈ es ∧ ∀ z ∈ es, N.ord w z (t, fo 0)) := by
+    simp only [isMaxF, MSO.Sat, sat_exAll, sat_bigAndF, sat_imp, sat_selAt _ h0]
+    rw [mem_es_iff hPres]
+    refine and_congr_right (fun _ => ?_)
+    constructor
+    · rintro h ⟨t'', z⟩ hz
+      have hzlt : z < w.length := pos_lt_of_mem hPres hz
+      have := h z hzlt t'' (hL t'')
+      rw [sat_selAt (fo := Function.update fo 1 z) t''
+          (by rw [Function.update_self]; exact hzlt),
+        sat_ordAt (fo := Function.update fo 1 z) t'' t
+          (by rw [Function.update_self]; exact hzlt)
+          (by rw [Function.update_of_ne (by omega)]; exact h0)] at this
+      simp only [Function.update_self] at this
+      exact this ((mem_es_iff hPres _).1 hz)
+    · intro h z hz t'' _
+      rw [sat_selAt (fo := Function.update fo 1 z) t''
+          (by rw [Function.update_self]; exact hz),
+        sat_ordAt (fo := Function.update fo 1 z) t'' t
+          (by rw [Function.update_self]; exact hz)
+          (by rw [Function.update_of_ne (by omega)]; exact h0)]
+      simp only [Function.update_self]
+      intro hsel
+      exact h (t'', z) ((mem_es_iff hPres _).2 hsel)
+  rw [key]
+  constructor
+  · rintro ⟨hx, hmax⟩
+    obtain ⟨r, hr, hres⟩ := SortedEnum.mem_index hx
+    refine ⟨r, by rw [List.getElem?_eq_getElem hr, hres], ?_⟩
+    rw [← SortedEnum.isMax_iff hspec hr]
+    intro z hz
+    rw [hres]
+    exact hmax z hz
+  · rintro ⟨r, hr0, hlast⟩
+    obtain ⟨hr, hres⟩ := List.getElem?_eq_some_iff.1 hr0
+    refine ⟨hres ▸ List.getElem_mem hr, ?_⟩
+    have := (SortedEnum.isMax_iff hspec hr).2 hlast
+    rw [hres] at this
+    exact this
+
+lemma sat_isSuccSwapF (t t' : N.Tag) (h0 : fo 0 < w.length) (h1 : fo 1 < w.length) :
+    MSO.Sat w fo so (N.isSuccSwapF L t t') ↔
+      ∃ r, es[r]? = some (t, fo 1) ∧ es[r + 1]? = some (t', fo 0) := by
+  rw [isSuccSwapF, MSO.sat_rename (Equiv.injective _) w]
+  have e0 : (fo ∘ (Equiv.swap (0 : ℕ) 1)) 0 = fo 1 := by simp [Equiv.swap_apply_left]
+  have e1 : (fo ∘ (Equiv.swap (0 : ℕ) 1)) 1 = fo 0 := by simp [Equiv.swap_apply_right]
+  rw [sat_isSuccF hL hProp hPres t t' (by rw [e0]; exact h1) (by rw [e1]; exact h0), e0, e1]
+
+lemma sat_succHF (t t' : N.Tag) (h0 : fo 0 < w.length) :
+    MSO.Sat w fo so (N.succHF L t t') ↔
+      ∃ r, es[r]? = some (t, fo 0) ∧ es[r + 1]? = some (t', fo 0) := by
+  rw [succHF, MSO.sat_atv w 0 _ _ _ h0]
+  exact sat_isSuccF hL hProp hPres t t' h0 h0
+
+lemma sat_succRF (t : N.Tag) (h0 : fo 0 < w.length) :
+    MSO.Sat w fo so (N.succRF L t) ↔
+      ∃ (r q : ℕ) (t' : N.Tag), es[r]? = some (t, fo 0) ∧ es[r + 1]? = some (t', q) ∧
+        fo 0 < q := by
+  simp only [succRF, MSO.Sat, sat_bigOrF]
+  constructor
+  · rintro ⟨q, hq, ⟨t', -, hsat⟩, hlt⟩
+    rw [sat_isSuccF hL hProp hPres t t'
+      (by rw [Function.update_of_ne (by omega)]; exact h0) (by rw [Function.update_self]; exact hq)]
+      at hsat
+    rw [Function.update_of_ne (show (0:ℕ) ≠ 1 by omega)] at hsat
+    rw [Function.update_self, Function.update_of_ne (show (0:ℕ) ≠ 1 by omega)] at hlt
+    obtain ⟨r, hr0, hr1⟩ := hsat
+    exact ⟨r, q, t', hr0, hr1, by omega⟩
+  · rintro ⟨r, q, t', hr0, hr1, hlt⟩
+    have hq : q < w.length := by
+      have : (t', q) ∈ es := by
+        obtain ⟨h, he⟩ := List.getElem?_eq_some_iff.1 hr1
+        exact he ▸ List.getElem_mem h
+      exact pos_lt_of_mem hPres this
+    refine ⟨q, hq, ⟨t', hL t', ?_⟩, ?_⟩
+    · rw [sat_isSuccF hL hProp hPres t t'
+        (by rw [Function.update_of_ne (by omega)]; exact h0)
+        (by rw [Function.update_self]; exact hq)]
+      rw [Function.update_of_ne (show (0:ℕ) ≠ 1 by omega), Function.update_self]
+      exact ⟨r, hr0, hr1⟩
+    · rw [Function.update_self, Function.update_of_ne (show (0:ℕ) ≠ 1 by omega)]
+      omega
+
+end Spec
+
+end NormT
+
+end Lax314295Proofs.Transducers
+/-
+The output positions of the mso transduction built from a two-way transducer.
+
+Part of the proof of Theorem `thm:logic-regular-functions` of *Transducers* (M. Bojańczyk).  The
+output of a two-way transducer is the concatenation of the strings produced by the successive steps
+of its run, so its positions are indexed by pairs `(t, i)` where `t` is a step of the run and `i` a
+position inside the string produced at that step.  The elements of the mso transduction are (state,
+index) copies of the input positions, and this file contains the purely combinatorial half of the
+correspondence: given an abstract type `E` of elements equipped with the state, the position, the
+index and the semantic predicates of the transduction, it produces the list of elements required by
+`MSOTransduction.Outputs` and checks the requirements of Definition `def:mso-transduction`. -/
+import Lax916827Proofs.Source.PartC.RunProbe
+import Lax314295Proofs.Source.PartC.FlatIndex
+open Lax765601Proofs Lax765601Proofs.Transducers
+open Lax132576Proofs Lax132576Proofs.Transducers
+open Lax916827Proofs Lax916827Proofs.Transducers
+
+namespace Lax314295Proofs.Transducers
+namespace RunElts
+
+open TwoWay FlatIndex
+
+variable {A B Q : Type}
+
+/-! ## Times of the run -/
+
+variable (M : TwoWay A B Q) (w : List A)
+
+lemma runAt_lt_of_halt {T : ℕ} (hT : cfgAt M w T = some Cfg.halt) {q : Q} {p t : ℕ}
+    (h : RunAt M w q p t) : t < T := by
+  rcases Nat.lt_or_ge t T with h' | h'
+  · exact h'
+  · exfalso
+    obtain ⟨x, y, hc, -⟩ := h
+    rcases Nat.eq_or_lt_of_le h' with rfl | hlt
+    · rw [hT] at hc; simp at hc
+    · have : cfgAt M w t = none := cfgAt_none_mono M w (by omega) (cfgAt_halt_succ M w hT)
+      rw [this] at hc; simp at hc
+
+lemma exists_runAt_of_lt {T : ℕ} (hT : cfgAt M w T = some Cfg.halt) {t : ℕ} (ht : t < T) :
+    ∃ q p, RunAt M w q p t := by
+  have hsome : (cfgAt M w t).isSome :=
+    cfgAt_isSome_of_le M w (le_of_lt ht) (by rw [hT]; simp)
+  obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 hsome
+  cases c with
+  | halt =>
+      exact absurd (halt_time_unique M w hc hT) (by omega)
+  | conf x q y => exact ⟨q, x.length, x, y, hc, rfl⟩
+
+/-! ## The list of elements -/
+
+/-- The strings produced by the successive steps of a halting run. -/
+def outs (M : TwoWay A B Q) (w : List A) (T : ℕ) : List (List B) :=
+  (List.range T).map (outAt M w)
+
+lemma outs_length (T : ℕ) : (outs M w T).length = T := by simp [outs]
+
+lemma outs_getElem? {T t : ℕ} (ht : t < T) : (outs M w T)[t]? = some (outAt M w t) := by
+  rw [outs, List.getElem?_map, List.getElem?_range ht]
+  rfl
+
+lemma outs_flatten (T : ℕ) : (outs M w T).flatten = outRange M w 0 T := by
+  rw [outRange, outs, Nat.sub_zero, List.range_eq_range']
+
+lemma mem_pairs_outs (T t i : ℕ) :
+    (t, i) ∈ pairs (outs M w T) ↔ (t < T ∧ i < (outAt M w t).length) := by
+  rw [mem_pairs]
+  constructor
+  · rintro ⟨l, hl, hi⟩
+    have ht : t < T := by
+      by_contra hcon
+      rw [outs, List.getElem?_map, List.getElem?_eq_none (by simp; omega)] at hl
+      simp at hl
+    rw [outs_getElem? M w ht] at hl
+    exact ⟨ht, by rwa [(Option.some.inj hl).symm] at hi⟩
+  · rintro ⟨ht, hi⟩
+    exact ⟨outAt M w t, outs_getElem? M w ht, hi⟩
+
+/-- The list of elements, in the order of the run. -/
+def elts (M : TwoWay A B Q) (w : List A) (T : ℕ) {E : Type} (mk : ℕ × ℕ → E) : List E :=
+  (pairs (outs M w T)).map mk
+
+section Abstract
+
+variable {T : ℕ} (hT : cfgAt M w T = some Cfg.halt)
+  {E : Type} (st : E → Q) (pos ix : E → ℕ) (mk : ℕ × ℕ → E)
+  (sel : E → Prop) (ord : E → E → Prop) (lab : E → B → Prop)
+
+/-- The hypotheses relating the abstract elements to the run. -/
+structure Spec : Prop where
+  /-- An element is selected exactly when it is a letter produced by the run. -/
+  sel_iff : ∀ e, sel e ↔ ∃ t, RunAt M w (st e) (pos e) t ∧ ix e < (outAt M w t).length
+  /-- A *selected* element is determined by its state, position and index. -/
+  inj : ∀ e e', sel e → sel e' → st e = st e' → pos e = pos e' → ix e = ix e' → e = e'
+  /-- The element attached to a step of the run and an index. -/
+  mk_eq : ∀ (t i : ℕ) (q : Q) (p : ℕ), RunAt M w q p t → i < (outAt M w t).length →
+      st (mk (t, i)) = q ∧ pos (mk (t, i)) = p ∧ ix (mk (t, i)) = i
+  /-- The order of the transduction is the order of the run. -/
+  ord_iff : ∀ e e', sel e → sel e' → ∀ t t', RunAt M w (st e) (pos e) t →
+      RunAt M w (st e') (pos e') t' → (ord e e' ↔ (t < t' ∨ (t = t' ∧ ix e ≤ ix e')))
+  /-- The label of an element is the letter produced by the run. -/
+  lab_iff : ∀ e b, sel e → ∀ t, RunAt M w (st e) (pos e) t →
+      (lab e b ↔ (outAt M w t)[ix e]? = some b)
+
+variable {M w st pos ix mk sel ord lab}
+
+include hT
+
+lemma mem_elts_iff (hs : Spec M w st pos ix mk sel ord lab) (e : E) :
+    e ∈ elts M w T mk ↔ sel e := by
+  constructor
+  · intro he
+    obtain ⟨ti, hti, rfl⟩ := List.mem_map.1 he
+    obtain ⟨t, i⟩ := ti
+    rw [mem_pairs_outs] at hti
+    obtain ⟨ht, hi⟩ := hti
+    obtain ⟨q, p, hrun⟩ := exists_runAt_of_lt M w hT ht
+    obtain ⟨hst, hpos, hix⟩ := hs.mk_eq t i q p hrun hi
+    rw [hs.sel_iff]
+    exact ⟨t, by rw [hst, hpos]; exact hrun, by rw [hix]; exact hi⟩
+  · intro he
+    obtain ⟨t, hrun, hi⟩ := (hs.sel_iff e).1 he
+    have ht : t < T := runAt_lt_of_halt M w hT hrun
+    refine List.mem_map.2 ⟨(t, ix e), (mem_pairs_outs M w T t (ix e)).2 ⟨ht, hi⟩, ?_⟩
+    obtain ⟨hst, hpos, hix⟩ := hs.mk_eq t (ix e) (st e) (pos e) hrun hi
+    have hselm : sel (mk (t, ix e)) := by
+      rw [hs.sel_iff]
+      exact ⟨t, by rw [hst, hpos]; exact hrun, by rw [hix]; exact hi⟩
+    exact hs.inj _ _ hselm he hst hpos hix
+
+lemma nodup_elts (hs : Spec M w st pos ix mk sel ord lab) :
+    (elts M w T mk).Nodup := by
+  refine List.Nodup.map_on ?_ (nodup_pairs _)
+  rintro ⟨t, i⟩ hti ⟨t', i'⟩ hti' heq
+  rw [mem_pairs_outs] at hti hti'
+  obtain ⟨q, p, hrun⟩ := exists_runAt_of_lt M w hT hti.1
+  obtain ⟨q', p', hrun'⟩ := exists_runAt_of_lt M w hT hti'.1
+  obtain ⟨hst, hpos, hix⟩ := hs.mk_eq t i q p hrun hti.2
+  obtain ⟨hst', hpos', hix'⟩ := hs.mk_eq t' i' q' p' hrun' hti'.2
+  have hi : i = i' := by rw [← hix, ← hix', heq]
+  have hq : q = q' := by rw [← hst, ← hst', heq]
+  have hp : p = p' := by rw [← hpos, ← hpos', heq]
+  subst hq; subst hp
+  have := hrun.time_unique hT hrun'
+  subst this
+  rw [hi]
+
+omit hT in
+lemma length_elts : (elts M w T mk).length = (outRange M w 0 T).length := by
+  rw [elts, List.length_map, length_pairs, outs_flatten]
+
+omit hT in
+lemma getElem_elts {j : ℕ} (hj : j < (elts M w T mk).length) :
+    (elts M w T mk)[j] = mk ((pairs (outs M w T))[j]'(by
+      simpa [elts] using hj)) := by
+  simp [elts]
+
+omit hT in
+lemma pairs_mem {j : ℕ} (hj : j < (pairs (outs M w T)).length) :
+    (pairs (outs M w T))[j] ∈ pairs (outs M w T) := List.getElem_mem hj
+
+lemma ord_elts (hs : Spec M w st pos ix mk sel ord lab) (j k : ℕ)
+    (hj : j < (elts M w T mk).length)
+    (hk : k < (elts M w T mk).length) (hjk : j < k) :
+    ord ((elts M w T mk)[j]) ((elts M w T mk)[k]) := by
+  have hj' : j < (pairs (outs M w T)).length := by simpa [elts] using hj
+  have hk' : k < (pairs (outs M w T)).length := by simpa [elts] using hk
+  have hlex := (List.pairwise_iff_getElem.1 (pairwise_pairs (outs M w T))) j k hj' hk' hjk
+  set a := (pairs (outs M w T))[j] with ha
+  set b := (pairs (outs M w T))[k] with hb
+  have hma : a ∈ pairs (outs M w T) := List.getElem_mem hj'
+  have hmb : b ∈ pairs (outs M w T) := List.getElem_mem hk'
+  rw [show a = (a.1, a.2) from rfl, mem_pairs_outs] at hma
+  rw [show b = (b.1, b.2) from rfl, mem_pairs_outs] at hmb
+  obtain ⟨q, p, hrun⟩ := exists_runAt_of_lt M w hT hma.1
+  obtain ⟨q', p', hrun'⟩ := exists_runAt_of_lt M w hT hmb.1
+  obtain ⟨hst, hpos, hix⟩ := hs.mk_eq a.1 a.2 q p hrun hma.2
+  obtain ⟨hst', hpos', hix'⟩ := hs.mk_eq b.1 b.2 q' p' hrun' hmb.2
+  have hea : (elts M w T mk)[j] = mk (a.1, a.2) := by simp [elts, ← ha]
+  have heb : (elts M w T mk)[k] = mk (b.1, b.2) := by simp [elts, ← hb]
+  rw [hea, heb]
+  have hsela : sel (mk (a.1, a.2)) := by
+    rw [hs.sel_iff]
+    exact ⟨a.1, by rw [hst, hpos]; exact hrun, by rw [hix]; exact hma.2⟩
+  have hselb : sel (mk (b.1, b.2)) := by
+    rw [hs.sel_iff]
+    exact ⟨b.1, by rw [hst', hpos']; exact hrun', by rw [hix']; exact hmb.2⟩
+  refine (hs.ord_iff _ _ hsela hselb a.1 b.1 (by rw [hst, hpos]; exact hrun)
+    (by rw [hst', hpos']; exact hrun')).2 ?_
+  rcases hlex with h | ⟨h1, h2⟩
+  · exact Or.inl h
+  · exact Or.inr ⟨h1, by rw [hix, hix']; omega⟩
+
+lemma lab_elts (hs : Spec M w st pos ix mk sel ord lab) (j : ℕ)
+    (hj : j < (elts M w T mk).length)
+    (hj' : j < (outRange M w 0 T).length) :
+    lab ((elts M w T mk)[j]) ((outRange M w 0 T)[j]) := by
+  have hj'' : j < (pairs (outs M w T)).length := by simpa [elts] using hj
+  set a := (pairs (outs M w T))[j] with ha
+  have hma : a ∈ pairs (outs M w T) := List.getElem_mem hj''
+  rw [show a = (a.1, a.2) from rfl, mem_pairs_outs] at hma
+  obtain ⟨q, p, hrun⟩ := exists_runAt_of_lt M w hT hma.1
+  obtain ⟨hst, hpos, hix⟩ := hs.mk_eq a.1 a.2 q p hrun hma.2
+  have hea : (elts M w T mk)[j] = mk (a.1, a.2) := by simp [elts, ← ha]
+  have hsela : sel (mk (a.1, a.2)) := by
+    rw [hs.sel_iff]
+    exact ⟨a.1, by rw [hst, hpos]; exact hrun, by rw [hix]; exact hma.2⟩
+  -- the letter at the position `j` of the output
+  have hflat := map_get2_pairs (outs M w T)
+  have hgj : get2 (outs M w T) a = some ((outs M w T).flatten[j]'(by
+      rw [← length_pairs]; exact hj'')) := by
+    have h1 : ((pairs (outs M w T)).map (get2 (outs M w T)))[j]? =
+        ((outs M w T).flatten.map some)[j]? := by rw [hflat]
+    rw [List.getElem?_map, List.getElem?_map,
+      List.getElem?_eq_getElem hj'', List.getElem?_eq_getElem (by rw [← length_pairs]; exact hj'')]
+      at h1
+    simpa using h1
+  rw [get2, outs_getElem? M w hma.1] at hgj
+  simp only [Option.bind_some] at hgj
+  rw [hea]
+  refine (hs.lab_iff _ _ hsela a.1 (by rw [hst, hpos]; exact hrun)).2 ?_
+  rw [hix, hgj]
+  congr 1
+  have : (outs M w T).flatten = outRange M w 0 T := outs_flatten M w T
+  simp [this]
+
+/-- **The list of output positions.**  It is exactly the list required by
+`MSOTransduction.Outputs` for the output of the run. -/
+theorem exists_elts (hs : Spec M w st pos ix mk sel ord lab) :
+    ∃ es : List E, es.Nodup ∧ (∀ e, e ∈ es ↔ sel e) ∧
+      (∀ (j k : ℕ) (hj : j < es.length) (hk : k < es.length), j < k → ord es[j] es[k]) ∧
+      es.length = (outRange M w 0 T).length ∧
+      ∀ (j : ℕ) (hj : j < es.length) (hj' : j < (outRange M w 0 T).length),
+        lab es[j] ((outRange M w 0 T)[j]) :=
+  ⟨elts M w T mk, nodup_elts hT hs, mem_elts_iff hT hs,
+    ord_elts hT hs, length_elts, lab_elts hT hs⟩
+
+omit hT in
+/-- **The requirements of Definition `def:mso-transduction`.** -/
+theorem proper_props (hs : Spec M w st pos ix mk sel ord lab) :
+    (∀ e, sel e → ∃! b, lab e b) ∧
+    (∀ e, sel e → ord e e) ∧
+    (∀ e e', sel e → sel e' → ord e e' → ord e' e → e = e') ∧
+    (∀ e e' e'', sel e → sel e' → sel e'' → ord e e' → ord e' e'' → ord e e'') ∧
+    (∀ e e', sel e → sel e' → ord e e' ∨ ord e' e) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro e he
+    obtain ⟨t, hrun, hi⟩ := (hs.sel_iff e).1 he
+    refine ⟨(outAt M w t)[ix e], (hs.lab_iff e _ he t hrun).2 (List.getElem?_eq_getElem hi), ?_⟩
+    intro b hb
+    have := (hs.lab_iff e b he t hrun).1 hb
+    rw [List.getElem?_eq_getElem hi] at this
+    exact (Option.some.inj this).symm
+  · intro e he
+    obtain ⟨t, hrun, -⟩ := (hs.sel_iff e).1 he
+    exact (hs.ord_iff e e he he t t hrun hrun).2 (Or.inr ⟨rfl, le_refl _⟩)
+  · intro e e' he he' h1 h2
+    obtain ⟨t, hrun, -⟩ := (hs.sel_iff e).1 he
+    obtain ⟨t', hrun', -⟩ := (hs.sel_iff e').1 he'
+    have k1 := (hs.ord_iff e e' he he' t t' hrun hrun').1 h1
+    have k2 := (hs.ord_iff e' e he' he t' t hrun' hrun).1 h2
+    have htt : t = t' := by
+      rcases k1 with h | ⟨h, -⟩ <;> rcases k2 with h' | ⟨h', -⟩ <;> omega
+    subst htt
+    have hix : ix e = ix e' := by
+      rcases k1 with h | ⟨-, h⟩
+      · omega
+      · rcases k2 with h' | ⟨-, h'⟩
+        · omega
+        · omega
+    obtain ⟨hq, hp⟩ := hrun.unique hrun'
+    exact hs.inj e e' he he' hq hp hix
+  · intro e e' e'' he he' he'' h1 h2
+    obtain ⟨t, hrun, -⟩ := (hs.sel_iff e).1 he
+    obtain ⟨t', hrun', -⟩ := (hs.sel_iff e').1 he'
+    obtain ⟨t'', hrun'', -⟩ := (hs.sel_iff e'').1 he''
+    have k1 := (hs.ord_iff e e' he he' t t' hrun hrun').1 h1
+    have k2 := (hs.ord_iff e' e'' he' he'' t' t'' hrun' hrun'').1 h2
+    refine (hs.ord_iff e e'' he he'' t t'' hrun hrun'').2 ?_
+    rcases k1 with h | ⟨h, hi⟩ <;> rcases k2 with h' | ⟨h', hi'⟩
+    · exact Or.inl (by omega)
+    · exact Or.inl (by omega)
+    · exact Or.inl (by omega)
+    · exact Or.inr ⟨by omega, by omega⟩
+  · intro e e' he he'
+    obtain ⟨t, hrun, -⟩ := (hs.sel_iff e).1 he
+    obtain ⟨t', hrun', -⟩ := (hs.sel_iff e').1 he'
+    rcases Nat.lt_trichotomy t t' with h | rfl | h
+    · exact Or.inl ((hs.ord_iff e e' he he' t t' hrun hrun').2 (Or.inl h))
+    · rcases Nat.le_total (ix e) (ix e') with h | h
+      · exact Or.inl ((hs.ord_iff e e' he he' t t hrun hrun').2 (Or.inr ⟨rfl, h⟩))
+      · exact Or.inr ((hs.ord_iff e' e he' he t t hrun' hrun).2 (Or.inr ⟨rfl, h⟩))
+    · exact Or.inr ((hs.ord_iff e' e he' he t' t hrun' hrun).2 (Or.inl h))
+
+end Abstract
+
+end RunElts
+end Lax314295Proofs.Transducers
+/-
+Sorted enumerations of a finite linear order.
+
+The semantics of an mso transduction (Definition `def:mso-transduction`) presents the output
+string through *some* list of the selected elements which is strictly increasing
+for the order formula.  The two-way transducer of
+`RequestProject/PartC/WalkAut.lean` walks that list by repeatedly asking for the
+minimum, the maximum and the successor of an element.  This file contains the
+elementary order-theoretic dictionary between the two presentations.
+-/
+import Mathlib
+
+namespace Lax314295Proofs.Transducers
+
+namespace SortedEnum
+
+variable {E : Type}
+
+/-- The list `es` enumerates, without repetitions and in increasing order, a set
+of elements on which `Le` is a linear order. -/
+structure Spec (Le : E → E → Prop) (es : List E) : Prop where
+  /-- No repetitions. -/
+  nodup : es.Nodup
+  /-- The list is increasing. -/
+  sorted : ∀ (i j : ℕ) (hi : i < es.length) (hj : j < es.length), i < j → Le es[i] es[j]
+  /-- Reflexivity on the enumerated elements. -/
+  refl : ∀ x ∈ es, Le x x
+  /-- Antisymmetry on the enumerated elements. -/
+  antisymm : ∀ x ∈ es, ∀ y ∈ es, Le x y → Le y x → x = y
+  /-- Totality on the enumerated elements. -/
+  total : ∀ x ∈ es, ∀ y ∈ es, Le x y ∨ Le y x
+
+variable {Le : E → E → Prop} {es : List E}
+
+lemma mem_index {x : E} (hx : x ∈ es) : ∃ m, ∃ hm : m < es.length, es[m] = x := by
+  obtain ⟨m, hm⟩ := List.mem_iff_getElem.1 hx
+  exact ⟨m, hm⟩
+
+lemma le_of_index_le (h : Spec Le es) {i j : ℕ} (hi : i < es.length) (hj : j < es.length)
+    (hij : i ≤ j) : Le es[i] es[j] := by
+  rcases lt_or_eq_of_le hij with hlt | heq
+  · exact h.sorted i j hi hj hlt
+  · subst heq
+    exact h.refl _ (List.getElem_mem hi)
+
+lemma not_le_of_index_lt (h : Spec Le es) {i j : ℕ} (hi : i < es.length) (hj : j < es.length)
+    (hij : i < j) : ¬ Le es[j] es[i] := by
+  intro hle
+  have h1 : Le es[i] es[j] := h.sorted i j hi hj hij
+  have := h.antisymm _ (List.getElem_mem hi) _ (List.getElem_mem hj) h1 hle
+  exact absurd (h.nodup.getElem_inj_iff.1 this) (by omega)
+
+lemma not_le_iff (h : Spec Le es) {i j : ℕ} (hi : i < es.length) (hj : j < es.length) :
+    (¬ Le es[j] es[i]) ↔ i < j := by
+  constructor
+  · intro hn
+    by_contra hc
+    exact hn (le_of_index_le h hj hi (by omega))
+  · exact not_le_of_index_lt h hi hj
+
+lemma isMax_iff (h : Spec Le es) {r : ℕ} (hr : r < es.length) :
+    (∀ x ∈ es, Le x es[r]) ↔ r + 1 = es.length := by
+  constructor
+  · intro hmax
+    by_contra hc
+    have hr1 : r + 1 < es.length := by omega
+    exact not_le_of_index_lt h hr hr1 (by omega) (hmax _ (List.getElem_mem hr1))
+  · intro hlast x hx
+    obtain ⟨m, hm, rfl⟩ := mem_index hx
+    exact le_of_index_le h hm hr (by omega)
+
+lemma isMin_iff (h : Spec Le es) {r : ℕ} (hr : r < es.length) :
+    (∀ x ∈ es, Le es[r] x) ↔ r = 0 := by
+  constructor
+  · intro hmin
+    by_contra hc
+    have h0 : 0 < es.length := by omega
+    exact not_le_of_index_lt h h0 hr (by omega) (hmin _ (List.getElem_mem h0))
+  · rintro rfl x hx
+    obtain ⟨m, hm, rfl⟩ := mem_index hx
+    exact le_of_index_le h hr hm (by omega)
+
+lemma succ_iff (h : Spec Le es) {r s : ℕ} (hr : r < es.length) (hs : s < es.length) :
+    (¬ Le es[s] es[r] ∧ ∀ z ∈ es, ¬ (¬ Le z es[r] ∧ ¬ Le es[s] z)) ↔ s = r + 1 := by
+  rw [not_le_iff h hr hs]
+  constructor
+  · rintro ⟨hlt, hno⟩
+    by_contra hc
+    have hr1 : r + 1 < es.length := by omega
+    have hlt' : r + 1 < s := by omega
+    refine hno _ (List.getElem_mem hr1) ⟨?_, ?_⟩
+    · rw [not_le_iff h hr hr1]
+      omega
+    · rw [not_le_iff h hr1 hs]
+      omega
+  · rintro rfl
+    refine ⟨by omega, ?_⟩
+    intro z hz
+    obtain ⟨m, hm, rfl⟩ := mem_index hz
+    rintro ⟨h1, h2⟩
+    rw [not_le_iff h hr hm] at h1
+    rw [not_le_iff h hm hs] at h2
+    omega
+
+end SortedEnum
+
+end Lax314295Proofs.Transducers
+/-
+The output of an mso transduction, read as an ordered enumeration.
+
+`ITrans.Outputs T w v` says that there is a list `es` of elements that
+enumerates, without repetitions and in the order given by the order formulas,
+the elements selected by the universe formulas, and that `v` is the
+corresponding sequence of letters.  Together with the requirements of
+Definition `def:mso-transduction` (`ITrans.Proper`) this makes `q ↦ es[q]` an *isomorphism*
+between the positions of `v` and the selected elements ordered by the order
+formulas.  This file records that fact in the form in which the backwards
+translation of `RequestProject/PartC/FOTransTr.lean` uses it:
+
+* `Enum.ord_iff_le`: `es[q]` precedes `es[q']` if and only if `q ≤ q'`;
+* `Enum.lab_iff`: the letter of `v` at the position `q` is the unique letter
+  that the letter formulas give to `es[q]`;
+* `Enum.exists_index`: every selected element occurs in `es`.
+-/
+import Lax314295Proofs.Source.PartC.ITrans
+open Lax765601Proofs Lax765601Proofs.Transducers
+open Lax132576Proofs Lax132576Proofs.Transducers
+open Lax916827Proofs Lax916827Proofs.Transducers
+
+namespace Lax314295Proofs.Transducers
+namespace ITrans
+
+variable {A B : Type}
+
+/-- The data extracted from `T.Outputs w v`: the enumeration `es` of the
+selected elements, in the order given by the order formulas. -/
+structure Enum (T : ITrans A B) (w : List A) (v : List B) (es : List T.Elt) : Prop where
+  /-- The enumeration has no repetitions. -/
+  nodup : es.Nodup
+  /-- The enumeration lists exactly the selected elements. -/
+  mem_iff : ∀ x, x ∈ es ↔ T.selected w x
+  /-- The enumeration is increasing for the order formulas. -/
+  ord : ∀ (i j : ℕ) (hi : i < es.length) (hj : j < es.length),
+    i < j → T.ordRel w es[i] es[j]
+  /-- The enumeration has the length of the output string. -/
+  length : es.length = v.length
+  /-- The letters of the output string are the ones given by the letter
+  formulas. -/
+  lab : ∀ (i : ℕ) (hi : i < es.length) (hi' : i < v.length), T.labRel w es[i] v[i]
+
+lemma exists_enum {T : ITrans A B} {w : List A} {v : List B} (h : T.Outputs w v) :
+    ∃ es : List T.Elt, Enum T w v es := by
+  obtain ⟨es, hnd, hmem, hord, hlen, hlab⟩ := h
+  exact ⟨es, hnd, hmem, hord, hlen, hlab⟩
+
+namespace Enum
+
+variable {T : ITrans A B} {w : List A} {v : List B} {es : List T.Elt}
+
+lemma selected_getElem (H : Enum T w v es) {q : ℕ} (hq : q < es.length) :
+    T.selected w es[q] :=
+  (H.mem_iff _).1 (List.getElem_mem hq)
+
+lemma lt_length_of_getElem_inl (H : Enum T w v es) {q : ℕ} (hq : q < es.length)
+    {i : T.P} {p : ℕ} (h : es[q] = Sum.inl (i, p)) : p < w.length := by
+  have := H.selected_getElem hq
+  rw [h] at this
+  exact this.1
+
+lemma exists_index (H : Enum T w v es) {x : T.Elt} (hx : T.selected w x) :
+    ∃ q, ∃ hq : q < es.length, es[q] = x := by
+  obtain ⟨q, hq, hqe⟩ := List.getElem_of_mem ((H.mem_iff x).2 hx)
+  exact ⟨q, hq, hqe⟩
+
+lemma index_unique (H : Enum T w v es) {q q' : ℕ} (hq : q < es.length) (hq' : q' < es.length)
+    (h : es[q] = es[q']) : q = q' :=
+  (List.Nodup.getElem_inj_iff H.nodup).1 h
+
+lemma ord_iff_le (H : Enum T w v es) (hP : T.Proper) {q q' : ℕ} (hq : q < es.length)
+    (hq' : q' < es.length) : T.ordRel w es[q] es[q'] ↔ q ≤ q' := by
+  obtain ⟨-, hrefl, hanti, -, -⟩ := hP w
+  constructor
+  · intro h
+    by_contra hlt
+    have hlt' : q' < q := by omega
+    have h2 := H.ord q' q hq' hq hlt'
+    have := hanti _ _ (H.selected_getElem hq) (H.selected_getElem hq') h h2
+    exact absurd (H.index_unique hq hq' this) (by omega)
+  · intro h
+    rcases Nat.eq_or_lt_of_le h with rfl | hlt
+    · exact hrefl _ (H.selected_getElem hq)
+    · exact H.ord q q' hq hq' hlt
+
+lemma lab_iff (H : Enum T w v es) (hP : T.Proper) {q : ℕ} (hq : q < es.length)
+    (hq' : q < v.length) (b : B) : T.labRel w es[q] b ↔ v[q] = b := by
+  obtain ⟨hlab, -⟩ := hP w
+  obtain ⟨c, -, hu⟩ := hlab _ (H.selected_getElem hq)
+  constructor
+  · intro h
+    exact (hu v[q] (H.lab q hq hq')).trans (hu b h).symm
+  · rintro rfl
+    exact H.lab q hq hq'
+
+lemma getElem?_eq (H : Enum T w v es) (hP : T.Proper) {q : ℕ} (hq : q < es.length) (b : B) :
+    T.labRel w es[q] b ↔ v[q]? = some b := by
+  have hq' : q < v.length := by rw [← H.length]; exact hq
+  rw [H.lab_iff hP hq hq' b, List.getElem?_eq_getElem hq']
+  simp
+
+/-- The first element of the enumeration is the least selected element. -/
+lemma min_zero (H : Enum T w v es) (hP : T.Proper) {x : T.Elt} (hx : T.selected w x)
+    (h0 : 0 < es.length) : T.ordRel w es[0] x := by
+  obtain ⟨q, hq, rfl⟩ := H.exists_index hx
+  exact (H.ord_iff_le hP h0 hq).2 (Nat.zero_le _)
+
+/-- A selected element that precedes every selected element is the first
+element of the enumeration. -/
+lemma eq_zero_of_min (H : Enum T w v es) (hP : T.Proper) {x : T.Elt} (hx : T.selected w x)
+    (hmin : ∀ y, T.selected w y → T.ordRel w x y) (h0 : 0 < es.length) : x = es[0] := by
+  obtain ⟨-, -, hanti, -, -⟩ := hP w
+  exact hanti _ _ hx (H.selected_getElem h0) (hmin _ (H.selected_getElem h0))
+    (H.min_zero hP hx h0)
+
+lemma nil_of_no_selected (H : Enum T w v es) (h : ∀ x, ¬ T.selected w x) : es = [] := by
+  by_contra h'
+  have h0 : 0 < es.length :=
+    Nat.pos_of_ne_zero (fun hz => h' (List.length_eq_zero_iff.mp hz))
+  exact h _ (H.selected_getElem h0)
+
+lemma v_eq_nil_of_no_selected (H : Enum T w v es) (h : ∀ x, ¬ T.selected w x) : v = [] := by
+  have hl := H.length
+  rw [H.nil_of_no_selected h] at hl
+  exact List.length_eq_zero_iff.mp hl.symm
+
+end Enum
+
+end ITrans
+end Lax314295Proofs.Transducers
+/- From two-way transducers to mso transductions: the easy half of Theorem
+`thm:logic-regular-functions` of *Transducers* (M. Bojańczyk).
+
+As in the book, the mso transduction simply formalises the semantics of the
+two-way transducer: the elements of the output universe are the pairs
+
+  (configuration of the run, index of a letter in the string produced there),
+
+that is, `|Q| · (K+1)` copies of the input positions (plus as many extra
+elements for the configurations whose head is at the right end of the input),
+where `K` bounds the length of the string produced by one transition.  An
+element is selected when the run really visits that configuration and really
+produces that letter; the letter formulas give the letter produced; and the
+order is the order of time.
+
+All the formulas are obtained from `RequestProject/PartC/RunMark.lean`, where
+the corresponding properties of the marked input string are shown to be regular,
+through Theorem `thm:mso-logic-languages` in the form of
+`RequestProject/PartC/MarkLogic.lean` (one free variable) and
+`RequestProject/PartC/MarkLogic2.lean` (two free variables).  The combinatorics
+of the output list is in `RequestProject/PartC/RunElts.lean`.
+-/
+import Lax314295Proofs.Source.PartC.RunElts
+import Lax916827Proofs.Source.PartC.RunMark
+import Lax314295Proofs.Source.PartC.MarkLogic
+import Lax916827Proofs.Source.PartC.MarkLogic2
+import Lax916827Proofs.Source.PartC.MSODef
+open Lax765601Proofs Lax765601Proofs.Transducers
+open Lax132576Proofs Lax132576Proofs.Transducers
+open Lax916827Proofs Lax916827Proofs.Transducers
+
+namespace Lax314295Proofs.Transducers
+namespace TwoWayMSO
+
+open TwoWay MarkStr RunMark RunElts
+
+variable {A B Q : Type}
+
+/-! ## Targets of the three kinds -/
+
+lemma tgPos_zero (q : Q) (w : List A) (x y : ℕ) : tgPos (⟨q, 0⟩ : Tgt Q) w x y = x := by
+  simp [tgPos]
+
+lemma tgPos_one (q : Q) (w : List A) (x y : ℕ) : tgPos (⟨q, 1⟩ : Tgt Q) w x y = y := by
+  simp [tgPos]
+
+lemma tgPos_two (q : Q) (w : List A) (x y : ℕ) : tgPos (⟨q, 2⟩ : Tgt Q) w x y = w.length := by
+  simp [tgPos]
+
+lemma tgOK_zero (q : Q) (w : List A) (x y : ℕ) :
+    TgOK (⟨q, 0⟩ : Tgt Q) w x y ↔ x < w.length := by simp [TgOK]
+
+lemma tgOK_one (q : Q) (w : List A) (x y : ℕ) :
+    TgOK (⟨q, 1⟩ : Tgt Q) w x y ↔ y < w.length := by simp [TgOK]
+
+lemma tgOK_two (q : Q) (w : List A) (x y : ℕ) : TgOK (⟨q, 2⟩ : Tgt Q) w x y := by
+  simp [TgOK]
+
+/-! ## The elements -/
+
+variable {m K : ℕ}
+
+/-- The state of an element. -/
+def eltSt (eIdx : Q × Fin (K + 1) ≃ Fin m) : (Fin m × ℕ) ⊕ Fin m → Q
+  | Sum.inl (c, _) => (eIdx.symm c).1
+  | Sum.inr d => (eIdx.symm d).1
+
+/-- The index, inside the string produced by one transition, of an element. -/
+def eltIx (eIdx : Q × Fin (K + 1) ≃ Fin m) : (Fin m × ℕ) ⊕ Fin m → ℕ
+  | Sum.inl (c, _) => ((eIdx.symm c).2 : ℕ)
+  | Sum.inr d => ((eIdx.symm d).2 : ℕ)
+
+/-- The head position of an element.  A copy of a position that does not exist
+is sent to `|w| + 1`, which is not the position of any configuration. -/
+def eltPos (w : List A) : (Fin m × ℕ) ⊕ Fin m → ℕ
+  | Sum.inl (_, p) => if p < w.length then p else w.length + 1
+  | Sum.inr _ => w.length
+
+/-- The state and the head position of the run at a given time. -/
+noncomputable def stPos (M : TwoWay A B Q) (w : List A) (t : ℕ) : Q × ℕ :=
+  match cfgAt M w t with
+  | some (Cfg.conf x q _) => (q, x.length)
+  | _ => (M.init, 0)
+
+lemma stPos_eq (M : TwoWay A B Q) (w : List A) {q : Q} {p t : ℕ} (h : RunAt M w q p t) :
+    stPos M w t = (q, p) := by
+  have hc := h.take_drop
+  have hp : p ≤ w.length := h.le_length
+  rw [stPos, hc]
+  simp only [List.length_take]
+  congr 1
+  omega
+
+/-- The index of a letter, as an element of `Fin (K+1)`. -/
+def fk (K i : ℕ) : Fin (K + 1) := if h : i < K + 1 then ⟨i, h⟩ else ⟨0, Nat.succ_pos K⟩
+
+lemma fk_val {K i : ℕ} (h : i < K + 1) : (fk K i : ℕ) = i := by
+  rw [fk, dif_pos h]
+
+/-- The element attached to a step of the run and to an index. -/
+noncomputable def mkElt (M : TwoWay A B Q) (w : List A) (eIdx : Q × Fin (K + 1) ≃ Fin m)
+    (ti : ℕ × ℕ) : (Fin m × ℕ) ⊕ Fin m :=
+  if (stPos M w ti.1).2 < w.length then
+    Sum.inl (eIdx ((stPos M w ti.1).1, fk K ti.2), (stPos M w ti.1).2)
+  else Sum.inr (eIdx ((stPos M w ti.1).1, fk K ti.2))
+
+/-! ## Auxiliary formulas -/
+
+/-- A formula that is always true. -/
+def trueF (A : Type) : MSO A := MSO.le 0 0
+
+/-- A formula that is always false. -/
+def falseF (A : Type) : MSO A := MSO.not (MSO.le 0 0)
+
+/-- The formula `x₀ = x₁`. -/
+def eqF01 (A : Type) : MSO A := MSO.and (MSO.le 0 1) (MSO.le 1 0)
+
+lemma sat_trueF (w : List A) (fo : ℕ → ℕ) (so : ℕ → Set ℕ) :
+    MSO.Sat w fo so (trueF A) := le_refl _
+
+lemma sat_falseF (w : List A) (fo : ℕ → ℕ) (so : ℕ → Set ℕ) :
+    ¬ MSO.Sat w fo so (falseF A) := by
+  intro h
+  exact h (le_refl _)
+
+lemma sat_eqF01 (w : List A) (fo : ℕ → ℕ) (so : ℕ → Set ℕ) :
+    MSO.Sat w fo so (eqF01 A) ↔ fo 0 = fo 1 := by
+  show (fo 0 ≤ fo 1 ∧ fo 1 ≤ fo 0) ↔ _
+  omega
+
+/-! ## The transduction -/
+
+open scoped Classical in
+/-- The mso transduction attached to a two-way transducer, given the families of
+formulas that describe its run. -/
+noncomputable def runT (eIdx : Q × Fin (K + 1) ≃ Fin m)
+    (upF ucF : Q × Fin (K + 1) → MSO A) (lpF lcF : Q × Fin (K + 1) → B → MSO A)
+    (bppF bpcF bcpF bccF : Q × Fin (K + 1) → Q × Fin (K + 1) → MSO A) :
+    MSOTransduction A B where
+  copies := m
+  extra := m
+  univP := fun c => upF (eIdx.symm c)
+  univC := fun d => ucF (eIdx.symm d)
+  labP := fun c b => lpF (eIdx.symm c) b
+  labC := fun d b => lcF (eIdx.symm d) b
+  ordPP := fun c c' => MSO.or (bppF (eIdx.symm c) (eIdx.symm c'))
+    (if (eIdx.symm c).1 = (eIdx.symm c').1 ∧ (eIdx.symm c).2 ≤ (eIdx.symm c').2
+      then eqF01 A else falseF A)
+  ordPC := fun c d => bpcF (eIdx.symm c) (eIdx.symm d)
+  ordCP := fun d c => bcpF (eIdx.symm d) (eIdx.symm c)
+  ordCC := fun d d' => MSO.or (bccF (eIdx.symm d) (eIdx.symm d'))
+    (if (eIdx.symm d).1 = (eIdx.symm d').1 ∧ (eIdx.symm d).2 ≤ (eIdx.symm d').2
+      then trueF A else falseF A)
+
+section Spec
+
+variable [Finite A] [Finite Q]
+  (M : TwoWay A B Q) (w : List A) {Tm : ℕ} (hTm : cfgAt M w Tm = some Cfg.halt)
+  (eIdx : Q × Fin (K + 1) ≃ Fin m)
+  (upF ucF : Q × Fin (K + 1) → MSO A) (lpF lcF : Q × Fin (K + 1) → B → MSO A)
+  (bppF bpcF bcpF bccF : Q × Fin (K + 1) → Q × Fin (K + 1) → MSO A)
+
+/-- The specification of the formula families used by `runT`. -/
+structure Forms : Prop where
+  /-- The universe formulas for the copies of the positions. -/
+  up : ∀ (qi : Q × Fin (K + 1)) (v : List A) (x : ℕ),
+    MSO.Sat v (fun _ => x) (fun _ => ∅) (upF qi) ↔
+      markAt2 v x x ∈ visitLang M ⟨qi.1, 0⟩ (qi.2 : ℕ)
+  /-- The universe formulas for the extra elements. -/
+  uc : ∀ (qi : Q × Fin (K + 1)) (v : List A) (x : ℕ),
+    MSO.Sat v (fun _ => x) (fun _ => ∅) (ucF qi) ↔
+      markAt2 v x x ∈ visitLang M ⟨qi.1, 2⟩ (qi.2 : ℕ)
+  /-- The letter formulas for the copies of the positions. -/
+  lp : ∀ (qi : Q × Fin (K + 1)) (b : B) (v : List A) (x : ℕ),
+    MSO.Sat v (fun _ => x) (fun _ => ∅) (lpF qi b) ↔
+      markAt2 v x x ∈ labLang M ⟨qi.1, 0⟩ (qi.2 : ℕ) b
+  /-- The letter formulas for the extra elements. -/
+  lc : ∀ (qi : Q × Fin (K + 1)) (b : B) (v : List A) (x : ℕ),
+    MSO.Sat v (fun _ => x) (fun _ => ∅) (lcF qi b) ↔
+      markAt2 v x x ∈ labLang M ⟨qi.1, 2⟩ (qi.2 : ℕ) b
+  /-- The order formulas between two copies of positions. -/
+  bpp : ∀ (qi qj : Q × Fin (K + 1)) (v : List A) (x y : ℕ),
+    MSO.Sat v (fun i => if i = 0 then x else y) (fun _ => ∅) (bppF qi qj) ↔
+      markAt2 v x y ∈ beforeLang M ⟨qi.1, 0⟩ ⟨qj.1, 1⟩
+  /-- The order formulas from a copy of a position to an extra element. -/
+  bpc : ∀ (qi qj : Q × Fin (K + 1)) (v : List A) (x : ℕ),
+    MSO.Sat v (fun _ => x) (fun _ => ∅) (bpcF qi qj) ↔
+      markAt2 v x x ∈ beforeLang M ⟨qi.1, 0⟩ ⟨qj.1, 2⟩
+  /-- The order formulas from an extra element to a copy of a position. -/
+  bcp : ∀ (qi qj : Q × Fin (K + 1)) (v : List A) (x : ℕ),
+    MSO.Sat v (fun _ => x) (fun _ => ∅) (bcpF qi qj) ↔
+      markAt2 v x x ∈ beforeLang M ⟨qi.1, 2⟩ ⟨qj.1, 0⟩
+  /-- The order formulas between two extra elements. -/
+  bcc : ∀ (qi qj : Q × Fin (K + 1)) (v : List A) (x : ℕ),
+    MSO.Sat v (fun _ => x) (fun _ => ∅) (bccF qi qj) ↔
+      markAt2 v x x ∈ beforeLang M ⟨qi.1, 2⟩ ⟨qj.1, 2⟩
+
+variable {M w eIdx upF ucF lpF lcF bppF bpcF bcpF bccF}
+
+include hTm
+
+omit [Finite A] [Finite Q] in
+/-- Two configurations of a halting run happen at the same time exactly when
+they are the same configuration. -/
+lemma time_eq_iff {q q' : Q} {p p' t t' : ℕ} (h : RunAt M w q p t) (h' : RunAt M w q' p' t') :
+    t = t' ↔ (q = q' ∧ p = p') := by
+  constructor
+  · rintro rfl
+    exact h.unique h'
+  · rintro ⟨rfl, rfl⟩
+    exact h.time_unique hTm h'
+
+omit [Finite A] [Finite Q] in
+/-- Selection: an element is selected exactly when the run produces the
+corresponding letter. -/
+lemma selected_iff (hF : Forms M upF ucF lpF lcF bppF bpcF bcpF bccF)
+    (e : (Fin m × ℕ) ⊕ Fin m) :
+    (runT eIdx upF ucF lpF lcF bppF bpcF bcpF bccF).selected w e ↔
+      ∃ t, RunAt M w (eltSt eIdx e) (eltPos w e) t ∧
+        eltIx eIdx e < (outAt M w t).length := by
+  match e with
+  | Sum.inl (c, p) =>
+      show (p < w.length ∧ MSO.Sat w (fun _ => p) (fun _ => ∅) (upF (eIdx.symm c))) ↔ _
+      rw [hF.up (eIdx.symm c) w p, mem_visitLang M _ _ w hTm p p, tgPos_zero]
+      show _ ↔ ∃ t, RunAt M w (eIdx.symm c).1 (if p < w.length then p else w.length + 1) t ∧
+        ((eIdx.symm c).2 : ℕ) < (outAt M w t).length
+      by_cases hp : p < w.length
+      · rw [if_pos hp]
+        constructor
+        · rintro ⟨-, t, hrun, -, hi⟩
+          exact ⟨t, hrun, hi⟩
+        · rintro ⟨t, hrun, hi⟩
+          exact ⟨hp, t, hrun, (tgOK_zero _ w p p).2 hp, hi⟩
+      · rw [if_neg hp]
+        constructor
+        · rintro ⟨h, -⟩
+          exact absurd h hp
+        · rintro ⟨t, hrun, -⟩
+          have := hrun.le_length
+          omega
+  | Sum.inr d =>
+      show MSO.Sat w (fun _ => 0) (fun _ => ∅) (ucF (eIdx.symm d)) ↔ _
+      rw [hF.uc (eIdx.symm d) w 0, mem_visitLang M _ _ w hTm 0 0, tgPos_two]
+      show _ ↔ ∃ t, RunAt M w (eIdx.symm d).1 w.length t ∧
+        ((eIdx.symm d).2 : ℕ) < (outAt M w t).length
+      constructor
+      · rintro ⟨t, hrun, -, hi⟩
+        exact ⟨t, hrun, hi⟩
+      · rintro ⟨t, hrun, hi⟩
+        exact ⟨t, hrun, tgOK_two _ w 0 0, hi⟩
+
+omit hTm [Finite A] [Finite Q] in
+/-- A selected copy of a position really is a position. -/
+lemma lt_of_selected {c : Fin m} {p : ℕ}
+    (h : (runT eIdx upF ucF lpF lcF bppF bpcF bcpF bccF).selected w (Sum.inl (c, p))) :
+    p < w.length := h.1
+
+omit hTm [Finite A] in
+lemma eltPos_inl_of_lt {c : Fin m} {p : ℕ} (hp : p < w.length) :
+    eltPos (m := m) w (Sum.inl (c, p)) = p := by
+  show (if p < w.length then p else w.length + 1) = p
+  rw [if_pos hp]
+
+omit [Finite A] [Finite Q] in
+/-- **The specification of `runT`.** -/
+theorem spec_runT (hKb : ∀ (l : Option A) (q : Q) (r : Option A), (outWord M l q r).length ≤ K)
+    (hF : Forms M upF ucF lpF lcF bppF bpcF bcpF bccF) :
+    RunElts.Spec M w (eltSt eIdx) (eltPos w) (eltIx eIdx) (mkElt M w eIdx)
+      ((runT eIdx upF ucF lpF lcF bppF bpcF bcpF bccF).selected w)
+      ((runT eIdx upF ucF lpF lcF bppF bpcF bcpF bccF).ordRel w)
+      ((runT eIdx upF ucF lpF lcF bppF bpcF bcpF bccF).labRel w) := by
+  classical
+  set T := runT eIdx upF ucF lpF lcF bppF bpcF bcpF bccF with hT
+  have hsel := selected_iff (w := w) (eIdx := eIdx) hTm hF
+  refine ⟨hsel, ?_, ?_, ?_, ?_⟩
+  · -- injectivity on the selected elements
+    intro e e' he he' hst hpos hix
+    match e, e' with
+    | Sum.inl (c, p), Sum.inl (c', p') =>
+        have hp : p < w.length := lt_of_selected he
+        have hp' : p' < w.length := lt_of_selected he'
+        rw [eltPos_inl_of_lt (m := m) (c := c) hp, eltPos_inl_of_lt (m := m) (c := c') hp'] at hpos
+        subst hpos
+        have : eIdx.symm c = eIdx.symm c' := by
+          refine Prod.ext hst ?_
+          exact Fin.ext hix
+        have hcc : c = c' := by
+          have := congrArg eIdx this
+          simpa using this
+        rw [hcc]
+    | Sum.inl (c, p), Sum.inr d' =>
+        have hp : p < w.length := lt_of_selected he
+        rw [eltPos_inl_of_lt (m := m) (c := c) hp] at hpos
+        replace hpos : p = w.length := hpos
+        omega
+    | Sum.inr d, Sum.inl (c', p') =>
+        have hp' : p' < w.length := lt_of_selected he'
+        rw [eltPos_inl_of_lt (m := m) (c := c') hp'] at hpos
+        replace hpos : w.length = p' := hpos
+        omega
+    | Sum.inr d, Sum.inr d' =>
+        have : eIdx.symm d = eIdx.symm d' := Prod.ext hst (Fin.ext hix)
+        have hdd : d = d' := by
+          have := congrArg eIdx this
+          simpa using this
+        rw [hdd]
+  · -- the element attached to a step of the run
+    intro t i q p hrun hi
+    have hiK : i < K + 1 := by
+      have hlen : (outAt M w t).length ≤ K := by
+        rw [outAt_eq_outWord M w hTm hrun]
+        exact hKb _ _ _
+      omega
+    have hsp : stPos M w t = (q, p) := stPos_eq M w hrun
+    have hple : p ≤ w.length := hrun.le_length
+    by_cases hp : p < w.length
+    · have hmk : mkElt M w eIdx (t, i) = Sum.inl (eIdx (q, fk K i), p) := by
+        rw [mkElt, hsp]
+        simp only []
+        rw [if_pos hp]
+      rw [hmk]
+      refine ⟨?_, ?_, ?_⟩
+      · show (eIdx.symm (eIdx (q, fk K i))).1 = q
+        simp
+      · show (if p < w.length then p else w.length + 1) = p
+        rw [if_pos hp]
+      · show ((eIdx.symm (eIdx (q, fk K i))).2 : ℕ) = i
+        simp [fk_val hiK]
+    · have hpw : p = w.length := by omega
+      have hmk : mkElt M w eIdx (t, i) = Sum.inr (eIdx (q, fk K i)) := by
+        rw [mkElt, hsp]
+        simp only []
+        rw [if_neg hp]
+      rw [hmk]
+      refine ⟨?_, ?_, ?_⟩
+      · show (eIdx.symm (eIdx (q, fk K i))).1 = q
+        simp
+      · show w.length = p
+        omega
+      · show ((eIdx.symm (eIdx (q, fk K i))).2 : ℕ) = i
+        simp [fk_val hiK]
+  · -- the order
+    intro e e' he he' t t' hrun hrun'
+    match e, e' with
+    | Sum.inl (c, p), Sum.inl (c', p') =>
+        have hp : p < w.length := lt_of_selected he
+        have hp' : p' < w.length := lt_of_selected he'
+        rw [eltPos_inl_of_lt (m := m) (c := c) hp] at hrun
+        rw [eltPos_inl_of_lt (m := m) (c := c') hp'] at hrun'
+        show (MSO.Sat w (fun v => if v = 0 then p else p') (fun _ => ∅)
+            (MSO.or (bppF (eIdx.symm c) (eIdx.symm c'))
+              (if (eIdx.symm c).1 = (eIdx.symm c').1 ∧ (eIdx.symm c).2 ≤ (eIdx.symm c').2
+                then eqF01 A else falseF A))) ↔ _
+        show (MSO.Sat w (fun v => if v = 0 then p else p') (fun _ => ∅)
+            (bppF (eIdx.symm c) (eIdx.symm c')) ∨ _) ↔ _
+        rw [hF.bpp (eIdx.symm c) (eIdx.symm c') w p p',
+          mem_beforeLang M _ _ w hTm p p', tgPos_zero, tgPos_one]
+        have hbefore :
+            (TgOK (⟨(eIdx.symm c).1, 0⟩ : Tgt Q) w p p' ∧ ∃ t₁, RunAt M w (eIdx.symm c).1 p t₁ ∧
+              ∀ t₂, TgOK (⟨(eIdx.symm c').1, 1⟩ : Tgt Q) w p p' →
+                RunAt M w (eIdx.symm c').1 p' t₂ → t₁ < t₂) ↔ t < t' := by
+          constructor
+          · rintro ⟨-, t₁, hr₁, hlt⟩
+            have : t₁ = t := hr₁.time_unique hTm hrun
+            subst this
+            exact hlt t' ((tgOK_one _ w p p').2 hp') hrun'
+          · intro hlt
+            refine ⟨(tgOK_zero _ w p p').2 hp, t, hrun, ?_⟩
+            intro t₂ _ hr₂
+            have : t₂ = t' := hr₂.time_unique hTm hrun'
+            omega
+        rw [hbefore]
+        have htie : (MSO.Sat w (fun v => if v = 0 then p else p') (fun _ => ∅)
+            (if (eIdx.symm c).1 = (eIdx.symm c').1 ∧ (eIdx.symm c).2 ≤ (eIdx.symm c').2
+              then eqF01 A else falseF A)) ↔
+            (t = t' ∧ eltIx eIdx (Sum.inl (c, p)) ≤ eltIx eIdx (Sum.inl (c', p'))) := by
+          rw [time_eq_iff hTm hrun hrun']
+          by_cases hc : (eIdx.symm c).1 = (eIdx.symm c').1 ∧ (eIdx.symm c).2 ≤ (eIdx.symm c').2
+          · rw [if_pos hc, sat_eqF01]
+            simp only [if_neg (by omega : ¬ (1 : ℕ) = 0)]
+            constructor
+            · intro hpp
+              exact ⟨⟨hc.1, hpp⟩, hc.2⟩
+            · rintro ⟨⟨-, hpp⟩, -⟩
+              exact hpp
+          · rw [if_neg hc]
+            constructor
+            · intro hcon
+              exact absurd hcon (sat_falseF w _ _)
+            · rintro ⟨⟨hq, hpp⟩, hix⟩
+              exact absurd ⟨hq, Fin.le_def.2 hix⟩ hc
+        rw [htie]
+    | Sum.inl (c, p), Sum.inr d' =>
+        have hp : p < w.length := lt_of_selected he
+        rw [eltPos_inl_of_lt (m := m) (c := c) hp] at hrun
+        show (MSO.Sat w (fun _ => p) (fun _ => ∅) (bpcF (eIdx.symm c) (eIdx.symm d'))) ↔ _
+        rw [hF.bpc (eIdx.symm c) (eIdx.symm d') w p,
+          mem_beforeLang M _ _ w hTm p p, tgPos_zero, tgPos_two]
+        have hne : ¬ t = t' := by
+          rw [time_eq_iff hTm hrun hrun']
+          rintro ⟨-, hpp⟩
+          replace hpp : p = w.length := hpp
+          omega
+        constructor
+        · rintro ⟨-, t₁, hr₁, hlt⟩
+          have : t₁ = t := hr₁.time_unique hTm hrun
+          subst this
+          exact Or.inl (hlt t' (tgOK_two _ w p p) hrun')
+        · rintro (hlt | ⟨heq, -⟩)
+          · refine ⟨(tgOK_zero _ w p p).2 hp, t, hrun, ?_⟩
+            intro t₂ _ hr₂
+            have : t₂ = t' := hr₂.time_unique hTm hrun'
+            omega
+          · exact absurd heq hne
+    | Sum.inr d, Sum.inl (c', p') =>
+        have hp' : p' < w.length := lt_of_selected he'
+        rw [eltPos_inl_of_lt (m := m) (c := c') hp'] at hrun'
+        show (MSO.Sat w (fun _ => p') (fun _ => ∅) (bcpF (eIdx.symm d) (eIdx.symm c'))) ↔ _
+        rw [hF.bcp (eIdx.symm d) (eIdx.symm c') w p',
+          mem_beforeLang M _ _ w hTm p' p', tgPos_two, tgPos_zero]
+        have hne : ¬ t = t' := by
+          rw [time_eq_iff hTm hrun hrun']
+          rintro ⟨-, hpp⟩
+          replace hpp : w.length = p' := hpp
+          omega
+        constructor
+        · rintro ⟨-, t₁, hr₁, hlt⟩
+          have : t₁ = t := hr₁.time_unique hTm hrun
+          subst this
+          exact Or.inl (hlt t' ((tgOK_zero _ w p' p').2 hp') hrun')
+        · rintro (hlt | ⟨heq, -⟩)
+          · refine ⟨tgOK_two _ w p' p', t, hrun, ?_⟩
+            intro t₂ _ hr₂
+            have : t₂ = t' := hr₂.time_unique hTm hrun'
+            omega
+          · exact absurd heq hne
+    | Sum.inr d, Sum.inr d' =>
+        show (MSO.Sat w (fun _ => 0) (fun _ => ∅)
+            (MSO.or (bccF (eIdx.symm d) (eIdx.symm d'))
+              (if (eIdx.symm d).1 = (eIdx.symm d').1 ∧ (eIdx.symm d).2 ≤ (eIdx.symm d').2
+                then trueF A else falseF A))) ↔ _
+        show (MSO.Sat w (fun _ => 0) (fun _ => ∅) (bccF (eIdx.symm d) (eIdx.symm d')) ∨ _) ↔ _
+        rw [hF.bcc (eIdx.symm d) (eIdx.symm d') w 0,
+          mem_beforeLang M _ _ w hTm 0 0, tgPos_two, tgPos_two]
+        have hbefore :
+            (TgOK (⟨(eIdx.symm d).1, 2⟩ : Tgt Q) w 0 0 ∧
+              ∃ t₁, RunAt M w (eIdx.symm d).1 w.length t₁ ∧
+                ∀ t₂, TgOK (⟨(eIdx.symm d').1, 2⟩ : Tgt Q) w 0 0 →
+                  RunAt M w (eIdx.symm d').1 w.length t₂ → t₁ < t₂) ↔ t < t' := by
+          constructor
+          · rintro ⟨-, t₁, hr₁, hlt⟩
+            have : t₁ = t := hr₁.time_unique hTm hrun
+            subst this
+            exact hlt t' (tgOK_two _ w 0 0) hrun'
+          · intro hlt
+            refine ⟨tgOK_two _ w 0 0, t, hrun, ?_⟩
+            intro t₂ _ hr₂
+            have : t₂ = t' := hr₂.time_unique hTm hrun'
+            omega
+        rw [hbefore]
+        have htie : (MSO.Sat w (fun _ => 0) (fun _ => ∅)
+            (if (eIdx.symm d).1 = (eIdx.symm d').1 ∧ (eIdx.symm d).2 ≤ (eIdx.symm d').2
+              then trueF A else falseF A)) ↔
+            (t = t' ∧ eltIx eIdx (Sum.inr d) ≤ eltIx eIdx (Sum.inr d')) := by
+          rw [time_eq_iff hTm hrun hrun']
+          by_cases hc : (eIdx.symm d).1 = (eIdx.symm d').1 ∧ (eIdx.symm d).2 ≤ (eIdx.symm d').2
+          · rw [if_pos hc]
+            constructor
+            · intro _
+              exact ⟨⟨hc.1, rfl⟩, hc.2⟩
+            · intro _
+              exact sat_trueF w _ _
+          · rw [if_neg hc]
+            constructor
+            · intro hcon
+              exact absurd hcon (sat_falseF w _ _)
+            · rintro ⟨⟨hq, -⟩, hix⟩
+              exact absurd ⟨hq, Fin.le_def.2 hix⟩ hc
+        rw [htie]
+  · -- the labels
+    intro e b he t hrun
+    match e with
+    | Sum.inl (c, p) =>
+        have hp : p < w.length := lt_of_selected he
+        rw [eltPos_inl_of_lt (m := m) (c := c) hp] at hrun
+        show (MSO.Sat w (fun _ => p) (fun _ => ∅) (lpF (eIdx.symm c) b)) ↔ _
+        rw [hF.lp (eIdx.symm c) b w p, mem_labLang M _ _ b w hTm p p, tgPos_zero]
+        constructor
+        · rintro ⟨t₁, hr₁, -, hb⟩
+          have : t₁ = t := hr₁.time_unique hTm hrun
+          subst this
+          exact hb
+        · intro hb
+          exact ⟨t, hrun, (tgOK_zero _ w p p).2 hp, hb⟩
+    | Sum.inr d =>
+        show (MSO.Sat w (fun _ => 0) (fun _ => ∅) (lcF (eIdx.symm d) b)) ↔ _
+        rw [hF.lc (eIdx.symm d) b w 0, mem_labLang M _ _ b w hTm 0 0, tgPos_two]
+        constructor
+        · rintro ⟨t₁, hr₁, -, hb⟩
+          have : t₁ = t := hr₁.time_unique hTm hrun
+          subst this
+          exact hb
+        · intro hb
+          exact ⟨t, hrun, tgOK_two _ w 0 0, hb⟩
+
+end Spec
+
+/-! ## The construction -/
+
+variable [Finite A] [Finite Q]
+
+/-- **The easy half of Theorem `thm:logic-regular-functions`.**  Every function computed by a
+two-way transducer is defined by an mso transduction. -/
+theorem isMSOTransduction_of_isTwoWay {f : List A → List B} (hf : IsTwoWay f) :
+    IsMSOTransduction f := by
+  classical
+  obtain ⟨Q, hQ, M, hM⟩ := hf
+  haveI := hQ
+  haveI : Nonempty Q := ⟨M.init⟩
+  -- a bound on the length of the string produced by one transition
+  obtain ⟨z₀, hz₀⟩ := Finite.exists_max
+    (fun z : Option A × Q × Option A => (outWord M z.1 z.2.1 z.2.2).length)
+  set K := (outWord M z₀.1 z₀.2.1 z₀.2.2).length with hKdef
+  have hKb : ∀ (l : Option A) (q : Q) (r : Option A), (outWord M l q r).length ≤ K :=
+    fun l q r => hz₀ (l, q, r)
+  -- the index set of the copies
+  set m := Nat.card (Q × Fin (K + 1)) with hmdef
+  set eIdx : Q × Fin (K + 1) ≃ Fin m := Finite.equivFin _ with heIdx
+  -- the formulas
+  choose upF hupF using fun qi : Q × Fin (K + 1) =>
+    MarkLogic.exists_form_of_regular (visitLang M ⟨qi.1, 0⟩ (qi.2 : ℕ))
+      (isRegular_visitLang M ⟨qi.1, 0⟩ _)
+  choose ucF hucF using fun qi : Q × Fin (K + 1) =>
+    MarkLogic.exists_form_of_regular (visitLang M ⟨qi.1, 2⟩ (qi.2 : ℕ))
+      (isRegular_visitLang M ⟨qi.1, 2⟩ _)
+  choose lpF hlpF using fun (qi : Q × Fin (K + 1)) (b : B) =>
+    MarkLogic.exists_form_of_regular (labLang M ⟨qi.1, 0⟩ (qi.2 : ℕ) b)
+      (isRegular_labLang M ⟨qi.1, 0⟩ _ b)
+  choose lcF hlcF using fun (qi : Q × Fin (K + 1)) (b : B) =>
+    MarkLogic.exists_form_of_regular (labLang M ⟨qi.1, 2⟩ (qi.2 : ℕ) b)
+      (isRegular_labLang M ⟨qi.1, 2⟩ _ b)
+  choose bppF hbppF using fun qi qj : Q × Fin (K + 1) =>
+    MarkLogic2.exists_form2_of_regular (beforeLang M ⟨qi.1, 0⟩ ⟨qj.1, 1⟩)
+      (isRegular_beforeLang M _ _)
+  choose bpcF hbpcF using fun qi qj : Q × Fin (K + 1) =>
+    MarkLogic.exists_form_of_regular (beforeLang M ⟨qi.1, 0⟩ ⟨qj.1, 2⟩)
+      (isRegular_beforeLang M _ _)
+  choose bcpF hbcpF using fun qi qj : Q × Fin (K + 1) =>
+    MarkLogic.exists_form_of_regular (beforeLang M ⟨qi.1, 2⟩ ⟨qj.1, 0⟩)
+      (isRegular_beforeLang M _ _)
+  choose bccF hbccF using fun qi qj : Q × Fin (K + 1) =>
+    MarkLogic.exists_form_of_regular (beforeLang M ⟨qi.1, 2⟩ ⟨qj.1, 2⟩)
+      (isRegular_beforeLang M _ _)
+  have hF : Forms M upF ucF lpF lcF bppF bpcF bcpF bccF :=
+    ⟨fun qi v x => hupF qi v x, fun qi v x => hucF qi v x,
+     fun qi b v x => hlpF qi b v x, fun qi b v x => hlcF qi b v x,
+     fun qi qj v x y => hbppF qi qj v x y, fun qi qj v x => hbpcF qi qj v x,
+     fun qi qj v x => hbcpF qi qj v x, fun qi qj v x => hbccF qi qj v x⟩
+  refine ⟨runT eIdx upF ucF lpF lcF bppF bpcF bcpF bccF, ?_, ?_⟩
+  · intro w
+    obtain ⟨Tm, hTm, -⟩ := exists_halt_time M w (hM w)
+    exact RunElts.proper_props (spec_runT hTm hKb hF)
+  · intro w
+    obtain ⟨Tm, hTm, hout⟩ := exists_halt_time M w (hM w)
+    obtain ⟨es, h1, h2, h3, h4, h5⟩ := RunElts.exists_elts hTm (spec_runT hTm hKb hF)
+    rw [hout] at h4 h5
+    exact ⟨es, h1, h2, h3, h4, h5⟩
+
+end TwoWayMSO
+
+export TwoWayMSO (isMSOTransduction_of_isTwoWay)
+
+end Lax314295Proofs.Transducers
+/- The *walking* two-way transducer: the machine of the hard half of Theorem
+`thm:logic-regular-functions` of *Transducers* (M. Bojańczyk).
+
+After the precomputation of Lemma `lem:logic-precomputation` the input string carries, in each of
+its letters, the answers to all the unary questions about the mso transduction,
+and the answers to the binary questions are read off by finite automata running
+on infixes.  The two-way transducer then simply *walks* along the output order:
+
+* it scans the input from left to right until it meets the first element of the
+  output order;
+* in an element it outputs the corresponding letter, and then asks whether it is
+  the last element, whether its successor sits in the same position, or whether
+  the successor is to the right or to the left;
+* in the last two cases it walks in that direction, running the automaton for
+  the "is the successor of" language on the infix between the two positions, and
+  stops at the first position where that automaton accepts.
+
+This file contains the machine and its correctness proof in a purely abstract
+form: the data are a family of letter-indexed answers together with a single
+deterministic automaton with a family of acceptance conditions, and the
+specification is given by the sorted list of the elements of the output order.
+Nothing about mso logic appears here.
+-/
+import Lax916827Proofs.Source.PartC.TwoWayPrecomp
+open Lax765601Proofs Lax765601Proofs.Transducers
+open Lax132576Proofs Lax132576Proofs.Transducers
+open Lax916827Proofs Lax916827Proofs.Transducers
+
+namespace Lax314295Proofs.Transducers
+
+namespace WalkAut
+
+open TwoWay
+
+variable {C B I S : Type}
+
+/-! ## Choosing an index -/
+
+open scoped Classical in
+/-- Choose an index satisfying a predicate, if there is one. -/
+noncomputable def pick (P : I → Prop) : Option I :=
+  if h : ∃ i, P i then some h.choose else none
+
+lemma pick_spec {P : I → Prop} {i : I} (h : pick P = some i) : P i := by
+  classical
+  rw [pick] at h
+  split at h
+  · rename_i he
+    rw [Option.some_inj] at h
+    subst h
+    exact he.choose_spec
+  · exact absurd h (by simp)
+
+lemma pick_eq_none {P : I → Prop} (h : ¬ ∃ i, P i) : pick P = none := by
+  classical
+  rw [pick, dif_neg h]
+
+lemma pick_eq_some_of_unique {P : I → Prop} {i : I} (hi : P i) (hu : ∀ j, P j → j = i) :
+    pick P = some i := by
+  classical
+  rw [pick, dif_pos ⟨i, hi⟩, Option.some_inj]
+  exact hu _ (Exists.choose_spec _)
+
+/-! ## The data of a walk -/
+
+/-- The data from which the walking transducer is built: the letter-indexed
+answers to the unary questions, one deterministic automaton with a family of
+acceptance conditions for the binary questions, and the output on the empty
+input. -/
+structure Data (C B I S : Type) where
+  /-- The letter produced by an element with the given tag in a given letter. -/
+  lb : I → C → B
+  /-- Is the element the last one of the output order? -/
+  isMax : I → C → Prop
+  /-- Does the successor of the element sit in the same position, with the
+  given tag? -/
+  succH : I → I → C → Prop
+  /-- Does the successor of the element sit in a position further right? -/
+  succR : I → C → Prop
+  /-- The transition function of the automaton. -/
+  Dstep : S → C → S
+  /-- The initial state of the automaton. -/
+  Dstart : S
+  /-- Acceptance for the rightward walks: `none` is the search for the first
+  element of the output order, `some i` is the search for the successor of an
+  element with tag `i`. -/
+  accR : Option I → I → S → Prop
+  /-- Acceptance for the leftward walks. -/
+  accL : I → I → S → Prop
+  /-- The output on the empty input. -/
+  outNil : List B
+
+variable (D : Data C B I S)
+
+/-- The state of the automaton after reading the infix `u[a..b-1]`. -/
+def segFold (u : List C) (a b : ℕ) : S := ((u.take b).drop a).foldl D.Dstep D.Dstart
+
+/-- The transformation of the infix `u[a..b-1]`, applied to a state. -/
+def segTrans (u : List C) (a b : ℕ) (s : S) : S := ((u.take b).drop a).foldl D.Dstep s
+
+/-! ## The states of the transducer -/
+
+/-- The states of the walking transducer. -/
+abbrev St (I S : Type) := (Option I × S) ⊕ ((I × (S → S)) ⊕ (I ⊕ I))
+
+/-- Walking to the right. -/
+def scanR (tag : Option I) (s : S) : St I S := Sum.inl (tag, s)
+
+/-- Walking to the left, carrying the state transformation of the infix already
+traversed. -/
+def scanL (i : I) (t : S → S) : St I S := Sum.inr (Sum.inl (i, t))
+
+/-- The auxiliary state used to come back to the current position. -/
+def bounceSt (i : I) : St I S := Sum.inr (Sum.inr (Sum.inl i))
+
+/-- Producing the letter of the current element. -/
+def emitSt (i : I) : St I S := Sum.inr (Sum.inr (Sum.inr i))
+
+open scoped Classical in
+/-- The action performed in an element with tag `i` sitting in a position with
+letter `a`: produce its letter, and then either stop, or come back to the same
+position for the next element, or start walking. -/
+noncomputable def act (i : I) (a : C) : List B ⊕ (St I S × List B × Bool) :=
+  if D.isMax i a then Sum.inl [D.lb i a]
+  else
+    match pick (fun i' => D.succH i i' a) with
+    | some i'' => Sum.inr (bounceSt i'', [D.lb i a], true)
+    | none =>
+        if D.succR i a then Sum.inr (scanR (some i) (D.Dstep D.Dstart a), [D.lb i a], true)
+        else Sum.inr (scanL i (fun s => D.Dstep s a), [D.lb i a], false)
+
+open scoped Classical in
+/-- The walking transducer. -/
+noncomputable def aut : TwoWay C B (St I S) where
+  init := scanR none D.Dstart
+  step := fun l q r =>
+    match q with
+    | Sum.inl (tag, s) =>
+        match r with
+        | none => Sum.inl (match l with | none => D.outNil | some _ => [])
+        | some a =>
+            match pick (fun i' => D.accR tag i' (D.Dstep s a)) with
+            | some i' => act D i' a
+            | none => Sum.inr (scanR tag (D.Dstep s a), [], true)
+    | Sum.inr (Sum.inl (i, t)) =>
+        match r with
+        | none => Sum.inl []
+        | some a =>
+            match pick (fun i' => D.accL i i' (t (D.Dstep D.Dstart a))) with
+            | some i' => act D i' a
+            | none => Sum.inr (scanL i (fun s => t (D.Dstep s a)), [], false)
+    | Sum.inr (Sum.inr (Sum.inl i)) => Sum.inr (emitSt i, [], false)
+    | Sum.inr (Sum.inr (Sum.inr i)) =>
+        match r with
+        | none => Sum.inl []
+        | some a => act D i a
+
+/-! ## Configurations at a gap -/
+
+/-- The configuration with the head in the gap `p` of the input `u`. -/
+def gap (u : List C) (q : St I S) (p : ℕ) : Cfg C (St I S) :=
+  Cfg.conf (u.take p) q (u.drop p)
+
+section ListLemmas
+
+variable {u : List C}
+
+lemma head?_drop (p : ℕ) : (u.drop p).head? = u[p]? := by
+  rw [List.head?_eq_getElem?, List.getElem?_drop]
+  simp
+
+lemma getLast?_take_pos {p : ℕ} (hp : p ≤ u.length) (hp0 : 0 < p) :
+    (u.take p).getLast? = u[p - 1]? := by
+  have h1 : (u.take p).length = p := by rw [List.length_take]; omega
+  rw [List.getLast?_eq_getElem?, h1, List.getElem?_take]
+  simp [show p - 1 < p by omega]
+
+lemma dropLast_take_eq {p : ℕ} (hp : p ≤ u.length) : (u.take p).dropLast = u.take (p - 1) := by
+  rcases lt_or_eq_of_le hp with h | h
+  · rw [List.dropLast_take h]
+  · subst h; rw [List.take_length, List.dropLast_eq_take]
+
+lemma take_succ_eq {p : ℕ} (hp : p < u.length) : u.take p ++ [u[p]] = u.take (p + 1) := by
+  rw [List.take_add_one, List.getElem?_eq_getElem hp]
+  rfl
+
+lemma drop_eq_cons {p : ℕ} (hp : p < u.length) : u.drop p = u[p] :: u.drop (p + 1) :=
+  List.drop_eq_getElem_cons hp
+
+end ListLemmas
+
+section Steps
+
+variable {u : List C}
+
+lemma step_right {p : ℕ} (hp : p < u.length) {q q' : St I S} {o : List B}
+    (h : (aut D).step ((u.take p).getLast?) q (some u[p]) = Sum.inr (q', o, true)) :
+    (aut D).stepCfg (gap u q p) = some (o, gap u q' (p + 1)) := by
+  rw [gap, TwoWay.stepCfg, drop_eq_cons hp]
+  simp only [List.head?_cons, h]
+  rw [gap, take_succ_eq hp]
+
+lemma step_left {p : ℕ} (hp : p ≤ u.length) (hp0 : 0 < p) {q q' : St I S} {o : List B}
+    (h : (aut D).step ((u.take p).getLast?) q (u[p]?) = Sum.inr (q', o, false)) :
+    (aut D).stepCfg (gap u q p) = some (o, gap u q' (p - 1)) := by
+  have hlast : (u.take p).getLast? = u[p - 1]? := getLast?_take_pos hp hp0
+  have hlt : p - 1 < u.length := by omega
+  have hsome : u[p - 1]? = some u[p - 1] := List.getElem?_eq_getElem hlt
+  have h2 : u.drop (p - 1) = u[p - 1] :: u.drop p := by
+    rw [drop_eq_cons hlt, show p - 1 + 1 = p by omega]
+  rw [gap, TwoWay.stepCfg, head?_drop, h]
+  simp only [hlast, hsome]
+  rw [gap, dropLast_take_eq hp, h2]
+
+lemma step_halt {p : ℕ} {q : St I S} {o : List B}
+    (h : (aut D).step ((u.take p).getLast?) q (u[p]?) = Sum.inl o) :
+    (aut D).stepCfg (gap u q p) = some (o, Cfg.halt) := by
+  rw [gap, TwoWay.stepCfg, head?_drop, h]
+
+end Steps
+
+/-! ## Segments -/
+
+section Seg
+
+variable {u : List C}
+
+lemma segFold_succ {p q : ℕ} (hpq : p ≤ q) (hq : q < u.length) :
+    segFold D u p (q + 1) = D.Dstep (segFold D u p q) u[q] := by
+  have h1 : u.take (q + 1) = u.take q ++ [u[q]] := (take_succ_eq hq).symm
+  have h2 : (u.take q).length = q := by rw [List.length_take]; omega
+  rw [segFold, segFold, h1, List.drop_append_of_le_length (by omega), List.foldl_append]
+  rfl
+
+lemma segFold_self {p : ℕ} (h : p ≤ u.length) : segFold D u p p = D.Dstart := by
+  rw [segFold, List.drop_eq_nil_of_le (by rw [List.length_take]; omega)]
+  rfl
+
+lemma segTrans_start (a b : ℕ) : segTrans D u a b D.Dstart = segFold D u a b := rfl
+
+lemma segTrans_cons {a b : ℕ} (hab : a < b) (ha : a < u.length) :
+    (fun s => segTrans D u (a + 1) b (D.Dstep s u[a])) = segTrans D u a b := by
+  funext s
+  have hlt : a < (u.take b).length := by rw [List.length_take]; omega
+  have hget : (u.take b)[a] = u[a] := List.getElem_take ..
+  rw [segTrans, segTrans, List.drop_eq_getElem_cons hlt, hget]
+  rfl
+
+lemma segTrans_last {p : ℕ} (hp : p < u.length) :
+    (fun s => D.Dstep s u[p]) = segTrans D u p (p + 1) := by
+  have h := segTrans_cons D (u := u) (a := p) (b := p + 1) (by omega) hp
+  rw [← h]
+  funext s
+  rw [segTrans, List.drop_eq_nil_of_le (by rw [List.length_take]; omega)]
+  rfl
+
+end Seg
+
+/-! ## Correctness -/
+
+section Correct
+
+open scoped Classical
+
+variable {D}
+variable {u : List C}
+
+/-- Two configurations that differ only in the state, but whose transitions
+agree at the letters actually seen, behave in the same way. -/
+lemma reaches_state_congr {q q' : St I S} {U V : List C}
+    (h : (aut D).step U.getLast? q V.head? = (aut D).step U.getLast? q' V.head?) {o : List B}
+    (hr : (aut D).Reaches (Cfg.conf U q' V) o Cfg.halt) :
+    (aut D).Reaches (Cfg.conf U q V) o Cfg.halt := by
+  have hstep : (aut D).stepCfg (Cfg.conf U q V) = (aut D).stepCfg (Cfg.conf U q' V) := by
+    rw [TwoWay.stepCfg, TwoWay.stepCfg, h]
+  cases hr with
+  | step hs hrest => exact TwoWay.Reaches.step (hstep.trans hs) hrest
+
+/-- The rightward walk reaches the element that the automaton finds. -/
+lemma scanR_reach (tag : Option I) (base : ℕ) :
+    ∀ (d q q' : ℕ) (i' : I), q' = q + d → q' < u.length → base ≤ q →
+      (∀ m, q ≤ m → m < q' → pick (fun j => D.accR tag j (segFold D u base (m + 1))) = none) →
+      pick (fun j => D.accR tag j (segFold D u base (q' + 1))) = some i' →
+      ∀ o, (aut D).Reaches (gap u (emitSt i') q') o Cfg.halt →
+        (aut D).Reaches (gap u (scanR tag (segFold D u base q)) q) o Cfg.halt := by
+  intro d
+  induction d with
+  | zero =>
+      intro q q' i' hd hq' hbq _ hfound o hrest
+      have hqq : q' = q := by omega
+      subst hqq
+      refine reaches_state_congr (D := D) ?_ hrest
+      rw [head?_drop, List.getElem?_eq_getElem hq']
+      show (match pick (fun j => D.accR tag j (D.Dstep (segFold D u base q') u[q'])) with
+          | some i' => act D i' u[q']
+          | none => Sum.inr (scanR tag (D.Dstep (segFold D u base q') u[q']), [], true))
+        = act D i' u[q']
+      rw [← segFold_succ D hbq hq', hfound]
+  | succ d ih =>
+      intro q q' i' hd hq' hbq hnone hfound o hrest
+      have hqlt : q < q' := by omega
+      have hq : q < u.length := by omega
+      have hpn : pick (fun j => D.accR tag j (segFold D u base (q + 1))) = none :=
+        hnone q le_rfl hqlt
+      have hstep : (aut D).step ((u.take q).getLast?) (scanR tag (segFold D u base q))
+          (some u[q]) = Sum.inr (scanR tag (segFold D u base (q + 1)), [], true) := by
+        show (match pick (fun j => D.accR tag j (D.Dstep (segFold D u base q) u[q])) with
+            | some i' => act D i' u[q]
+            | none => Sum.inr (scanR tag (D.Dstep (segFold D u base q) u[q]), [], true)) = _
+        rw [← segFold_succ D hbq hq, hpn]
+      have hrec := ih (q + 1) q' i' (by omega) hq' (by omega)
+        (fun m hm hm' => hnone m (by omega) hm') hfound o hrest
+      have := TwoWay.Reaches.step (step_right D hq hstep) hrec
+      simpa using this
+
+/-- If the automaton never accepts, the rightward walk runs off the input and
+halts with no output. -/
+lemma scanR_end (tag : Option I) (base : ℕ) (hu : 0 < u.length) :
+    ∀ (d q : ℕ), q + d = u.length → base ≤ q →
+      (∀ m, q ≤ m → m < u.length →
+        pick (fun j => D.accR tag j (segFold D u base (m + 1))) = none) →
+      (aut D).Reaches (gap u (scanR tag (segFold D u base q)) q) [] Cfg.halt := by
+  intro d
+  induction d with
+  | zero =>
+      intro q hq _ _
+      have hqn : q = u.length := by omega
+      subst hqn
+      have hnone : u[u.length]? = none := List.getElem?_eq_none (by omega)
+      have hlast : (u.take u.length).getLast? = u[u.length - 1]? :=
+        getLast?_take_pos le_rfl hu
+      have hsome : u[u.length - 1]? = some u[u.length - 1] :=
+        List.getElem?_eq_getElem (by omega)
+      have hstep : (aut D).step ((u.take u.length).getLast?)
+          (scanR tag (segFold D u base u.length)) (u[u.length]?) = Sum.inl [] := by
+        rw [hnone, hlast, hsome]
+        rfl
+      simpa using TwoWay.Reaches.step (step_halt D hstep) (TwoWay.Reaches.refl _)
+  | succ d ih =>
+      intro q hq hbq hnone
+      have hqlt : q < u.length := by omega
+      have hpn : pick (fun j => D.accR tag j (segFold D u base (q + 1))) = none :=
+        hnone q le_rfl hqlt
+      have hstep : (aut D).step ((u.take q).getLast?) (scanR tag (segFold D u base q))
+          (some u[q]) = Sum.inr (scanR tag (segFold D u base (q + 1)), [], true) := by
+        show (match pick (fun j => D.accR tag j (D.Dstep (segFold D u base q) u[q])) with
+            | some i' => act D i' u[q]
+            | none => Sum.inr (scanR tag (D.Dstep (segFold D u base q) u[q]), [], true)) = _
+        rw [← segFold_succ D hbq hqlt, hpn]
+      have hrec := ih (q + 1) (by omega) (by omega) (fun m hm hm' => hnone m (by omega) hm')
+      simpa using TwoWay.Reaches.step (step_right D hqlt hstep) hrec
+
+/-- The leftward walk reaches the element that the automaton finds. -/
+lemma scanL_reach (i : I) (base : ℕ) (hbase : base < u.length) :
+    ∀ (d q q' : ℕ) (i' : I), q = q' + d → q < base →
+      (∀ m, q' < m → m ≤ q → pick (fun j => D.accL i j (segFold D u m (base + 1))) = none) →
+      pick (fun j => D.accL i j (segFold D u q' (base + 1))) = some i' →
+      ∀ o, (aut D).Reaches (gap u (emitSt i') q') o Cfg.halt →
+        (aut D).Reaches (gap u (scanL i (segTrans D u (q + 1) (base + 1))) q) o Cfg.halt := by
+  intro d
+  induction d with
+  | zero =>
+      intro q q' i' hd hq _ hfound o hrest
+      have hqq : q' = q := by omega
+      subst hqq
+      have hq' : q' < u.length := by omega
+      refine reaches_state_congr (D := D) ?_ hrest
+      rw [head?_drop, List.getElem?_eq_getElem hq']
+      show (match pick (fun j => D.accL i j
+            (segTrans D u (q' + 1) (base + 1) (D.Dstep D.Dstart u[q']))) with
+          | some i₁ => act D i₁ u[q']
+          | none => Sum.inr (scanL i (fun s =>
+              segTrans D u (q' + 1) (base + 1) (D.Dstep s u[q'])), [], false))
+        = act D i' u[q']
+      rw [show segTrans D u (q' + 1) (base + 1) (D.Dstep D.Dstart u[q'])
+            = segFold D u q' (base + 1) by
+          rw [← segTrans_start D q' (base + 1)]
+          conv_rhs => rw [← segTrans_cons D (a := q') (b := base + 1) (by omega) hq'],
+        hfound]
+  | succ d ih =>
+      intro q q' i' hd hq hnone hfound o hrest
+      have hqlt : q' < q := by omega
+      have hqu : q < u.length := by omega
+      have hpn : pick (fun j => D.accL i j (segFold D u q (base + 1))) = none :=
+        hnone q hqlt le_rfl
+      have heq : segTrans D u (q + 1) (base + 1) (D.Dstep D.Dstart u[q])
+          = segFold D u q (base + 1) := by
+        rw [← segTrans_start D q (base + 1)]
+        conv_rhs => rw [← segTrans_cons D (a := q) (b := base + 1) (by omega) hqu]
+      have hstep : (aut D).step ((u.take q).getLast?)
+          (scanL i (segTrans D u (q + 1) (base + 1))) (u[q]?)
+          = Sum.inr (scanL i (segTrans D u q (base + 1)), [], false) := by
+        rw [List.getElem?_eq_getElem hqu]
+        show (match pick (fun j => D.accL i j
+              (segTrans D u (q + 1) (base + 1) (D.Dstep D.Dstart u[q]))) with
+            | some i₁ => act D i₁ u[q]
+            | none => Sum.inr (scanL i (fun s =>
+                segTrans D u (q + 1) (base + 1) (D.Dstep s u[q])), [], false)) = _
+        rw [heq, hpn, segTrans_cons D (a := q) (b := base + 1) (by omega) hqu]
+      have hrec := ih (q - 1) q' i' (by omega) (by omega)
+        (fun m hm hm' => hnone m hm (by omega)) hfound o hrest
+      have hq1 : q - 1 + 1 = q := by omega
+      rw [hq1] at hrec
+      have := TwoWay.Reaches.step (step_left D (le_of_lt hqu) (by omega) hstep) hrec
+      simpa using this
+
+end Correct
+
+/-! ## The specification -/
+
+section Spec
+
+open scoped Classical
+
+variable {D}
+variable {u : List C} {es : List (I × ℕ)} {v : List B}
+  (hlen : es.length = v.length)
+  (hpos : ∀ x ∈ es, x.2 < u.length)
+  (hlab : ∀ (r : ℕ) (i : I) (p : ℕ) (a : C), es[r]? = some (i, p) → u[p]? = some a →
+    v[r]? = some (D.lb i a))
+  (hmax : ∀ (r : ℕ) (i : I) (p : ℕ) (a : C), es[r]? = some (i, p) → u[p]? = some a →
+    (D.isMax i a ↔ r + 1 = es.length))
+  (hsuccH : ∀ (r : ℕ) (i : I) (p : ℕ) (a : C) (i₁ : I) (p₁ : ℕ),
+    es[r]? = some (i, p) → es[r + 1]? = some (i₁, p₁) → u[p]? = some a →
+    ∀ j, (D.succH i j a ↔ (p₁ = p ∧ i₁ = j)))
+  (hsuccR : ∀ (r : ℕ) (i : I) (p : ℕ) (a : C) (i₁ : I) (p₁ : ℕ),
+    es[r]? = some (i, p) → es[r + 1]? = some (i₁, p₁) → u[p]? = some a →
+    (D.succR i a ↔ p < p₁))
+  (haccR : ∀ (r : ℕ) (i : I) (p : ℕ) (i₁ : I) (p₁ : ℕ),
+    es[r]? = some (i, p) → es[r + 1]? = some (i₁, p₁) →
+    ∀ q, p ≤ q → q < u.length → ∀ j,
+      (D.accR (some i) j (segFold D u p (q + 1)) ↔ (j = i₁ ∧ q = p₁)))
+  (haccL : ∀ (r : ℕ) (i : I) (p : ℕ) (i₁ : I) (p₁ : ℕ),
+    es[r]? = some (i, p) → es[r + 1]? = some (i₁, p₁) →
+    ∀ q, q ≤ p → ∀ j, (D.accL i j (segFold D u q (p + 1)) ↔ (j = i₁ ∧ q = p₁)))
+
+include hlen hpos hlab hmax hsuccH hsuccR haccR haccL
+
+/-- From an element of the output order, the transducer produces the labels of
+that element and of all the later ones, and halts. -/
+lemma emit_reach :
+    ∀ (d r : ℕ), r + d = es.length → ∀ (i : I) (p : ℕ), es[r]? = some (i, p) →
+      (aut D).Reaches (gap u (emitSt i) p) (v.drop r) Cfg.halt := by
+  intro d
+  induction d with
+  | zero =>
+      intro r hr i p hes
+      rw [List.getElem?_eq_none (by omega)] at hes
+      exact absurd hes (by simp)
+  | succ d ih =>
+      intro r hr i p hes
+      have hrl : r < es.length := by omega
+      have hmem : (i, p) ∈ es := List.mem_iff_getElem?.2 ⟨r, hes⟩
+      have hp : p < u.length := hpos _ hmem
+      have ha : u[p]? = some u[p] := List.getElem?_eq_getElem hp
+      have hvr : v[r]? = some (D.lb i u[p]) := hlab r i p _ hes ha
+      have hrv : r < v.length := by
+        rw [← hlen]; omega
+      have hvget : v[r] = D.lb i u[p] := by
+        rw [List.getElem?_eq_getElem hrv] at hvr
+        exact Option.some_inj.1 hvr
+      have hdrop : v.drop r = D.lb i u[p] :: v.drop (r + 1) := by
+        rw [List.drop_eq_getElem_cons hrv, hvget]
+      by_cases hlast : r + 1 = es.length
+      · -- the last element
+        have hstep : (aut D).step ((u.take p).getLast?) (emitSt i) (u[p]?)
+            = Sum.inl [D.lb i u[p]] := by
+          rw [ha]
+          show act D i u[p] = _
+          rw [act, if_pos ((hmax r i p _ hes ha).2 hlast)]
+        have hnil : v.drop (r + 1) = [] := by
+          rw [List.drop_eq_nil_iff]
+          omega
+        rw [hdrop, hnil]
+        simpa using TwoWay.Reaches.step (step_halt D hstep) (TwoWay.Reaches.refl _)
+      · -- there is a next element
+        have hrl' : r + 1 < es.length := by omega
+        obtain ⟨⟨i₁, p₁⟩, hes1⟩ : ∃ x : I × ℕ, es[r + 1]? = some x := by
+          rw [List.getElem?_eq_getElem hrl']
+          exact ⟨_, rfl⟩
+        have hmem1 : (i₁, p₁) ∈ es := List.mem_iff_getElem?.2 ⟨r + 1, hes1⟩
+        have hp1 : p₁ < u.length := hpos _ hmem1
+        have hnotmax : ¬ D.isMax i u[p] := by
+          rw [hmax r i p _ hes ha]
+          exact hlast
+        have hIH := ih (r + 1) (by omega) i₁ p₁ hes1
+        rcases lt_trichotomy p₁ p with hlt | heq | hgt
+        · -- the successor is to the left
+          have hH : pick (fun j => D.succH i j u[p]) = none := by
+            refine pick_eq_none ?_
+            rintro ⟨j, hj⟩
+            rw [hsuccH r i p _ i₁ p₁ hes hes1 ha j] at hj
+            omega
+          have hR : ¬ D.succR i u[p] := by
+            rw [hsuccR r i p _ i₁ p₁ hes hes1 ha]
+            omega
+          have hstep : (aut D).step ((u.take p).getLast?) (emitSt i) (u[p]?)
+              = Sum.inr (scanL i (segTrans D u p (p + 1)), [D.lb i u[p]], false) := by
+            rw [ha]
+            show act D i u[p] = _
+            rw [act, if_neg hnotmax, hH, if_neg hR, segTrans_last D hp]
+          have hfound : pick (fun j => D.accL i j (segFold D u p₁ (p + 1))) = some i₁ := by
+            refine pick_eq_some_of_unique ((haccL r i p i₁ p₁ hes hes1 p₁ (by omega) i₁).2
+              ⟨rfl, rfl⟩) ?_
+            intro j hj
+            exact ((haccL r i p i₁ p₁ hes hes1 p₁ (by omega) j).1 hj).1
+          have hnone : ∀ m, p₁ < m → m ≤ p - 1 →
+              pick (fun j => D.accL i j (segFold D u m (p + 1))) = none := by
+            intro m hm hm'
+            refine pick_eq_none ?_
+            rintro ⟨j, hj⟩
+            have := ((haccL r i p i₁ p₁ hes hes1 m (by omega) j).1 hj).2
+            omega
+          have hwalk := scanL_reach (D := D) i p hp (p - 1 - p₁) (p - 1) p₁ i₁ (by omega)
+            (by omega) hnone hfound _ hIH
+          rw [show p - 1 + 1 = p by omega] at hwalk
+          have := TwoWay.Reaches.step
+            (step_left D (le_of_lt hp) (by omega) hstep) hwalk
+          rw [hdrop]
+          simpa using this
+        · -- the successor is in the same position
+          subst heq
+          have hH : pick (fun j => D.succH i j u[p₁]) = some i₁ := by
+            refine pick_eq_some_of_unique ((hsuccH r i p₁ _ i₁ p₁ hes hes1 ha i₁).2
+              ⟨rfl, rfl⟩) ?_
+            intro j hj
+            exact (((hsuccH r i p₁ _ i₁ p₁ hes hes1 ha j).1 hj).2).symm
+          have hstep : (aut D).step ((u.take p₁).getLast?) (emitSt i) (some u[p₁])
+              = Sum.inr (bounceSt i₁, [D.lb i u[p₁]], true) := by
+            show act D i u[p₁] = _
+            rw [act, if_neg hnotmax, hH]
+          have hstep2 : (aut D).step ((u.take (p₁ + 1)).getLast?) (bounceSt i₁)
+              (u[p₁ + 1]?) = Sum.inr (emitSt i₁, [], false) := rfl
+          have h2 := TwoWay.Reaches.step
+            (step_left D (by omega) (by omega) hstep2) hIH
+          have h1 := TwoWay.Reaches.step (step_right D hp hstep) h2
+          rw [hdrop]
+          simpa using h1
+        · -- the successor is to the right
+          have hH : pick (fun j => D.succH i j u[p]) = none := by
+            refine pick_eq_none ?_
+            rintro ⟨j, hj⟩
+            rw [hsuccH r i p _ i₁ p₁ hes hes1 ha j] at hj
+            omega
+          have hR : D.succR i u[p] := by
+            rw [hsuccR r i p _ i₁ p₁ hes hes1 ha]
+            omega
+          have hstep : (aut D).step ((u.take p).getLast?) (emitSt i) (some u[p])
+              = Sum.inr (scanR (some i) (segFold D u p (p + 1)), [D.lb i u[p]], true) := by
+            show act D i u[p] = _
+            rw [act, if_neg hnotmax, hH, if_pos hR, segFold_succ D le_rfl hp,
+              segFold_self D (le_of_lt hp)]
+          have hfound : pick (fun j => D.accR (some i) j (segFold D u p (p₁ + 1)))
+              = some i₁ := by
+            refine pick_eq_some_of_unique
+              ((haccR r i p i₁ p₁ hes hes1 p₁ (by omega) hp1 i₁).2 ⟨rfl, rfl⟩) ?_
+            intro j hj
+            exact ((haccR r i p i₁ p₁ hes hes1 p₁ (by omega) hp1 j).1 hj).1
+          have hnone : ∀ m, p + 1 ≤ m → m < p₁ →
+              pick (fun j => D.accR (some i) j (segFold D u p (m + 1))) = none := by
+            intro m hm hm'
+            refine pick_eq_none ?_
+            rintro ⟨j, hj⟩
+            have := ((haccR r i p i₁ p₁ hes hes1 m (by omega) (by omega) j).1 hj).2
+            omega
+          have hwalk := scanR_reach (D := D) (some i) p (p₁ - (p + 1)) (p + 1) p₁ i₁
+            (by omega) hp1 (by omega) hnone hfound _ hIH
+          have := TwoWay.Reaches.step (step_right D hp hstep) hwalk
+          rw [hdrop]
+          simpa using this
+
+omit hpos hlab hmax hsuccH hsuccR haccR haccL in
+/-- If no element is selected, the output is empty. -/
+lemma out_nil_of_es_nil (h : es = []) : v = [] := by
+  rw [← List.length_eq_zero_iff, ← hlen, h]
+  rfl
+
+variable (haccRmin : ∀ q, q < u.length → ∀ j,
+    (D.accR none j (segFold D u 0 (q + 1)) ↔ es[0]? = some (j, q)))
+
+include haccRmin
+
+/-- **The walking transducer computes the output.** -/
+theorem computes_of_spec (hu : 0 < u.length) : (aut D).Computes u v := by
+  have hinit : (aut D).Computes u v ↔
+      (aut D).Reaches (gap u (scanR none (segFold D u 0 0)) 0) v Cfg.halt := by
+    rw [segFold_self D (by omega)]
+    rfl
+  rw [hinit]
+  by_cases hnil : es = []
+  · have hv : v = [] := out_nil_of_es_nil hlen hnil
+    subst hv
+    refine scanR_end (D := D) none 0 hu u.length 0 (by omega) le_rfl ?_
+    intro m _ hm
+    refine pick_eq_none ?_
+    rintro ⟨j, hj⟩
+    rw [haccRmin m hm j, hnil] at hj
+    exact absurd hj (by simp)
+  · obtain ⟨⟨i₀, p₀⟩, t, hes⟩ := List.exists_cons_of_ne_nil hnil
+    have hes0 : es[0]? = some (i₀, p₀) := by rw [hes]; rfl
+    have hp0 : p₀ < u.length := hpos _ (by rw [hes]; exact List.mem_cons_self ..)
+    have hfound : pick (fun j => D.accR none j (segFold D u 0 (p₀ + 1))) = some i₀ := by
+      refine pick_eq_some_of_unique ((haccRmin p₀ hp0 i₀).2 hes0) ?_
+      intro j hj
+      have := (haccRmin p₀ hp0 j).1 hj
+      rw [hes0] at this
+      exact (congrArg Prod.fst (Option.some_inj.1 this)).symm
+    have hnone : ∀ m, 0 ≤ m → m < p₀ →
+        pick (fun j => D.accR none j (segFold D u 0 (m + 1))) = none := by
+      intro m _ hm
+      refine pick_eq_none ?_
+      rintro ⟨j, hj⟩
+      have := (haccRmin m (by omega) j).1 hj
+      rw [hes0] at this
+      have : p₀ = m := congrArg (fun z => (z.getD (i₀, p₀)).2) this
+      omega
+    have hIH := emit_reach hlen hpos hlab hmax hsuccH hsuccR haccR haccL
+      (es.length - 0) 0 (by omega) i₀ p₀ (by rw [hes]; rfl)
+    rw [List.drop_zero] at hIH
+    exact scanR_reach (D := D) none 0 p₀ 0 p₀ i₀ (by omega) hp0 (by omega) hnone hfound _ hIH
+
+end Spec
+
+/-- On the empty input the transducer produces `outNil`. -/
+lemma computes_nil : (aut D).Computes [] D.outNil := by
+  have hstep : (aut D).stepCfg (Cfg.conf [] (aut D).init []) = some (D.outNil, Cfg.halt) := rfl
+  have h := TwoWay.Reaches.step hstep (TwoWay.Reaches.refl _)
+  rw [List.append_nil] at h
+  exact h
+
+end WalkAut
+
+end Lax314295Proofs.Transducers

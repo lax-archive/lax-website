@@ -1,0 +1,156 @@
+import Lax68.Planar
+import Lax881656.ThreeConnected
+import Lax881656.Cubic
+import Lax881656.Bipartite
+import Lax881656.HamiltonianCycle
+
+/-!
+---
+title: Barnette's conjecture
+type: opn
+---
+Every finite, simple, 3-connected, cubic, bipartite planar graph has a
+Hamiltonian cycle.
+
+This is an open problem. The conjecture is known when every face has size at
+most 8; maximum face size 10 is the next natural restricted case.
+
+# Formalization notes
+
+Finite simple graphs are stated on the canonical vertex type `Fin n`.
+Planarity is the straight-line-drawing predicate imported from the Planar
+Graph Classes submission; the other four hypotheses and conclusion use the
+dedicated definition concepts in this submission.
+-/
+
+set_option autoImplicit false
+
+namespace Lax881656.BarnetteConjecture
+
+/-- Barnette's conjecture: every 3-connected cubic bipartite planar graph has
+a Hamiltonian cycle. -/
+axiom barnette_conjecture {n : ℕ} (G : SimpleGraph (Fin n)) :
+  (Lax881656.ThreeConnected.IsThreeConnected G ∧
+    Lax881656.Cubic.IsCubic G ∧
+    Lax881656.Bipartite.IsBipartite G ∧
+    Lax68.Planar.IsPlanar G) →
+  Lax881656.HamiltonianCycle.HasHamiltonianCycle G
+
+end Lax881656.BarnetteConjecture
+import Mathlib.Combinatorics.SimpleGraph.Bipartite
+
+/-!
+---
+title: Bipartite graphs
+type: definition
+---
+A simple graph is bipartite when its vertices admit a proper coloring with two
+colors: adjacent vertices always receive different colors.
+
+# Formalization notes
+
+The predicate is stated through the canonical graph-coloring interface. For a
+simple graph this is equivalent to a partition of the vertices into two
+independent sets, including in the presence of isolated vertices.
+-/
+
+set_option autoImplicit false
+
+namespace Lax881656.Bipartite
+
+/-- A simple graph is bipartite when it is properly colorable with two colors. -/
+def IsBipartite {V : Type*} (G : SimpleGraph V) : Prop :=
+  G.Colorable 2
+
+end Lax881656.Bipartite
+import Mathlib.Combinatorics.SimpleGraph.Finite
+import Mathlib.Data.Set.Card
+
+/-!
+---
+title: Cubic graphs
+type: definition
+---
+A finite simple graph is cubic, or 3-regular, when every vertex has exactly
+three neighbors.
+
+# Formalization notes
+
+The degree of a vertex is expressed as the cardinality of its neighbor set.
+The ambient vertex type is finite, so these cardinalities are ordinary natural
+numbers. No regularity data is carried beyond the pointwise condition.
+-/
+
+set_option autoImplicit false
+
+namespace Lax881656.Cubic
+
+/-- A finite simple graph is cubic when every vertex has degree three. -/
+def IsCubic {V : Type*} [Fintype V] (G : SimpleGraph V) : Prop :=
+  ∀ v : V, (G.neighborSet v).ncard = 3
+
+end Lax881656.Cubic
+import Mathlib.Combinatorics.SimpleGraph.Paths
+
+/-!
+---
+title: Hamiltonian cycles
+type: definition
+---
+A Hamiltonian cycle in a graph is a cycle that visits every vertex. A graph
+has a Hamiltonian cycle when such a closed walk exists.
+
+# Formalization notes
+
+A cycle is represented by mathlib's closed-walk predicate, which ensures that
+no vertex is repeated except for the common start and end. The separate
+spanning condition says that every graph vertex belongs to its support.
+-/
+
+set_option autoImplicit false
+
+namespace Lax881656.HamiltonianCycle
+
+/-- A closed walk is a Hamiltonian cycle when it is a cycle and visits every
+vertex of the graph. -/
+def IsHamiltonianCycle {V : Type*} [DecidableEq V] {G : SimpleGraph V}
+    {v : V} (cycle : G.Walk v v) : Prop :=
+  cycle.IsCycle ∧ ∀ w : V, w ∈ cycle.support
+
+/-- A graph has a Hamiltonian cycle when it contains a spanning cycle. -/
+def HasHamiltonianCycle {V : Type*} [DecidableEq V]
+    (G : SimpleGraph V) : Prop :=
+  ∃ v : V, ∃ cycle : G.Walk v v, IsHamiltonianCycle cycle
+
+end Lax881656.HamiltonianCycle
+import Mathlib.Combinatorics.SimpleGraph.Connectivity.Connected
+
+/-!
+---
+title: 3-connected graphs
+type: definition
+---
+A finite simple graph is 3-connected when it has at least four vertices and
+remains connected after deleting any set of at most two vertices.
+
+# Formalization notes
+
+Deleting a finite set `S` is represented by the induced graph on the subtype
+of vertices outside `S`. The cardinality condition rules out the small graphs
+for which deletion-connectivity alone would make the usual definition
+degenerate.
+-/
+
+set_option autoImplicit false
+
+namespace Lax881656.ThreeConnected
+
+/-- A finite graph is 3-connected if deleting at most two vertices leaves a
+connected graph, and the original graph has at least four vertices. -/
+def IsThreeConnected {V : Type*} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) : Prop :=
+  4 ≤ Fintype.card V ∧
+    ∀ S : Finset V, S.card ≤ 2 →
+      (G.induce {v : V | v ∉ S}).Connected
+
+end Lax881656.ThreeConnected

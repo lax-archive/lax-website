@@ -1,0 +1,3400 @@
+import Lax808846.Ram
+import Lax321932.WordRAM
+
+/-!
+---
+title: The Lax word RAM simulates the ComplexityLib word RAM
+type: theorem
+---
+Every program `q` of the ComplexityLib word RAM can be compiled into a single program `p` of
+the word RAM of `lax-808846` that computes the same list-valued outputs, with a time overhead
+linear in the number of instructions of `q`, the length of the output and the word width.
+
+Precisely: there are a program `p` and constants `c` and `C`, all depending only on `q`, such
+that for every word width `w` and every input `x` whose length and entries are below `2 ^ w`,
+the following holds. If `q`, started on `x` at word width `w`, returns the list `y` after `n`
+instructions, then `p`, started on the same input `x` at word width `w + c`, halts with
+output `y` after at most `C (n + |y| + w + 1)` instructions.
+
+# Formalization notes
+
+The program `p` is chosen before the word width, as in the uniformity convention of
+`lax-808846`. It runs at the slightly larger width `w + c`: its memory has to hold a constant
+number of working cells, among them the registers of `q`, beside the `2 ^ w` memory cells
+that `q` can address. The constant `c` grows with the number of registers of `q`.
+
+The input hypothesis is ComplexityLib's own `InputFits`. Without it, `q` could load an
+oversized input entry into a register, since loads are not checked, and compute with numbers
+that no word of either machine holds.
+
+The output term cannot be avoided: `q` returns its output as an array already in memory,
+possibly the input itself after a single instruction, while `p` writes one output entry per
+instruction. The width term pays for the instruction of `q` that reads the word width `w`:
+the `lax-808846` machine has no such instruction, so `p` recovers its width once, in time
+linear in it. The `+ 1` makes the bound meaningful when every other term vanishes.
+No term in the input length is needed: `p` reads the input through indexed access, so a
+program `q` that inspects only part of its input is simulated in time independent of the
+input length.
+
+A run of `q` that faults or does not halt is not covered, and nothing is claimed about it.
+-/
+
+namespace Lax321932.BackwardSimulation
+
+open Lax321932.WordRAM
+
+/-- One `lax-808846` program, independent of the word width, reproduces every list-returning
+run of `q` on an input that fits a word, with at most `C (n + |y| + w + 1)` instructions for a
+run of `n` instructions with output `y`. -/
+axiom backward_simulation {r : ℕ} (q : Program r) :
+    ∃ (p : Lax808846.Ram.Program) (c C : ℕ),
+      ∀ (w : ℕ) (x y : List ℕ) (n : ℕ),
+        InputFits w x →
+        ExecutesList w q (State.init x) y n →
+        ∃ t ≤ C * (n + y.length + w + 1), Lax808846.Ram.RunsTo (w + c) p x y t
+
+end Lax321932.BackwardSimulation
+import Lax808846.Ram
+import Lax321932.WordRAM
+
+/-!
+---
+title: The ComplexityLib word RAM simulates the Lax word RAM
+type: theorem
+---
+Every program `p` of the word RAM of `lax-808846` can be compiled into a single program `q`
+of the ComplexityLib word RAM that computes the same list-valued outputs with a
+constant-factor time overhead.
+
+Precisely: there are a number of registers, a program `q` and a constant `C`, all depending
+only on `p`, such that for every word width `w` and every input `x` whose length and entries
+are below `2 ^ w`, the following holds. If `p`, started on `x` at word width `w`, halts after
+`t` executed instructions with output `y`, and `y` has fewer than `2 ^ (2w + 1)` entries,
+then `q`, started on the same input `x` at word width `2w + 2`, returns the list `y` after at
+most `C (t + 1)` instructions.
+
+# Formalization notes
+
+The program `q` is chosen before the word width, as in the uniformity convention of
+`lax-808846`: it reads the word width at run time rather than having it built in.
+
+The target runs at the larger width `2w + 2` because the ComplexityLib machine faults on
+overflow while the source machine wraps around modulo `2 ^ w`: a product of two `w`-bit words
+needs `2w` bits before it is reduced, and the simulated memory, the input and the output must
+fit into the target's address space.
+
+The two hypotheses on sizes are the natural ones. The source machine reduces oversized input
+entries modulo `2 ^ w`, while the target machine receives them unchanged, so the input must
+fit the source word. The source output tape is unbounded, while the target output is an
+array in memory whose last address must fit a target word; `y.length < 2 ^ (2w + 1)` is half
+of the target address space.
+
+The count `t` is the source's own instruction count `RunsTo`, which charges a final `halt`
+or exhausted `read` and charges nothing for running past the program. The `+ 1` accounts for
+the target's own final `halt`, which a source run of zero instructions also needs.
+-/
+
+namespace Lax321932.Simulation
+
+open Lax321932.WordRAM
+
+/-- One target program, independent of the word width, reproduces every run of `p` whose
+input fits a source word and whose output fits the target address space, with at most
+`C (t + 1)` instructions for a source run of `t` instructions. -/
+axiom forward_simulation (p : Lax808846.Ram.Program) :
+    ∃ (r : ℕ) (q : Program r) (C : ℕ),
+      ∀ (w : ℕ) (x y : List ℕ) (t : ℕ),
+        InputFits w x →
+        y.length < 2 ^ (2 * w + 1) →
+        Lax808846.Ram.RunsTo w p x y t →
+        ∃ n ≤ C * (t + 1), ExecutesList (2 * w + 2) q (State.init x) y n
+
+end Lax321932.Simulation
+import Lax808846.RamComputes
+import Lax321932.WordRAM
+
+/-!
+---
+title: Time bounds transfer from the Lax word RAM to the ComplexityLib word RAM
+type: theorem
+---
+If a program `p` of the word RAM of `lax-808846` computes a function `f` within a time bound
+`T` on a set `D` of admissible inputs at word width `w`, then a single program `q` of the
+ComplexityLib word RAM, depending only on `p`, computes `f` on `D` at word width `2w + 2`
+within `C (T(x) + 1)` instructions, where `C` depends only on `p`. As in `Simulation`, each
+input must fit a source word and each output must have fewer than `2 ^ (2w + 1)` entries.
+
+# Formalization notes
+
+This is the function-level reading of the run-level statement in `Simulation`: the property
+`ComputesInTime` of `lax-808846` carries over, with the same function and a time bound larger
+by a constant factor. The target program and the constant are chosen before the word width
+and the function.
+-/
+
+namespace Lax321932.TimeBound
+
+open Lax321932.WordRAM
+
+/-- Every time-bounded computation of `p` is carried out by one target program within a
+constant factor of the time bound. -/
+axiom computesInTime_transfer (p : Lax808846.Ram.Program) :
+    ∃ (r : ℕ) (q : Program r) (C : ℕ),
+      ∀ (w : ℕ) (D : Set (List ℕ)) (f : List ℕ → List ℕ) (T : List ℕ → ℕ),
+        Lax808846.RamComputes.ComputesInTime w p D f T →
+        ∀ x ∈ D, InputFits w x → (f x).length < 2 ^ (2 * w + 1) →
+          ∃ n ≤ C * (T x + 1), ExecutesList (2 * w + 2) q (State.init x) (f x) n
+
+end Lax321932.TimeBound
+/-
+Backported from cslib-frontier (Apache 2.0), files `Computability/WordRAM/Basis.lean`,
+`Defs.lean`, `MemorySlice.lean` and `ListOutput.lean` at commit
+e01b8d07951c9cf4a0f2d28d41488ca00c77fe44.
+Original authors: Erik Demaine, Samuel Schlesinger.
+-/
+import Mathlib.Data.Fin.VecNotation
+import Mathlib.Logic.Function.Basic
+
+/-!
+---
+title: The ComplexityLib word RAM
+type: definition
+---
+A word RAM with word width `w` has finitely many registers and a memory indexed by the
+natural numbers. Registers and memory cells hold natural numbers; a number *fits* if it is
+below `2 ^ w`. A program is a finite list of instructions over `r` registers:
+
+* data instructions: load a constant, copy a register, apply an operation, and read or write
+  the memory cell whose address is held in a register;
+* control instructions: jump, branch on equality or unsigned comparison of two registers,
+  and halt with the contents of a register as result.
+
+The operations are addition, truncated subtraction, multiplication, division and remainder
+(with `x / 0 = 0` and `x % 0 = x`), bitwise and, or and exclusive or, left and right shifts,
+and reading the word width `w`. A constant or an operation whose value does not fit a word
+*faults*, and so does running off the end of the program. A fault is not a result.
+Every instruction costs one unit of time, the final `halt` included.
+
+A run on input `x` starts at instruction `0` with all registers `0`, the length of `x` at
+memory address `0`, the entries of `x` at addresses `1, …, |x|`, and every other cell `0`.
+A program returns a *list* by halting with an address `v`: the output is the length-prefixed
+array `[mem (v + 1), …, mem (v + mem v)]` in the memory at the moment of halting, and the
+last address of that array, `v + (length of the output)`, must fit a word.
+
+# Formalization notes
+
+This module is a Lean `v4.33.0` backport of the deterministic word RAM of
+[cslib-frontier](https://github.com/cslib-community/cslib-frontier/tree/e01b8d07951c9cf4a0f2d28d41488ca00c77fe44/CslibFrontier/Computability/WordRAM)
+(the library formerly called ComplexityLib), commit `e01b8d07`, over its standard basis
+`Cslib.WordRAM.Basis.standard`. Upstream builds on Lean `v4.37.0-rc2` and cannot be
+required here, so the definitions are transcribed. Every definition keeps its upstream name,
+shape and meaning, with these differences, none of which changes a step, a fault, an
+instruction count or a list output:
+
+* Upstream parameterizes the machine by a basis of operations. Only the standard basis is
+  transcribed, so `Op.alu` takes a `StandardOp` and evaluates it with `StandardOp.eval`.
+* Upstream defines `Runs` as `Relation.RelatesInSteps (Next w p)` from cslib. That relation
+  is transcribed as the inductive `Runs` with the same two constructors.
+* `outputList` inlines upstream's `readMemSlice mem (v + 1) (mem v)`.
+* The sampling instruction `Instr.rand` is kept; as upstream, the deterministic `step`
+  faults on it.
+* Randomized execution, the generic-RAM representation, structured code and the complexity
+  classes are not transcribed.
+
+Overflow faults instead of wrapping around: a successful run never relies on arithmetic
+modulo `2 ^ w`. Copies, loads and stores do not check that the moved value fits, and the
+program counter is unbounded, exactly as upstream.
+-/
+
+namespace Lax321932.WordRAM
+
+/-- A natural number fits a `w`-bit word if it is below `2 ^ w`. -/
+def Fits (w v : ℕ) : Prop := v < 2 ^ w
+
+/-- Whether a number fits a word is decidable. -/
+instance (w v : ℕ) : Decidable (Fits w v) := inferInstanceAs (Decidable (v < 2 ^ w))
+
+-- ## The standard basis
+
+/-- The binary operations of the word RAM. -/
+inductive BinOp where
+  /-- Addition. -/
+  | add
+  /-- Truncated subtraction. -/
+  | sub
+  /-- Multiplication. -/
+  | mul
+  /-- Division, rounding down, with `x / 0 = 0`. -/
+  | div
+  /-- Remainder, with `x % 0 = x`. -/
+  | mod
+  /-- Bitwise and. -/
+  | and
+  /-- Bitwise or. -/
+  | or
+  /-- Bitwise exclusive or. -/
+  | xor
+  /-- Shift left: `x <<< y = x * 2 ^ y`. -/
+  | shiftLeft
+  /-- Shift right: `x >>> y = x / 2 ^ y`. -/
+  | shiftRight
+
+/-- The value of a binary operation on natural numbers. Whether the value fits a word is
+checked by the instruction that writes it. -/
+def BinOp.eval : BinOp → ℕ → ℕ → ℕ
+  | .add, x, y => x + y
+  | .sub, x, y => x - y
+  | .mul, x, y => x * y
+  | .div, x, y => x / y
+  | .mod, x, y => x % y
+  | .and, x, y => x &&& y
+  | .or, x, y => x ||| y
+  | .xor, x, y => x ^^^ y
+  | .shiftLeft, x, y => x <<< y
+  | .shiftRight, x, y => x >>> y
+
+/-- The operations of the standard basis: the binary operations, and reading the word
+width. -/
+inductive StandardOp where
+  /-- A binary operation. -/
+  | bin (f : BinOp)
+  /-- The word width, an operation without arguments. -/
+  | width
+
+/-- The number of arguments of a standard operation. -/
+def StandardOp.arity : StandardOp → ℕ
+  | .bin _ => 2
+  | .width => 0
+
+/-- The value of a standard operation at word width `w`; it is always defined. -/
+def StandardOp.eval (w : ℕ) : (f : StandardOp) → (Fin f.arity → ℕ) → Option ℕ
+  | .bin f, x => some (f.eval (x (0 : Fin 2)) (x (1 : Fin 2)))
+  | .width, _ => some w
+
+-- ## Instructions
+
+/-- The conditions on which a program branches. -/
+inductive Cond (r : ℕ) where
+  /-- Registers `i` and `j` hold equal numbers. -/
+  | eq (i j : Fin r)
+  /-- Register `i` holds a smaller number than register `j`. -/
+  | lt (i j : Fin r)
+
+/-- The data instructions. Registers are named in the instruction; memory is addressed
+through the contents of a register. -/
+inductive Op (r : ℕ) where
+  /-- `const d v` sets register `d` to the constant `v`. -/
+  | const (d : Fin r) (v : ℕ)
+  /-- `copy d s` sets register `d` to the contents of register `s`. -/
+  | copy (d s : Fin r)
+  /-- `alu f d args` sets register `d` to the operation `f` applied to the registers
+  `args`. -/
+  | alu (f : StandardOp) (d : Fin r) (args : Fin f.arity → Fin r)
+  /-- `load d a` sets register `d` to the memory cell whose address is in register `a`. -/
+  | load (d a : Fin r)
+  /-- `store a s` sets the memory cell whose address is in register `a` to register `s`. -/
+  | store (a s : Fin r)
+
+/-- `bin f d i j` sets register `d` to the binary operation `f` applied to registers `i`
+and `j`. -/
+def Op.bin {r : ℕ} (f : BinOp) (d i j : Fin r) : Op r := .alu (.bin f) d ![i, j]
+
+/-- `width d` sets register `d` to the word width. -/
+def Op.width {r : ℕ} (d : Fin r) : Op r := .alu .width d ![]
+
+/-- Instructions: data instructions, jumps, conditional branches, halting, and random
+sampling. Jump and branch targets are instruction indices. -/
+inductive Instr (r : ℕ) where
+  /-- Execute a data instruction and proceed to the next instruction. -/
+  | op (o : Op r)
+  /-- Proceed to instruction `t`. -/
+  | jump (t : ℕ)
+  /-- Proceed to instruction `t` if `c` holds, and to the next instruction otherwise. -/
+  | branch (c : Cond r) (t : ℕ)
+  /-- Halt with the contents of register `i` as result. -/
+  | halt (i : Fin r)
+  /-- Random sampling into register `dst`; a deterministic run faults on it. -/
+  | rand (dst src : Fin r)
+
+/-- A program over `r` registers is a list of instructions, indexed by the program
+counter. -/
+abbrev Program (r : ℕ) := List (Instr r)
+
+-- ## Data and states
+
+/-- The data of a machine: register contents and memory. -/
+structure Data (r : ℕ) where
+  /-- The contents of the registers. -/
+  regs : Fin r → ℕ
+  /-- The contents of memory, by address. -/
+  mem : ℕ → ℕ
+
+/-- A machine state: the index of the next instruction, and the data. -/
+structure State (r : ℕ) where
+  /-- The program counter: the index of the next instruction. -/
+  pc : ℕ
+  /-- Register contents and memory. -/
+  data : Data r
+
+variable {r : ℕ}
+
+/-- Set register `i` to `v`. -/
+def Data.set (x : Data r) (i : Fin r) (v : ℕ) : Data r := ⟨Function.update x.regs i v, x.mem⟩
+
+/-- Set the memory cell at address `a` to `v`. -/
+def Data.write (x : Data r) (a v : ℕ) : Data r := ⟨x.regs, Function.update x.mem a v⟩
+
+/-- Set register `i` to `v` if `v` fits a `w`-bit word, and fault otherwise. -/
+def Data.put (w : ℕ) (x : Data r) (i : Fin r) (v : ℕ) : Option (Data r) :=
+  if Fits w v then some (x.set i v) else none
+
+-- ## Semantics
+
+/-- Whether a condition holds of the register contents. -/
+def Cond.Holds : Cond r → Data r → Prop
+  | .eq i j, x => x.regs i = x.regs j
+  | .lt i j, x => x.regs i < x.regs j
+
+/-- Whether a condition holds is decidable. -/
+instance (c : Cond r) (x : Data r) : Decidable (c.Holds x) :=
+  match c with
+  | .eq i j => inferInstanceAs (Decidable (x.regs i = x.regs j))
+  | .lt i j => inferInstanceAs (Decidable (x.regs i < x.regs j))
+
+/-- The effect of a data instruction at word width `w`, or `none` if it faults. Only
+constants and operations can produce a number that does not fit a word, and they fault when
+they do. -/
+def Op.eval (w : ℕ) : Op r → Data r → Option (Data r)
+  | .const d v, x => x.put w d v
+  | .copy d s, x => some (x.set d (x.regs s))
+  | .alu f d args, x => do
+      let value ← StandardOp.eval w f (x.regs ∘ args)
+      x.put w d value
+  | .load d a, x => some (x.set d (x.mem (x.regs a)))
+  | .store a s, x => some (x.write (x.regs a) (x.regs s))
+
+/-- The outcome of a step: the next state, halting with a result, or a fault. -/
+inductive Outcome (r : ℕ) where
+  /-- The run continues in the given state. -/
+  | next (s : State r)
+  /-- The run halts with the given result. -/
+  | halt (v : ℕ)
+  /-- The run faults. -/
+  | fault
+
+/-- One step of program `p` at word width `w`: execute the instruction at the program
+counter. Running off the end of the program faults. -/
+def step (w : ℕ) (p : Program r) (s : State r) : Outcome r :=
+  match p[s.pc]? with
+  | none => .fault
+  | some (.op o) =>
+    match o.eval w s.data with
+    | some x => .next ⟨s.pc + 1, x⟩
+    | none => .fault
+  | some (.jump t) => .next ⟨t, s.data⟩
+  | some (.branch c t) => .next ⟨if c.Holds s.data then t else s.pc + 1, s.data⟩
+  | some (.halt i) => .halt (s.data.regs i)
+  | some (.rand _ _) => .fault
+
+/-- One step of `p` at word width `w` leads from `s` to `t`. -/
+def Next (w : ℕ) (p : Program r) (s t : State r) : Prop := step w p s = .next t
+
+/-- `Runs w p s t n`: running `p` at word width `w` leads from `s` to `t` in exactly `n`
+steps, none of which halts or faults. -/
+inductive Runs (w : ℕ) (p : Program r) : State r → State r → ℕ → Prop
+  /-- Every state is reached from itself in zero steps. -/
+  | refl (s : State r) : Runs w p s s 0
+  /-- A run followed by one more step. -/
+  | tail (s t u : State r) (n : ℕ) : Runs w p s t n → Next w p t u → Runs w p s u (n + 1)
+
+/-- `Executes w p s v n`: running `p` at word width `w` from `s` halts with result `v` after
+exactly `n` instructions, the final `halt` included. -/
+def Executes (w : ℕ) (p : Program r) (s : State r) (v n : ℕ) : Prop :=
+  ∃ t m, Runs w p s t m ∧ step w p t = .halt v ∧ n = m + 1
+
+-- ## Inputs and list outputs
+
+/-- The initial data on an input: all registers `0`, the input length at address `0` and
+the input entries at addresses `1, …, n`, all other memory `0`. -/
+def Data.init (input : List ℕ) : Data r where
+  regs _ := 0
+  mem a := if a = 0 then input.length else input.getD (a - 1) 0
+
+/-- The initial state on an input: the program counter at `0`, and `Data.init input`. -/
+def State.init (input : List ℕ) : State r := ⟨0, .init input⟩
+
+/-- An input fits word width `w` if its length and all its entries do. -/
+def InputFits (w : ℕ) (input : List ℕ) : Prop :=
+  Fits w input.length ∧ ∀ v ∈ input, Fits w v
+
+/-- The length-prefixed array at address `v`: `[mem (v + 1), …, mem (v + mem v)]`. -/
+def outputList (mem : ℕ → ℕ) (v : ℕ) : List ℕ :=
+  (List.range (mem v)).map fun i => mem (v + 1 + i)
+
+/-- `ExecutesList w p s l n`: running `p` at word width `w` from `s` halts after exactly `n`
+instructions, the final `halt` included, with a result address at which the memory just
+before halting holds `l` as a length-prefixed array. The last address of the array must fit
+a word, including the header address when `l` is empty. -/
+def ExecutesList (w : ℕ) (p : Program r) (s : State r) (l : List ℕ) (n : ℕ) : Prop :=
+  ∃ t m v, Runs w p s t m ∧ step w p t = .halt v ∧ outputList t.data.mem v = l ∧
+    Fits w (v + l.length) ∧ n = m + 1
+
+end Lax321932.WordRAM
+import Lax321932Proofs.Back.Decode
+import Mathlib.Data.Nat.Bitwise
+
+/-!
+Each block simulates its source instruction: from the start of block `i` it reaches the
+start of the block of the next source instruction in at most `K` instructions, with the
+relation re-established for the source data after the instruction.
+-/
+
+namespace Lax321932Proofs.Back
+
+open Lax321932.WordRAM
+
+theorem add_eq_xor_add_and (x y : ℕ) : x + y = (x ^^^ y) + 2 * (x &&& y) := by
+  induction x using Nat.binaryRec generalizing y with
+  | zero => simp
+  | bit a m ih =>
+    induction y using Nat.binaryRec with
+    | zero => simp
+    | bit b n _ =>
+      rw [Nat.xor_bit, Nat.land_bit, Nat.bit_val, Nat.bit_val, Nat.bit_val, Nat.bit_val]
+      have := ih n
+      cases a <;> cases b <;> simp <;> omega
+
+theorem or_add_and (x y : ℕ) : (x ||| y) + (x &&& y) = x + y := by
+  induction x using Nat.binaryRec generalizing y with
+  | zero => simp
+  | bit a m ih =>
+    induction y using Nat.binaryRec with
+    | zero => simp
+    | bit b n _ =>
+      rw [Nat.lor_bit, Nat.land_bit, Nat.bit_val, Nat.bit_val, Nat.bit_val, Nat.bit_val]
+      have := ih n
+      cases a <;> cases b <;> simp <;> omega
+
+variable {r W B w : ℕ} {x : List ℕ} {q : Program r}
+
+/-- From target program counter `pc` with memory `m`, the target reaches `pc'` in at most `K`
+instructions, with a memory that represents `d'`. -/
+def Step (W B w : ℕ) (x : List ℕ) (q : Program r) (pc : ℕ) (m : ℕ → ℕ) (J : List ℕ)
+    (pc' : ℕ) (d' : Data r) : Prop :=
+  ∃ m' k, k ≤ K ∧ Reach W (compile q) ⟨pc, m, x, J, []⟩ ⟨pc', m', x, J, []⟩ k ∧
+    Rel B w x d' m' x []
+
+theorem blk_intro {pc pc' k : ℕ} {m m' : ℕ → ℕ} {J : List ℕ} {d' : Data r}
+    (h : Reach W (compile q) ⟨pc, m, x, J, []⟩ ⟨pc', m', x, J, []⟩ k) (hk : k ≤ K)
+    (hR : Rel B w x d' m' x []) : Step W B w x q pc m J pc' d' :=
+  ⟨m', k, hk, h, hR⟩
+
+/-- Simplify reads through updates of distinct cells, registers included. -/
+macro "upd" : tactic => `(tactic|
+  simp (disch := first | omega | (simp only [reg]; omega)) only [Function.update_self,
+    Function.update_of_ne, Nat.mod_eq_of_lt, Nat.add_sub_cancel, Nat.add_zero])
+
+/-- Keep the relation through the scratch updates of a block. -/
+macro "scratch" hG:term : tactic => `(tactic|
+  repeat (first | assumption | refine Rel.scratch $hG ?_ (by omega) (by omega) _))
+
+variable {d : Data r} {m : ℕ → ℕ} {J : List ℕ} {i : ℕ}
+
+theorem block_const (hG : Geo r W B w) (hi : i < q.length) {dd : Fin r} {v : ℕ}
+    (hqi : q[i] = .op (.const dd v)) (hv : v < 2 ^ w) (hR : Rel B w x d m x []) :
+    Step W B w x q (P + K * i) m J (P + K * (i + 1)) (d.set dd v) := by
+  have hq := fun o (ho : o < K) => compile_block q hi ho
+  simp only [hqi] at hq
+  have hc := hG.cells; have ht := hG.top; have hd := dd.isLt
+  have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+    r_set (by simp only [reg]; omega) v (hq 0 (by decide)) (r_jump (hq 1 (by decide)) (.refl _))
+  exact blk_intro chain (by decide) (hR.setReg_eq hG dd hv (Nat.mod_eq_of_lt (by omega)))
+
+theorem block_copy (hG : Geo r W B w) (hi : i < q.length) {dd s : Fin r}
+    (hqi : q[i] = .op (.copy dd s)) (hR : Rel B w x d m x []) :
+    Step W B w x q (P + K * i) m J (P + K * (i + 1)) (d.set dd (d.regs s)) := by
+  have hq := fun o (ho : o < K) => compile_block q hi ho
+  simp only [hqi] at hq
+  have hc := hG.cells; have ht := hG.top; have hd := dd.isLt; have hs := s.isLt
+  have hf := hR.regFit s
+  have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+    r_add (by simp only [reg]; omega) (by simp only [reg]; omega) (by omega) (hq 0 (by decide))
+      (r_jump (hq 1 (by decide)) (.refl _))
+  refine blk_intro chain (by decide) (hR.setReg_eq hG dd hf ?_)
+  rw [hR.regs, hR.z]; upd
+
+theorem block_width (hG : Geo r W B w) (hi : i < q.length) {dd : Fin r} {args}
+    (hqi : q[i] = .op (.alu .width dd args)) (hR : Rel B w x d m x []) :
+    Step W B w x q (P + K * i) m J (P + K * (i + 1)) (d.set dd w) := by
+  have hq := fun o (ho : o < K) => compile_block q hi ho
+  simp only [hqi] at hq
+  have hc := hG.cells; have ht := hG.top; have hd := dd.isLt
+  have hw : w < 2 ^ w := Nat.lt_two_pow_self
+  have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+    r_add (by simp only [reg]; omega) (by omega) (by omega) (hq 0 (by decide))
+      (r_jump (hq 1 (by decide)) (.refl _))
+  refine blk_intro chain (by decide) (hR.setReg_eq hG dd hw ?_)
+  rw [hR.wd, hR.z]; upd
+
+theorem block_store (hG : Geo r W B w) (hi : i < q.length) {a s : Fin r}
+    (hqi : q[i] = .op (.store a s)) (hR : Rel B w x d m x []) :
+    Step W B w x q (P + K * i) m J (P + K * (i + 1)) (d.write (d.regs a) (d.regs s)) := by
+  have hq := fun o (ho : o < K) => compile_block q hi ho
+  simp only [hqi] at hq
+  have hc := hG.cells; have ht := hG.top; have ha := a.isLt; have hs := s.isLt
+  have hfa := hR.regFit a; have hfs := hR.regFit s
+  have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+    r_add (by omega) (by omega) (by simp only [reg]; omega) (hq 0 (by decide))
+      (r_add (by omega) (by simp only [reg]; omega) (by omega) (hq 1 (by decide))
+      (r_store (by omega) (by omega) ?_ (hq 2 (by decide))
+      (r_jump (hq 3 (by decide)) (.refl _))))
+  · refine blk_intro chain (by decide) (Rel.write_eq hG ?_ hfa hfs ?_ ?_)
+    · scratch hG
+    · upd; rw [hR.b, hR.regs]; upd
+    · upd; rw [hR.one, hR.regs]; upd
+  · upd; rw [hR.b, hR.regs]; (try upd); omega
+
+theorem block_load (hG : Geo r W B w) (hx : InputFits w x) (hi : i < q.length) {dd a : Fin r}
+    (hqi : q[i] = .op (.load dd a)) (hR : Rel B w x d m x []) :
+    Step W B w x q (P + K * i) m J (P + K * (i + 1)) (d.set dd (d.mem (d.regs a))) := by
+  have hq := fun o (ho : o < K) => compile_block q hi ho
+  simp only [hqi] at hq
+  have hc := hG.cells; have hd := dd.isLt; have ha := a.isLt
+  have hq' : ∀ k < 11, (compile q)[P + K * i + k]? =
+      some ((decode (reg a) (reg dd) (P + K * i)).getD k .halt) := fun k hk => by
+    rw [hq k (by unfold K; omega)]
+    simp only [block, List.getD_eq_getElem?_getD,
+      List.getElem?_eq_getElem (show k < (decode (reg a) (reg dd) (P + K * i)).length by
+        simp [decode]; omega), Option.getD_some]
+  obtain ⟨m', k, hk, hrun, h1, h2⟩ := decode_run (J := J) (O := []) hG hx hq'
+    (by simp only [reg]; omega) (by simp only [reg]; omega) (by simp only [reg]; omega)
+    hR.b hR.one (hR.regs a) (hR.regFit a) (hR.mem _ (hR.regFit a)) (hR.memFit _)
+  rw [show P + K * i + 11 = P + K * (i + 1) by unfold K; omega] at hrun
+  refine blk_intro hrun hk (Rel.agree hG (hR.setReg hG dd (hR.memFit _)) fun c hc' => ?_)
+  by_cases e : c = reg dd
+  · subst e; rw [h1, Function.update_self]
+  · rw [Function.update_of_ne e]; exact h2 c e (by omega) (by omega) (by omega)
+
+theorem block_jump (hi : i < q.length) {t : ℕ} (hqi : q[i] = .jump t)
+    (hR : Rel B w x d m x []) : Step W B w x q (P + K * i) m J (P + K * t) d := by
+  have hq := fun o (ho : o < K) => compile_block q hi ho
+  simp only [hqi] at hq
+  exact blk_intro (r_jump (hq 0 (by decide)) (.refl _)) (by decide) hR
+
+theorem block_eq (hG : Geo r W B w) (hi : i < q.length) {a b : Fin r} {t : ℕ}
+    (hqi : q[i] = .branch (.eq a b) t) (hR : Rel B w x d m x []) :
+    Step W B w x q (P + K * i) m J
+      (if d.regs a = d.regs b then P + K * t else P + K * (i + 1)) d := by
+  have hq := fun o (ho : o < K) => compile_block q hi ho
+  simp only [hqi] at hq
+  have hc := hG.cells; have ht := hG.top; have ha := a.isLt; have hb := b.isLt
+  have hfa := hR.regFit a; have hfb := hR.regFit b
+  split_ifs with h
+  · have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+      r_sub (by omega) (by simp only [reg]; omega) (by simp only [reg]; omega) (hq 0 (by decide))
+        (r_sub (by omega) (by simp only [reg]; omega) (by simp only [reg]; omega)
+          (hq 1 (by decide))
+        (r_add (by omega) (by omega) (by omega) (hq 2 (by decide))
+        (r_jzero_pos (by omega) ?_ (hq 3 (by decide)) (.refl _))))
+    · exact blk_intro chain (by decide) (by scratch hG)
+    · upd; rw [hR.regs, hR.regs]; upd; omega
+  · have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+      r_sub (by omega) (by simp only [reg]; omega) (by simp only [reg]; omega) (hq 0 (by decide))
+        (r_sub (by omega) (by simp only [reg]; omega) (by simp only [reg]; omega)
+          (hq 1 (by decide))
+        (r_add (by omega) (by omega) (by omega) (hq 2 (by decide))
+        (r_jzero_neg (by omega) ?_ (hq 3 (by decide))
+        (r_jump (hq 4 (by decide)) (.refl _)))))
+    · exact blk_intro chain (by decide) (by scratch hG)
+    · upd; rw [hR.regs, hR.regs]; upd; omega
+
+theorem block_lt (hG : Geo r W B w) (hi : i < q.length) {a b : Fin r} {t : ℕ}
+    (hqi : q[i] = .branch (.lt a b) t) (hR : Rel B w x d m x []) :
+    Step W B w x q (P + K * i) m J
+      (if d.regs a < d.regs b then P + K * t else P + K * (i + 1)) d := by
+  have hq := fun o (ho : o < K) => compile_block q hi ho
+  simp only [hqi] at hq
+  have hc := hG.cells; have ht := hG.top; have ha := a.isLt; have hb := b.isLt
+  have hfa := hR.regFit a; have hfb := hR.regFit b
+  split_ifs with h
+  · have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+      r_sub (by omega) (by simp only [reg]; omega) (by simp only [reg]; omega) (hq 0 (by decide))
+        (r_jzero_neg (by omega) ?_ (hq 1 (by decide))
+        (r_jump (hq 2 (by decide)) (.refl _)))
+    · exact blk_intro chain (by decide) (by scratch hG)
+    · upd; rw [hR.regs, hR.regs]; upd; omega
+  · have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+      r_sub (by omega) (by simp only [reg]; omega) (by simp only [reg]; omega) (hq 0 (by decide))
+        (r_jzero_pos (by omega) ?_ (hq 1 (by decide)) (.refl _))
+    · exact blk_intro chain (by decide) (by scratch hG)
+    · upd; rw [hR.regs, hR.regs]; upd; omega
+
+theorem block_bin (hG : Geo r W B w) (hi : i < q.length) {f : BinOp} {dd : Fin r}
+    {args : Fin (StandardOp.bin f).arity → Fin r}
+    (hqi : q[i] = .op (.alu (.bin f) dd args))
+    (hfit : f.eval (d.regs (args (0 : Fin 2))) (d.regs (args (1 : Fin 2))) < 2 ^ w)
+    (hR : Rel B w x d m x []) :
+    Step W B w x q (P + K * i) m J (P + K * (i + 1))
+      (d.set dd (f.eval (d.regs (args (0 : Fin 2))) (d.regs (args (1 : Fin 2))))) := by
+  have hq := fun o (ho : o < K) => compile_block q hi ho
+  simp only [hqi] at hq
+  have hc := hG.cells; have ht := hG.top; have hwd := hG.wide; have hd := dd.isLt
+  have h0 := (args (0 : Fin 2)).isLt; have h1 := (args (1 : Fin 2)).isLt
+  have hA := hR.regFit (args (0 : Fin 2)); have hB := hR.regFit (args (1 : Fin 2))
+  cases f with
+  | add =>
+    have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+      r_add (by simp only [reg]; omega) (by simp only [reg]; omega) (by simp only [reg]; omega)
+        (hq 0 (by decide)) (r_jump (hq 1 (by decide)) (.refl _))
+    refine blk_intro chain (by decide) (hR.setReg_eq hG dd hfit ?_)
+    simp only [BinOp.eval] at hfit ⊢; rw [hR.regs, hR.regs]; upd
+  | sub =>
+    have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+      r_sub (by simp only [reg]; omega) (by simp only [reg]; omega) (by simp only [reg]; omega)
+        (hq 0 (by decide)) (r_jump (hq 1 (by decide)) (.refl _))
+    refine blk_intro chain (by decide) (hR.setReg_eq hG dd hfit ?_)
+    simp only [BinOp.eval] at hfit ⊢; rw [hR.regs, hR.regs]; upd
+  | mul =>
+    have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+      r_mul (by simp only [reg]; omega) (by simp only [reg]; omega) (by simp only [reg]; omega)
+        (hq 0 (by decide)) (r_jump (hq 1 (by decide)) (.refl _))
+    refine blk_intro chain (by decide) (hR.setReg_eq hG dd hfit ?_)
+    simp only [BinOp.eval] at hfit ⊢; rw [hR.regs, hR.regs]
+    exact Nat.mod_eq_of_lt (by omega)
+  | div =>
+    have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+      r_div (by simp only [reg]; omega) (by simp only [reg]; omega) (by simp only [reg]; omega)
+        (hq 0 (by decide)) (r_jump (hq 1 (by decide)) (.refl _))
+    refine blk_intro chain (by decide) (hR.setReg_eq hG dd hfit ?_)
+    simp only [BinOp.eval] at hfit ⊢; rw [hR.regs, hR.regs]
+    exact Nat.mod_eq_of_lt (by omega)
+  | and =>
+    have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+      r_and (by simp only [reg]; omega) (by simp only [reg]; omega) (by simp only [reg]; omega)
+        (hq 0 (by decide)) (r_jump (hq 1 (by decide)) (.refl _))
+    refine blk_intro chain (by decide) (hR.setReg_eq hG dd hfit ?_)
+    simp only [BinOp.eval] at hfit ⊢; rw [hR.regs, hR.regs]
+    exact Nat.mod_eq_of_lt (by omega)
+  | shiftLeft =>
+    have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+      r_shiftl (by simp only [reg]; omega) (by simp only [reg]; omega)
+        (by simp only [reg]; omega) (hq 0 (by decide)) (r_jump (hq 1 (by decide)) (.refl _))
+    refine blk_intro chain (by decide) (hR.setReg_eq hG dd hfit ?_)
+    simp only [BinOp.eval, Nat.shiftLeft_eq] at hfit ⊢; rw [hR.regs, hR.regs]
+    exact Nat.mod_eq_of_lt (by omega)
+  | mod =>
+    have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+      r_div (by omega) (by simp only [reg]; omega) (by simp only [reg]; omega)
+        (hq 0 (by decide))
+      (r_mul (by omega) (by omega) (by simp only [reg]; omega) (hq 1 (by decide))
+      (r_sub (by simp only [reg]; omega) (by simp only [reg]; omega) (by omega)
+        (hq 2 (by decide))
+      (r_jump (hq 3 (by decide)) (.refl _))))
+    refine blk_intro chain (by decide) (Rel.setReg_eq hG ?_ dd hfit ?_)
+    · scratch hG
+    · simp only [BinOp.eval] at hfit ⊢
+      have e1 := Nat.div_le_self (d.regs (args (0 : Fin 2))) (d.regs (args (1 : Fin 2)))
+      have e2 := Nat.div_mul_le_self (d.regs (args (0 : Fin 2))) (d.regs (args (1 : Fin 2)))
+      have e3 := Nat.div_add_mod (d.regs (args (0 : Fin 2))) (d.regs (args (1 : Fin 2)))
+      rw [Nat.mul_comm] at e3
+      upd; rw [hR.regs, hR.regs]; upd; omega
+  | or =>
+    have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+      r_and (by omega) (by simp only [reg]; omega) (by simp only [reg]; omega)
+        (hq 0 (by decide))
+      (r_sub (by omega) (by simp only [reg]; omega) (by omega) (hq 1 (by decide))
+      (r_add (by simp only [reg]; omega) (by simp only [reg]; omega) (by omega)
+        (hq 2 (by decide))
+      (r_jump (hq 3 (by decide)) (.refl _))))
+    refine blk_intro chain (by decide) (Rel.setReg_eq hG ?_ dd hfit ?_)
+    · scratch hG
+    · simp only [BinOp.eval] at hfit ⊢
+      have e1 := Nat.and_le_left (n := d.regs (args (0 : Fin 2))) (m := d.regs (args (1 : Fin 2)))
+      have e2 := Nat.and_le_right (n := d.regs (args (0 : Fin 2))) (m := d.regs (args (1 : Fin 2)))
+      have e3 := or_add_and (d.regs (args (0 : Fin 2))) (d.regs (args (1 : Fin 2)))
+      upd; rw [hR.regs, hR.regs]; upd; omega
+  | xor =>
+    have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+      r_and (by omega) (by simp only [reg]; omega) (by simp only [reg]; omega)
+        (hq 0 (by decide))
+      (r_sub (by omega) (by simp only [reg]; omega) (by omega) (hq 1 (by decide))
+      (r_add (by omega) (by simp only [reg]; omega) (by omega) (hq 2 (by decide))
+      (r_sub (by simp only [reg]; omega) (by omega) (by omega) (hq 3 (by decide))
+      (r_jump (hq 4 (by decide)) (.refl _)))))
+    refine blk_intro chain (by decide) (Rel.setReg_eq hG ?_ dd hfit ?_)
+    · scratch hG
+    · simp only [BinOp.eval] at hfit ⊢
+      have e1 := Nat.and_le_left (n := d.regs (args (0 : Fin 2))) (m := d.regs (args (1 : Fin 2)))
+      have e2 := Nat.and_le_right (n := d.regs (args (0 : Fin 2))) (m := d.regs (args (1 : Fin 2)))
+      have e3 := add_eq_xor_add_and (d.regs (args (0 : Fin 2))) (d.regs (args (1 : Fin 2)))
+      upd; rw [hR.regs, hR.regs]; upd; omega
+  | shiftRight =>
+    have chain : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩ _ _ :=
+      r_set (by omega) 1 (hq 0 (by decide))
+      (r_shiftl (by omega) (by omega) (by simp only [reg]; omega) (hq 1 (by decide))
+      (r_div (by simp only [reg]; omega) (by simp only [reg]; omega) (by omega)
+        (hq 2 (by decide))
+      (r_jump (hq 3 (by decide)) (.refl _))))
+    refine blk_intro chain (by decide) (Rel.setReg_eq hG ?_ dd hfit ?_)
+    · scratch hG
+    · simp only [BinOp.eval, Nat.shiftRight_eq_div_pow] at hfit ⊢
+      upd; rw [hR.regs, hR.regs]
+      rw [Nat.one_mul]
+      by_cases hbW : d.regs (args (1 : Fin 2)) < W
+      · have := Nat.pow_lt_pow_right (a := 2) (by decide) hbW
+        rw [Nat.mod_eq_of_lt this]
+        have := Nat.div_le_self (d.regs (args (0 : Fin 2))) (2 ^ d.regs (args (1 : Fin 2)))
+        exact Nat.mod_eq_of_lt (by omega)
+      · have hdvd : 2 ^ W ∣ 2 ^ d.regs (args (1 : Fin 2)) := Nat.pow_dvd_pow 2 (by omega)
+        have hle : 2 ^ W ≤ 2 ^ d.regs (args (1 : Fin 2)) := Nat.pow_le_pow_right (by decide) (by omega)
+        rw [Nat.mod_eq_zero_of_dvd hdvd, Nat.div_zero, Nat.zero_mod,
+          Nat.div_eq_of_lt (by omega)]
+
+end Lax321932Proofs.Back
+import Lax808846.Ram
+import Lax321932.WordRAM
+
+/-!
+The compiler from ComplexityLib programs to `lax-808846` programs.
+
+The target runs at word width `W = w + c`, where `w` is the source width and
+`c = 15 + r` for a source program with `r` registers. Its memory holds:
+
+* fixed working cells `0, …, 13` (constants, scratch, output loop state);
+* source register `i` at cell `14 + i`;
+* source memory cell `a < 2 ^ w` at cell `B + a`, where `B = 2 ^ (W - 1)`, encoded as `0`
+  while the source cell still holds its initial value and as `v + 1` once `v` was stored.
+
+An untouched cell is read from the input through `inputLength` and `inputLoad`, so the input
+is never copied. The prologue computes `B` and the source width `w`; source instruction `i`
+becomes the block of `K` instructions at `P + K * i`; a final routine writes the result
+array to the output tape.
+-/
+
+namespace Lax321932Proofs.Back
+
+open Lax321932.WordRAM
+
+/-- Target instructions. -/
+abbrev LInstr := Lax808846.Ram.Instr
+
+/-- Target programs. -/
+abbrev LProgram := Lax808846.Ram.Program
+
+/-! ## Cells -/
+
+/-- Always `0`: never written. -/
+scoped notation "cZ" => (0 : ℕ)
+/-- Always `1`. -/
+scoped notation "cOne" => (1 : ℕ)
+/-- Always `2`. -/
+scoped notation "cTwo" => (2 : ℕ)
+/-- `2 ^ W - 1`. -/
+scoped notation "cM" => (3 : ℕ)
+/-- The base `B` of the simulated memory. -/
+scoped notation "cB" => (4 : ℕ)
+/-- The source word width `w`. -/
+scoped notation "cW" => (5 : ℕ)
+/-- The loop variable of the prologue. -/
+scoped notation "cV" => (6 : ℕ)
+/-- The address of the next output entry. -/
+scoped notation "cPtr" => (7 : ℕ)
+/-- The number of output entries still to write. -/
+scoped notation "cLen" => (8 : ℕ)
+/-- The output entry being written. -/
+scoped notation "cVal" => (9 : ℕ)
+/-- Scratch. -/
+scoped notation "cT1" => (10 : ℕ)
+/-- Scratch. -/
+scoped notation "cT2" => (11 : ℕ)
+/-- Scratch. -/
+scoped notation "cT3" => (12 : ℕ)
+/-- The constant `c`. -/
+scoped notation "cC" => (13 : ℕ)
+
+/-- The cell of source register `i`. -/
+def reg {r : ℕ} (i : Fin r) : ℕ := 14 + i.val
+
+/-- The width offset `c` for `r` source registers. -/
+def wc (r : ℕ) : ℕ := 15 + r
+
+/-! ## Code -/
+
+/-- The prologue: compute `2 ^ W - 1`, `B`, and by a loop of `W` rounds the width `W`, then
+`w = W - c`. -/
+def prologue (r : ℕ) : List LInstr :=
+  [.not cM cZ, .set cOne 1, .set cTwo 2, .div cB cM cTwo, .add cB cB cOne, .add cV cM cZ,
+    .jzero cV 10, .div cV cV cTwo, .add cW cW cOne, .jump 6,
+    .set cC (wc r), .sub cW cW cC]
+
+/-- The length of the prologue. -/
+def P : ℕ := 12
+
+/-- The block length. -/
+def K : ℕ := 11
+
+/-- Read the simulated memory cell whose address is in cell `a` into cell `d`; the code
+starts at `base` and continues at `base + 11`. -/
+def decode (a d base : ℕ) : List LInstr :=
+  [.add cT1 cB a, .load cT2 cT1, .jzero cT2 (base + 5), .sub d cT2 cOne, .jump (base + 11),
+    .jzero a (base + 9), .sub cT3 a cOne, .inputLoad d cT3, .jump (base + 11),
+    .inputLength d, .jump (base + 11)]
+
+/-- A binary operation from cells `i` and `j` into cell `d`. -/
+def binCode (f : BinOp) (d i j : ℕ) : List LInstr :=
+  match f with
+  | .add => [.add d i j]
+  | .sub => [.sub d i j]
+  | .mul => [.mul d i j]
+  | .div => [.div d i j]
+  | .mod => [.div cT1 i j, .mul cT1 cT1 j, .sub d i cT1]
+  | .and => [.and d i j]
+  | .or => [.and cT1 i j, .sub cT1 j cT1, .add d i cT1]
+  | .xor => [.and cT1 i j, .sub cT2 j cT1, .add cT2 i cT2, .sub d cT2 cT1]
+  | .shiftLeft => [.shiftl d i j]
+  | .shiftRight => [.set cT1 1, .shiftl cT1 cT1 j, .div d i cT1]
+
+/-- The block of source instruction `ins` at position `i` of a program of length `len`. -/
+def block {r : ℕ} (len i : ℕ) : Instr r → List LInstr
+  | .op (.const d v) => [.set (reg d) v, .jump (P + K * (i + 1))]
+  | .op (.copy d s) => [.add (reg d) (reg s) cZ, .jump (P + K * (i + 1))]
+  | .op (.alu (.bin f) d args) =>
+    binCode f (reg d) (reg (args (0 : Fin 2))) (reg (args (1 : Fin 2))) ++
+      [.jump (P + K * (i + 1))]
+  | .op (.alu .width d _) => [.add (reg d) cW cZ, .jump (P + K * (i + 1))]
+  | .op (.load d a) => decode (reg a) (reg d) (P + K * i)
+  | .op (.store a s) =>
+    [.add cT1 cB (reg a), .add cT2 (reg s) cOne, .store cT1 cT2, .jump (P + K * (i + 1))]
+  | .jump t => [.jump (P + K * t)]
+  | .branch (.eq a b) t =>
+    [.sub cT1 (reg a) (reg b), .sub cT2 (reg b) (reg a), .add cT1 cT1 cT2,
+      .jzero cT1 (P + K * t), .jump (P + K * (i + 1))]
+  | .branch (.lt a b) t =>
+    [.sub cT1 (reg b) (reg a), .jzero cT1 (P + K * (i + 1)), .jump (P + K * t)]
+  | .halt a => [.add cPtr (reg a) cZ, .jump (P + K * len)]
+  | .rand _ _ => [.halt]
+
+/-- The output routine at `E`: write the array whose header address is in `cPtr`. -/
+def output (E : ℕ) : List LInstr :=
+  decode cPtr cLen E ++ [.jzero cLen (E + 27), .add cPtr cPtr cOne] ++
+    decode cPtr cVal (E + 13) ++ [.write cVal, .sub cLen cLen cOne, .jump (E + 11), .halt]
+
+/-- The target instruction at program counter `pc`. -/
+def fetch {r : ℕ} (q : Program r) (pc : ℕ) : LInstr :=
+  if pc < P then (prologue r).getD pc .halt
+  else if pc < P + K * q.length then
+    (block q.length ((pc - P) / K) (q.getD ((pc - P) / K) (.jump 0))).getD ((pc - P) % K)
+      (.jump (P + K * ((pc - P) / K + 1)))
+  else (output (P + K * q.length)).getD (pc - (P + K * q.length)) .halt
+
+/-- The compiled program. -/
+def compile {r : ℕ} (q : Program r) : LProgram :=
+  (List.range (P + K * q.length + 28)).map (fetch q)
+
+/-! ## Layout -/
+
+variable {r : ℕ} (q : Program r)
+
+theorem getElem?_compile {pc : ℕ} (h : pc < P + K * q.length + 28) :
+    (compile q)[pc]? = some (fetch q pc) := by
+  simp [compile, h]
+
+theorem compile_prologue {pc : ℕ} (h : pc < P) :
+    (compile q)[pc]? = some ((prologue r).getD pc .halt) := by
+  rw [getElem?_compile q (by omega)]; simp [fetch, h]
+
+theorem compile_block {i o : ℕ} (hi : i < q.length) (ho : o < K) :
+    (compile q)[P + K * i + o]? =
+      some ((block q.length i q[i]).getD o (.jump (P + K * (i + 1)))) := by
+  unfold K at *
+  have h1 : ¬ (P + 11 * i + o < P) := by omega
+  have h2 : P + 11 * i + o < P + 11 * q.length := by omega
+  have h3 : (P + 11 * i + o - P) / 11 = i := by omega
+  have h4 : (P + 11 * i + o - P) % 11 = o := by omega
+  rw [getElem?_compile q (by unfold K; omega)]
+  simp only [fetch, K, if_neg h1, if_pos h2, h3, h4, List.getD_eq_getElem?_getD,
+    List.getElem?_eq_getElem hi, Option.getD_some]
+
+theorem compile_output {o : ℕ} (ho : o < 28) :
+    (compile q)[P + K * q.length + o]? = some ((output (P + K * q.length)).getD o .halt) := by
+  have h1 : ¬ (P + K * q.length + o < P) := by omega
+  have h2 : ¬ (P + K * q.length + o < P + K * q.length) := by omega
+  rw [getElem?_compile q (by omega)]
+  simp only [fetch, if_neg h1, if_neg h2, Nat.add_sub_cancel_left]
+
+theorem compile_length : (compile q).length = P + K * q.length + 28 := by
+  simp [compile]
+
+end Lax321932Proofs.Back
+import Lax321932Proofs.Back.Rel
+
+/-!
+The `decode` routine reads a simulated memory cell: a stored value `v + 1` gives `v`, and an
+untouched cell gives its initial value, read from the input.
+-/
+
+namespace Lax321932Proofs.Back
+
+open Lax321932.WordRAM
+
+variable {r W B w : ℕ} {x : List ℕ} {p : LProgram}
+
+theorem initMem_lt (hx : InputFits w x) (a : ℕ) : initMem x a < 2 ^ w := by
+  unfold initMem
+  split_ifs
+  · exact hx.1
+  · rw [List.getD_eq_getElem?_getD]
+    cases h : x[a - 1]? with
+    | none => simp [Nat.two_pow_pos]
+    | some v => exact hx.2 v (List.mem_of_getElem? h)
+
+theorem decode_intro {base dst v : ℕ} {m m' : ℕ → ℕ} {J O : List ℕ} {k : ℕ}
+    (h : Reach W p ⟨base, m, x, J, O⟩ ⟨base + 11, m', x, J, O⟩ k) (hk : k ≤ 11)
+    (h1 : m' dst = v) (h2 : ∀ c, c ≠ dst → c ≠ 10 → c ≠ 11 → c ≠ 12 → m' c = m c) :
+    ∃ m' k, k ≤ 11 ∧ Reach W p ⟨base, m, x, J, O⟩ ⟨base + 11, m', x, J, O⟩ k ∧
+      m' dst = v ∧ ∀ c, c ≠ dst → c ≠ 10 → c ≠ 11 → c ≠ 12 → m' c = m c :=
+  ⟨m', k, hk, h, h1, h2⟩
+
+/-- Simplify reads through updates of distinct cells. -/
+macro "upd_simp" : tactic => `(tactic|
+  simp (disch := omega) only [Function.update_self, Function.update_of_ne, Nat.mod_eq_of_lt,
+    Nat.add_sub_cancel])
+
+theorem decode_run (hG : Geo r W B w) (hx : InputFits w x) {base a dst A v : ℕ}
+    {m : ℕ → ℕ} {J O : List ℕ}
+    (hq : ∀ k < 11, p[base + k]? = some ((decode a dst base).getD k .halt))
+    (ha : a < 14 + r) (ha' : a ≠ 10 ∧ a ≠ 11 ∧ a ≠ 12) (hdst : dst < 14 + r)
+    (hmB : m cB = B) (hm1 : m cOne = 1) (hA : m a = A) (hAw : A < 2 ^ w)
+    (henc : Enc x (m (B + A)) v A) (hv : v < 2 ^ w) :
+    ∃ m' k, k ≤ 11 ∧ Reach W p ⟨base, m, x, J, O⟩ ⟨base + 11, m', x, J, O⟩ k ∧
+      m' dst = v ∧ ∀ c, c ≠ dst → c ≠ 10 → c ≠ 11 → c ≠ 12 → m' c = m c := by
+  have hc := hG.cells
+  have ht := hG.top
+  have h1 : 1 ≤ 2 ^ w := Nat.one_le_two_pow
+  have hlen : x.length < 2 ^ w := hx.1
+  obtain ⟨ha10, ha11, ha12⟩ := ha'
+  rcases henc with ⟨he, rfl⟩ | he
+  · by_cases hA0 : A = 0
+    · subst hA0
+      rw [Nat.add_zero] at he
+      have chain : Reach W p ⟨base, m, x, J, O⟩ _ _ := r_add (by omega) (by omega) (by omega) (hq 0 (by decide))
+          (r_load (by omega) (by omega) ?_ (hq 1 (by decide))
+          (r_jzero_pos (by omega) ?_ (hq 2 (by decide))
+          (r_jzero_pos (by omega) ?_ (hq 5 (by decide))
+          (r_inputLength (by omega) (hq 9 (by decide))
+          (r_jump (hq 10 (by decide)) (.refl _))))))
+      · refine decode_intro chain (by decide) ?_ ?_
+        · upd_simp; simp [initMem]
+        · intro c h0 h10 h11 h12; upd_simp
+      all_goals try upd_simp
+      all_goals try simp only [hmB, hA, Nat.add_zero, he]
+      all_goals try upd_simp
+      all_goals try omega
+    · have chain : Reach W p ⟨base, m, x, J, O⟩ _ _ := r_add (by omega) (by omega) (by omega) (hq 0 (by decide))
+          (r_load (by omega) (by omega) ?_ (hq 1 (by decide))
+          (r_jzero_pos (by omega) ?_ (hq 2 (by decide))
+          (r_jzero_neg (by omega) ?_ (hq 5 (by decide))
+          (r_sub (by omega) (by omega) (by omega) (hq 6 (by decide))
+          (r_inputLoad (by omega) (by omega) ?_ (hq 7 (by decide))
+          (r_jump (hq 8 (by decide)) (.refl _)))))))
+      · refine decode_intro chain (by decide) ?_ ?_
+        · have hlt := initMem_lt hx A
+          upd_simp
+          try simp only [hA, hm1]
+          try upd_simp
+          simp only [initMem, if_neg hA0] at hlt ⊢
+          rw [List.getD_eq_getElem?_getD] at hlt ⊢
+          exact Nat.mod_eq_of_lt (by omega)
+        · intro c h0 h10 h11 h12; upd_simp
+      all_goals try upd_simp
+      all_goals try simp only [hmB, hA, hm1, he]
+      all_goals try upd_simp
+      all_goals try omega
+  · have chain : Reach W p ⟨base, m, x, J, O⟩ _ _ := r_add (by omega) (by omega) (by omega) (hq 0 (by decide))
+        (r_load (by omega) (by omega) ?_ (hq 1 (by decide))
+        (r_jzero_neg (by omega) ?_ (hq 2 (by decide))
+        (r_sub (by omega) (by omega) (by omega) (hq 3 (by decide))
+        (r_jump (hq 4 (by decide)) (.refl _)))))
+    · refine decode_intro chain (by decide) ?_ ?_
+      · upd_simp; simp only [hmB, hA, he, hm1]; upd_simp
+      · intro c h0 h10 h11 h12; upd_simp
+    all_goals try upd_simp
+    all_goals try simp only [hmB, hA, he]
+    all_goals try upd_simp
+    all_goals try omega
+
+end Lax321932Proofs.Back
+import Lax321932Proofs.Back.Compiler
+
+/-!
+Execution lemmas for the `lax-808846` machine: runs compose, and each instruction whose
+cell operands lie below `2 ^ W` acts as a plain update of the memory function, stated in
+continuation-passing style so that straight-line code runs one instruction at a time.
+-/
+
+namespace Lax321932Proofs.Back
+
+open Lax808846.Ram (State setCell run)
+
+variable {W : ℕ} {p : LProgram}
+
+/-- `Reach W p s u n`: `n` successful transitions lead from `s` to `u`. -/
+def Reach (W : ℕ) (p : LProgram) (s u : State) (n : ℕ) : Prop := run W p n s = some u
+
+theorem Reach.refl (s : State) : Reach W p s s 0 := rfl
+
+theorem run_add (a b : ℕ) (s : State) :
+    run W p (a + b) s = (run W p a s).bind (run W p b) := by
+  induction a generalizing s with
+  | zero => simp [run]
+  | succ a ih =>
+    rw [show a + 1 + b = (a + b) + 1 by omega]
+    simp only [run]
+    cases Lax808846.Ram.step W p s with
+    | none => rfl
+    | some t => simp [ih]
+
+theorem Reach.trans {s t u : State} {m n : ℕ} (h₁ : Reach W p s t m) (h₂ : Reach W p t u n) :
+    Reach W p s u (m + n) := by
+  unfold Reach at *; rw [run_add, h₁]; exact h₂
+
+/-- One instruction followed by a run. -/
+theorem reach_of {s s' u : State} {i : LInstr} {n : ℕ} (hp : p[s.pc]? = some i)
+    (he : i.effect W s = some s') (k : Reach W p s' u n) : Reach W p s u (n + 1) := by
+  unfold Reach at *
+  simp only [run, Lax808846.Ram.step, hp, Option.bind_some, he]
+  exact k
+
+theorem setCell_eq {a : ℕ} (ha : a < 2 ^ W) (m : ℕ → ℕ) (v : ℕ) :
+    setCell W m a v = Function.update m a (v % 2 ^ W) := by
+  funext b
+  simp only [setCell, Nat.mod_eq_of_lt ha, Function.update_apply]
+
+/-! ## Single instructions
+
+The state is written out as a constructor application so that successive instructions
+compose by unification. -/
+
+variable {pc n : ℕ} {m : ℕ → ℕ} {I J O : List ℕ} {u : State}
+
+section
+variable {a b c : ℕ} (ha : a < 2 ^ W)
+include ha
+
+theorem r_set (v : ℕ) (hp : p[pc]? = some (.set a v))
+    (k : Reach W p ⟨pc + 1, Function.update m a (v % 2 ^ W), I, J, O⟩ u n) :
+    Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, setCell_eq ha]) k
+
+variable (hb : b < 2 ^ W)
+include hb
+
+theorem r_load (hmb : m b < 2 ^ W) (hp : p[pc]? = some (.load a b))
+    (k : Reach W p ⟨pc + 1, Function.update m a (m (m b) % 2 ^ W), I, J, O⟩ u n) :
+    Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, setCell_eq ha, Nat.mod_eq_of_lt hb,
+    Nat.mod_eq_of_lt hmb]) k
+
+theorem r_not (hp : p[pc]? = some (.not a b))
+    (k : Reach W p ⟨pc + 1, Function.update m a ((2 ^ W - 1 - m b) % 2 ^ W), I, J, O⟩ u n) :
+    Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, setCell_eq ha, Nat.mod_eq_of_lt hb]) k
+
+theorem r_inputLoad (hmb : m b < 2 ^ W) (hp : p[pc]? = some (.inputLoad a b))
+    (k : Reach W p ⟨pc + 1, Function.update m a ((I[m b]?.getD 0) % 2 ^ W), I, J, O⟩ u n) :
+    Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, setCell_eq ha, Nat.mod_eq_of_lt hb,
+    Nat.mod_eq_of_lt hmb]) k
+
+variable (hc : c < 2 ^ W)
+include hc
+
+theorem r_add (hp : p[pc]? = some (.add a b c))
+    (k : Reach W p ⟨pc + 1, Function.update m a ((m b + m c) % 2 ^ W), I, J, O⟩ u n) :
+    Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, setCell_eq ha, Nat.mod_eq_of_lt hb,
+    Nat.mod_eq_of_lt hc]) k
+
+theorem r_sub (hp : p[pc]? = some (.sub a b c))
+    (k : Reach W p ⟨pc + 1, Function.update m a ((m b - m c) % 2 ^ W), I, J, O⟩ u n) :
+    Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, setCell_eq ha, Nat.mod_eq_of_lt hb,
+    Nat.mod_eq_of_lt hc]) k
+
+theorem r_mul (hp : p[pc]? = some (.mul a b c))
+    (k : Reach W p ⟨pc + 1, Function.update m a ((m b * m c) % 2 ^ W), I, J, O⟩ u n) :
+    Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, setCell_eq ha, Nat.mod_eq_of_lt hb,
+    Nat.mod_eq_of_lt hc]) k
+
+theorem r_div (hp : p[pc]? = some (.div a b c))
+    (k : Reach W p ⟨pc + 1, Function.update m a ((m b / m c) % 2 ^ W), I, J, O⟩ u n) :
+    Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, setCell_eq ha, Nat.mod_eq_of_lt hb,
+    Nat.mod_eq_of_lt hc]) k
+
+theorem r_and (hp : p[pc]? = some (.and a b c))
+    (k : Reach W p ⟨pc + 1, Function.update m a ((m b &&& m c) % 2 ^ W), I, J, O⟩ u n) :
+    Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, setCell_eq ha, Nat.mod_eq_of_lt hb,
+    Nat.mod_eq_of_lt hc]) k
+
+theorem r_shiftl (hp : p[pc]? = some (.shiftl a b c))
+    (k : Reach W p ⟨pc + 1, Function.update m a ((m b * 2 ^ m c) % 2 ^ W), I, J, O⟩ u n) :
+    Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, setCell_eq ha, Nat.mod_eq_of_lt hb,
+    Nat.mod_eq_of_lt hc]) k
+
+end
+
+theorem r_store {a b : ℕ} (ha : a < 2 ^ W) (hb : b < 2 ^ W) (hma : m a < 2 ^ W)
+    (hp : p[pc]? = some (.store a b))
+    (k : Reach W p ⟨pc + 1, Function.update m (m a) (m b % 2 ^ W), I, J, O⟩ u n) :
+    Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, setCell_eq hma, Nat.mod_eq_of_lt ha,
+    Nat.mod_eq_of_lt hb]) k
+
+theorem r_inputLength {a : ℕ} (ha : a < 2 ^ W) (hp : p[pc]? = some (.inputLength a))
+    (k : Reach W p ⟨pc + 1, Function.update m a (I.length % 2 ^ W), I, J, O⟩ u n) :
+    Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, setCell_eq ha]) k
+
+theorem r_write {a : ℕ} (ha : a < 2 ^ W) (hp : p[pc]? = some (.write a))
+    (k : Reach W p ⟨pc + 1, m, I, J, O ++ [m a % 2 ^ W]⟩ u n) :
+    Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, Nat.mod_eq_of_lt ha]) k
+
+theorem r_jump {l : ℕ} (hp : p[pc]? = some (.jump l)) (k : Reach W p ⟨l, m, I, J, O⟩ u n) :
+    Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect]) k
+
+theorem r_jzero_pos {a l : ℕ} (ha : a < 2 ^ W) (h0 : m a = 0) (hp : p[pc]? = some (.jzero a l))
+    (k : Reach W p ⟨l, m, I, J, O⟩ u n) : Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, Nat.mod_eq_of_lt ha, h0]) k
+
+theorem r_jzero_neg {a l : ℕ} (ha : a < 2 ^ W) (h0 : m a ≠ 0) (hp : p[pc]? = some (.jzero a l))
+    (k : Reach W p ⟨pc + 1, m, I, J, O⟩ u n) : Reach W p ⟨pc, m, I, J, O⟩ u (n + 1) :=
+  reach_of hp (by simp [Lax808846.Ram.Instr.effect, Nat.mod_eq_of_lt ha, h0]) k
+
+end Lax321932Proofs.Back
+import Lax321932Proofs.Back.Blocks
+import Mathlib.Tactic.IntervalCases
+
+/-!
+The output routine: from the header address in `cPtr`, write the length-prefixed array of the
+simulated memory to the output tape and halt.
+-/
+
+namespace Lax321932Proofs.Back
+
+open Lax321932.WordRAM
+
+variable {r W B w : ℕ} {x : List ℕ} {q : Program r}
+
+/-- What the output routine needs of the memory: the constants it reads and the simulated
+memory. -/
+structure MemRel (B w : ℕ) (x : List ℕ) (d : Data r) (m : ℕ → ℕ) : Prop where
+  b : m cB = B
+  one : m cOne = 1
+  mem : ∀ a < 2 ^ w, Enc x (m (B + a)) (d.mem a) a
+  memFit : ∀ a, d.mem a < 2 ^ w
+
+theorem Rel.memRel {d : Data r} {m : ℕ → ℕ} {I O : List ℕ} (h : Rel B w x d m I O) :
+    MemRel B w x d m := ⟨h.b, h.one, h.mem, h.memFit⟩
+
+theorem MemRel.agree (hG : Geo r W B w) {d : Data r} {m m' : ℕ → ℕ} (h : MemRel B w x d m)
+    (e : ∀ c, c < 7 ∨ 13 ≤ c → m' c = m c) : MemRel B w x d m' := by
+  have hc := hG.cells
+  exact ⟨(e _ (by omega)).trans h.b, (e _ (by omega)).trans h.one,
+    fun a ha => by rw [e _ (by omega)]; exact h.mem a ha, h.memFit⟩
+
+theorem output_head {E k : ℕ} (hk : k < 11) (dflt : LInstr) :
+    (output E).getD k dflt = (decode cPtr cLen E).getD k .halt := by
+  interval_cases k <;> rfl
+
+theorem output_body {E k : ℕ} (hk : k < 11) (dflt : LInstr) :
+    (output E).getD (13 + k) dflt = (decode cPtr cVal (E + 13)).getD k .halt := by
+  interval_cases k <;> rfl
+
+/-- The prefix of `k` entries of the array at `v`. -/
+def outPrefix (mem : ℕ → ℕ) (v k : ℕ) : List ℕ := (List.range k).map fun i => mem (v + 1 + i)
+
+/-- The loop of the output routine, with `j` entries still to write. -/
+theorem output_loop (hG : Geo r W B w) (hx : InputFits w x) {d : Data r} {v : ℕ}
+    (hfit : v + d.mem v < 2 ^ w) {J : List ℕ} :
+    ∀ j k (m : ℕ → ℕ), k + j = d.mem v → MemRel B w x d m → m cPtr = v + k →
+      m cLen = j →
+      ∃ mf n, n ≤ 16 * j + 1 ∧
+        Reach W (compile q) ⟨P + K * q.length + 11, m, x, J, outPrefix d.mem v k⟩
+          ⟨P + K * q.length + 27, mf, x, J, outPrefix d.mem v (d.mem v)⟩ n := by
+  have hc := hG.cells; have ht := hG.top
+  set E := P + K * q.length
+  have hq : ∀ o < 28, (compile q)[E + o]? = some ((output E).getD o .halt) :=
+    fun o ho => compile_output q ho
+  intro j
+  induction j with
+  | zero =>
+    intro k m hk hM hp hl
+    refine ⟨m, 1, by omega, ?_⟩
+    rw [show k = d.mem v by omega]
+    exact r_jzero_pos (by omega) hl (hq 11 (by decide)) (.refl _)
+  | succ j ih =>
+    intro k m hk hM hp hl
+    have hq' : ∀ o < 11, (compile q)[E + 13 + o]? =
+        some ((decode cPtr cVal (E + 13)).getD o .halt) := fun o ho => by
+      rw [show E + 13 + o = E + (13 + o) by omega, hq _ (by omega), output_body ho]
+    have hm1 : Function.update m cPtr ((m cPtr + m cOne) % 2 ^ W) cOne = 1 := by
+      rw [Function.update_of_ne (by omega)]; exact hM.one
+    have hmB : Function.update m cPtr ((m cPtr + m cOne) % 2 ^ W) cB = B := by
+      rw [Function.update_of_ne (by omega)]; exact hM.b
+    have hA : Function.update m cPtr ((m cPtr + m cOne) % 2 ^ W) cPtr = v + k + 1 := by
+      rw [Function.update_self, hp, hM.one, Nat.mod_eq_of_lt (by omega)]
+    have henc := hM.mem (v + k + 1) (by omega)
+    obtain ⟨m', n', hn', hrun, h1, h2⟩ := decode_run (J := J)
+      (O := outPrefix d.mem v k) hG hx hq' (by omega) (by omega) (by omega) hmB hm1 hA
+      (by omega) (by rwa [Function.update_of_ne (by omega)]) (hM.memFit _)
+    have hval : d.mem (v + k + 1) < 2 ^ W := by have := hM.memFit (v + k + 1); omega
+    have hM' : MemRel B w x d (Function.update m' cLen ((m' cLen - m' cOne) % 2 ^ W)) := by
+      refine hM.agree hG fun c hc' => ?_
+      rw [Function.update_of_ne (by omega), h2 c (by omega) (by omega) (by omega) (by omega),
+        Function.update_of_ne (by omega)]
+    have hm'1 : m' cOne = 1 := by rw [h2 _ (by omega) (by omega) (by omega) (by omega), hm1]
+    have hm'L : m' cLen = j + 1 := by
+      rw [h2 _ (by omega) (by omega) (by omega) (by omega), Function.update_of_ne (by omega), hl]
+    have hm'P : m' cPtr = v + (k + 1) := by
+      rw [h2 _ (by omega) (by omega) (by omega) (by omega), hA]; omega
+    obtain ⟨mf, n, hn, hloop⟩ := ih (k + 1)
+      (Function.update m' cLen ((m' cLen - m' cOne) % 2 ^ W)) (by omega) hM'
+      (by rw [Function.update_of_ne (by omega)]; exact hm'P)
+      (by rw [Function.update_self, hm'L, hm'1, Nat.add_sub_cancel]
+          exact Nat.mod_eq_of_lt (by omega))
+    have hout : outPrefix d.mem v k ++ [m' cVal % 2 ^ W] = outPrefix d.mem v (k + 1) := by
+      rw [h1, Nat.mod_eq_of_lt hval]
+      simp only [outPrefix, List.range_succ, List.map_append, List.map_cons, List.map_nil]
+      rw [show v + 1 + k = v + k + 1 by omega]
+    refine ⟨mf, 2 + n' + (n + 3), by omega, ?_⟩
+    have tail : Reach W (compile q) ⟨E + 24, m', x, J, outPrefix d.mem v k⟩ _ (n + 3) :=
+      r_write (by omega) (hq 24 (by decide))
+        (r_sub (by omega) (by omega) (by omega) (hq 25 (by decide))
+        (r_jump (hq 26 (by decide)) (hout ▸ hloop)))
+    have head : Reach W (compile q) ⟨E + 11, m, x, J, outPrefix d.mem v k⟩
+        ⟨E + 13, Function.update m cPtr ((m cPtr + m cOne) % 2 ^ W), x, J,
+          outPrefix d.mem v k⟩ 2 :=
+      r_jzero_neg (by omega) (by omega) (hq 11 (by decide))
+        (r_add (by omega) (by omega) (by omega) (hq 12 (by decide)) (.refl _))
+    exact (head.trans hrun).trans tail
+
+/-- A source `halt` with result address `v`: the target writes the array at `v` and reaches
+the final `halt`. -/
+theorem halt_run (hG : Geo r W B w) (hx : InputFits w x) {i : ℕ} (hi : i < q.length)
+    {a : Fin r} {d : Data r} {m : ℕ → ℕ} {J : List ℕ} (hqi : q[i] = .halt a)
+    (hR : Rel B w x d m x []) (hfit : d.regs a + d.mem (d.regs a) < 2 ^ w) :
+    ∃ mf n, n ≤ 16 * d.mem (d.regs a) + 14 ∧
+      Reach W (compile q) ⟨P + K * i, m, x, J, []⟩
+        ⟨P + K * q.length + 27, mf, x, J, outputList d.mem (d.regs a)⟩ n := by
+  have hc := hG.cells; have ht := hG.top; have ha := a.isLt
+  have hq := fun o (ho : o < K) => compile_block q hi ho
+  simp only [hqi] at hq
+  set E := P + K * q.length
+  have hfa : (d.regs a) < 2 ^ w := hR.regFit a
+  have head : Reach W (compile q) ⟨P + K * i, m, x, J, []⟩
+      ⟨E, Function.update m cPtr ((m (reg a) + m cZ) % 2 ^ W), x, J, []⟩ 2 :=
+    r_add (by omega) (by simp only [reg]; omega) (by omega) (hq 0 (by decide))
+      (r_jump (hq 1 (by decide)) (.refl _))
+  have hq' : ∀ o < 11, (compile q)[E + o]? = some ((decode cPtr cLen E).getD o .halt) :=
+    fun o ho => by rw [compile_output q (by omega), output_head ho]
+  have hA : Function.update m cPtr ((m (reg a) + m cZ) % 2 ^ W) cPtr = (d.regs a) := by
+    rw [Function.update_self, hR.regs, hR.z, Nat.add_zero, Nat.mod_eq_of_lt (by omega)]
+  have hM1 : MemRel B w x d (Function.update m cPtr ((m (reg a) + m cZ) % 2 ^ W)) :=
+    hR.memRel.agree hG fun c hc' => Function.update_of_ne (by omega) _ _
+  obtain ⟨m', n', hn', hrun, h1, h2⟩ := decode_run (J := J) (O := []) hG hx hq'
+    (by omega) (by omega) (by omega) hM1.b hM1.one hA hfa (hM1.mem (d.regs a) hfa) (hM1.memFit _)
+  have hM2 : MemRel B w x d m' :=
+    hM1.agree hG fun c hc' => h2 c (by omega) (by omega) (by omega) (by omega)
+  obtain ⟨mf, n, hn, hloop⟩ := output_loop (q := q) (J := J) hG hx hfit (d.mem (d.regs a)) 0 m'
+    (by omega) hM2 (by rw [h2 _ (by omega) (by omega) (by omega) (by omega), hA, Nat.add_zero]) h1
+  exact ⟨mf, 2 + n' + n, by omega, (head.trans hrun).trans hloop⟩
+
+end Lax321932Proofs.Back
+import Lax321932Proofs.Back.Output
+
+/-!
+The prologue: from the initial state it computes the constants and the source width `w` by
+halving `2 ^ W - 1` until it vanishes, and establishes the relation for the initial source
+data.
+-/
+
+namespace Lax321932Proofs.Back
+
+open Lax321932.WordRAM
+
+variable {r : ℕ} {q : Program r} {W : ℕ} {x J : List ℕ}
+
+/-- The width loop: `j` more rounds until `cV` vanishes, counting them in `cW`. -/
+theorem prologue_loop (hWW : W < 2 ^ W) (h16 : 16 ≤ 2 ^ W) :
+    ∀ j (m : ℕ → ℕ), j ≤ W → m cV = 2 ^ j - 1 → m cW = W - j → m cTwo = 2 → m cOne = 1 →
+      ∃ m' n, n ≤ 4 * j + 1 ∧
+        Reach W (compile q) ⟨6, m, x, J, []⟩ ⟨10, m', x, J, []⟩ n ∧ m' cW = W ∧
+          ∀ c, c ≠ cV → c ≠ cW → m' c = m c := by
+  have hq := fun pc (h : pc < P) => compile_prologue q h
+  intro j
+  induction j with
+  | zero =>
+    intro m _ hV hW _ _
+    exact ⟨m, 1, le_rfl, r_jzero_pos (by omega) (by simpa using hV) (hq 6 (by decide)) (.refl _),
+      by omega, fun _ _ _ => rfl⟩
+  | succ j ih =>
+    intro m hj hV hW hT hO
+    have hp : 2 ^ (j + 1) = 2 * 2 ^ j := by rw [Nat.pow_succ]; omega
+    have hpos := Nat.one_le_two_pow (n := j)
+    have hjW : 2 ^ (j + 1) ≤ 2 ^ W := Nat.pow_le_pow_right (by decide) hj
+    obtain ⟨m', n, hn, hrun, hW', hm'⟩ := ih
+      (Function.update (Function.update m cV ((m cV / m cTwo) % 2 ^ W)) cW
+        ((Function.update m cV ((m cV / m cTwo) % 2 ^ W) cW +
+          Function.update m cV ((m cV / m cTwo) % 2 ^ W) cOne) % 2 ^ W))
+      (by omega)
+      (by
+        rw [Function.update_of_ne (by omega), Function.update_self, hV, hT]
+        rw [Nat.mod_eq_of_lt (by omega)]; omega)
+      (by
+        rw [Function.update_self, Function.update_of_ne (by omega),
+          Function.update_of_ne (by omega), hW, hO, Nat.mod_eq_of_lt (by omega)]; omega)
+      (by rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), hT])
+      (by rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), hO])
+    refine ⟨m', n + 4, by omega, ?_, hW', fun c h5 h6 => ?_⟩
+    · exact r_jzero_neg (by omega) (by omega) (hq 6 (by decide))
+        (r_div (by omega) (by omega) (by omega) (hq 7 (by decide))
+        (r_add (by omega) (by omega) (by omega) (hq 8 (by decide))
+        (r_jump (hq 9 (by decide)) hrun)))
+    · rw [hm' c h5 h6, Function.update_of_ne h6, Function.update_of_ne h5]
+
+/-- The layout at source width `w`. -/
+theorem geo (r w : ℕ) : Geo r (w + wc r) (2 ^ (w + 14 + r)) w where
+  cells := by
+    have h1 := Nat.lt_two_pow_self (n := 14 + r)
+    have h2 : 2 ^ (14 + r) ≤ 2 ^ (w + 14 + r) := Nat.pow_le_pow_right (by decide) (by omega)
+    omega
+  wide := Nat.pow_le_pow_right (by decide) (by omega)
+  top := by
+    have : 2 ^ (w + wc r) = 2 * 2 ^ (w + 14 + r) := by
+      rw [show w + wc r = (w + 14 + r) + 1 by simp [wc]; omega, Nat.pow_succ]; omega
+    have : 2 ^ w ≤ 2 ^ (w + 14 + r) := Nat.pow_le_pow_right (by decide) (by omega)
+    omega
+
+/-- The prologue establishes the relation for the initial source data. -/
+theorem prologue_run (w : ℕ) (hx : InputFits w x) :
+    ∃ m n, n ≤ 4 * (w + wc r) + 9 ∧
+      Reach (w + wc r) (compile q) (Lax808846.Ram.initState x) ⟨P, m, x, x, []⟩ n ∧
+      Rel (2 ^ (w + 14 + r)) w x (Data.init x : Data r) m x [] := by
+  set W := w + wc r with hWdef
+  set B := 2 ^ (w + 14 + r)
+  have hG := geo r w
+  have hc := hG.cells; have hwd := hG.wide
+  have hW2 : 2 ^ W = 2 * B := by
+    rw [hWdef, show w + wc r = (w + 14 + r) + 1 by simp [wc]; omega, Nat.pow_succ]; omega
+  have hWW : W < 2 ^ W := Nat.lt_two_pow_self
+  have hcW : wc r ≤ W := by omega
+  have hq := fun pc (h : pc < P) => compile_prologue q h
+  -- the straight-line part before the loop
+  let m0 : ℕ → ℕ := fun _ => 0
+  let m1 := Function.update m0 cM ((2 ^ W - 1 - m0 cZ) % 2 ^ W)
+  let m2 := Function.update m1 cOne (1 % 2 ^ W)
+  let m3 := Function.update m2 cTwo (2 % 2 ^ W)
+  let m4 := Function.update m3 cB ((m3 cM / m3 cTwo) % 2 ^ W)
+  let m5 := Function.update m4 cB ((m4 cB + m4 cOne) % 2 ^ W)
+  let m6 := Function.update m5 cV ((m5 cM + m5 cZ) % 2 ^ W)
+  have e0 : ∀ c, c ≠ cM → c ≠ cOne → c ≠ cTwo → c ≠ cB → c ≠ cV → m6 c = 0 := by
+    intro c h3 h1 h2 h4 h6
+    simp only [m6, m5, m4, m3, m2, m1, m0, Function.update_of_ne h3, Function.update_of_ne h1,
+      Function.update_of_ne h2, Function.update_of_ne h4, Function.update_of_ne h6]
+  have ez : m6 cZ = 0 := e0 _ (by omega) (by omega) (by omega) (by omega) (by omega)
+  have e1 : m6 cOne = 1 := by
+    simp only [m6, m5, m4, m3, m2, m1]
+    upd
+  have e2 : m6 cTwo = 2 := by
+    simp only [m6, m5, m4, m3, m2, m1]
+    upd
+  have e4 : m6 cB = B := by
+    simp only [m6, m5, m4, m3, m2, m1, m0]
+    upd
+    omega
+  have e6 : m6 cV = 2 ^ W - 1 := by
+    simp only [m6, m5, m4, m3, m2, m1, m0]
+    upd
+    omega
+  have head : Reach W (compile q) (Lax808846.Ram.initState x) ⟨6, m6, x, x, []⟩ 6 :=
+    r_not (by omega) (by omega) (hq 0 (by decide))
+      (r_set (by omega) 1 (hq 1 (by decide))
+      (r_set (by omega) 2 (hq 2 (by decide))
+      (r_div (by omega) (by omega) (by omega) (hq 3 (by decide))
+      (r_add (by omega) (by omega) (by omega) (hq 4 (by decide))
+      (r_add (by omega) (by omega) (by omega) (hq 5 (by decide)) (.refl _))))))
+  obtain ⟨m7, n, hn, hloop, hW7, h7⟩ := prologue_loop (q := q) (x := x) (J := x) hWW (by omega) W m6 le_rfl
+    e6 (by rw [e0 _ (by omega) (by omega) (by omega) (by omega) (by omega)]; omega) e2 e1
+  have tail : Reach W (compile q) ⟨10, m7, x, x, []⟩ ⟨P, _, x, x, []⟩ 2 :=
+    r_set (by omega) (wc r) (hq 10 (by decide))
+      (r_sub (by omega) (by omega) (by omega) (hq 11 (by decide)) (.refl _))
+  refine ⟨_, 6 + n + 2, by omega, (head.trans hloop).trans tail, ?_⟩
+  have hfix : ∀ c, c ≠ cV → c ≠ cW → c ≠ cC →
+      Function.update (Function.update m7 cC (wc r % 2 ^ W)) cW
+        ((Function.update m7 cC (wc r % 2 ^ W) cW - Function.update m7 cC (wc r % 2 ^ W) cC) %
+          2 ^ W) c = m6 c := fun c h6 h5 h13 => by
+    rw [Function.update_of_ne h5, Function.update_of_ne h13, h7 c h6 h5]
+  exact
+    { input := rfl
+      out := rfl
+      z := by rw [hfix _ (by omega) (by omega) (by omega)]; exact ez
+      one := by rw [hfix _ (by omega) (by omega) (by omega)]; exact e1
+      two := by rw [hfix _ (by omega) (by omega) (by omega)]; exact e2
+      b := by rw [hfix _ (by omega) (by omega) (by omega)]; exact e4
+      wd := by
+        rw [Function.update_self, Function.update_of_ne (by omega), Function.update_self, hW7,
+          Nat.mod_eq_of_lt (show wc r < 2 ^ W by omega), Nat.mod_eq_of_lt (by omega)]
+        omega
+      regs := fun i => by
+        rw [hfix _ (by simp only [reg]; omega) (by simp only [reg]; omega)
+          (by simp only [reg]; omega)]
+        exact e0 _ (by simp only [reg]; omega) (by simp only [reg]; omega)
+          (by simp only [reg]; omega) (by simp only [reg]; omega) (by simp only [reg]; omega)
+      mem := fun a ha => by
+        left
+        rw [hfix _ (by omega) (by omega) (by omega)]
+        exact ⟨e0 _ (by omega) (by omega) (by omega) (by omega) (by omega), rfl⟩
+      regFit := fun _ => Nat.two_pow_pos w
+      memFit := initMem_lt hx }
+
+end Lax321932Proofs.Back
+import Lax321932Proofs.Back.Exec
+
+/-!
+The simulation relation between source data and target memory at a block boundary, and how
+it survives the target updates that blocks perform.
+-/
+
+namespace Lax321932Proofs.Back
+
+open Lax321932.WordRAM
+
+/-- The initial contents of source memory cell `a` on input `x`. -/
+def initMem (x : List ℕ) (a : ℕ) : ℕ := if a = 0 then x.length else x.getD (a - 1) 0
+
+/-- Target cell contents `e` encode source cell `a` holding `v`: either untouched, and `v` is
+the initial value, or `v + 1`. -/
+def Enc (x : List ℕ) (e v a : ℕ) : Prop := (e = 0 ∧ v = initMem x a) ∨ e = v + 1
+
+/-- The sizes of the layout: the working cells lie below `B`, and the simulated memory
+`B, …, B + 2 ^ w - 1` below `2 ^ W`, and `B` is at least `2 ^ w`. -/
+structure Geo (r W B w : ℕ) : Prop where
+  cells : 14 + r ≤ B
+  wide : 2 ^ w ≤ B
+  top : B + 2 ^ w ≤ 2 ^ W
+
+/-- Target memory `m`, input `I` and output `O` represent source data `d` on input `x`. -/
+structure Rel {r : ℕ} (B w : ℕ) (x : List ℕ) (d : Data r) (m : ℕ → ℕ) (I O : List ℕ) :
+    Prop where
+  input : I = x
+  out : O = []
+  z : m cZ = 0
+  one : m cOne = 1
+  two : m cTwo = 2
+  b : m cB = B
+  wd : m cW = w
+  regs : ∀ i : Fin r, m (reg i) = d.regs i
+  mem : ∀ a < 2 ^ w, Enc x (m (B + a)) (d.mem a) a
+  regFit : ∀ i, d.regs i < 2 ^ w
+  memFit : ∀ a, d.mem a < 2 ^ w
+
+variable {r W B w : ℕ} {x : List ℕ} {d : Data r} {m : ℕ → ℕ} {I O : List ℕ}
+
+/-- Updating a scratch cell keeps the relation. -/
+theorem Rel.scratch (hG : Geo r W B w) (h : Rel B w x d m I O) {k : ℕ} (hk : 6 ≤ k)
+    (hk' : k ≤ 13) (v : ℕ) : Rel B w x d (Function.update m k v) I O := by
+  have hc := hG.cells
+  refine
+    { input := h.input, out := h.out
+      z := by rw [Function.update_of_ne (by omega)]; exact h.z
+      one := by rw [Function.update_of_ne (by omega)]; exact h.one
+      two := by rw [Function.update_of_ne (by omega)]; exact h.two
+      b := by rw [Function.update_of_ne (by omega)]; exact h.b
+      wd := by rw [Function.update_of_ne (by omega)]; exact h.wd
+      regs := fun i => by
+        rw [Function.update_of_ne (by simp only [reg]; omega)]; exact h.regs i
+      mem := fun a ha => by
+        rw [Function.update_of_ne (by omega)]; exact h.mem a ha
+      regFit := h.regFit
+      memFit := h.memFit }
+
+/-- Setting a source register. -/
+theorem Rel.setReg (hG : Geo r W B w) (h : Rel B w x d m I O) (i : Fin r) {v : ℕ}
+    (hv : v < 2 ^ w) : Rel B w x (d.set i v) (Function.update m (reg i) v) I O := by
+  have hc := hG.cells
+  have hi := i.isLt
+  refine
+    { input := h.input, out := h.out
+      z := by rw [Function.update_of_ne (by simp only [reg]; omega)]; exact h.z
+      one := by rw [Function.update_of_ne (by simp only [reg]; omega)]; exact h.one
+      two := by rw [Function.update_of_ne (by simp only [reg]; omega)]; exact h.two
+      b := by rw [Function.update_of_ne (by simp only [reg]; omega)]; exact h.b
+      wd := by rw [Function.update_of_ne (by simp only [reg]; omega)]; exact h.wd
+      regs := fun j => by
+        by_cases e : j = i
+        · subst e; simp [Data.set]
+        · have : reg j ≠ reg i := fun h' => e (Fin.ext (by simp only [reg] at h'; omega))
+          rw [Function.update_of_ne this]
+          simp [Data.set, Function.update_of_ne e, h.regs j]
+      mem := fun a ha => by
+        rw [Function.update_of_ne (by simp only [reg]; omega)]; exact h.mem a ha
+      regFit := fun j => by
+        by_cases e : j = i
+        · subst e; simp [Data.set, hv]
+        · simp [Data.set, Function.update_of_ne e, h.regFit j]
+      memFit := h.memFit }
+
+/-- Storing into a source memory cell. -/
+theorem Rel.write (hG : Geo r W B w) (h : Rel B w x d m I O) {a v : ℕ} (ha : a < 2 ^ w)
+    (hv : v < 2 ^ w) : Rel B w x (d.write a v) (Function.update m (B + a) (v + 1)) I O := by
+  have hc := hG.cells
+  refine
+    { input := h.input, out := h.out
+      z := by rw [Function.update_of_ne (by omega)]; exact h.z
+      one := by rw [Function.update_of_ne (by omega)]; exact h.one
+      two := by rw [Function.update_of_ne (by omega)]; exact h.two
+      b := by rw [Function.update_of_ne (by omega)]; exact h.b
+      wd := by rw [Function.update_of_ne (by omega)]; exact h.wd
+      regs := fun i => by
+        rw [Function.update_of_ne (by simp only [reg]; have := i.isLt; omega)]
+        exact h.regs i
+      mem := fun b hb => by
+        by_cases e : b = a
+        · subst e; right; simp [Data.write]
+        · rw [Function.update_of_ne (by omega)]
+          simpa [Data.write, Function.update_of_ne e] using h.mem b hb
+      regFit := h.regFit
+      memFit := fun b => by
+        by_cases e : b = a
+        · subst e; simp [Data.write, hv]
+        · simp [Data.write, Function.update_of_ne e, h.memFit b] }
+
+/-- The relation only depends on the cells below `6` and from `14` on. -/
+theorem Rel.agree (hG : Geo r W B w) (h : Rel B w x d m I O) {m' : ℕ → ℕ} (e : ∀ c, c < 6 ∨ 14 ≤ c → m' c = m c) :
+    Rel B w x d m' I O where
+  input := h.input
+  out := h.out
+  z := (e _ (by omega)).trans h.z
+  one := (e _ (by omega)).trans h.one
+  two := (e _ (by omega)).trans h.two
+  b := (e _ (by omega)).trans h.b
+  wd := (e _ (by omega)).trans h.wd
+  regs i := (e _ (by simp only [reg]; omega)).trans (h.regs i)
+  mem a ha := by
+    rw [e _ (by right; have := hG.cells; omega)]; exact h.mem a ha
+  regFit := h.regFit
+  memFit := h.memFit
+
+/-- Setting a source register, as an equation on the value. -/
+theorem Rel.setReg_eq (hG : Geo r W B w) (h : Rel B w x d m I O) (i : Fin r) {v v' : ℕ}
+    (hv : v < 2 ^ w) (e : v' = v) : Rel B w x (d.set i v) (Function.update m (reg i) v') I O :=
+  by subst e; exact h.setReg hG i hv
+
+/-- Storing into a source memory cell, as equations on address and value. -/
+theorem Rel.write_eq (hG : Geo r W B w) (h : Rel B w x d m I O) {a v a' v' : ℕ}
+    (ha : a < 2 ^ w) (hv : v < 2 ^ w) (e₁ : a' = B + a) (e₂ : v' = v + 1) :
+    Rel B w x (d.write a v) (Function.update m a' v') I O :=
+  by subst e₁ e₂; exact h.write hG ha hv
+
+end Lax321932Proofs.Back
+import Lax321932Proofs.Back.Prologue
+import Lax321932.BackwardSimulation
+import Mathlib.Tactic.Linarith
+
+/-!
+The backward simulation: every step of a ComplexityLib program is simulated by its block,
+every run by the concatenated blocks, and a halt with a result array by the output routine.
+-/
+
+namespace Lax321932Proofs.Back
+
+open Lax321932.WordRAM
+
+variable {r W B w : ℕ} {x : List ℕ} {q : Program r}
+
+theorem put_eq {d y : Data r} {i : Fin r} {v : ℕ} (h : d.put w i v = some y) :
+    v < 2 ^ w ∧ d.set i v = y := by
+  unfold Data.put at h
+  split at h
+  · exact ⟨‹_›, Option.some.inj h⟩
+  · cases h
+
+/-- One source step. -/
+theorem sim_step (hG : Geo r W B w) (hx : InputFits w x) {t u : State r} {m : ℕ → ℕ}
+    {J : List ℕ} (hR : Rel B w x t.data m x []) (hn : Next w q t u) :
+    Step W B w x q (P + K * t.pc) m J (P + K * u.pc) u.data := by
+  obtain ⟨pc, dt⟩ := t
+  simp only [Next, step] at hn
+  rcases h : q[pc]? with _ | ins
+  · rw [h] at hn; cases hn
+  have hi : pc < q.length := (List.getElem?_eq_some_iff.1 h).1
+  have hqi : q[pc] = ins := (List.getElem?_eq_some_iff.1 h).2
+  rw [h] at hn
+  cases ins with
+  | op o =>
+    cases he : o.eval w dt with
+    | none => simp only [he] at hn; cases hn
+    | some y =>
+      simp only [he, Outcome.next.injEq] at hn
+      subst hn
+      cases o with
+      | const dd v =>
+        obtain ⟨hv, rfl⟩ := put_eq he
+        exact block_const hG hi hqi hv hR
+      | copy dd s =>
+        simp only [Op.eval, Option.some.injEq] at he
+        subst he
+        exact block_copy hG hi hqi hR
+      | alu f dd args =>
+        cases f with
+        | bin f =>
+          have he' : dt.put w dd (f.eval (dt.regs (args (0 : Fin 2)))
+            (dt.regs (args (1 : Fin 2)))) = some y := he
+          obtain ⟨hv, rfl⟩ := put_eq he'
+          exact block_bin hG hi hqi hv hR
+        | width =>
+          have he' : dt.put w dd w = some y := he
+          obtain ⟨-, rfl⟩ := put_eq he'
+          exact block_width hG hi hqi hR
+      | load dd a =>
+        simp only [Op.eval, Option.some.injEq] at he
+        subst he
+        exact block_load hG hx hi hqi hR
+      | store a s =>
+        simp only [Op.eval, Option.some.injEq] at he
+        subst he
+        exact block_store hG hi hqi hR
+  | jump t =>
+    simp only [Outcome.next.injEq] at hn
+    subst hn
+    exact block_jump hi hqi hR
+  | branch c t =>
+    simp only [Outcome.next.injEq] at hn
+    subst hn
+    cases c with
+    | eq a b =>
+      have := block_eq (J := J) hG hi hqi hR
+      by_cases hc : dt.regs a = dt.regs b
+      · simpa [Cond.Holds, hc] using this
+      · simpa [Cond.Holds, hc] using this
+    | lt a b =>
+      have := block_lt (J := J) hG hi hqi hR
+      by_cases hc : dt.regs a < dt.regs b
+      · simpa [Cond.Holds, hc] using this
+      · simpa [Cond.Holds, hc] using this
+  | halt a => cases hn
+  | rand a b => cases hn
+
+/-- A source run of `n` steps. -/
+theorem sim_runs (hG : Geo r W B w) (hx : InputFits w x) {s t : State r} {n : ℕ}
+    (h : Runs w q s t n) {J : List ℕ} :
+    ∀ m, Rel B w x s.data m x [] → ∃ m' k, k ≤ K * n ∧
+      Reach W (compile q) ⟨P + K * s.pc, m, x, J, []⟩ ⟨P + K * t.pc, m', x, J, []⟩ k ∧
+      Rel B w x t.data m' x [] := by
+  induction h with
+  | refl => exact fun m hR => ⟨m, 0, by omega, .refl _, hR⟩
+  | tail _ _ _ _ hn ih =>
+    intro m hR
+    obtain ⟨m₁, k₁, hk₁, h₁, hR₁⟩ := ih m hR
+    obtain ⟨m₂, k₂, hk₂, h₂, hR₂⟩ := sim_step (J := J) hG hx hR₁ hn
+    exact ⟨m₂, k₁ + k₂, by rw [Nat.mul_succ]; omega, h₁.trans h₂, hR₂⟩
+
+/-- The final state of a source run halts with a `halt` instruction. -/
+theorem halt_of_step {t : State r} {v : ℕ} (h : step w q t = .halt v) :
+    ∃ a, t.pc < q.length ∧ ∃ hi : t.pc < q.length, q[t.pc] = .halt a ∧ v = t.data.regs a := by
+  simp only [step] at h
+  rcases e : q[t.pc]? with _ | ins
+  · rw [e] at h; cases h
+  · obtain ⟨hi, hq⟩ := List.getElem?_eq_some_iff.1 e
+    rw [e] at h
+    cases ins with
+    | op o =>
+      cases he : o.eval w t.data <;> simp only [he] at h <;> cases h
+    | jump => cases h
+    | branch => cases h
+    | halt a =>
+      simp only [Outcome.halt.injEq] at h
+      exact ⟨a, hi, hi, hq, h.symm⟩
+    | rand => cases h
+
+theorem compile_simulates (hx : InputFits w x) {y : List ℕ} {n : ℕ}
+    (h : ExecutesList w q (State.init x) y n) :
+    ∃ t ≤ (4 * wc r + 60) * (n + y.length + w + 1),
+      Lax808846.Ram.RunsTo (w + wc r) (compile q) x y t := by
+  obtain ⟨t, m, v, hr, hh, ho, hf, rfl⟩ := h
+  have hG := geo r w
+  obtain ⟨m₀, n₀, hn₀, h₀, hR₀⟩ := prologue_run (q := q) w hx
+  obtain ⟨m₁, k₁, hk₁, h₁, hR₁⟩ := sim_runs (J := x) hG hx hr m₀ hR₀
+  obtain ⟨a, -, hi, hqa, rfl⟩ := halt_of_step hh
+  have hlen : y.length = t.data.mem (t.data.regs a) := by rw [← ho]; simp [outputList]
+  have hfit : t.data.regs a + t.data.mem (t.data.regs a) < 2 ^ w := by
+    have : Fits w (t.data.regs a + y.length) := hf
+    rw [hlen] at this; exact this
+  obtain ⟨mf, n₂, hn₂, h₂⟩ := halt_run (J := x) hG hx hi hqa hR₁ hfit
+  have hall := (h₀.trans h₁).trans h₂
+  refine ⟨n₀ + k₁ + n₂ + 1, ?_, n₀ + k₁ + n₂, _, hall, ?_, ho, ?_⟩
+  · have hK : K * m = 11 * m := rfl
+    rw [hlen]
+    have : 4 * wc r ≤ 4 * wc r * (m + 1 + t.data.mem (t.data.regs a) + w + 1) :=
+      Nat.le_mul_of_pos_right _ (by omega)
+    rw [Nat.add_mul]
+    nlinarith
+  · simp only [Lax808846.Ram.step, compile_output q (show 27 < 28 by decide)]
+    rfl
+  · simp only [Lax808846.Ram.terminalCost, compile_length]
+    rw [if_pos (by omega)]
+
+/--
+---
+conclusion: Lax321932.BackwardSimulation.backward_simulation
+---
+The compiled program `compile q` simulates `q` block by block after a prologue that computes
+its layout and the source word width.
+
+# Proof strategy
+
+The target runs at width `W = w + c` with `c = 15 + r`. Fixed cells below `14` hold
+constants and scratch, cell `14 + i` holds register `i`, and source memory cell `a` lives at
+`B + a` with `B = 2 ^ (W - 1)`, stored as `v + 1` once written and as `0` while untouched, in
+which case reading it falls back to `inputLength` or `inputLoad`. A relation `Rel` between
+source data and target memory is established by the prologue (`4 W + 9` instructions, a loop
+halving `2 ^ W - 1` to find `W`) and preserved by every block of at most `K = 11`
+instructions. Since a successful source run never overflows `w` bits, the target's arithmetic
+modulo `2 ^ W` is exact; `or`, `xor`, `mod`, `>>>` and both comparisons use the
+constant-cost encodings over `and`, `sub`, `div`, `mul` and `shiftl`, with the identities
+`x + y = (x ^^^ y) + 2 (x &&& y)` and `(x ||| y) + (x &&& y) = x + y`. The source `halt`
+jumps to an output routine that writes the result array in at most `16` instructions per
+entry. Summing gives at most `(4 c + 60) (n + |y| + w + 1)` instructions.
+
+# Attribution
+
+The compiler and its correctness proof are new to this submission. The source machine is the
+word RAM of cslib-frontier by Erik Demaine and Samuel Schlesinger, backported in
+`Lax321932.WordRAM`; the constant-cost encodings of the derived operations are the ones
+listed in the formalization notes of `lax-808846`.
+-/
+theorem backward_simulation {r : ℕ} (q : Program r) :
+    ∃ (p : Lax808846.Ram.Program) (c C : ℕ),
+      ∀ (w : ℕ) (x y : List ℕ) (n : ℕ),
+        InputFits w x →
+        ExecutesList w q (State.init x) y n →
+        ∃ t ≤ C * (n + y.length + w + 1), Lax808846.Ram.RunsTo (w + c) p x y t :=
+  ⟨compile q, wc r, 4 * wc r + 60, fun _ _ _ _ hx h => compile_simulates hx h⟩
+
+end Lax321932Proofs.Back
+import Lax321932Proofs.Sim
+
+namespace Lax321932Proofs.Compiler
+
+open Lax321932.WordRAM
+open Lax808846.Ram (setCell)
+
+variable {p : SProgram} {w : ℕ} {x : List ℕ} {s : Lax808846.Ram.State}
+  {d : Data (nregs p.length)}
+
+theorem pow_W (w : ℕ) : 2 ^ (2 * w + 2) = 4 * (2 ^ w * 2 ^ w) := by
+  rw [show 2 * w + 2 = w + w + 2 by omega, pow_add, pow_add]; ring
+
+theorem exists_block {pc₀ pc₁ m : ℕ} {s' : Lax808846.Ram.State} {d' : Data (nregs p.length)}
+    (h : Runs (2 * w + 2) (compile p) ⟨pc₀, d⟩ ⟨pc₁, d'⟩ m) (hm : m ≤ K)
+    (hR : Rel p w x s' d') :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨pc₀, d⟩ ⟨pc₁, d'⟩ m ∧ Rel p w x s' d' :=
+  ⟨d', m, hm, h, hR⟩
+
+theorem block_set {i a v : ℕ} (hi : i < p.length) (hp : p[i] = .set a v) (hpc : s.pc = i)
+    (hR : Rel p w x s d) (hx : x.length < 2 ^ w) :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩
+      ⟨label p (i + 1), d'⟩ m ∧
+      Rel p w x { s with pc := s.pc + 1, mem := Lax808846.Ram.setCell w s.mem a v } d' := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hp] at hq
+  have hB := Nat.one_le_two_pow (n := w)
+  have hW := pow_W w
+  have s0 := hR.slots i hi 0 (by decide)
+  have s1 := hR.slots i hi 1 (by decide)
+  simp only [hp, field, fields] at s0 s1
+  apply exists_block
+  · refine runs_op (hq 0 (by decide)) (eval_bin ?_)
+      (runs_op (hq 1 (by decide)) eval_store
+      (runs_jump (hq 2 (by decide)) (.refl _)))
+    simp only [BinOp.eval, hR.b, s0]
+    have := Nat.mod_lt a (Nat.two_pow_pos w); nlinarith
+  · decide
+  · have e1 : ∀ v', (d.set rT1 v').regs (slot i 1) = d.regs (slot i 1) := fun v' => by
+      simp only [set_regs]; exact Function.update_of_ne (slot_ne hi (by decide) _ (by simp)) _ _
+    simp only [set_regs, Function.update_self, BinOp.eval, e1, s0, s1, hR.b]
+    exact (hR.setT (by simp) _).setCell hx a v _
+
+theorem block_bin {i a b c : ℕ} (hi : i < p.length) (f : BinOp) (g : ℕ → ℕ → ℕ)
+    (hblock : block p i p[i] = block.binBlock p i f)
+    (hf : fields p[i] = (a, b, c))
+    (hfg : ∀ u v, f.eval u v = g u v)
+    (hg : ∀ u v, u < 2 ^ w → v < 2 ^ w → g u v < 4 * (2 ^ w * 2 ^ w))
+    (hR : Rel p w x s d) (hx : x.length < 2 ^ w) :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩
+      ⟨label p (i + 1), d'⟩ m ∧
+      Rel p w x
+        { s with pc := s.pc + 1, mem := setCell w s.mem a (g (s.mem (b % 2 ^ w)) (s.mem (c % 2 ^ w))) }
+        d' := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hblock] at hq
+  have hB := Nat.two_pow_pos w
+  have hW := pow_W w
+  have s0 := hR.slots i hi 0 (by decide)
+  have s1 := hR.slots i hi 1 (by decide)
+  have s2 := hR.slots i hi 2 (by decide)
+  simp only [field, hf] at s0 s1 s2
+  have m1 := hR.memWork (b % 2 ^ w) (Nat.mod_lt _ hB)
+  have m2 := hR.memWork (c % 2 ^ w) (Nat.mod_lt _ hB)
+  have u1 := hR.srcMem (b % 2 ^ w)
+  have u2 := hR.srcMem (c % 2 ^ w)
+  have ma := Nat.mod_lt a hB
+  have mb := Nat.mod_lt b hB
+  have mc := Nat.mod_lt c hB
+  apply exists_block
+  · refine runs_op (hq 0 (by decide)) (eval_bin ?_)
+      (runs_op (hq 1 (by decide)) eval_load
+      (runs_op (hq 2 (by decide)) (eval_bin ?_)
+      (runs_op (hq 3 (by decide)) eval_load
+      (runs_op (hq 4 (by decide)) (eval_bin ?_)
+      (runs_op (hq 5 (by decide)) (eval_bin ?_)
+      (runs_op (hq 6 (by decide)) (eval_bin ?_)
+      (runs_op (hq 7 (by decide)) eval_store
+      (runs_jump (hq 8 (by decide)) (.refl _)))))))))
+    all_goals (try regs_simp)
+    all_goals (try simp only [hfg])
+    all_goals (try simp only [BinOp.eval, hR.b, s0, s1, s2, m1, m2])
+    · rw [hW]; nlinarith
+    · rw [hW]; nlinarith
+    · rw [hW]; exact hg _ _ u1 u2
+    · rw [hW]; have := Nat.mod_lt (g (s.mem (b % 2 ^ w)) (s.mem (c % 2 ^ w))) hB; nlinarith
+    · rw [hW]; nlinarith
+  · decide
+  · regs_simp
+    simp only [hfg]
+    simp only [BinOp.eval, hR.b, s0, s1, s2, m1, m2]
+    refine Rel.setCell' ?_ hx rfl rfl
+    repeat refine Rel.setT (by simp) ?_ _
+    exact hR
+
+/-- Common facts at the start of block `i`. -/
+theorem slots_of {i : ℕ} (hi : i < p.length) {a b c : ℕ} (hf : fields p[i] = (a, b, c))
+    (hR : Rel p w x s d) :
+    d.regs (slot i 0) = a % 2 ^ w ∧ d.regs (slot i 1) = b % 2 ^ w ∧
+      d.regs (slot i 2) = c % 2 ^ w := by
+  refine ⟨?_, ?_, ?_⟩ <;>
+  · rw [hR.slots i hi _ (by decide)]; simp [field, hf]
+
+theorem block_load {i a b : ℕ} (hi : i < p.length) (hp : p[i] = .load a b)
+    (hR : Rel p w x s d) (hx : x.length < 2 ^ w) :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩
+      ⟨label p (i + 1), d'⟩ m ∧
+      Rel p w x
+        { s with pc := s.pc + 1, mem := setCell w s.mem a (s.mem (s.mem (b % 2 ^ w) % 2 ^ w)) }
+        d' := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hp] at hq
+  have hB := Nat.two_pow_pos w
+  have hW := pow_W w
+  obtain ⟨s0, s1, -⟩ := slots_of hi (a := a) (b := b) (c := 0) (by simp [hp, fields]) hR
+  have u1 := hR.srcMem (b % 2 ^ w)
+  have m1 := hR.memWork (b % 2 ^ w) (Nat.mod_lt _ hB)
+  have m2 := hR.memWork (s.mem (b % 2 ^ w)) u1
+  have ma := Nat.mod_lt a hB
+  have mb := Nat.mod_lt b hB
+  apply exists_block
+  · refine runs_op (hq 0 (by decide)) (eval_bin ?_)
+      (runs_op (hq 1 (by decide)) eval_load
+      (runs_op (hq 2 (by decide)) (eval_bin ?_)
+      (runs_op (hq 3 (by decide)) eval_load
+      (runs_op (hq 4 (by decide)) (eval_bin ?_)
+      (runs_op (hq 5 (by decide)) eval_store
+      (runs_jump (hq 6 (by decide)) (.refl _)))))))
+    all_goals (try regs_simp)
+    all_goals simp only [BinOp.eval, hR.b, s0, s1, m1]
+    all_goals rw [hW]; nlinarith
+  · decide
+  · regs_simp
+    simp only [BinOp.eval, hR.b, s0, s1, m1, m2]
+    refine Rel.setCell' ?_ hx rfl ?_
+    · repeat refine Rel.setT (by simp) ?_ _
+      exact hR
+    · rw [Nat.mod_eq_of_lt u1, Nat.mod_eq_of_lt (hR.srcMem _)]
+
+theorem block_store {i a b : ℕ} (hi : i < p.length) (hp : p[i] = .store a b)
+    (hR : Rel p w x s d) (hx : x.length < 2 ^ w) :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩
+      ⟨label p (i + 1), d'⟩ m ∧
+      Rel p w x
+        { s with pc := s.pc + 1, mem := setCell w s.mem (s.mem (a % 2 ^ w)) (s.mem (b % 2 ^ w)) }
+        d' := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hp] at hq
+  have hB := Nat.two_pow_pos w
+  have hW := pow_W w
+  obtain ⟨s0, s1, -⟩ := slots_of hi (a := a) (b := b) (c := 0) (by simp [hp, fields]) hR
+  have u0 := hR.srcMem (a % 2 ^ w)
+  have u1 := hR.srcMem (b % 2 ^ w)
+  have m0 := hR.memWork (a % 2 ^ w) (Nat.mod_lt _ hB)
+  have m1 := hR.memWork (b % 2 ^ w) (Nat.mod_lt _ hB)
+  have ma := Nat.mod_lt a hB
+  have mb := Nat.mod_lt b hB
+  apply exists_block
+  · refine runs_op (hq 0 (by decide)) (eval_bin ?_)
+      (runs_op (hq 1 (by decide)) eval_load
+      (runs_op (hq 2 (by decide)) (eval_bin ?_)
+      (runs_op (hq 3 (by decide)) (eval_bin ?_)
+      (runs_op (hq 4 (by decide)) eval_load
+      (runs_op (hq 5 (by decide)) eval_store
+      (runs_jump (hq 6 (by decide)) (.refl _)))))))
+    all_goals (try regs_simp)
+    all_goals simp only [BinOp.eval, hR.b, s0, s1, m0]
+    all_goals rw [hW]; nlinarith
+  · decide
+  · regs_simp
+    simp only [BinOp.eval, hR.b, s0, s1, m0, m1]
+    refine Rel.setCell' ?_ hx ?_ ?_
+    · repeat refine Rel.setT (by simp) ?_ _
+      exact hR
+    · rw [Nat.mod_eq_of_lt u0]
+    · rw [Nat.mod_eq_of_lt u1]
+
+theorem block_not {i a b : ℕ} (hi : i < p.length) (hp : p[i] = .not a b)
+    (hR : Rel p w x s d) (hx : x.length < 2 ^ w) :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩
+      ⟨label p (i + 1), d'⟩ m ∧
+      Rel p w x
+        { s with pc := s.pc + 1, mem := setCell w s.mem a (2 ^ w - 1 - s.mem (b % 2 ^ w)) }
+        d' := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hp] at hq
+  have hB := Nat.two_pow_pos w
+  have hW := pow_W w
+  obtain ⟨s0, s1, -⟩ := slots_of hi (a := a) (b := b) (c := 0) (by simp [hp, fields]) hR
+  have u1 := hR.srcMem (b % 2 ^ w)
+  have m1 := hR.memWork (b % 2 ^ w) (Nat.mod_lt _ hB)
+  have ma := Nat.mod_lt a hB
+  have mb := Nat.mod_lt b hB
+  apply exists_block
+  · refine runs_op (hq 0 (by decide)) (eval_bin ?_)
+      (runs_op (hq 1 (by decide)) eval_load
+      (runs_op (hq 2 (by decide)) (eval_bin ?_)
+      (runs_op (hq 3 (by decide)) (eval_bin ?_)
+      (runs_op (hq 4 (by decide)) eval_store
+      (runs_jump (hq 5 (by decide)) (.refl _))))))
+    all_goals (try regs_simp)
+    all_goals simp only [BinOp.eval, hR.b, hR.bm1, s0, s1, m1]
+    all_goals rw [hW]
+    all_goals first | nlinarith | (have : 2 ^ w - 1 - s.mem (b % 2 ^ w) ≤ 2 ^ w := by omega
+                                   nlinarith)
+  · decide
+  · regs_simp
+    simp only [BinOp.eval, hR.b, hR.bm1, s0, s1, m1]
+    refine Rel.setCell' ?_ hx rfl ?_
+    · repeat refine Rel.setT (by simp) ?_ _
+      exact hR
+    · exact (Nat.mod_eq_of_lt (by omega)).symm
+
+theorem block_inputLength {i a : ℕ} (hi : i < p.length) (hp : p[i] = .inputLength a)
+    (hR : Rel p w x s d) (hx : x.length < 2 ^ w) :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩
+      ⟨label p (i + 1), d'⟩ m ∧
+      Rel p w x { s with pc := s.pc + 1, mem := setCell w s.mem a s.input.length } d' := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hp] at hq
+  have hB := Nat.two_pow_pos w
+  have hW := pow_W w
+  obtain ⟨s0, -, -⟩ := slots_of hi (a := a) (b := 0) (c := 0) (by simp [hp, fields]) hR
+  have ma := Nat.mod_lt a hB
+  apply exists_block
+  · refine runs_op (hq 0 (by decide)) (eval_bin ?_)
+      (runs_op (hq 1 (by decide)) eval_store
+      (runs_jump (hq 2 (by decide)) (.refl _)))
+    simp only [BinOp.eval, hR.b, s0]
+    rw [hW]; nlinarith
+  · decide
+  · regs_simp
+    simp only [BinOp.eval, hR.b, s0, hR.len]
+    refine Rel.setCell' ?_ hx rfl ?_
+    · repeat refine Rel.setT (by simp) ?_ _
+      exact hR
+    · rw [hR.input, Nat.mod_eq_of_lt hx]
+
+theorem block_shiftl {i a b c : ℕ} (hi : i < p.length) (hp : p[i] = .shiftl a b c)
+    (hR : Rel p w x s d) (hx : x.length < 2 ^ w) :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩
+      ⟨label p (i + 1), d'⟩ m ∧
+      Rel p w x
+        { s with pc := s.pc + 1,
+                 mem := setCell w s.mem a (s.mem (b % 2 ^ w) * 2 ^ s.mem (c % 2 ^ w)) } d' := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hp] at hq
+  have hB := Nat.two_pow_pos w
+  have hW := pow_W w
+  obtain ⟨s0, s1, s2⟩ := slots_of hi (a := a) (b := b) (c := c) (by simp [hp, fields]) hR
+  have u1 := hR.srcMem (b % 2 ^ w)
+  have m1 := hR.memWork (b % 2 ^ w) (Nat.mod_lt _ hB)
+  have m2 := hR.memWork (c % 2 ^ w) (Nat.mod_lt _ hB)
+  have ma := Nat.mod_lt a hB
+  have mb := Nat.mod_lt b hB
+  have mc := Nat.mod_lt c hB
+  by_cases hv : s.mem (c % 2 ^ w) < w
+  · have hpow : 2 ^ s.mem (c % 2 ^ w) < 2 ^ w := Nat.pow_lt_pow_right (by decide) hv
+    have hprod : s.mem (b % 2 ^ w) * 2 ^ s.mem (c % 2 ^ w) < 2 ^ w * 2 ^ w :=
+      Nat.mul_lt_mul'' u1 hpow
+    apply exists_block
+    · refine runs_op (hq 0 (by decide)) (eval_bin ?_)
+        (runs_op (hq 1 (by decide)) eval_load
+        (runs_op (hq 2 (by decide)) (eval_bin ?_)
+        (runs_op (hq 3 (by decide)) eval_load
+        (runs_op (hq 4 (by decide)) (eval_bin ?_)
+        (runs_branch_pos (hq 5 (by decide)) ?_
+        (runs_op (hq 8 (by decide)) (eval_bin ?_)
+        (runs_op (hq 9 (by decide)) (eval_bin ?_)
+        (runs_op (hq 10 (by decide)) eval_store
+        (runs_jump (hq 11 (by decide)) (.refl _))))))))))
+      all_goals (try simp only [Cond.Holds])
+      all_goals (try regs_simp)
+      all_goals simp only [BinOp.eval, hR.b, hR.wr, s0, s1, s2, m1, m2, Nat.shiftLeft_eq]
+      all_goals first | exact hv | (rw [hW]; nlinarith) |
+        (have := Nat.mod_lt (s.mem (b % 2 ^ w) * 2 ^ s.mem (c % 2 ^ w)) hB
+         rw [hW]; nlinarith)
+    · decide
+    · regs_simp
+      simp only [BinOp.eval, hR.b, s0, s1, s2, m1, m2, Nat.shiftLeft_eq]
+      refine Rel.setCell' ?_ hx rfl rfl
+      repeat refine Rel.setT (by simp) ?_ _
+      exact hR
+  · apply exists_block
+    · refine runs_op (hq 0 (by decide)) (eval_bin ?_)
+        (runs_op (hq 1 (by decide)) eval_load
+        (runs_op (hq 2 (by decide)) (eval_bin ?_)
+        (runs_op (hq 3 (by decide)) eval_load
+        (runs_op (hq 4 (by decide)) (eval_bin ?_)
+        (runs_branch_neg (hq 5 (by decide)) ?_
+        (runs_op (hq 6 (by decide)) eval_store
+        (runs_jump (hq 7 (by decide)) (.refl _))))))))
+      all_goals (try simp only [Cond.Holds])
+      all_goals (try regs_simp)
+      all_goals simp only [BinOp.eval, hR.b, hR.wr, s0, s1, s2, m1, m2]
+      all_goals first | exact hv | (rw [hW]; nlinarith)
+    · decide
+    · regs_simp
+      simp only [BinOp.eval, hR.b, hR.z, s0, s1, s2, m1, m2]
+      refine Rel.setCell' ?_ hx rfl ?_
+      · repeat refine Rel.setT (by simp) ?_ _
+        exact hR
+      · refine (Nat.mod_eq_zero_of_dvd ?_).symm
+        exact Dvd.dvd.mul_left (Nat.pow_dvd_pow 2 (by omega)) _
+
+theorem block_jump {i l : ℕ} (hi : i < p.length) (hp : p[i] = .jump l)
+    (hR : Rel p w x s d) :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩ ⟨label p l, d'⟩ m ∧
+      Rel p w x { s with pc := l } d' := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hp] at hq
+  exact exists_block (runs_jump (hq 0 (by decide)) (.refl _)) (by decide) (hR.pc l)
+
+theorem block_jzero {i a l : ℕ} (hi : i < p.length) (hp : p[i] = .jzero a l)
+    (hR : Rel p w x s d) :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩
+      ⟨label p (if s.mem (a % 2 ^ w) = 0 then l else i + 1), d'⟩ m ∧
+      Rel p w x { s with pc := if s.mem (a % 2 ^ w) = 0 then l else s.pc + 1 } d' := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hp] at hq
+  have hB := Nat.two_pow_pos w
+  have hW := pow_W w
+  obtain ⟨s0, -, -⟩ := slots_of hi (a := a) (b := 0) (c := 0) (by simp [hp, fields]) hR
+  have m0 := hR.memWork (a % 2 ^ w) (Nat.mod_lt _ hB)
+  have ma := Nat.mod_lt a hB
+  have hfit : BinOp.add.eval (d.regs rB) (d.regs (slot i 0)) < 2 ^ (2 * w + 2) := by
+    simp only [BinOp.eval, hR.b, s0]; rw [hW]; nlinarith
+  have hR' := (hR.setT (t := rT1) (by simp) (BinOp.add.eval (d.regs rB) (d.regs (slot i 0))))
+  by_cases h0 : s.mem (a % 2 ^ w) = 0
+  · simp only [if_pos h0]
+    refine exists_block
+      (runs_op (hq 0 (by decide)) (eval_bin hfit)
+      (runs_op (hq 1 (by decide)) eval_load
+      (runs_branch_pos (hq 2 (by decide)) ?_ (.refl _)))) (by decide)
+      ((hR'.setT (by simp) _).pc l)
+    simp only [Cond.Holds]; regs_simp; simp only [BinOp.eval, hR.b, s0, m0, hR.z, h0]
+  · simp only [if_neg h0]
+    refine exists_block
+      (runs_op (hq 0 (by decide)) (eval_bin hfit)
+      (runs_op (hq 1 (by decide)) eval_load
+      (runs_branch_neg (hq 2 (by decide)) ?_
+      (runs_jump (hq 3 (by decide)) (.refl _))))) (by decide)
+      ((hR'.setT (by simp) _).pc _)
+    simp only [Cond.Holds]; regs_simp; simp only [BinOp.eval, hR.b, s0, m0, hR.z]
+    exact h0
+
+theorem inp_isEmpty (hR : Rel p w x s d) : s.inp.isEmpty = true ↔ d.regs rCur = d.regs rLen := by
+  rw [hR.inp, hR.len, List.isEmpty_iff, List.drop_eq_nil_iff]
+  have := hR.cur
+  omega
+
+theorem block_jeof {i l : ℕ} (hi : i < p.length) (hp : p[i] = .jeof l)
+    (hR : Rel p w x s d) :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩
+      ⟨label p (if s.inp.isEmpty then l else i + 1), d'⟩ m ∧
+      Rel p w x { s with pc := if s.inp.isEmpty then l else s.pc + 1 } d' := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hp] at hq
+  by_cases h0 : s.inp.isEmpty = true
+  · simp only [h0, if_true]
+    exact exists_block (runs_branch_pos (hq 0 (by decide)) ((inp_isEmpty hR).1 h0) (.refl _))
+      (by decide) (hR.pc l)
+  · simp only [h0, Bool.false_eq_true, if_false]
+    exact exists_block
+      (runs_branch_neg (hq 0 (by decide)) (fun h => h0 ((inp_isEmpty hR).2 h))
+      (runs_jump (hq 1 (by decide)) (.refl _))) (by decide) (hR.pc _)
+
+theorem block_inputLoad {i a b : ℕ} (hi : i < p.length) (hp : p[i] = .inputLoad a b)
+    (hR : Rel p w x s d) (hx : x.length < 2 ^ w) (hxv : ∀ v ∈ x, v < 2 ^ w) :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩
+      ⟨label p (i + 1), d'⟩ m ∧
+      Rel p w x
+        { s with pc := s.pc + 1,
+                 mem := setCell w s.mem a (s.input[s.mem (b % 2 ^ w) % 2 ^ w]?.getD 0) } d' := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hp] at hq
+  have hB := Nat.two_pow_pos w
+  have hW := pow_W w
+  obtain ⟨s0, s1, -⟩ := slots_of hi (a := a) (b := b) (c := 0) (by simp [hp, fields]) hR
+  have u1 := hR.srcMem (b % 2 ^ w)
+  have m1 := hR.memWork (b % 2 ^ w) (Nat.mod_lt _ hB)
+  have ma := Nat.mod_lt a hB
+  have mb := Nat.mod_lt b hB
+  rw [Nat.mod_eq_of_lt u1]
+  by_cases hv : s.mem (b % 2 ^ w) < x.length
+  · have mi := hR.memIn _ hv
+    have xv := hxv _ (List.getElem_mem hv)
+    apply exists_block
+    · refine runs_op (hq 0 (by decide)) (eval_bin ?_)
+        (runs_op (hq 1 (by decide)) eval_load
+        (runs_op (hq 2 (by decide)) (eval_bin ?_)
+        (runs_branch_pos (hq 3 (by decide)) ?_
+        (runs_op (hq 6 (by decide)) (eval_bin ?_)
+        (runs_op (hq 7 (by decide)) eval_load
+        (runs_op (hq 8 (by decide)) eval_store
+        (runs_jump (hq 9 (by decide)) (.refl _))))))))
+      all_goals (try simp only [Cond.Holds])
+      all_goals (try regs_simp)
+      all_goals simp only [BinOp.eval, hR.b, hR.len, hR.one, s0, s1, m1]
+      all_goals first | exact hv | (rw [hW]; nlinarith)
+    · decide
+    · regs_simp
+      simp only [BinOp.eval, hR.b, hR.one, s0, s1, m1, mi]
+      refine Rel.setCell' ?_ hx rfl ?_
+      · repeat refine Rel.setT (by simp) ?_ _
+        exact hR
+      · rw [hR.input, List.getElem?_eq_getElem hv, Option.getD_some, Nat.mod_eq_of_lt xv]
+  · apply exists_block
+    · refine runs_op (hq 0 (by decide)) (eval_bin ?_)
+        (runs_op (hq 1 (by decide)) eval_load
+        (runs_op (hq 2 (by decide)) (eval_bin ?_)
+        (runs_branch_neg (hq 3 (by decide)) ?_
+        (runs_op (hq 4 (by decide)) eval_store
+        (runs_jump (hq 5 (by decide)) (.refl _))))))
+      all_goals (try simp only [Cond.Holds])
+      all_goals (try regs_simp)
+      all_goals simp only [BinOp.eval, hR.b, hR.len, s0, s1, m1]
+      all_goals first | exact hv | (rw [hW]; nlinarith)
+    · decide
+    · regs_simp
+      simp only [BinOp.eval, hR.b, hR.z, s0, s1, m1]
+      refine Rel.setCell' ?_ hx rfl ?_
+      · repeat refine Rel.setT (by simp) ?_ _
+        exact hR
+      · rw [hR.input, List.getElem?_eq_none (by omega)]; rfl
+
+theorem block_read {i a : ℕ} (hi : i < p.length) (hp : p[i] = .read a)
+    (hR : Rel p w x s d) (hx : x.length < 2 ^ w) (hxv : ∀ v ∈ x, v < 2 ^ w)
+    (hc : d.regs rCur < x.length) :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩
+      ⟨label p (i + 1), d'⟩ m ∧
+      Rel p w x
+        { s with pc := s.pc + 1, mem := setCell w s.mem a x[d.regs rCur],
+                 inp := x.drop (d.regs rCur + 1) } d' := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hp] at hq
+  have hB := Nat.two_pow_pos w
+  have hW := pow_W w
+  obtain ⟨s0, -, -⟩ := slots_of hi (a := a) (b := 0) (c := 0) (by simp [hp, fields]) hR
+  have mi := hR.memIn _ hc
+  have ma := Nat.mod_lt a hB
+  apply exists_block
+  · refine runs_branch_neg (hq 0 (by decide)) ?_
+      (runs_op (hq 1 (by decide)) (eval_bin ?_)
+      (runs_op (hq 2 (by decide)) eval_load
+      (runs_op (hq 3 (by decide)) (eval_bin ?_)
+      (runs_op (hq 4 (by decide)) eval_store
+      (runs_op (hq 5 (by decide)) (eval_bin ?_)
+      (runs_jump (hq 6 (by decide)) (.refl _)))))))
+    all_goals (try simp only [Cond.Holds])
+    all_goals (try regs_simp)
+    all_goals simp only [BinOp.eval, hR.b, hR.len, hR.one, s0, mi]
+    all_goals first | omega | (rw [hW]; nlinarith)
+  · decide
+  · regs_simp
+    simp only [BinOp.eval, hR.b, hR.one, s0, mi]
+    have xv : x[d.regs rCur] < 2 ^ w := hxv _ (List.getElem_mem hc)
+    refine Rel.setCur (x := x) (c := d.regs rCur + 1)
+      (s := { s with pc := s.pc + 1, mem := setCell w s.mem a x[d.regs rCur] }) ?_ (by omega)
+    refine Rel.setCell' ?_ hx rfl (Nat.mod_eq_of_lt xv).symm
+    repeat refine Rel.setT (by simp) ?_ _
+    exact hR
+
+theorem block_write {i a : ℕ} (hi : i < p.length) (hp : p[i] = .write a)
+    (hR : Rel p w x s d) (hx : x.length < 2 ^ w)
+    (hout : 2 * 2 ^ w + (s.out.length + 1) < 2 ^ (2 * w + 2)) :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩
+      ⟨label p (i + 1), d'⟩ m ∧
+      Rel p w x { s with pc := s.pc + 1, out := s.out ++ [s.mem (a % 2 ^ w) % 2 ^ w] } d' := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hp] at hq
+  have hB := Nat.two_pow_pos w
+  have hW := pow_W w
+  obtain ⟨s0, -, -⟩ := slots_of hi (a := a) (b := 0) (c := 0) (by simp [hp, fields]) hR
+  have u0 := hR.srcMem (a % 2 ^ w)
+  have m0 := hR.memWork (a % 2 ^ w) (Nat.mod_lt _ hB)
+  have ma := Nat.mod_lt a hB
+  apply exists_block
+  · refine runs_op (hq 0 (by decide)) (eval_bin ?_)
+      (runs_op (hq 1 (by decide)) eval_load
+      (runs_op (hq 2 (by decide)) eval_load
+      (runs_op (hq 3 (by decide)) (eval_bin ?_)
+      (runs_op (hq 4 (by decide)) (eval_bin ?_)
+      (runs_op (hq 5 (by decide)) (eval_bin ?_)
+      (runs_op (hq 6 (by decide)) eval_store
+      (runs_op (hq 7 (by decide)) eval_store
+      (runs_jump (hq 8 (by decide)) (.refl _)))))))))
+    all_goals (try regs_simp)
+    all_goals simp only [BinOp.eval, hR.b, hR.out, hR.one, hR.outLen, s0, m0]
+    all_goals first | omega | (rw [hW]; nlinarith)
+  · decide
+  · regs_simp
+    simp only [BinOp.eval, hR.b, hR.out, hR.one, hR.outLen, s0, m0]
+    rw [Nat.mod_eq_of_lt u0]
+    refine (Rel.writeOut ?_ hx _)
+    repeat refine Rel.setT (by simp) ?_ _
+    exact hR
+
+theorem block_halt {i : ℕ} (hi : i < p.length) (hp : p[i] = .halt) :
+    Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩ ⟨label p p.length, d⟩ 1 := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hp] at hq
+  exact runs_jump (hq 0 (by decide)) (.refl _)
+
+theorem block_read_eof {i a : ℕ} (hi : i < p.length) (hp : p[i] = .read a)
+    (hc : d.regs rCur = d.regs rLen) :
+    Runs (2 * w + 2) (compile p) ⟨P p + K * i, d⟩ ⟨label p p.length, d⟩ 1 := by
+  have hq := fun o (ho : o < K) => compile_block p hi ho
+  simp only [hp] at hq
+  exact runs_branch_pos (hq 0 (by decide)) hc (.refl _)
+import Lax808846.Ram
+import Lax321932Proofs.Exec
+import Mathlib.Data.Nat.Digits.Defs
+
+/-!
+The compiler from `lax-808846` word-RAM programs to programs of the backported ComplexityLib
+word RAM.
+
+At target width `W = 2w + 2` the compiled program keeps this layout, with `B = 2 ^ w`:
+
+* addresses `0, …, |x|`: the input, as initialized by the target machine;
+* addresses `B + a` for `a < B`: the source memory cell `a`;
+* address `2B`: the length of the source output tape, followed by its entries.
+
+A prologue recovers `w` from the width, computes `B`, and reduces every numeric field of
+every source instruction modulo `B` into its own register, by Horner's rule on the binary
+digits of the field. Source instruction `i` then becomes a block of at most `K` target
+instructions at label `P + K i`; a block that falls through jumps to the next label. Every
+way the source machine can stop leads to the final instruction, which halts with the
+address `2B` of the output array.
+-/
+
+namespace Lax321932Proofs.Compiler
+
+open Lax321932.WordRAM
+
+/-- Source instructions. -/
+abbrev SInstr := Lax808846.Ram.Instr
+
+/-- Source programs. -/
+abbrev SProgram := Lax808846.Ram.Program
+
+/-- The number of registers for a source program of `n` instructions: thirteen fixed
+registers and three literal registers per source instruction. -/
+def nregs (n : ℕ) : ℕ := 3 * n + 13
+
+section Registers
+
+variable {n : ℕ}
+
+/-- Register holding `0`. -/
+def rZ : Fin (nregs n) := ⟨0, by unfold nregs; omega⟩
+/-- Register holding `1`. -/
+def rOne : Fin (nregs n) := ⟨1, by unfold nregs; omega⟩
+/-- Register holding `2` during the prologue. -/
+def rTwo : Fin (nregs n) := ⟨2, by unfold nregs; omega⟩
+/-- Register holding the source width `w`. -/
+def rW : Fin (nregs n) := ⟨3, by unfold nregs; omega⟩
+/-- Register holding `B = 2 ^ w`. -/
+def rB : Fin (nregs n) := ⟨4, by unfold nregs; omega⟩
+/-- Register holding `2B`, the address of the output array. -/
+def rOut : Fin (nregs n) := ⟨5, by unfold nregs; omega⟩
+/-- Register holding `B - 1`. -/
+def rBm1 : Fin (nregs n) := ⟨6, by unfold nregs; omega⟩
+/-- Register holding the input length. -/
+def rLen : Fin (nregs n) := ⟨7, by unfold nregs; omega⟩
+/-- Register holding the number of input entries consumed by `read`. -/
+def rCur : Fin (nregs n) := ⟨8, by unfold nregs; omega⟩
+/-- Scratch register. -/
+def rT1 : Fin (nregs n) := ⟨9, by unfold nregs; omega⟩
+/-- Scratch register. -/
+def rT2 : Fin (nregs n) := ⟨10, by unfold nregs; omega⟩
+/-- Scratch register. -/
+def rT3 : Fin (nregs n) := ⟨11, by unfold nregs; omega⟩
+/-- Scratch register. -/
+def rT4 : Fin (nregs n) := ⟨12, by unfold nregs; omega⟩
+
+/-- The register holding field `j` of source instruction `i`, reduced modulo `B`. -/
+def slot (i j : ℕ) : Fin (nregs n) :=
+  ⟨(13 + 3 * i + j) % nregs n, Nat.mod_lt _ (by unfold nregs; omega)⟩
+
+end Registers
+
+/-- The numeric fields of a source instruction: cell addresses and the literal of `set`.
+Program labels are not fields. -/
+def fields : SInstr → ℕ × ℕ × ℕ
+  | .set a v => (a, v, 0)
+  | .load a b => (a, b, 0)
+  | .store a b => (a, b, 0)
+  | .add a b c => (a, b, c)
+  | .sub a b c => (a, b, c)
+  | .mul a b c => (a, b, c)
+  | .div a b c => (a, b, c)
+  | .and a b c => (a, b, c)
+  | .shiftl a b c => (a, b, c)
+  | .not a b => (a, b, 0)
+  | .jump _ => (0, 0, 0)
+  | .jzero a _ => (a, 0, 0)
+  | .jeof _ => (0, 0, 0)
+  | .inputLength a => (a, 0, 0)
+  | .inputLoad a b => (a, b, 0)
+  | .halt => (0, 0, 0)
+  | .read a => (a, 0, 0)
+  | .write a => (a, 0, 0)
+
+/-- Field `j` of a source instruction. -/
+def field (ins : SInstr) : ℕ → ℕ
+  | 0 => (fields ins).1
+  | 1 => (fields ins).2.1
+  | _ => (fields ins).2.2
+
+section Code
+
+variable {n : ℕ}
+
+/-- Horner's rule on the binary digits `L` (least significant first), reducing modulo `B`
+after every digit: starting from `0`, register `d` ends up holding `ofDigits 2 L % B`. -/
+def horner (d : Fin (nregs n)) : List ℕ → List (Op (nregs n))
+  | [] => []
+  | b :: L => horner d L ++
+      [Op.bin .add d d d, Op.bin .add d d (if b = 0 then rZ else rOne), Op.bin .mod d d rB]
+
+/-- Recover `w` from the target width `2w + 2`, and set up the fixed registers. -/
+def header : List (Op (nregs n)) :=
+  [Op.width rW, Op.const rTwo 2, Op.bin .sub rW rW rTwo, Op.bin .div rW rW rTwo,
+    Op.const rOne 1, Op.bin .shiftLeft rB rOne rW, Op.bin .add rOut rB rB,
+    Op.bin .sub rBm1 rB rOne, Op.load rLen rZ]
+
+end Code
+
+variable (p : SProgram)
+
+/-- Reduce the three fields of source instruction `i` into their registers. -/
+def slotOps (i : ℕ) : List (Op (nregs p.length)) :=
+  horner (slot i 0) (Nat.digits 2 (field (p.getD i .halt) 0)) ++
+  horner (slot i 1) (Nat.digits 2 (field (p.getD i .halt) 1)) ++
+  horner (slot i 2) (Nat.digits 2 (field (p.getD i .halt) 2))
+
+/-- The straight-line prologue. -/
+def prologue : List (Op (nregs p.length)) :=
+  header ++ (List.range p.length).flatMap (slotOps p)
+
+/-- The block length. -/
+def K : ℕ := 12
+
+/-- The length of the prologue. -/
+def P : ℕ := (prologue p).length
+
+/-- The target label of source label `l`; every label past the program goes to the final
+`halt`. -/
+def label (l : ℕ) : ℕ := P p + K * min l p.length
+
+/-- The block of source instruction `ins` at position `i`. A block shorter than `K` is
+padded with jumps to the next label. -/
+def block (i : ℕ) : SInstr → List (Instr (nregs p.length))
+  | .set _ _ => [.op (.bin .add rT1 rB (slot i 0)), .op (.store rT1 (slot i 1))]
+  | .load _ _ =>
+    [.op (.bin .add rT1 rB (slot i 1)), .op (.load rT2 rT1), .op (.bin .add rT2 rB rT2),
+      .op (.load rT3 rT2), .op (.bin .add rT1 rB (slot i 0)), .op (.store rT1 rT3)]
+  | .store _ _ =>
+    [.op (.bin .add rT1 rB (slot i 0)), .op (.load rT2 rT1), .op (.bin .add rT2 rB rT2),
+      .op (.bin .add rT1 rB (slot i 1)), .op (.load rT3 rT1), .op (.store rT2 rT3)]
+  | .add _ _ _ => binBlock .add
+  | .sub _ _ _ => binBlock .sub
+  | .mul _ _ _ => binBlock .mul
+  | .div _ _ _ => binBlock .div
+  | .and _ _ _ => binBlock .and
+  | .shiftl _ _ _ =>
+    [.op (.bin .add rT1 rB (slot i 1)), .op (.load rT2 rT1), .op (.bin .add rT1 rB (slot i 2)),
+      .op (.load rT3 rT1), .op (.bin .add rT1 rB (slot i 0)),
+      .branch (.lt rT3 rW) (P p + K * i + 8), .op (.store rT1 rZ), .jump (label p (i + 1)),
+      .op (.bin .shiftLeft rT2 rT2 rT3), .op (.bin .mod rT2 rT2 rB), .op (.store rT1 rT2)]
+  | .not _ _ =>
+    [.op (.bin .add rT1 rB (slot i 1)), .op (.load rT2 rT1), .op (.bin .sub rT2 rBm1 rT2),
+      .op (.bin .add rT1 rB (slot i 0)), .op (.store rT1 rT2)]
+  | .jump l => [.jump (label p l)]
+  | .jzero _ l =>
+    [.op (.bin .add rT1 rB (slot i 0)), .op (.load rT2 rT1), .branch (.eq rT2 rZ) (label p l)]
+  | .jeof l => [.branch (.eq rCur rLen) (label p l)]
+  | .inputLength _ => [.op (.bin .add rT1 rB (slot i 0)), .op (.store rT1 rLen)]
+  | .inputLoad _ _ =>
+    [.op (.bin .add rT1 rB (slot i 1)), .op (.load rT2 rT1), .op (.bin .add rT1 rB (slot i 0)),
+      .branch (.lt rT2 rLen) (P p + K * i + 6), .op (.store rT1 rZ), .jump (label p (i + 1)),
+      .op (.bin .add rT2 rT2 rOne), .op (.load rT3 rT2), .op (.store rT1 rT3)]
+  | .halt => [.jump (label p p.length)]
+  | .read _ =>
+    [.branch (.eq rCur rLen) (label p p.length), .op (.bin .add rT1 rCur rOne),
+      .op (.load rT2 rT1), .op (.bin .add rT1 rB (slot i 0)), .op (.store rT1 rT2),
+      .op (.bin .add rCur rCur rOne)]
+  | .write _ =>
+    [.op (.bin .add rT1 rB (slot i 0)), .op (.load rT2 rT1), .op (.load rT3 rOut),
+      .op (.bin .add rT4 rOut rOne), .op (.bin .add rT4 rT4 rT3), .op (.bin .add rT3 rT3 rOne),
+      .op (.store rT4 rT2), .op (.store rOut rT3)]
+where
+  /-- A binary operation: load both operands, apply it, reduce modulo `B`, and store. -/
+  binBlock (f : BinOp) : List (Instr (nregs p.length)) :=
+    [.op (.bin .add rT1 rB (slot i 1)), .op (.load rT2 rT1), .op (.bin .add rT1 rB (slot i 2)),
+      .op (.load rT3 rT1), .op (.bin f rT2 rT2 rT3), .op (.bin .mod rT2 rT2 rB),
+      .op (.bin .add rT1 rB (slot i 0)), .op (.store rT1 rT2)]
+
+/-- The target instruction at program counter `pc`. -/
+def fetch (pc : ℕ) : Instr (nregs p.length) :=
+  if pc < P p then .op ((prologue p).getD pc (.copy rZ rZ))
+  else if pc < P p + K * p.length then
+    (block p ((pc - P p) / K) (p.getD ((pc - P p) / K) .halt)).getD ((pc - P p) % K)
+      (.jump (label p ((pc - P p) / K + 1)))
+  else .halt rOut
+
+/-- The compiled program. -/
+def compile : Program (nregs p.length) :=
+  (List.range (P p + K * p.length + 1)).map (fetch p)
+
+end Lax321932Proofs.Compiler
+import Lax321932.WordRAM
+
+/-!
+Execution lemmas for the backported word RAM: composing runs, and single steps of each
+kind of instruction in continuation-passing style, so that a straight-line block can be
+executed one instruction at a time.
+-/
+
+namespace Lax321932Proofs
+
+open Lax321932.WordRAM
+
+variable {r w : ℕ} {q : Program r}
+
+/-- A step followed by a run is a run. -/
+theorem Runs.head {s t u : State r} {n : ℕ} (h : Next w q s t) (h' : Runs w q t u n) :
+    Runs w q s u (n + 1) := by
+  induction h' with
+  | refl => exact .tail _ _ _ _ (.refl _) h
+  | tail _ _ _ _ hn ih => exact .tail _ _ _ _ ih hn
+
+/-- Runs compose, adding their lengths. -/
+theorem Runs.trans {s t u : State r} {m n : ℕ} (h₁ : Runs w q s t m) (h₂ : Runs w q t u n) :
+    Runs w q s u (m + n) := by
+  induction h₂ with
+  | refl => exact h₁
+  | tail _ _ _ _ hn ih => exact .tail _ _ _ _ ih hn
+
+/-- A data instruction that succeeds. -/
+theorem runs_op {pc n : ℕ} {o : Op r} {x y : Data r} {u : State r}
+    (hq : q[pc]? = some (.op o)) (h : o.eval w x = some y)
+    (k : Runs w q ⟨pc + 1, y⟩ u n) : Runs w q ⟨pc, x⟩ u (n + 1) :=
+  Runs.head (by simp only [Next, step, hq, h]) k
+
+/-- An unconditional jump. -/
+theorem runs_jump {pc t n : ℕ} {x : Data r} {u : State r}
+    (hq : q[pc]? = some (.jump t)) (k : Runs w q ⟨t, x⟩ u n) : Runs w q ⟨pc, x⟩ u (n + 1) :=
+  Runs.head (by simp only [Next, step, hq]) k
+
+/-- A branch whose condition holds. -/
+theorem runs_branch_pos {pc t n : ℕ} {c : Cond r} {x : Data r} {u : State r}
+    (hq : q[pc]? = some (.branch c t)) (hc : c.Holds x)
+    (k : Runs w q ⟨t, x⟩ u n) : Runs w q ⟨pc, x⟩ u (n + 1) :=
+  Runs.head (by simp only [Next, step, hq, if_pos hc]) k
+
+/-- A branch whose condition fails. -/
+theorem runs_branch_neg {pc t n : ℕ} {c : Cond r} {x : Data r} {u : State r}
+    (hq : q[pc]? = some (.branch c t)) (hc : ¬c.Holds x)
+    (k : Runs w q ⟨pc + 1, x⟩ u n) : Runs w q ⟨pc, x⟩ u (n + 1) :=
+  Runs.head (by simp only [Next, step, hq, if_neg hc]) k
+
+theorem step_halt_of {pc : ℕ} {i : Fin r} {x : Data r} (hq : q[pc]? = some (.halt i)) :
+    step w q ⟨pc, x⟩ = .halt (x.regs i) := by
+  simp only [step, hq]
+
+/-! ## Evaluating data instructions -/
+
+theorem eval_bin {f : BinOp} {d i j : Fin r} {x : Data r}
+    (h : f.eval (x.regs i) (x.regs j) < 2 ^ w) :
+    (Op.bin f d i j).eval w x = some (x.set d (f.eval (x.regs i) (x.regs j))) := by
+  show (if Fits w (f.eval (x.regs i) (x.regs j)) then
+    some (x.set d (f.eval (x.regs i) (x.regs j))) else none) = _
+  exact if_pos (show Fits w _ from h)
+
+theorem eval_width {d : Fin r} {x : Data r} : (Op.width d).eval w x = some (x.set d w) := by
+  simp [Op.width, Op.eval, StandardOp.eval, Data.put, Fits, Nat.lt_two_pow_self]
+
+theorem eval_const {d : Fin r} {v : ℕ} {x : Data r} (h : v < 2 ^ w) :
+    (Op.const d v).eval w x = some (x.set d v) := by
+  simp [Op.eval, Data.put, Fits, h]
+
+theorem eval_load {d a : Fin r} {x : Data r} :
+    (Op.load d a).eval w x = some (x.set d (x.mem (x.regs a))) := rfl
+
+theorem eval_store {a s : Fin r} {x : Data r} :
+    (Op.store a s).eval w x = some (x.write (x.regs a) (x.regs s)) := rfl
+
+@[simp] theorem set_regs (x : Data r) (i : Fin r) (v : ℕ) :
+    (x.set i v).regs = Function.update x.regs i v := rfl
+
+@[simp] theorem set_mem (x : Data r) (i : Fin r) (v : ℕ) : (x.set i v).mem = x.mem := rfl
+
+@[simp] theorem write_regs (x : Data r) (a v : ℕ) : (x.write a v).regs = x.regs := rfl
+
+@[simp] theorem write_mem (x : Data r) (a v : ℕ) :
+    (x.write a v).mem = Function.update x.mem a v := rfl
+
+/-! ## Straight-line code -/
+
+/-- Evaluate a list of data instructions in order, or `none` if one faults. -/
+def evalOps (w : ℕ) : List (Op r) → Data r → Option (Data r)
+  | [], x => some x
+  | o :: os, x => (o.eval w x).bind (evalOps w os)
+
+theorem evalOps_append (a b : List (Op r)) (x : Data r) :
+    evalOps w (a ++ b) x = (evalOps w a x).bind (evalOps w b) := by
+  induction a generalizing x with
+  | nil => rfl
+  | cons o a ih =>
+    simp only [List.cons_append, evalOps]
+    cases o.eval w x <;> simp [ih]
+
+/-- Straight-line code that evaluates without fault runs instruction by instruction. -/
+theorem runs_ops {os : List (Op r)} {pc : ℕ} {x y : Data r}
+    (hq : ∀ k (h : k < os.length), q[pc + k]? = some (.op os[k]))
+    (h : evalOps w os x = some y) : Runs w q ⟨pc, x⟩ ⟨pc + os.length, y⟩ os.length := by
+  induction os generalizing pc x with
+  | nil => cases h; exact .refl _
+  | cons o os ih =>
+    simp only [evalOps] at h
+    cases hx : o.eval w x with
+    | none => simp [hx] at h
+    | some x₁ =>
+      rw [hx, Option.bind_some] at h
+      have h0 := hq 0 (by simp)
+      simp only [Nat.add_zero, List.getElem_cons_zero] at h0
+      have := ih (pc := pc + 1) (x := x₁) (fun k hk => by
+        have := hq (k + 1) (by simp; omega)
+        simpa [Nat.add_assoc, Nat.add_comm 1 k] using this) h
+      have e : pc + (o :: os).length = pc + 1 + os.length := by simp; omega
+      rw [e]
+      exact runs_op h0 hx this
+
+theorem set_set (x : Data r) (i : Fin r) (u v : ℕ) : (x.set i u).set i v = x.set i v := by
+  simp only [Data.set, Function.update_idem]
+
+theorem set_self (x : Data r) (i : Fin r) : x.set i (x.regs i) = x := by
+  cases x; simp only [Data.set, Function.update_eq_self]
+
+end Lax321932Proofs
+import Lax321932Proofs.Compiler
+
+/-!
+Where the compiled program keeps what: the instruction at each program counter, and the
+registers and their distinctness.
+-/
+
+namespace Lax321932Proofs.Compiler
+
+open Lax321932.WordRAM
+
+variable (p : SProgram)
+
+theorem getElem?_compile {pc : ℕ} (h : pc ≤ P p + K * p.length) :
+    (compile p)[pc]? = some (fetch p pc) := by
+  simp [compile, Nat.lt_succ_of_le h]
+
+theorem fetch_prologue {pc : ℕ} (h : pc < P p) :
+    fetch p pc = .op ((prologue p).getD pc (.copy rZ rZ)) := by
+  simp [fetch, h]
+
+theorem fetch_block {i o : ℕ} (hi : i < p.length) (ho : o < K) :
+    fetch p (P p + K * i + o) = (block p i p[i]).getD o (.jump (label p (i + 1))) := by
+  unfold K at *
+  have h1 : ¬ (P p + 12 * i + o < P p) := by omega
+  have h2 : P p + 12 * i + o < P p + 12 * p.length := by omega
+  have h3 : (P p + 12 * i + o - P p) / 12 = i := by omega
+  have h4 : (P p + 12 * i + o - P p) % 12 = o := by omega
+  simp only [fetch, K, if_neg h1, if_pos h2, h3, h4, List.getD_eq_getElem?_getD,
+    List.getElem?_eq_getElem hi, Option.getD_some]
+
+theorem fetch_exit : fetch p (P p + K * p.length) = .halt rOut := by
+  simp [fetch]
+
+theorem label_of_le {l : ℕ} (h : l ≤ p.length) : label p l = P p + K * l := by
+  simp [label, Nat.min_eq_left h]
+
+theorem label_of_ge {l : ℕ} (h : p.length ≤ l) : label p l = P p + K * p.length := by
+  simp [label, Nat.min_eq_right h]
+
+/-- The instruction at offset `o` of block `i`. -/
+theorem compile_block {i o : ℕ} (hi : i < p.length) (ho : o < K) :
+    (compile p)[P p + K * i + o]? =
+      some ((block p i p[i]).getD o (.jump (label p (i + 1)))) := by
+  rw [getElem?_compile p (by unfold K at *; nlinarith), fetch_block p hi ho]
+
+theorem compile_exit : (compile p)[P p + K * p.length]? = some (.halt rOut) := by
+  rw [getElem?_compile p le_rfl, fetch_exit]
+
+theorem compile_prologue {pc : ℕ} (h : pc < (prologue p).length) :
+    (compile p)[pc]? = some (.op (prologue p)[pc]) := by
+  rw [getElem?_compile p (by unfold P at *; omega), fetch_prologue p h]
+  simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h]
+
+/-! ## Registers -/
+
+variable {n : ℕ}
+
+@[simp] theorem rZ_val : (rZ : Fin (nregs n)).val = 0 := rfl
+@[simp] theorem rOne_val : (rOne : Fin (nregs n)).val = 1 := rfl
+@[simp] theorem rTwo_val : (rTwo : Fin (nregs n)).val = 2 := rfl
+@[simp] theorem rW_val : (rW : Fin (nregs n)).val = 3 := rfl
+@[simp] theorem rB_val : (rB : Fin (nregs n)).val = 4 := rfl
+@[simp] theorem rOut_val : (rOut : Fin (nregs n)).val = 5 := rfl
+@[simp] theorem rBm1_val : (rBm1 : Fin (nregs n)).val = 6 := rfl
+@[simp] theorem rLen_val : (rLen : Fin (nregs n)).val = 7 := rfl
+@[simp] theorem rCur_val : (rCur : Fin (nregs n)).val = 8 := rfl
+@[simp] theorem rT1_val : (rT1 : Fin (nregs n)).val = 9 := rfl
+@[simp] theorem rT2_val : (rT2 : Fin (nregs n)).val = 10 := rfl
+@[simp] theorem rT3_val : (rT3 : Fin (nregs n)).val = 11 := rfl
+@[simp] theorem rT4_val : (rT4 : Fin (nregs n)).val = 12 := rfl
+
+theorem slot_val {i j : ℕ} (hi : i < n) (hj : j < 3) :
+    (slot i j : Fin (nregs n)).val = 13 + 3 * i + j := by
+  simp only [slot]
+  exact Nat.mod_eq_of_lt (by unfold nregs; omega)
+
+theorem slot_inj {i j i' j' : ℕ} (hi : i < n) (hj : j < 3) (hi' : i' < n) (hj' : j' < 3)
+    (h : (slot i j : Fin (nregs n)) = slot i' j') : i = i' ∧ j = j' := by
+  have := congrArg Fin.val h
+  rw [slot_val hi hj, slot_val hi' hj'] at this
+  omega
+
+/-- A register with number below thirteen is fixed, not a literal register. -/
+theorem slot_ne {i j : ℕ} (hi : i < n) (hj : j < 3) (t : Fin (nregs n)) (ht : t.val < 13) :
+    (slot i j : Fin (nregs n)) ≠ t := by
+  intro h
+  have := congrArg Fin.val h
+  rw [slot_val hi hj] at this
+  omega
+
+end Lax321932Proofs.Compiler
+import Lax321932Proofs.Blocks
+
+/-!
+The prologue: from the initial target state, it sets up the fixed registers and reduces
+every instruction field modulo `B`, reaching the first block in the simulation relation with
+the initial source state.
+-/
+
+namespace Lax321932Proofs.Compiler
+
+open Lax321932.WordRAM
+
+section Horner
+
+variable {n W B : ℕ}
+
+theorem horner_step (o b B : ℕ) : (o % B + o % B + b) % B = (b + 2 * o) % B := by
+  conv_rhs => rw [← Nat.div_add_mod o B]
+  rw [show b + 2 * (B * (o / B) + o % B) = (o % B + o % B + b) + B * (2 * (o / B)) by ring,
+    Nat.add_mul_mod_self_left]
+
+/-- Horner's rule leaves `ofDigits 2 L % B` in a literal register that starts at zero. -/
+theorem horner_eval (dr : Fin (nregs n)) (hdr : 13 ≤ dr.val) (L : List ℕ)
+    (hL : ∀ b ∈ L, b < 2) (d : Data (nregs n)) (hZ : d.regs rZ = 0) (hO : d.regs rOne = 1)
+    (hBr : d.regs rB = B) (hBpos : 0 < B) (hfit : 2 * B < 2 ^ W) (h0 : d.regs dr = 0) :
+    evalOps W (horner dr L) d = some (d.set dr (Nat.ofDigits 2 L % B)) := by
+  have ne : ∀ t : Fin (nregs n), t.val < 13 → t ≠ dr := fun t ht e => by subst e; omega
+  have rself : ∀ u, (d.set dr u).regs dr = u := fun u => by simp
+  have rB' : ∀ u, (d.set dr u).regs rB = B := fun u => by
+    simp only [set_regs]; rw [Function.update_of_ne (ne _ (by simp))]; exact hBr
+  induction L with
+  | nil =>
+    simp only [horner, evalOps, Nat.ofDigits, Nat.zero_mod]
+    rw [← h0, set_self]
+  | cons b L ih =>
+    have hb : b < 2 := hL b (by simp)
+    rw [horner, evalOps_append, ih (fun c hc => hL c (by simp [hc])), Option.bind_some]
+    set v := Nat.ofDigits 2 L % B
+    have hv : v < B := Nat.mod_lt _ hBpos
+    have rbit : ∀ u, (d.set dr u).regs (if b = 0 then rZ else rOne) = b := fun u => by
+      simp only [set_regs]
+      split
+      · rw [Function.update_of_ne (ne _ (by simp))]; simp_all
+      · rw [Function.update_of_ne (ne _ (by simp))]; simp only [hO]; omega
+    have e1 : (Op.bin .add dr dr dr).eval W (d.set dr v) = some (d.set dr (v + v)) := by
+      rw [eval_bin (by rw [rself]; simp only [BinOp.eval]; omega), set_set, rself]; rfl
+    have e2 : (Op.bin .add dr dr (if b = 0 then rZ else rOne)).eval W (d.set dr (v + v)) =
+        some (d.set dr (v + v + b)) := by
+      rw [eval_bin (by rw [rself, rbit]; simp only [BinOp.eval]; omega), set_set, rself, rbit]
+      rfl
+    have e3 : (Op.bin .mod dr dr rB).eval W (d.set dr (v + v + b)) =
+        some (d.set dr ((v + v + b) % B)) := by
+      have := Nat.mod_le (v + v + b) B
+      have hf : BinOp.mod.eval ((d.set dr (v + v + b)).regs dr)
+          ((d.set dr (v + v + b)).regs rB) < 2 ^ W := by
+        rw [rself, rB']; simp only [BinOp.eval]; omega
+      rw [eval_bin hf, set_set, rself, rB']
+      rfl
+    simp only [evalOps, e1, e2, e3, Option.bind_some]
+    rw [horner_step, Nat.ofDigits_cons]
+
+end Horner
+
+variable {p : SProgram} {w : ℕ} {x : List ℕ}
+
+/-- The fixed registers after the prologue, and the untouched initial memory. -/
+structure Fixed (p : SProgram) (w : ℕ) (x : List ℕ) (d : Data (nregs p.length)) : Prop where
+  z : d.regs rZ = 0
+  one : d.regs rOne = 1
+  wr : d.regs rW = w
+  b : d.regs rB = 2 ^ w
+  out : d.regs rOut = 2 * 2 ^ w
+  bm1 : d.regs rBm1 = 2 ^ w - 1
+  len : d.regs rLen = x.length
+  cur : d.regs rCur = 0
+  mem : d.mem = (Data.init x : Data (nregs p.length)).mem
+
+/-- After the literal registers of the first `k` source instructions are set. -/
+structure Lits (p : SProgram) (w : ℕ) (x : List ℕ) (k : ℕ) (d : Data (nregs p.length)) :
+    Prop extends Fixed p w x d where
+  lits : ∀ i (hi : i < p.length) j, j < 3 →
+    d.regs (slot i j) = if i < k then field p[i] j % 2 ^ w else 0
+
+theorem Fixed.setSlot {d : Data (nregs p.length)} (h : Fixed p w x d) {i j : ℕ}
+    (hi : i < p.length) (hj : j < 3) (v : ℕ) : Fixed p w x (d.set (slot i j) v) := by
+  have e : ∀ t : Fin (nregs p.length), t.val < 13 → (d.set (slot i j) v).regs t = d.regs t :=
+    fun t ht => by
+      simp only [set_regs]; exact Function.update_of_ne (slot_ne hi hj t ht).symm _ _
+  exact ⟨(e rZ (by simp)).trans h.z, (e rOne (by simp)).trans h.one,
+    (e rW (by simp)).trans h.wr, (e rB (by simp)).trans h.b, (e rOut (by simp)).trans h.out,
+    (e rBm1 (by simp)).trans h.bm1, (e rLen (by simp)).trans h.len,
+    (e rCur (by simp)).trans h.cur, h.mem⟩
+
+theorem slot_val_ge {n i j : ℕ} (hi : i < n) (hj : j < 3) :
+    13 ≤ (slot i j : Fin (nregs n)).val := by
+  rw [slot_val hi hj]; omega
+
+theorem digits_lt_two (m : ℕ) : ∀ b ∈ Nat.digits 2 m, b < 2 :=
+  fun _ hb => Nat.digits_lt_base (by decide) hb
+
+theorem pow_fit (w : ℕ) : 2 * 2 ^ w < 2 ^ (2 * w + 2) := by
+  rw [pow_W]; have := Nat.one_le_two_pow (n := w); nlinarith
+
+/-- Setting the literal registers of instruction `k`. -/
+theorem slotOps_eval {k : ℕ} (hk : k < p.length) {d : Data (nregs p.length)}
+    (h : Lits p w x k d) :
+    ∃ d', evalOps (2 * w + 2) (slotOps p k) d = some d' ∧ Lits p w x (k + 1) d' := by
+  have hB := Nat.two_pow_pos w
+  have hfit := pow_fit w
+  have hget : p.getD k .halt = p[k] := by simp [List.getD_eq_getElem?_getD, hk]
+  set v0 := Nat.ofDigits 2 (Nat.digits 2 (field p[k] 0)) % 2 ^ w
+  set v1 := Nat.ofDigits 2 (Nat.digits 2 (field p[k] 1)) % 2 ^ w
+  set v2 := Nat.ofDigits 2 (Nat.digits 2 (field p[k] 2)) % 2 ^ w
+  have z0 : ∀ j, j < 3 → d.regs (slot k j) = 0 := fun j hj => by
+    rw [h.lits k hk j hj, if_neg (lt_irrefl k)]
+  have F1 := h.toFixed.setSlot hk (j := 0) (by decide) v0
+  have F2 := F1.setSlot hk (j := 1) (by decide) v1
+  have F3 := F2.setSlot hk (j := 2) (by decide) v2
+  have ne : ∀ j j', j < 3 → j' < 3 → j ≠ j' →
+      (slot k j : Fin (nregs p.length)) ≠ slot k j' := fun j j' hj hj' hne e =>
+    hne (slot_inj hk hj hk hj' e).2
+  refine ⟨((d.set (slot k 0) v0).set (slot k 1) v1).set (slot k 2) v2, ?_, ?_⟩
+  · rw [slotOps, hget, evalOps_append, evalOps_append,
+      horner_eval _ (slot_val_ge hk (by decide)) _ (digits_lt_two _) d h.z h.one h.b hB hfit
+        (z0 0 (by decide)), Option.bind_some,
+      horner_eval _ (slot_val_ge hk (by decide)) _ (digits_lt_two _) _ F1.z F1.one F1.b hB hfit
+        (by simp only [set_regs]; rw [Function.update_of_ne (ne 1 0 (by decide) (by decide)
+          (by decide))]; exact z0 1 (by decide)), Option.bind_some,
+      horner_eval _ (slot_val_ge hk (by decide)) _ (digits_lt_two _) _ F2.z F2.one F2.b hB hfit
+        (by simp only [set_regs]; rw [Function.update_of_ne (ne 2 1 (by decide) (by decide)
+          (by decide)), Function.update_of_ne (ne 2 0 (by decide) (by decide) (by decide))]
+            exact z0 2 (by decide))]
+  · refine { F3 with lits := ?_ }
+    intro i hi j hj
+    simp only [set_regs]
+    by_cases hik : i = k
+    · subst hik
+      simp only [lt_add_one, if_true, v0, v1, v2, Nat.ofDigits_digits]
+      rcases j with _ | _ | _ | j
+      · rw [Function.update_of_ne (ne 0 2 (by decide) (by decide) (by decide)),
+          Function.update_of_ne (ne 0 1 (by decide) (by decide) (by decide)),
+          Function.update_self]
+      · rw [Function.update_of_ne (ne 1 2 (by decide) (by decide) (by decide)),
+          Function.update_self]
+      · rw [Function.update_self]
+      · omega
+    · have hs : ∀ j', j' < 3 → (slot i j : Fin (nregs p.length)) ≠ slot k j' :=
+        fun j' hj' e => hik (slot_inj hi hj hk hj' e).1
+      rw [Function.update_of_ne (hs 2 (by decide)), Function.update_of_ne (hs 1 (by decide)),
+        Function.update_of_ne (hs 0 (by decide)), h.lits i hi j hj]
+      by_cases hlt : i < k
+      · rw [if_pos hlt, if_pos (by omega)]
+      · rw [if_neg hlt, if_neg (by omega)]
+
+/-- Setting the literal registers of the first `k` instructions. -/
+theorem slots_eval {k : ℕ} (hk : k ≤ p.length) {d : Data (nregs p.length)}
+    (h : Lits p w x 0 d) :
+    ∃ d', evalOps (2 * w + 2) ((List.range k).flatMap (slotOps p)) d = some d' ∧
+      Lits p w x k d' := by
+  induction k with
+  | zero => exact ⟨d, rfl, h⟩
+  | succ k ih =>
+    obtain ⟨d₁, h₁, H₁⟩ := ih (by omega)
+    obtain ⟨d₂, h₂, H₂⟩ := slotOps_eval (by omega) H₁
+    refine ⟨d₂, ?_, H₂⟩
+    rw [List.range_succ, List.flatMap_append, evalOps_append, h₁, Option.bind_some,
+      List.flatMap_singleton, h₂]
+
+theorem exists_eval {os : List (Op (nregs p.length))} {d₀ d : Data (nregs p.length)} {k : ℕ}
+    (h : evalOps (2 * w + 2) os d₀ = some d) (h' : Lits p w x k d) :
+    ∃ d, evalOps (2 * w + 2) os d₀ = some d ∧ Lits p w x k d := ⟨d, h, h'⟩
+
+/-- The header sets up the fixed registers. -/
+theorem header_eval :
+    ∃ d, evalOps (2 * w + 2) header (Data.init x : Data (nregs p.length)) = some d ∧
+      Lits p w x 0 d := by
+  have hB := Nat.two_pow_pos w
+  have hW := pow_W w
+  have h2 : 2 < 2 ^ (2 * w + 2) := by rw [hW]; nlinarith
+  have hw : w < 2 ^ w := Nat.lt_two_pow_self
+  apply exists_eval
+  · simp only [header, evalOps, eval_width, Option.bind_some]
+    rw [eval_const h2, Option.bind_some, eval_bin ?_, Option.bind_some, eval_bin ?_,
+      Option.bind_some, eval_const (by omega), Option.bind_some, eval_bin ?_, Option.bind_some,
+      eval_bin ?_, Option.bind_some, eval_bin ?_, Option.bind_some, eval_load]
+    · rfl
+    all_goals (try regs_simp)
+    all_goals simp only [BinOp.eval, Nat.shiftLeft_eq, one_mul, Nat.add_sub_cancel,
+      show 2 * w / 2 = w by omega]
+    all_goals first | omega | (rw [hW]; nlinarith [Nat.sub_le (2 ^ w) 1])
+  · constructor
+    · constructor <;> (try regs_simp) <;>
+        simp [BinOp.eval, Nat.shiftLeft_eq, show 2 * w / 2 = w by omega, Data.init]
+      omega
+    · intro i hi j hj
+      regs_simp
+      simp [Data.init]
+
+/-- The prologue reaches the first block in the simulation relation. -/
+theorem prologue_runs (hx : x.length < 2 ^ w) :
+    ∃ d, Runs (2 * w + 2) (compile p) (State.init x) ⟨P p, d⟩ (P p) ∧
+      Rel p w x (Lax808846.Ram.initState x) d := by
+  have hB := Nat.two_pow_pos w
+  obtain ⟨d₁, h₁, H₁⟩ := header_eval (p := p) (w := w) (x := x)
+  obtain ⟨d₂, h₂, H₂⟩ := slots_eval (k := p.length) le_rfl H₁
+  have he : evalOps (2 * w + 2) (prologue p) (Data.init x) = some d₂ := by
+    rw [prologue, evalOps_append, h₁, Option.bind_some, h₂]
+  have hr := runs_ops (q := compile p) (pc := 0)
+    (fun k hk => by rw [Nat.zero_add]; exact compile_prologue p hk) he
+  rw [Nat.zero_add] at hr
+  refine ⟨d₂, hr, ?_⟩
+  have hmem := H₂.mem
+  exact
+    { z := H₂.z, one := H₂.one, wr := H₂.wr, b := H₂.b, out := H₂.out, bm1 := H₂.bm1,
+      len := H₂.len
+      cur := by rw [H₂.cur]; omega
+      slots := fun i hi j hj => by rw [H₂.lits i hi j hj, if_pos hi]
+      input := rfl
+      inp := by rw [H₂.cur]; rfl
+      memIn := fun i hi => by
+        rw [hmem]; simp [Data.init, List.getD_eq_getElem?_getD, hi]
+      memWork := fun a ha => by
+        rw [hmem]; simp only [Data.init]
+        rw [if_neg (by omega), List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]; rfl
+      srcMem := fun _ => hB
+      outLen := by
+        rw [hmem]; simp only [Data.init]
+        rw [if_neg (by omega), List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]; rfl
+      outVal := fun i hi => by simp [Lax808846.Ram.initState] at hi }
+
+end Lax321932Proofs.Compiler
+import Lax321932Proofs.Layout
+
+/-!
+The simulation relation between a source state and the target data at a block boundary,
+and how it survives the target updates that blocks perform.
+-/
+
+namespace Lax321932Proofs.Compiler
+
+open Lax321932.WordRAM
+
+/-- Reading a register other than the one just updated. -/
+theorem upd_ne {n : ℕ} (f : Fin (nregs n) → ℕ) {t u : Fin (nregs n)} (v : ℕ)
+    (h : u.val ≠ t.val) : Function.update f t v u = f u :=
+  Function.update_of_ne (fun e => h (congrArg Fin.val e)) _ _
+
+/-- Discharge `u.val ≠ t.val` for two distinct registers. -/
+macro "regs_disch" : tactic => `(tactic| first
+  | (simp only [rZ_val, rOne_val, rTwo_val, rW_val, rB_val, rOut_val, rBm1_val, rLen_val,
+      rCur_val, rT1_val, rT2_val, rT3_val, rT4_val]; decide)
+  | (simp only [rZ_val, rOne_val, rTwo_val, rW_val, rB_val, rOut_val, rBm1_val, rLen_val,
+      rCur_val, rT1_val, rT2_val, rT3_val, rT4_val]
+     first
+      | (rw [slot_val (by assumption) (by first | decide | assumption)]; omega)
+      | (rw [slot_val (by assumption) (by first | decide | assumption),
+          slot_val (by assumption) (by first | decide | assumption)]; omega)))
+
+/-- Simplify register reads through updates. -/
+macro "regs_simp" : tactic => `(tactic|
+  simp (disch := regs_disch) only [set_regs, set_mem, write_regs, write_mem,
+    Function.update_self, upd_ne])
+
+/-- The target data `d` represents the source state `s` on input `x` at source width `w`. -/
+structure Rel (p : SProgram) (w : ℕ) (x : List ℕ) (s : Lax808846.Ram.State)
+    (d : Data (nregs p.length)) : Prop where
+  z : d.regs rZ = 0
+  one : d.regs rOne = 1
+  wr : d.regs rW = w
+  b : d.regs rB = 2 ^ w
+  out : d.regs rOut = 2 * 2 ^ w
+  bm1 : d.regs rBm1 = 2 ^ w - 1
+  len : d.regs rLen = x.length
+  cur : d.regs rCur ≤ x.length
+  slots : ∀ i (hi : i < p.length) j, j < 3 → d.regs (slot i j) = field p[i] j % 2 ^ w
+  input : s.input = x
+  inp : s.inp = x.drop (d.regs rCur)
+  memIn : ∀ i (hi : i < x.length), d.mem (i + 1) = x[i]
+  memWork : ∀ a < 2 ^ w, d.mem (2 ^ w + a) = s.mem a
+  srcMem : ∀ a, s.mem a < 2 ^ w
+  outLen : d.mem (2 * 2 ^ w) = s.out.length
+  outVal : ∀ i (hi : i < s.out.length), d.mem (2 * 2 ^ w + 1 + i) = s.out[i]
+
+variable {p : SProgram} {w : ℕ} {x : List ℕ} {s : Lax808846.Ram.State}
+  {d : Data (nregs p.length)}
+
+/-- Setting a scratch register keeps the relation. -/
+theorem Rel.setT {t : Fin (nregs p.length)} (ht : 9 ≤ t.val ∧ t.val < 13) (h : Rel p w x s d)
+    (v : ℕ) : Rel p w x s (d.set t v) := by
+  have ne : ∀ u : Fin (nregs p.length), u.val < 9 → u ≠ t := fun u hu e => by
+    subst e; omega
+  have e : ∀ u : Fin (nregs p.length), u.val < 9 →
+      (d.set t v).regs u = d.regs u := fun u hu => by
+    simp only [set_regs]; exact Function.update_of_ne (ne u hu) _ _
+  exact
+    { z := (e rZ (by simp)).trans h.z
+      one := (e rOne (by simp)).trans h.one
+      wr := (e rW (by simp)).trans h.wr
+      b := (e rB (by simp)).trans h.b
+      out := (e rOut (by simp)).trans h.out
+      bm1 := (e rBm1 (by simp)).trans h.bm1
+      len := (e rLen (by simp)).trans h.len
+      cur := (e rCur (by simp)).symm ▸ h.cur
+      slots := fun i hi j hj => by
+        simp only [set_regs]
+        rw [Function.update_of_ne (slot_ne hi hj t ht.2)]
+        exact h.slots i hi j hj
+      input := h.input
+      inp := (e rCur (by simp)).symm ▸ h.inp
+      memIn := h.memIn
+      memWork := h.memWork
+      srcMem := h.srcMem
+      outLen := h.outLen
+      outVal := h.outVal }
+
+/-- Changing only the program counter of the source state keeps the relation. -/
+theorem Rel.pc (h : Rel p w x s d) (pc : ℕ) : Rel p w x { s with pc := pc } d :=
+  { h with }
+
+/-- Writing a source cell. -/
+theorem Rel.writeCell (h : Rel p w x s d) (hx : x.length < 2 ^ w) {a v : ℕ} (ha : a < 2 ^ w)
+    (hv : v < 2 ^ w) (pc : ℕ) :
+    Rel p w x { s with pc := pc, mem := fun b => if b = a then v else s.mem b }
+      (d.write (2 ^ w + a) v) := by
+  refine { h with memIn := ?_, memWork := ?_, srcMem := ?_, outLen := ?_, outVal := ?_ } <;>
+    simp only [write_mem]
+  · intro i hi
+    rw [Function.update_of_ne (by omega)]
+    exact h.memIn i hi
+  · intro b hb
+    by_cases e : b = a
+    · subst e; simp
+    · rw [Function.update_of_ne (by omega)]; simp [e, h.memWork b hb]
+  · intro b; split <;> simp_all [h.srcMem b]
+  · rw [Function.update_of_ne (by omega)]; exact h.outLen
+  · intro i hi
+    rw [Function.update_of_ne (by omega)]; exact h.outVal i hi
+
+/-- Writing a source cell with `setCell`. -/
+theorem Rel.setCell (h : Rel p w x s d) (hx : x.length < 2 ^ w) (a v pc : ℕ) :
+    Rel p w x { s with pc := pc, mem := Lax808846.Ram.setCell w s.mem a v }
+      (d.write (2 ^ w + a % 2 ^ w) (v % 2 ^ w)) :=
+  h.writeCell hx (Nat.mod_lt _ (Nat.two_pow_pos w)) (Nat.mod_lt _ (Nat.two_pow_pos w)) pc
+
+/-- Writing a source cell with `setCell`, with the target address and value given up to
+equality. -/
+theorem Rel.setCell' (h : Rel p w x s d) (hx : x.length < 2 ^ w) {a v pc addr val : ℕ}
+    (ha : addr = 2 ^ w + a % 2 ^ w) (hv : val = v % 2 ^ w) :
+    Rel p w x { s with pc := pc, mem := Lax808846.Ram.setCell w s.mem a v }
+      (d.write addr val) := by
+  subst ha hv; exact h.setCell hx a v pc
+
+/-- Consuming input entries. -/
+theorem Rel.setCur (h : Rel p w x s d) {c : ℕ} (hc : c ≤ x.length) :
+    Rel p w x { s with inp := x.drop c } (d.set rCur c) := by
+  have ne : ∀ u : Fin (nregs p.length), u.val ≠ 8 → u ≠ rCur := fun u hu e => by
+    subst e; simp at hu
+  have e : ∀ u : Fin (nregs p.length), u.val ≠ 8 →
+      (d.set rCur c).regs u = d.regs u := fun u hu => by
+    simp only [set_regs]; exact Function.update_of_ne (ne u hu) _ _
+  exact
+    { z := (e rZ (by simp)).trans h.z
+      one := (e rOne (by simp)).trans h.one
+      wr := (e rW (by simp)).trans h.wr
+      b := (e rB (by simp)).trans h.b
+      out := (e rOut (by simp)).trans h.out
+      bm1 := (e rBm1 (by simp)).trans h.bm1
+      len := (e rLen (by simp)).trans h.len
+      cur := by simp [hc]
+      slots := fun i hi j hj => by
+        rw [e _ (by rw [slot_val hi hj]; omega)]
+        exact h.slots i hi j hj
+      input := h.input
+      inp := by simp
+      memIn := h.memIn
+      memWork := h.memWork
+      srcMem := h.srcMem
+      outLen := h.outLen
+      outVal := h.outVal }
+
+/-- Appending an entry to the output tape. -/
+theorem Rel.writeOut (h : Rel p w x s d) (hx : x.length < 2 ^ w) {v : ℕ} (pc : ℕ) :
+    Rel p w x { s with pc := pc, out := s.out ++ [v] }
+      ((d.write (2 * 2 ^ w + 1 + s.out.length) v).write (2 * 2 ^ w) (s.out.length + 1)) := by
+  refine { h with memIn := ?_, memWork := ?_, outLen := ?_, outVal := ?_ } <;>
+    simp only [write_mem]
+  · intro i hi
+    rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega)]
+    exact h.memIn i hi
+  · intro b hb
+    rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega)]
+    exact h.memWork b hb
+  · simp
+  · intro i hi
+    rw [Function.update_of_ne (by omega)]
+    simp only [List.length_append, List.length_singleton] at hi
+    rcases Nat.lt_succ_iff_lt_or_eq.1 hi with hi | rfl
+    · rw [Function.update_of_ne (by omega), List.getElem_append_left hi]
+      exact h.outVal i hi
+    · simp
+
+end Lax321932Proofs.Compiler
+import Lax321932Proofs.Prologue
+import Lax321932.Simulation
+import Lax321932.TimeBound
+
+/-!
+The forward simulation: every source step is carried out by its block, every way the source
+stops leads to the final `halt`, and the output array then holds the source output tape.
+-/
+
+namespace Lax321932Proofs
+
+open Lax321932.WordRAM Compiler
+open Lax808846.Ram (setCell)
+
+variable {p : SProgram} {w : ℕ} {x : List ℕ} {s : Lax808846.Ram.State}
+  {d : Data (nregs p.length)}
+
+/-- A step never shortens the output tape. -/
+theorem step_out_le {s' : Lax808846.Ram.State} (h : Lax808846.Ram.step w p s = some s') :
+    s.out.length ≤ s'.out.length := by
+  unfold Lax808846.Ram.step at h
+  cases hp : p[s.pc]? with
+  | none => simp [hp] at h
+  | some ins =>
+    rw [hp, Option.bind_some] at h
+    cases ins <;> simp only [Lax808846.Ram.Instr.effect, Option.some.injEq,
+      reduceCtorEq] at h <;> try (subst h; simp)
+    -- `read`
+    cases hi : s.inp.head? <;> simp [hi] at h
+    subst h; simp
+
+/-- A run never shortens the output tape. -/
+theorem run_out_le {k : ℕ} {s₀ s : Lax808846.Ram.State}
+    (h : Lax808846.Ram.run w p k s₀ = some s) : s₀.out.length ≤ s.out.length := by
+  induction k generalizing s₀ with
+  | zero => cases h; exact le_rfl
+  | succ k ih =>
+    simp only [Lax808846.Ram.run] at h
+    cases h₁ : Lax808846.Ram.step w p s₀ with
+    | none => simp [h₁] at h
+    | some s₁ =>
+      rw [h₁, Option.bind_some] at h
+      exact (step_out_le h₁).trans (ih h)
+
+theorem pc_lt_of_step {s' : Lax808846.Ram.State} (h : Lax808846.Ram.step w p s = some s') :
+    s.pc < p.length := by
+  unfold Lax808846.Ram.step at h
+  by_contra hc
+  rw [List.getElem?_eq_none (by omega)] at h
+  simp at h
+
+/-- **One source step**, carried out by its block. -/
+theorem sim_step (hR : Rel p w x s d) (hx : x.length < 2 ^ w) (hxv : ∀ v ∈ x, v < 2 ^ w)
+    {s' : Lax808846.Ram.State} (hs : Lax808846.Ram.step w p s = some s')
+    (hout : 2 * 2 ^ w + s'.out.length < 2 ^ (2 * w + 2)) :
+    ∃ d' m, m ≤ K ∧ Runs (2 * w + 2) (compile p) ⟨label p s.pc, d⟩ ⟨label p s'.pc, d'⟩ m ∧
+      Rel p w x s' d' := by
+  have hi := pc_lt_of_step hs
+  rw [label_of_le p hi.le]
+  unfold Lax808846.Ram.step at hs
+  rw [List.getElem?_eq_getElem hi, Option.bind_some] at hs
+  cases hp : p[s.pc] with
+  | set a v =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_set hi hp rfl hR hx
+  | load a b =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_load hi hp hR hx
+  | store a b =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_store hi hp hR hx
+  | add a b c =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_bin hi .add (· + ·) (by rw [hp]; rfl) (by rw [hp]; rfl) (fun _ _ => rfl)
+      (fun u v hu hv => by nlinarith) hR hx
+  | sub a b c =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_bin hi .sub (· - ·) (by rw [hp]; rfl) (by rw [hp]; rfl) (fun _ _ => rfl)
+      (fun u v hu hv => by have := Nat.sub_le u v; nlinarith) hR hx
+  | mul a b c =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_bin hi .mul (· * ·) (by rw [hp]; rfl) (by rw [hp]; rfl) (fun _ _ => rfl)
+      (fun u v hu hv => by have := Nat.mul_lt_mul'' hu hv; nlinarith) hR hx
+  | div a b c =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_bin hi .div (· / ·) (by rw [hp]; rfl) (by rw [hp]; rfl) (fun _ _ => rfl)
+      (fun u v hu hv => by have := Nat.div_le_self u v; nlinarith) hR hx
+  | and a b c =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_bin hi .and Nat.land (by rw [hp]; rfl) (by rw [hp]; rfl) (fun _ _ => rfl)
+      (fun u v hu hv => by
+        show u &&& v < _; have := Nat.and_le_left (n := u) (m := v); nlinarith) hR hx
+  | shiftl a b c =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_shiftl hi hp hR hx
+  | not a b =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_not hi hp hR hx
+  | jump l =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_jump hi hp hR
+  | jzero a l =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_jzero hi hp hR
+  | jeof l =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_jeof hi hp hR
+  | inputLength a =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_inputLength hi hp hR hx
+  | inputLoad a b =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_inputLoad hi hp hR hx hxv
+  | halt =>
+    rw [hp] at hs; simp [Lax808846.Ram.Instr.effect] at hs
+  | read a =>
+    rw [hp] at hs
+    simp only [Lax808846.Ram.Instr.effect] at hs
+    have hinp := hR.inp
+    have hc : d.regs rCur < x.length := by
+      by_contra hc
+      rw [hinp, List.drop_eq_nil_of_le (by omega)] at hs
+      simp at hs
+    rw [hinp, List.head?_drop, List.getElem?_eq_getElem hc, Option.map_some,
+      Option.some.injEq] at hs
+    subst hs
+    rw [List.tail_drop]
+    exact block_read hi hp hR hx hxv hc
+  | write a =>
+    rw [hp] at hs; simp only [Lax808846.Ram.Instr.effect, Option.some.injEq] at hs; subst hs
+    exact block_write hi hp hR hx (by simpa using hout)
+
+/-- **A source stop** leads to the final `halt`, with the data unchanged. -/
+theorem sim_halt (hR : Rel p w x s d) (hs : Lax808846.Ram.step w p s = none) :
+    ∃ m, m ≤ K ∧
+      Runs (2 * w + 2) (compile p) ⟨label p s.pc, d⟩ ⟨label p p.length, d⟩ m := by
+  by_cases hi : s.pc < p.length
+  · rw [label_of_le p hi.le]
+    unfold Lax808846.Ram.step at hs
+    rw [List.getElem?_eq_getElem hi, Option.bind_some] at hs
+    cases hp : p[s.pc] <;> rw [hp] at hs <;>
+      simp only [Lax808846.Ram.Instr.effect, reduceCtorEq] at hs
+    · exact ⟨1, by decide, block_halt hi hp⟩
+    · rename_i a
+      refine ⟨1, by decide, block_read_eof hi hp ?_⟩
+      rw [← inp_isEmpty hR]
+      cases h : s.inp with
+      | nil => rfl
+      | cons v l => rw [h] at hs; simp at hs
+  · refine ⟨0, by decide, ?_⟩
+    rw [label_of_ge p (by omega : p.length ≤ s.pc), label_of_ge p le_rfl]
+    exact .refl _
+
+/-- **Many source steps.** -/
+theorem sim_run (hx : x.length < 2 ^ w) (hxv : ∀ v ∈ x, v < 2 ^ w) :
+    ∀ (k : ℕ) (s₀ s : Lax808846.Ram.State) (d₀ : Data (nregs p.length)), Rel p w x s₀ d₀ →
+      Lax808846.Ram.run w p k s₀ = some s →
+      2 * 2 ^ w + s.out.length < 2 ^ (2 * w + 2) →
+      ∃ d m, m ≤ K * k ∧
+        Runs (2 * w + 2) (compile p) ⟨label p s₀.pc, d₀⟩ ⟨label p s.pc, d⟩ m ∧
+        Rel p w x s d := by
+  intro k
+  induction k with
+  | zero =>
+    intro s₀ s d₀ hR h _
+    cases h
+    exact ⟨d₀, 0, le_rfl, .refl _, hR⟩
+  | succ k ih =>
+    intro s₀ s d₀ hR h hout
+    simp only [Lax808846.Ram.run] at h
+    cases h₁ : Lax808846.Ram.step w p s₀ with
+    | none => simp [h₁] at h
+    | some s₁ =>
+      rw [h₁, Option.bind_some] at h
+      have hle := run_out_le h
+      obtain ⟨d₁, m₁, hm₁, hr₁, hR₁⟩ := sim_step hR hx hxv h₁ (by omega)
+      obtain ⟨d₂, m₂, hm₂, hr₂, hR₂⟩ := ih s₁ s d₁ hR₁ h hout
+      exact ⟨d₂, m₁ + m₂, by rw [Nat.mul_succ]; omega, Lax321932Proofs.Runs.trans hr₁ hr₂, hR₂⟩
+
+theorem outputList_eq (hR : Rel p w x s d) : outputList d.mem (2 * 2 ^ w) = s.out := by
+  unfold outputList
+  rw [hR.outLen]
+  refine List.ext_getElem (by simp) fun i h₁ h₂ => ?_
+  simp only [List.getElem_map, List.getElem_range]
+  exact hR.outVal i h₂
+
+/-- **The forward simulation**, for the compiled program. -/
+theorem compile_simulates {x y : List ℕ} {t : ℕ} (hx : InputFits w x)
+    (hy : y.length < 2 ^ (2 * w + 1)) (h : Lax808846.Ram.RunsTo w p x y t) :
+    ∃ n ≤ (P p + K + 1) * (t + 1),
+      ExecutesList (2 * w + 2) (compile p) (State.init x) y n := by
+  obtain ⟨hxl, hxv⟩ := hx
+  obtain ⟨k, s, hrun, hstop, rfl, rfl⟩ := h
+  have hout : 2 * 2 ^ w + s.out.length < 2 ^ (2 * w + 2) := by
+    have : 2 * 2 ^ w ≤ 2 ^ (2 * w + 1) := by
+      rw [show 2 * 2 ^ w = 2 ^ (w + 1) by ring]
+      exact Nat.pow_le_pow_right (by decide) (by omega)
+    rw [show 2 * w + 2 = (2 * w + 1) + 1 by omega, pow_succ]
+    omega
+  obtain ⟨d₀, hr₀, hR₀⟩ := prologue_runs (p := p) hxl
+  obtain ⟨d, m, hm, hr, hR⟩ := sim_run hxl hxv k _ s d₀ hR₀ hrun hout
+  obtain ⟨m', hm', hr'⟩ := sim_halt hR hstop
+  have h0 : label p (Lax808846.Ram.initState x).pc = P p := by
+    show label p 0 = P p
+    rw [label_of_le p (Nat.zero_le _)]; simp
+  rw [h0] at hr
+  refine ⟨P p + m + m' + 1, ?_, ⟨label p p.length, d⟩, P p + m + m', d.regs rOut,
+    Lax321932Proofs.Runs.trans (Lax321932Proofs.Runs.trans hr₀ hr) hr', ?_, ?_, ?_, rfl⟩
+  · have : K * k ≤ K * (k + Lax808846.Ram.terminalCost p s) := Nat.mul_le_mul_left _ (by omega)
+    nlinarith
+  · rw [label_of_ge p le_rfl]; exact step_halt_of (compile_exit p)
+  · rw [hR.out]; exact outputList_eq hR
+  · rw [hR.out]; exact hout
+
+/--
+---
+conclusion: Lax321932.Simulation.forward_simulation
+---
+The compiled program `compile p` simulates `p` block by block after a prologue that
+reduces the instruction fields modulo `2 ^ w`.
+
+# Proof strategy
+
+The target keeps source cell `a` at address `2 ^ w + a` and the output tape as a
+length-prefixed array at `2 * 2 ^ w`. A simulation relation `Rel` between source states and
+target data is established by the prologue and preserved by every block (at most `K = 12`
+target instructions per source instruction). Every way the source stops reaches the final
+`halt`, which returns the output array. With `C = P + K + 1`, where `P` is the prologue
+length, a source run of `t` instructions is simulated in at most `C (t + 1)` instructions.
+
+# Attribution
+
+The compiler and its correctness proof are new to this submission. The target machine is the
+word RAM of cslib-frontier by Erik Demaine and Samuel Schlesinger, backported in
+`Lax321932.WordRAM`; the source machine is `lax-808846`.
+-/
+theorem forward_simulation (p : Lax808846.Ram.Program) :
+    ∃ (r : ℕ) (q : Program r) (C : ℕ),
+      ∀ (w : ℕ) (x y : List ℕ) (t : ℕ),
+        InputFits w x →
+        y.length < 2 ^ (2 * w + 1) →
+        Lax808846.Ram.RunsTo w p x y t →
+        ∃ n ≤ C * (t + 1), ExecutesList (2 * w + 2) q (State.init x) y n :=
+  ⟨_, compile p, P p + K + 1, fun _ _ _ _ hx hy h => compile_simulates hx hy h⟩
+
+/--
+---
+conclusion: Lax321932.TimeBound.computesInTime_transfer
+---
+Apply the forward simulation to each admissible input.
+
+# Proof strategy
+
+`ComputesInTime` gives, for each admissible input, a run of at most `T x` instructions with
+output `f x`; the forward simulation turns it into a target run of at most `C (T x + 1)`
+instructions.
+
+# Attribution
+
+A direct corollary of `forward_simulation`; new to this submission.
+-/
+theorem computesInTime_transfer (p : Lax808846.Ram.Program) :
+    ∃ (r : ℕ) (q : Program r) (C : ℕ),
+      ∀ (w : ℕ) (D : Set (List ℕ)) (f : List ℕ → List ℕ) (T : List ℕ → ℕ),
+        Lax808846.RamComputes.ComputesInTime w p D f T →
+        ∀ x ∈ D, InputFits w x → (f x).length < 2 ^ (2 * w + 1) →
+          ∃ n ≤ C * (T x + 1), ExecutesList (2 * w + 2) q (State.init x) (f x) n := by
+  refine ⟨_, compile p, P p + K + 1, fun w D f T hc x hxD hx hy => ?_⟩
+  obtain ⟨t, ht, hrun⟩ := hc x hxD
+  obtain ⟨n, hn, he⟩ := compile_simulates hx hy hrun
+  exact ⟨n, hn.trans (Nat.mul_le_mul_left _ (by omega)), he⟩
+
+end Lax321932Proofs

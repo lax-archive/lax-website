@@ -1,0 +1,3499 @@
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax945089Proofs.DescriptiveComplexity.SecondOrder
+import Lax945089Proofs.DescriptiveComplexity.Ordered
+import Lax134656.OrderFreeTransitiveClosure
+import Lax134656.PartialFixedPoint
+import Lax134656.Qsat
+import Lax134656.SecondOrderTransitiveClosure
+import Lax134656.SpaceBoundedMachines
+import Lax134656.SuccinctReach
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax564036.AlternatingMachines
+import Lax564036.Difference
+import Lax564036.QuantifiedBooleanFormulas
+import Lax564036.SatUnsat
+import Lax564036.Tautology
+import Lax564036.ThreeDnfTautology
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+import Lax945089.EhrenfeuchtGames
+import Lax945089.OrderFreeFirstOrder
+import Lax945089.Parity
+import Lax945089.PebbleGames
+import Lax945089.TransitiveClosureReductions
+
+namespace Lax134656.SecondOrderTransitiveClosure
+end Lax134656.SecondOrderTransitiveClosure
+
+namespace Lax134656.SecondOrderTransitiveClosure.SOBlock
+end Lax134656.SecondOrderTransitiveClosure.SOBlock
+
+namespace Lax535992.InflationaryFixedPoint.SOBlock
+end Lax535992.InflationaryFixedPoint.SOBlock
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax904597.SecondOrder
+end Lax904597.SecondOrder
+
+namespace Lax945089Proofs.DescriptiveComplexity.SOBlock
+end Lax945089Proofs.DescriptiveComplexity.SOBlock
+
+namespace Lax945089Proofs.DescriptiveComplexity.SOTCSpec
+end Lax945089Proofs.DescriptiveComplexity.SOTCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax904597.SecondOrder (SOBlock)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax134656.SecondOrderTransitiveClosure (SOTCDefinable SOTCSpec)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+export Lax535992.InflationaryFixedPoint.SOBlock (structure₁)
+end Lax904597.SecondOrder.SOBlock
+
+namespace Lax904597.SecondOrder.SOBlock
+export Lax134656.SecondOrderTransitiveClosure.SOBlock (structure₂)
+end Lax904597.SecondOrder.SOBlock
+
+/-!
+# SO(TC): second-order logic with transitive closure
+
+The logic that captures polynomial space on ordered structures ([Immerman
+1999][immerman1999descriptive], ch. 10): a transitive closure taken not over
+tuples of *elements*, as in `DescriptiveComplexity.TransitiveClosure`, but over
+tuples of *relations*. A state of the walk is an assignment of relations to a
+second-order quantifier block, so a structure of size `n` has `2^(n^a)` states
+and a walk through them is a computation of exponentially many steps – each one
+first-order, hence cheap – on a polynomial amount of remembered information.
+That is exactly the resource PSPACE measures.
+
+## Why no fragment of plain SO would do
+
+`DescriptiveComplexity.SigmaSODefinable` and its levels give the polynomial
+hierarchy, and plain second-order logic gives `PH` as a whole
+([Fagin 1974][fagin1974generalized]; [Stockmeyer
+1976][stockmeyer1976polynomial]), so no fragment of plain SO can define PSPACE
+without collapsing PH. Some iteration operator is unavoidable, and the
+transitive closure is the cheapest one: it needs no positivity condition, no
+stage or inflationary machinery, and no syntax of its own.
+
+## The operator as data
+
+As in `DescriptiveComplexity.TransitiveClosure` (and for the same reasons – not
+touching Mathlib's `FirstOrder.Language.BoundedFormula`), the operator lives at
+the Lean level. A `DescriptiveComplexity.SOTCSpec` bundles
+
+* a second-order quantifier block `B`, whose assignments are the *states* of
+  the walk;
+* a `step` **sentence** over the base vocabulary expanded by the order and by
+  *two* copies of the block – the current state and the next one;
+* `src` and `tgt` sentences over one copy of the block.
+
+Reachability itself is `Relation.ReflTransGen`, and a structure is accepted
+when some `tgt` state is reachable from some `src` state
+(`DescriptiveComplexity.SOTCSpec.Accepts`). A single application of `TC` in front
+of a first-order matrix is taken as the definition, exactly as a single
+existential block is taken as the definition of `Σ₁`-definability.
+
+## No modes, no tuples
+
+`DescriptiveComplexity.TCSpec` carries a finite *mode* beside its tuple of elements,
+because a tuple of elements cannot hold finite data on a one-element universe.
+Here nothing of the sort is needed: a relation variable of arity `0` *is* a
+bit, so finite control is already inside a block, and a relation variable of
+arity `1` holding a singleton is an element register. A state is therefore a
+bare `DescriptiveComplexity.SOBlock.Assignment` and the walk carries no extra
+components – which also makes the pullback of a specification through an
+interpretation (`DescriptiveComplexity.SecondOrderTransitiveClosurePull`) purely a
+matter of pulling the block back.
+
+## What this file contains
+
+The semantics (`DescriptiveComplexity.SOTCSpec.Step`,
+`DescriptiveComplexity.SOTCSpec.Reach`, `DescriptiveComplexity.SOTCSpec.Accepts`),
+its isomorphism-invariance, the transfer of acceptance along a bijection of
+states (`DescriptiveComplexity.SOTCSpec.accepts_congr`, the workhorse of the
+pullback), and the definability notion
+`DescriptiveComplexity.SOTCDefinable`. The class `DescriptiveComplexity.PSPACE`
+itself is built on top of it in `DescriptiveComplexity.PSpace`, once closure
+under reductions is available.
+-/
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+/-! ### Expanding a structure by one or two copies of a block -/
+
+section Expand
+
+end Expand
+
+/-! ### Specifications -/
+
+namespace SOTCSpec
+
+section Semantics
+
+end Semantics
+
+/-! ### Transfer along a bijection of states
+
+Acceptance only depends on the walk up to a bijection of its states. Stated for
+two specifications over two vocabularies, since the pullback through an
+interpretation relates a specification over the base structure to one over the
+interpreted structure. -/
+
+section Transfer
+
+end Transfer
+
+/-! ### Isomorphism-invariance -/
+
+section Iso
+
+end Iso
+
+end SOTCSpec
+
+/-! ### SO(TC) definability -/
+
+end Lax945089Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax945089Proofs.DescriptiveComplexity.Ordered
+import Lax945089Proofs.DescriptiveComplexity.Complexity
+import Lax134656.OrderFreeTransitiveClosure
+import Lax134656.PartialFixedPoint
+import Lax134656.Qsat
+import Lax134656.SecondOrderTransitiveClosure
+import Lax134656.SpaceBoundedMachines
+import Lax134656.SuccinctReach
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax564036.AlternatingMachines
+import Lax564036.Difference
+import Lax564036.QuantifiedBooleanFormulas
+import Lax564036.SatUnsat
+import Lax564036.Tautology
+import Lax564036.ThreeDnfTautology
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+import Lax945089.EhrenfeuchtGames
+import Lax945089.OrderFreeFirstOrder
+import Lax945089.Parity
+import Lax945089.PebbleGames
+import Lax945089.TransitiveClosureReductions
+
+namespace Lax485149.TransitiveClosure
+end Lax485149.TransitiveClosure
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax945089Proofs.DescriptiveComplexity.TCSpec
+end Lax945089Proofs.DescriptiveComplexity.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax485149.TransitiveClosure (TCDefinable TCSpec)
+end Lax945089Proofs.DescriptiveComplexity
+
+/-!
+# FO(TC): first-order logic with transitive closure
+
+The logic that captures nondeterministic logarithmic space on ordered
+structures ([Immerman 1987][immerman1987languages]): first-order logic extended
+with a *transitive-closure* operator. If `φ(x̄, ȳ)` defines a binary relation on
+`k`-tuples, then `TC[x̄, ȳ. φ](ū, v̄)` says that `v̄` is reachable from `ū` in the
+`φ`-graph.
+
+## The operator as data
+
+As everywhere in this library, the operator is *not* added to Mathlib's
+`FirstOrder.Language.BoundedFormula` as a new constructor – that would mean
+redoing relabeling, substitution and realization for an extended syntax, and
+losing every existing lemma. It is kept at the Lean level instead: a
+`DescriptiveComplexity.TCSpec` bundles the arity `k`, a *first-order* transition
+formula over the ordered expansion with two `k`-tuples of free variables, and
+the two endpoint formulas; reachability itself is `Relation.ReflTransGen`,
+whose induction principles then do the work in proofs. This is the same move as
+`DescriptiveComplexity.HornProgram` for SO-Horn and `DescriptiveComplexity.KromProgram` for
+SO-Krom.
+
+A single application of `TC` in front of a first-order matrix is not a
+restriction on ordered structures: Immerman's normal form makes every
+FO(posTC) formula equivalent to one, just as a single existential block
+suffices for `DescriptiveComplexity.SigmaSODefinable`. The library takes that normal
+form as the *definition* (`DescriptiveComplexity.TCDefinable`), exactly as it takes
+`Σ₁`-definability as the definition of NP rather than proving Fagin's theorem
+against a machine.
+
+## What this is for
+
+`DescriptiveComplexity.NL` is already defined, by the Krom fragment
+(`DescriptiveComplexity.LogSpace`), and the two coincide
+(`DescriptiveComplexity.tcDefinable_iff_mem_NL`), so FO(TC) is not set up as a
+second complexity class; the modes are what would make that possible, should it
+become useful. A walk whose state were only a tuple of elements could not be
+pulled back through an interpretation, whose tags vary from node to node, and
+could not carry the finite data a translation needs (the atom index and sign of
+a literal, say); carrying it in coordinates would fail on a one-element
+universe. FO(TC) is here as the logic in which two things are naturally stated:
+
+* the translation to the Krom fragment, which goes through the *complement* –
+  a clausal fragment states closure and rejection, so it defines
+  non-reachability head-on, exactly as `DescriptiveComplexity.unreach_mem_NL` does for
+  the concrete case;
+* **Immerman–Szelepcsényi**, closure of FO(TC) under complement
+  (`DescriptiveComplexity.TCDefinable.compl` in
+  `DescriptiveComplexity.TransitiveClosureCompl`), whose inductive-counting proof is a
+  walk on configurations – a phase, a flag and eight registers, each a node or
+  a count – and so lives inside a single `TC`. That theorem turns the above
+  translation into an equivalence and gives `REACH ∈ NL`.
+
+The canonical example is `DescriptiveComplexity.reach_tcDefinable` – REACH *is* a `TC`,
+at arity one and with a single mode, over the edge relation between the marked
+sources and the marked targets.
+-/
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language
+
+variable {L : Language.{0, 0}}
+
+/-! ### Specifications -/
+
+attribute [instance] Lax485149.TransitiveClosure.TCSpec.modeFinite
+
+namespace TCSpec
+
+section Semantics
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L) {A : Type} [L.Structure A] [LinearOrder A]
+
+end Semantics
+
+/-! ### Isomorphism-invariance -/
+
+section Iso
+
+end Iso
+
+end TCSpec
+
+/-! ### FO(TC) definability -/
+
+end Lax945089Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax945089Proofs.DescriptiveComplexity.TransitiveClosure
+import Lax134656.OrderFreeTransitiveClosure
+import Lax134656.PartialFixedPoint
+import Lax134656.Qsat
+import Lax134656.SecondOrderTransitiveClosure
+import Lax134656.SpaceBoundedMachines
+import Lax134656.SuccinctReach
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax564036.AlternatingMachines
+import Lax564036.Difference
+import Lax564036.QuantifiedBooleanFormulas
+import Lax564036.SatUnsat
+import Lax564036.Tautology
+import Lax564036.ThreeDnfTautology
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+import Lax945089.EhrenfeuchtGames
+import Lax945089.OrderFreeFirstOrder
+import Lax945089.Parity
+import Lax945089.PebbleGames
+import Lax945089.TransitiveClosureReductions
+
+namespace Lax485149.DeterministicTransitiveClosure
+end Lax485149.DeterministicTransitiveClosure
+
+namespace Lax485149.DeterministicTransitiveClosure.TCSpec
+end Lax485149.DeterministicTransitiveClosure.TCSpec
+
+namespace Lax485149.TransitiveClosure
+end Lax485149.TransitiveClosure
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax945089Proofs.DescriptiveComplexity.DTCDefinable
+end Lax945089Proofs.DescriptiveComplexity.DTCDefinable
+
+namespace Lax945089Proofs.DescriptiveComplexity.TCSpec
+end Lax945089Proofs.DescriptiveComplexity.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax485149.TransitiveClosure (TCDefinable TCSpec)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax485149.DeterministicTransitiveClosure (DTCDefinable)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+export Lax485149.DeterministicTransitiveClosure.TCSpec (det detStep detVar)
+end Lax485149.TransitiveClosure.TCSpec
+
+/-!
+# FO(DTC): first-order logic with deterministic transitive closure
+
+The logic that captures *deterministic* logarithmic space on ordered
+structures ([Immerman 1987][immerman1987languages]): first-order logic with a
+transitive-closure operator that may only follow a step when it is the *only*
+step available. `DescriptiveComplexity.LOGSPACE` is defined by it, exactly as
+`DescriptiveComplexity.NL` is defined by the Krom fragment and
+`DescriptiveComplexity.PTIME` by the Horn one.
+
+## Determinism as a formula, not as a side condition
+
+There are two ways to say “the walk is deterministic”. One is to carry a
+proof: a specification together with the hypothesis that its `Step` relation is
+functional on every structure. That is the wrong choice here – the hypothesis is
+not first-order data, and it would have to be re-established after every
+pullback, at which point closure under reductions stops being a syntactic
+argument.
+
+The other is Immerman's own: keep an arbitrary
+`DescriptiveComplexity.TCSpec` and read its transition formula through its
+*determinization*
+
+```
+detStep(x̄, ȳ)  :=  step(x̄, ȳ)  ∧  ∀ z̄. step(x̄, z̄) → z̄ = ȳ
+```
+
+which is again first-order. Every specification then denotes a legitimate
+deterministic walk (`DescriptiveComplexity.TCSpec.det_functional`), nothing has to be
+preserved, and nothing is lost: on a specification whose steps are already
+functional the determinization is equivalent to it
+(`DescriptiveComplexity.TCSpec.det_step_of_functional`).
+
+The one wrinkle the textbook formula does not show is **modes**. A node of a
+`DescriptiveComplexity.TCSpec` is a mode together with a tuple
+(`DescriptiveComplexity.TCSpec.Node`), so “the only step available” has to quantify
+over successor *nodes*, not successor tuples: the uniqueness clause is a finite
+conjunction over the modes, in which the mode comparison is resolved at
+formula-construction time (`⊥` for a mode other than the intended target, so
+that a step into it refutes the guard). This is the same static/dynamic split
+as the tag comparisons of `DescriptiveComplexity.lexLeF`.
+
+## What is here
+
+`DescriptiveComplexity.TCSpec.det` and its semantics
+(`DescriptiveComplexity.TCSpec.det_step_iff`: a determinized step is a step with no
+competitor), the resulting definability notion
+`DescriptiveComplexity.DTCDefinable`, and the inclusion at the level of definability,
+`DescriptiveComplexity.DTCDefinable.tcDefinable` – the future `L ⊆ NL`, a one-liner
+because a determinized specification *is* a specification.
+-/
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+namespace TCSpec
+
+/-! ### Determinizing the transition formula -/
+
+section Det
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L)
+
+@[simp]
+theorem det_mode : spec.det.Mode = spec.Mode := rfl
+
+end Det
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (det_mode)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+namespace TCSpec
+
+section Det
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L)
+
+@[simp]
+theorem det_k : spec.det.k = spec.k := rfl
+
+end Det
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (det_k)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+namespace TCSpec
+
+section Det
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L)
+
+end Det
+
+/-! ### Semantics of the determinization -/
+
+section DetSemantics
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L) {A : Type} [L.Structure A] [LinearOrder A]
+
+theorem realize_detStep (m n : spec.Mode) (x y : Fin spec.k → A) :
+    (spec.detStep m n).Realize (Sum.elim x y) ↔
+      (spec.step m n).Realize (Sum.elim x y) ∧
+        ∀ (m' : spec.Mode) (z : Fin spec.k → A),
+          (spec.step m m').Realize (Sum.elim x z) → m' = n ∧ z = y := by
+  classical
+  rw [Lax485149.DeterministicTransitiveClosure.TCSpec.detStep, Formula.realize_inf, Formula.realize_iInf]
+  refine and_congr Iff.rfl ⟨fun h m' z hz => ?_, fun h m' => ?_⟩
+  · have hm := (Formula.realize_iAlls).mp (h m') z
+    rw [Formula.realize_imp, Formula.realize_relabel] at hm
+    have hrel : (Sum.elim (Sum.elim x y) z) ∘ spec.detVar = Sum.elim x z := by
+      funext i
+      rcases i with i | i <;> rfl
+    rw [hrel] at hm
+    have hc := hm hz
+    by_cases hmn : m' = n
+    · refine ⟨hmn, ?_⟩
+      rw [if_pos hmn, Formula.realize_iInf] at hc
+      funext i
+      have := hc i
+      rw [Formula.realize_equal, Term.realize_var, Term.realize_var] at this
+      exact this
+    · rw [if_neg hmn, Formula.realize_bot] at hc
+      exact hc.elim
+  · refine Formula.realize_iAlls.mpr fun z => ?_
+    rw [Formula.realize_imp, Formula.realize_relabel]
+    have hrel : (Sum.elim (Sum.elim x y) z) ∘ spec.detVar = Sum.elim x z := by
+      funext i
+      rcases i with i | i <;> rfl
+    rw [hrel]
+    intro hz
+    obtain ⟨hmn, hzy⟩ := h m' z hz
+    rw [if_pos hmn, Formula.realize_iInf]
+    intro i
+    rw [Formula.realize_equal, Term.realize_var, Term.realize_var]
+    exact congrFun hzy i
+
+end DetSemantics
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (realize_detStep)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+namespace TCSpec
+
+section DetSemantics
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L) {A : Type} [L.Structure A] [LinearOrder A]
+
+/-- **A determinized step is a step with no competitor**: the node `b` is
+reached from `a` in the deterministic walk exactly when it is reached in the
+original one and is the only node so reached. -/
+theorem det_step_iff (a b : spec.Node A) :
+    spec.det.Step a b ↔ spec.Step a b ∧ ∀ c : spec.Node A, spec.Step a c → c = b := by
+  change (spec.detStep a.1 b.1).Realize (Sum.elim a.2 b.2) ↔ _
+  rw [realize_detStep]
+  refine and_congr Iff.rfl ⟨fun h c hc => ?_, fun h m' z hz => ?_⟩
+  · obtain ⟨hm, hz⟩ := h c.1 c.2 hc
+    exact Prod.ext_iff.mpr ⟨hm, hz⟩
+  · have := h (m', z) hz
+    exact ⟨congrArg Prod.fst this, congrArg Prod.snd this⟩
+
+end DetSemantics
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (det_step_iff)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+namespace TCSpec
+
+section DetSemantics
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L) {A : Type} [L.Structure A] [LinearOrder A]
+
+/-- The source nodes of the deterministic reading are those of the original. -/
+@[simp]
+theorem det_isSrc (a : spec.Node A) : spec.det.IsSrc a ↔ spec.IsSrc a := Iff.rfl
+
+end DetSemantics
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (det_isSrc)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+namespace TCSpec
+
+section DetSemantics
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L) {A : Type} [L.Structure A] [LinearOrder A]
+
+/-- The accepting nodes of the deterministic reading are those of the
+original. -/
+@[simp]
+theorem det_isTgt (a : spec.Node A) : spec.det.IsTgt a ↔ spec.IsTgt a := Iff.rfl
+
+end DetSemantics
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (det_isTgt)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+namespace TCSpec
+
+section DetSemantics
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L) {A : Type} [L.Structure A] [LinearOrder A]
+
+end DetSemantics
+
+/-! ### Functional specifications -/
+
+section Functional
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L) (A : Type) [L.Structure A] [LinearOrder A]
+
+/-- A specification is *functional* on a structure when every node has at most
+one successor: the walk it describes is deterministic outright. -/
+def Functional : Prop :=
+  ∀ a b c : spec.Node A, spec.Step a b → spec.Step a c → b = c
+
+end Functional
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (Functional)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+namespace TCSpec
+
+section Functional
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L) (A : Type) [L.Structure A] [LinearOrder A]
+
+variable {spec A}
+
+/-- **Determinizing a functional specification changes nothing**: no step had
+a competitor to begin with. -/
+theorem det_step_of_functional (h : spec.Functional A) (a b : spec.Node A) :
+    spec.det.Step a b ↔ spec.Step a b := by
+  rw [spec.det_step_iff a b]
+  exact ⟨And.left, fun hab => ⟨hab, fun c hc => h a c b hc hab⟩⟩
+
+end Functional
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (det_step_of_functional)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+namespace TCSpec
+
+section Functional
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L) (A : Type) [L.Structure A] [LinearOrder A]
+
+variable {spec A}
+
+end Functional
+
+end TCSpec
+
+/-! ### FO(DTC) definability -/
+
+/-- FO(DTC) definability only depends on the finite instances of a problem. -/
+theorem dtcDefinable_congr [L.IsRelational] {P Q : Lax904597.Problems.DecisionProblem L}
+    (h : ∀ (A : Type) [L.Structure A] [Finite A], P A ↔ Q A) :
+    Lax485149.DeterministicTransitiveClosure.DTCDefinable P ↔ Lax485149.DeterministicTransitiveClosure.DTCDefinable Q := by
+  constructor <;> rintro ⟨spec, hspec⟩ <;> refine ⟨spec, ?_⟩ <;> intro A _ _ _ _
+  · exact (h A).symm.trans (hspec A)
+  · exact (h A).trans (hspec A)
+
+end Lax945089Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax945089Proofs.DescriptiveComplexity.FixedPointInflationary
+import Lax945089Proofs.DescriptiveComplexity.TransitiveClosure
+import Lax134656.OrderFreeTransitiveClosure
+import Lax134656.PartialFixedPoint
+import Lax134656.Qsat
+import Lax134656.SecondOrderTransitiveClosure
+import Lax134656.SpaceBoundedMachines
+import Lax134656.SuccinctReach
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax564036.AlternatingMachines
+import Lax564036.Difference
+import Lax564036.QuantifiedBooleanFormulas
+import Lax564036.SatUnsat
+import Lax564036.Tautology
+import Lax564036.ThreeDnfTautology
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+import Lax945089.EhrenfeuchtGames
+import Lax945089.OrderFreeFirstOrder
+import Lax945089.Parity
+import Lax945089.PebbleGames
+import Lax945089.TransitiveClosureReductions
+
+namespace Lax485149.TransitiveClosure
+end Lax485149.TransitiveClosure
+
+namespace Lax535992.InflationaryFixedPoint
+end Lax535992.InflationaryFixedPoint
+
+namespace Lax535992.InflationaryFixedPoint.SOBlock
+end Lax535992.InflationaryFixedPoint.SOBlock
+
+namespace Lax904597.SecondOrder
+end Lax904597.SecondOrder
+
+namespace Lax945089.TransitiveClosureReductions
+end Lax945089.TransitiveClosureReductions
+
+namespace Lax945089Proofs.DescriptiveComplexity.ParamTCSpec
+end Lax945089Proofs.DescriptiveComplexity.ParamTCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity.TCFamily
+end Lax945089Proofs.DescriptiveComplexity.TCFamily
+
+namespace Lax945089Proofs.DescriptiveComplexity.TCSpec
+end Lax945089Proofs.DescriptiveComplexity.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax945089.TransitiveClosureReductions (ParamTCSpec TCFamily)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax904597.SecondOrder (SOBlock)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax485149.TransitiveClosure (TCSpec)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax535992.InflationaryFixedPoint (StepDef)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+export Lax535992.InflationaryFixedPoint.SOBlock (structure₁)
+end Lax904597.SecondOrder.SOBlock
+
+/-!
+# Transitive closures with parameters, as relations a formula may read
+
+`DescriptiveComplexity.TCSpec` defines a *sentence*: a walk on tuples, and the
+question whether an accepting node is reachable from a starting one. A
+reduction needs more than that – its defining formulas have free variables, so
+what they may consult is a **relation**, not an answer. This file provides it:
+a `DescriptiveComplexity.ParamTCSpec` is a walk whose step formula may mention
+`par` parameters besides its two tuples, and the relation it defines is
+reachability itself,
+
+`R[m,m'](x̄, ȳ, z̄)` – “from the node `(m, x̄)` the node `(m', ȳ)` is reachable,
+the parameters being `z̄`” –
+
+one relation per ordered pair of modes. A finite family of such walks
+(`DescriptiveComplexity.TCFamily`) is a block of relation variables
+(`DescriptiveComplexity.TCFamily.block`) whose assignment is fixed, not
+guessed: `DescriptiveComplexity.TCFamily.reachAssign`. A structure expanded by
+it is what the formulas of an FO(TC) reduction are read over
+(`DescriptiveComplexity.TransitiveClosureReduction`).
+
+## Reachability is an inflationary induction
+
+The theorem of this file is
+`DescriptiveComplexity.TCFamily.inflLimit_toStepDef`: the reachability
+relations of a family are the value of one simultaneous inflationary induction
+(`DescriptiveComplexity.TCFamily.toStepDef`), namely the rules
+
+* `R[m,m](x̄, x̄, z̄)`, and
+* `R[m,m'](x̄, ȳ, z̄) ← R[m,m''](x̄, ȳ', z̄) ∧ step[m'',m'](ȳ', ȳ, z̄)`.
+
+They are *positive* in the relation variables, so the inflationary iteration
+computes the least fixed point, which is `Relation.ReflTransGen` of the step –
+the mode pairs being static, each rule is one step formula, and no clausal
+apparatus is needed.
+
+That theorem is what makes an FO(TC) reduction an FO(LFP) reduction, and so
+what gives the FO(TC) reductions their closure properties without a second
+development. It is also the honest statement of where FO(TC) sits: a walk is a
+fixed point of a very restricted shape.
+
+## Reading an FO(TC) *sentence* off the relations
+
+`DescriptiveComplexity.TCSpec.acceptsF` turns any existing
+`DescriptiveComplexity.TCSpec` into a formula over the expansion by its own
+reachability relations: “some accepting node is reachable from some starting
+node”, with the walk itself now an atom rather than an operator
+(`DescriptiveComplexity.TCSpec.realize_acceptsF`). Every FO(TC) definable
+property is thereby available to an FO(TC) reduction as a formula, which is how
+`DescriptiveComplexity.EVEN` enters `DescriptiveComplexity.TCReduction`.
+-/
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Walks with parameters -/
+
+attribute [instance] Lax945089.TransitiveClosureReductions.ParamTCSpec.modeFinite
+
+namespace ParamTCSpec
+
+variable {L : Language.{0, 0}} (s : Lax945089.TransitiveClosureReductions.ParamTCSpec L) {A : Type} [L.Structure A]
+
+/-! #### Packing a tuple, two endpoints and the parameters -/
+
+variable {s}
+
+/-- The tuple assembled from two endpoints and a valuation of the
+parameters. -/
+def pack {V : Type} (x y : Fin s.k → V) (z : Fin s.par → V) : Fin (s.k + s.k + s.par) → V :=
+  fun j =>
+    if h : (j : ℕ) < s.k then x ⟨j, h⟩
+    else if h2 : (j : ℕ) < s.k + s.k then y ⟨(j : ℕ) - s.k, by omega⟩
+    else z ⟨(j : ℕ) - (s.k + s.k), by have := j.isLt; omega⟩
+
+end ParamTCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.ParamTCSpec (pack)
+
+end Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace ParamTCSpec
+
+variable {L : Language.{0, 0}} (s : Lax945089.TransitiveClosureReductions.ParamTCSpec L) {A : Type} [L.Structure A]
+
+variable {s}
+
+@[simp]
+theorem pack_left {V : Type} (x y : Fin s.k → V) (z : Fin s.par → V) (i : Fin s.k) :
+    pack x y z (s.leftIx i) = x i := by
+  have hi : ((s.leftIx i : Fin (s.k + s.k + s.par)) : ℕ) < s.k := i.isLt
+  simp only [pack]
+  rw [dif_pos hi]
+  exact congrArg x (Fin.ext rfl)
+
+end ParamTCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.ParamTCSpec (pack_left)
+
+end Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace ParamTCSpec
+
+variable {L : Language.{0, 0}} (s : Lax945089.TransitiveClosureReductions.ParamTCSpec L) {A : Type} [L.Structure A]
+
+variable {s}
+
+@[simp]
+theorem pack_right {V : Type} (x y : Fin s.k → V) (z : Fin s.par → V) (i : Fin s.k) :
+    pack x y z (s.rightIx i) = y i := by
+  have hi := i.isLt
+  have h1 : ¬(((s.rightIx i : Fin (s.k + s.k + s.par)) : ℕ) < s.k) := by
+    simp only [Lax945089.TransitiveClosureReductions.ParamTCSpec.rightIx]; omega
+  have h2 : ((s.rightIx i : Fin (s.k + s.k + s.par)) : ℕ) < s.k + s.k := by
+    simp only [Lax945089.TransitiveClosureReductions.ParamTCSpec.rightIx]; omega
+  simp only [pack]
+  rw [dif_neg h1, dif_pos h2]
+  exact congrArg y (Fin.ext (by simp only [Lax945089.TransitiveClosureReductions.ParamTCSpec.rightIx]; omega))
+
+end ParamTCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.ParamTCSpec (pack_right)
+
+end Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace ParamTCSpec
+
+variable {L : Language.{0, 0}} (s : Lax945089.TransitiveClosureReductions.ParamTCSpec L) {A : Type} [L.Structure A]
+
+variable {s}
+
+@[simp]
+theorem pack_par {V : Type} (x y : Fin s.k → V) (z : Fin s.par → V) (j : Fin s.par) :
+    pack x y z (s.parIx j) = z j := by
+  have hj := j.isLt
+  have h1 : ¬(((s.parIx j : Fin (s.k + s.k + s.par)) : ℕ) < s.k) := by
+    simp only [Lax945089.TransitiveClosureReductions.ParamTCSpec.parIx]; omega
+  have h2 : ¬(((s.parIx j : Fin (s.k + s.k + s.par)) : ℕ) < s.k + s.k) := by
+    simp only [Lax945089.TransitiveClosureReductions.ParamTCSpec.parIx]; omega
+  simp only [pack]
+  rw [dif_neg h1, dif_neg h2]
+  exact congrArg z (Fin.ext (by simp only [Lax945089.TransitiveClosureReductions.ParamTCSpec.parIx]; omega))
+
+end ParamTCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.ParamTCSpec (pack_par)
+
+end Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace ParamTCSpec
+
+variable {L : Language.{0, 0}} (s : Lax945089.TransitiveClosureReductions.ParamTCSpec L) {A : Type} [L.Structure A]
+
+variable {s}
+
+/-- Post-composing a packed tuple with a function packs the components. -/
+theorem pack_comp {V W : Type} (f : V → W) (x y : Fin s.k → V) (z : Fin s.par → V) :
+    (fun j => f (pack x y z j)) =
+      pack (fun t => f (x t)) (fun t => f (y t)) (fun t => f (z t)) := by
+  funext j
+  have hj := j.isLt
+  rcases Nat.lt_or_ge (j : ℕ) s.k with h | h
+  · have hje : j = s.leftIx ⟨j, h⟩ := Fin.ext rfl
+    rw [hje, pack_left, pack_left]
+  · rcases Nat.lt_or_ge (j : ℕ) (s.k + s.k) with h2 | h2
+    · have hje : j = s.rightIx ⟨(j : ℕ) - s.k, by omega⟩ :=
+        Fin.ext (by simp only [Lax945089.TransitiveClosureReductions.ParamTCSpec.rightIx]; omega)
+      rw [hje, pack_right, pack_right]
+    · have hje : j = s.parIx ⟨(j : ℕ) - (s.k + s.k), by omega⟩ :=
+        Fin.ext (by simp only [Lax945089.TransitiveClosureReductions.ParamTCSpec.parIx]; omega)
+      rw [hje, pack_par, pack_par]
+
+end ParamTCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.ParamTCSpec (pack_comp)
+
+end Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace ParamTCSpec
+
+variable {L : Language.{0, 0}} (s : Lax945089.TransitiveClosureReductions.ParamTCSpec L) {A : Type} [L.Structure A]
+
+variable {s}
+
+end ParamTCSpec
+
+/-! ### A family of walks, as a block of relation variables -/
+
+attribute [instance] Lax945089.TransitiveClosureReductions.TCFamily.ixFinite
+
+namespace TCFamily
+
+variable {L : Language.{0, 0}} (F : Lax945089.TransitiveClosureReductions.TCFamily L)
+
+variable {F} {A : Type} [L.Structure A]
+
+theorem reachAssign_pack (q : F.block.ι) (x y : Fin (F.spec q.1).k → A)
+    (z : Fin (F.spec q.1).par → A) :
+    F.reachAssign A q (ParamTCSpec.pack x y z) ↔
+      (F.spec q.1).ReachAt z (q.2.1, x) (q.2.2, y) := by
+  simp only [Lax945089.TransitiveClosureReductions.TCFamily.reachAssign, ParamTCSpec.pack_left, ParamTCSpec.pack_right,
+    ParamTCSpec.pack_par]
+
+end TCFamily
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089.TransitiveClosureReductions.TCFamily
+
+export Lax945089Proofs.DescriptiveComplexity.TCFamily (reachAssign_pack)
+
+end Lax945089.TransitiveClosureReductions.TCFamily
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace TCFamily
+
+variable {L : Language.{0, 0}} (F : Lax945089.TransitiveClosureReductions.TCFamily L)
+
+variable {F} {A : Type} [L.Structure A]
+
+/-! ### The induction that computes reachability -/
+
+section StepFormulas
+
+end StepFormulas
+
+/-! ### Realization of the step formulas -/
+
+section Realize
+
+end Realize
+
+/-! ### The value of the induction is the reachability relations -/
+
+section Limit
+
+end Limit
+
+end TCFamily
+
+/-! ### An FO(TC) sentence, as a formula over the reachability relations -/
+
+namespace TCSpec
+
+variable {L₀ : Language.{0, 0}} (spec : Lax485149.TransitiveClosure.TCSpec L₀)
+
+/-- A `DescriptiveComplexity.TCSpec` read as a parameterized walk with no
+parameters, over the ordered expansion its formulas already live in.
+
+Reducible, so that the modes and the arity of the reading are those of the
+specification transparently – a node of one *is* a node of the other. -/
+@[reducible]
+noncomputable def toParam : Lax945089.TransitiveClosureReductions.ParamTCSpec (L₀.sum Language.order) where
+  Mode := spec.Mode
+  k := spec.k
+  par := 0
+  step := fun m m' => (spec.step m m').relabel Sum.inl
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (toParam)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace TCSpec
+
+variable {L₀ : Language.{0, 0}} (spec : Lax485149.TransitiveClosure.TCSpec L₀)
+
+/-- The one-element family of walks of a `DescriptiveComplexity.TCSpec`. -/
+@[reducible]
+noncomputable def toFamily : Lax945089.TransitiveClosureReductions.TCFamily (L₀.sum Language.order) where
+  Ix := Unit
+  spec := fun _ => spec.toParam
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (toFamily)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace TCSpec
+
+variable {L₀ : Language.{0, 0}} (spec : Lax485149.TransitiveClosure.TCSpec L₀)
+
+variable {A : Type} [L₀.Structure A] [LinearOrder A]
+
+theorem stepAt_toParam (z : Fin 0 → A) (a b : spec.Node A) :
+    spec.toParam.StepAt z a b ↔ spec.Step a b := by
+  simp only [Lax945089.TransitiveClosureReductions.ParamTCSpec.StepAt, Lax485149.TransitiveClosure.TCSpec.Step, toParam, Formula.realize_relabel]
+  exact iff_of_eq (congrArg (spec.step a.1 b.1).Realize (funext fun v => rfl))
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (stepAt_toParam)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace TCSpec
+
+variable {L₀ : Language.{0, 0}} (spec : Lax485149.TransitiveClosure.TCSpec L₀)
+
+variable {A : Type} [L₀.Structure A] [LinearOrder A]
+
+theorem reachAt_toParam (z : Fin 0 → A) (a b : spec.Node A) :
+    spec.toParam.ReachAt z a b ↔ spec.Reach a b := by
+  constructor
+  · intro h
+    induction h with
+    | refl => exact Relation.ReflTransGen.refl
+    | @tail c d _ hcd ih => exact ih.tail ((spec.stepAt_toParam z c d).mp hcd)
+  · intro h
+    induction h with
+    | refl => exact Relation.ReflTransGen.refl
+    | @tail c d _ hcd ih => exact ih.tail ((spec.stepAt_toParam z c d).mpr hcd)
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (reachAt_toParam)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace TCSpec
+
+variable {L₀ : Language.{0, 0}} (spec : Lax485149.TransitiveClosure.TCSpec L₀)
+
+variable {A : Type} [L₀.Structure A] [LinearOrder A]
+
+/-- The reachability atom of the walk, with both endpoints quantified. -/
+noncomputable def reachAtomAcc (p : spec.Mode × spec.Mode) :
+    ((L₀.sum Language.order).sum spec.toFamily.block.lang).Formula
+      (Empty ⊕ (Fin spec.k ⊕ Fin spec.k)) :=
+  Relations.formula (varInSym (L₀.sum Language.order) spec.toFamily.block ⟨(), p⟩) fun j =>
+    Term.var (ParamTCSpec.pack (V := Empty ⊕ (Fin spec.k ⊕ Fin spec.k))
+      (fun t => Sum.inr (Sum.inl t)) (fun t => Sum.inr (Sum.inr t)) Fin.elim0 j)
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (reachAtomAcc)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace TCSpec
+
+variable {L₀ : Language.{0, 0}} (spec : Lax485149.TransitiveClosure.TCSpec L₀)
+
+variable {A : Type} [L₀.Structure A] [LinearOrder A]
+
+theorem realize_reachAtomAcc (p : spec.Mode × spec.Mode)
+    (v : (Empty ⊕ (Fin spec.k ⊕ Fin spec.k)) → A) :
+    (@Formula.Realize _ A
+      (spec.toFamily.block.structure₁ (L := L₀.sum Language.order)
+        (spec.toFamily.reachAssign A)) _ (spec.reachAtomAcc p) v) ↔
+      spec.Reach (p.1, fun t => v (Sum.inr (Sum.inl t)))
+        (p.2, fun t => v (Sum.inr (Sum.inr t))) := by
+  let := spec.toFamily.block.structure₁ (L := L₀.sum Language.order) (spec.toFamily.reachAssign A)
+  rw [reachAtomAcc, Formula.realize_rel]
+  refine Iff.trans (iff_of_eq (congrArg (spec.toFamily.reachAssign A ⟨(), p⟩)
+    (ParamTCSpec.pack_comp (s := spec.toParam) v _ _ _))) ?_
+  refine Iff.trans (TCFamily.reachAssign_pack (F := spec.toFamily) ⟨(), p⟩ _ _ _) ?_
+  exact spec.reachAt_toParam _ _ _
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (realize_reachAtomAcc)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace TCSpec
+
+variable {L₀ : Language.{0, 0}} (spec : Lax485149.TransitiveClosure.TCSpec L₀)
+
+variable {A : Type} [L₀.Structure A] [LinearOrder A]
+
+open Classical in
+/-- **The walk as an atom**: “some accepting node is reachable from some
+starting node”, written over the vocabulary expanded by the walk's own
+reachability relations. This is what makes every FO(TC) definable property
+available to an FO(TC) reduction. -/
+noncomputable def acceptsF :
+    ((L₀.sum Language.order).sum spec.toFamily.block.lang).Sentence :=
+  Formula.iSup fun p : spec.Mode × spec.Mode =>
+    Formula.iExs (Fin spec.k ⊕ Fin spec.k)
+      (((LHom.sumInl.onFormula (spec.src p.1)).relabel fun t => Sum.inr (Sum.inl t)) ⊓
+        spec.reachAtomAcc p ⊓
+        ((LHom.sumInl.onFormula (spec.tgt p.2)).relabel fun t => Sum.inr (Sum.inr t)))
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (acceptsF)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace TCSpec
+
+variable {L₀ : Language.{0, 0}} (spec : Lax485149.TransitiveClosure.TCSpec L₀)
+
+variable {A : Type} [L₀.Structure A] [LinearOrder A]
+
+/-- **The walk-as-an-atom formula says acceptance**, when the relation
+variables hold the reachability relations they are meant to. -/
+theorem realize_acceptsF :
+    (@Sentence.Realize _ A
+      (spec.toFamily.block.structure₁ (L := L₀.sum Language.order)
+        (spec.toFamily.reachAssign A)) spec.acceptsF) ↔ spec.Accepts A := by
+  classical
+  let := spec.toFamily.block.structure₁ (L := L₀.sum Language.order)
+    (spec.toFamily.reachAssign A)
+  rw [Sentence.Realize, acceptsF, Formula.realize_iSup]
+  constructor
+  · rintro ⟨p, hp⟩
+    rw [Formula.realize_iExs] at hp
+    obtain ⟨v, hv⟩ := hp
+    rw [Formula.realize_inf, Formula.realize_inf, Formula.realize_relabel,
+      Formula.realize_relabel, LHom.realize_onFormula, LHom.realize_onFormula,
+      spec.realize_reachAtomAcc p] at hv
+    exact ⟨(p.1, fun t => v (Sum.inl t)), (p.2, fun t => v (Sum.inr t)),
+      hv.1.1, hv.2, hv.1.2⟩
+  · rintro ⟨u, w, hu, hw, huw⟩
+    refine ⟨(u.1, w.1), ?_⟩
+    rw [Formula.realize_iExs]
+    refine ⟨Sum.elim u.2 w.2, ?_⟩
+    rw [Formula.realize_inf, Formula.realize_inf, Formula.realize_relabel,
+      Formula.realize_relabel, LHom.realize_onFormula, LHom.realize_onFormula,
+      spec.realize_reachAtomAcc (u.1, w.1)]
+    exact ⟨⟨hu, huw⟩, hw⟩
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (realize_acceptsF)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace TCSpec
+
+variable {L₀ : Language.{0, 0}} (spec : Lax485149.TransitiveClosure.TCSpec L₀)
+
+variable {A : Type} [L₀.Structure A] [LinearOrder A]
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax945089Proofs.DescriptiveComplexity.TransitiveClosureDet
+import Lax945089Proofs.DescriptiveComplexity.SecondOrderPull
+import Lax945089Proofs.DescriptiveComplexity.OrderedComposition
+import Lax134656.OrderFreeTransitiveClosure
+import Lax134656.PartialFixedPoint
+import Lax134656.Qsat
+import Lax134656.SecondOrderTransitiveClosure
+import Lax134656.SpaceBoundedMachines
+import Lax134656.SuccinctReach
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax564036.AlternatingMachines
+import Lax564036.Difference
+import Lax564036.QuantifiedBooleanFormulas
+import Lax564036.SatUnsat
+import Lax564036.Tautology
+import Lax564036.ThreeDnfTautology
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+import Lax945089.EhrenfeuchtGames
+import Lax945089.OrderFreeFirstOrder
+import Lax945089.Parity
+import Lax945089.PebbleGames
+import Lax945089.TransitiveClosureReductions
+
+namespace Lax485149.DeterministicTransitiveClosure
+end Lax485149.DeterministicTransitiveClosure
+
+namespace Lax485149.DeterministicTransitiveClosure.TCSpec
+end Lax485149.DeterministicTransitiveClosure.TCSpec
+
+namespace Lax485149.TransitiveClosure
+end Lax485149.TransitiveClosure
+
+namespace Lax904597.Interpretations
+end Lax904597.Interpretations
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax945089Proofs.DescriptiveComplexity.DTCDefinable
+end Lax945089Proofs.DescriptiveComplexity.DTCDefinable
+
+namespace Lax945089Proofs.DescriptiveComplexity.FOInterpretation
+end Lax945089Proofs.DescriptiveComplexity.FOInterpretation
+
+namespace Lax945089Proofs.DescriptiveComplexity.TCDefinable
+end Lax945089Proofs.DescriptiveComplexity.TCDefinable
+
+namespace Lax945089Proofs.DescriptiveComplexity.TCSpec
+end Lax945089Proofs.DescriptiveComplexity.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax904597.Interpretations (FOInterpretation sumOrderStructure)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax485149.TransitiveClosure (TCDefinable TCSpec)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax485149.DeterministicTransitiveClosure (DTCDefinable)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+export Lax485149.DeterministicTransitiveClosure.TCSpec (det)
+end Lax485149.TransitiveClosure.TCSpec
+
+/-!
+# Pulling FO(TC) and FO(DTC) definability back through an interpretation
+
+FO(TC) and FO(DTC) definability are closed under (ordered) first-order
+reductions (`DescriptiveComplexity.TCDefinable.of_orderedReduction`,
+`DescriptiveComplexity.DTCDefinable.of_orderedReduction`). This is what makes
+`DescriptiveComplexity.LOGSPACE` a `DescriptiveComplexity.ComplexityClass` rather than a
+mere definability predicate, and it upgrades FO(TC) from the definability
+notion of `DescriptiveComplexity.TransitiveClosure` to one closed the same way.
+
+## The walk on the interpreted structure, read on the base structure
+
+A `DescriptiveComplexity.TCSpec` walks on *nodes*: a mode together with a `k`-tuple.
+Pulling it back through a `d`-dimensional interpretation with tag type `Tag`
+means walking on the nodes of the interpreted structure while writing
+everything in terms of the base one, and the arithmetic of that is entirely in
+the node type:
+
+* a `k`-tuple of interpreted elements is `k` tags together with `k · d`
+  coordinates, so the pulled specification has modes
+  `spec.Mode × (Fin spec.k → Tag)` – the tags of the current tuple ride along
+  in the mode, exactly as they ride along in the clause instances of
+  `DescriptiveComplexity.SecondOrderPull` – and arity `spec.k * d`;
+* the three formulas are the ordinary formula pullback
+  `DescriptiveComplexity.FOInterpretation.pullF` at those tags, re-indexed from
+  argument-then-coordinate to a flat tuple by `finProdFinEquiv`;
+* `DescriptiveComplexity.comapNodeEquiv` is the resulting bijection between the nodes
+  of the pullback over `A` and the nodes of the original over the interpreted
+  structure, and it carries steps to steps
+  (`DescriptiveComplexity.TCSpec.comap_step_iff`) and endpoints to endpoints.
+
+The order enters as it does for the clausal fragments: the specification's
+formulas live over the *ordered* expansion of the target vocabulary, so the
+pullback goes through `DescriptiveComplexity.FOInterpretation.ordExtend`, which
+interprets the target's order as the lexicographic order on tagged tuples, and
+the interpreted structure is equipped with that same order
+(`DescriptiveComplexity.FOInterpretation.mapLinearOrder`). Since FO(TC) definability
+is required *for every* linear order, the lexicographic one is available.
+
+## Determinism travels for free
+
+Everything about determinism reduces to one observation: the node
+correspondence is a *bijection*, and “this step has no competitor” is preserved
+by a bijection of node sets (`DescriptiveComplexity.TCSpec.det_step_congr`). So the
+pullback of the determinization and the determinization of the pullback have
+the same walk, and `DescriptiveComplexity.DTCDefinable` is closed under reductions by
+the same argument as `DescriptiveComplexity.TCDefinable`, with no side condition to
+re-establish – which is the point of taking determinization to be a formula
+(see `DescriptiveComplexity.TransitiveClosureDet`).
+-/
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Pulling back a formula at an arbitrary variable type
+
+`DescriptiveComplexity.guardPull` pulls back a formula whose variables are `Fin k`; the
+transition formula of a `DescriptiveComplexity.TCSpec` has two tuples of variables,
+so the same pullback is needed at an arbitrary variable type. -/
+
+section PullF
+
+variable {L₁ L₂ : Language.{0, 0}} [L₂.IsRelational] {Tag : Type} [Finite Tag] {d : ℕ}
+  {β : Type}
+
+/-- The pullback of a formula at an arbitrary variable type: an `L₁`-formula on
+the coordinates of the original variables, which realizes in `A` exactly as the
+formula realizes in the interpreted structure. -/
+noncomputable def FOInterpretation.pullF (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d)
+    (φ : L₂.Formula β) (τ : β → Tag) : L₁.Formula (β × Fin d) :=
+  (I.pull (φ : L₂.BoundedFormula β 0) (Sum.elim τ finZeroElim)).relabel
+    fun p => (Sum.elim id finZeroElim p.1, p.2)
+
+end PullF
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax904597.Interpretations.FOInterpretation
+
+export Lax945089Proofs.DescriptiveComplexity.FOInterpretation (pullF)
+
+end Lax904597.Interpretations.FOInterpretation
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section PullF
+
+variable {L₁ L₂ : Language.{0, 0}} [L₂.IsRelational] {Tag : Type} [Finite Tag] {d : ℕ}
+  {β : Type}
+
+theorem realize_pullF {A : Type} [L₁.Structure A] (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d)
+    (φ : L₂.Formula β) (τ : β → Tag) (v : β × Fin d → A) :
+    (I.pullF φ τ).Realize v ↔
+      φ.Realize (M := I.Map A) fun b => (τ b, fun j => v (b, j)) := by
+  rw [FOInterpretation.pullF, Formula.realize_relabel, I.realize_pull]
+  exact iff_of_eq (congrArg₂
+    (fun a b => BoundedFormula.Realize (M := I.Map A) (φ : L₂.BoundedFormula β 0) a b)
+    (funext fun _ => rfl) (Subsingleton.elim _ _))
+
+end PullF
+
+/-! ### Transfer along a bijection of nodes
+
+Acceptance only depends on the walk up to a bijection of its nodes. Stated for
+two specifications over two vocabularies, since the pullback relates a
+specification over the base structure to one over the interpreted structure. -/
+
+section Transfer
+
+variable {L L' : Language.{0, 0}} {spec₁ : Lax485149.TransitiveClosure.TCSpec L} {spec₂ : Lax485149.TransitiveClosure.TCSpec L'}
+  {A B : Type} [L.Structure A] [LinearOrder A] [L'.Structure B] [LinearOrder B]
+
+namespace TCSpec
+
+theorem reach_map (e : spec₁.Node A ≃ spec₂.Node B)
+    (hstep : ∀ a b, spec₁.Step a b ↔ spec₂.Step (e a) (e b)) {a b : spec₁.Node A}
+    (h : spec₁.Reach a b) : spec₂.Reach (e a) (e b) := by
+  induction h with
+  | refl => exact Relation.ReflTransGen.refl
+  | @tail c d _ hcd ih => exact ih.tail ((hstep c d).mp hcd)
+
+end TCSpec
+
+end Transfer
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (reach_map)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Transfer
+
+variable {L L' : Language.{0, 0}} {spec₁ : Lax485149.TransitiveClosure.TCSpec L} {spec₂ : Lax485149.TransitiveClosure.TCSpec L'}
+  {A B : Type} [L.Structure A] [LinearOrder A] [L'.Structure B] [LinearOrder B]
+
+namespace TCSpec
+
+/-- **Acceptance transfers along a bijection of nodes** carrying steps to
+steps and endpoints to endpoints. -/
+theorem accepts_congr (e : spec₁.Node A ≃ spec₂.Node B)
+    (hstep : ∀ a b, spec₁.Step a b ↔ spec₂.Step (e a) (e b))
+    (hsrc : ∀ a, spec₁.IsSrc a ↔ spec₂.IsSrc (e a))
+    (htgt : ∀ a, spec₁.IsTgt a ↔ spec₂.IsTgt (e a)) :
+    spec₁.Accepts A ↔ spec₂.Accepts B := by
+  have hstep' : ∀ a b, spec₂.Step a b ↔ spec₁.Step (e.symm a) (e.symm b) := by
+    intro a b
+    rw [hstep (e.symm a) (e.symm b), e.apply_symm_apply, e.apply_symm_apply]
+  constructor
+  · rintro ⟨u, v, hu, hv, huv⟩
+    exact ⟨e u, e v, (hsrc u).mp hu, (htgt v).mp hv, reach_map e hstep huv⟩
+  · rintro ⟨u, v, hu, hv, huv⟩
+    refine ⟨e.symm u, e.symm v, ?_, ?_, reach_map e.symm hstep' huv⟩
+    · rw [hsrc, e.apply_symm_apply]
+      exact hu
+    · rw [htgt, e.apply_symm_apply]
+      exact hv
+
+end TCSpec
+
+end Transfer
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (accepts_congr)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Transfer
+
+variable {L L' : Language.{0, 0}} {spec₁ : Lax485149.TransitiveClosure.TCSpec L} {spec₂ : Lax485149.TransitiveClosure.TCSpec L'}
+  {A B : Type} [L.Structure A] [LinearOrder A] [L'.Structure B] [LinearOrder B]
+
+namespace TCSpec
+
+/-- **Determinization transfers along a bijection of nodes**: having no
+competing successor is a property of the walk, not of its presentation. -/
+theorem det_step_congr (e : spec₁.Node A ≃ spec₂.Node B)
+    (hstep : ∀ a b, spec₁.Step a b ↔ spec₂.Step (e a) (e b)) (a b : spec₁.Node A) :
+    spec₁.det.Step a b ↔ spec₂.det.Step (e a) (e b) := by
+  rw [spec₁.det_step_iff, spec₂.det_step_iff]
+  refine and_congr (hstep a b) ⟨fun h c hc => ?_, fun h c hc => ?_⟩
+  · have hc' : spec₁.Step a (e.symm c) := by
+      rw [hstep, e.apply_symm_apply]
+      exact hc
+    rw [← h (e.symm c) hc', e.apply_symm_apply]
+  · exact e.injective (h (e c) ((hstep a c).mp hc))
+
+end TCSpec
+
+end Transfer
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (det_step_congr)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Transfer
+
+variable {L L' : Language.{0, 0}} {spec₁ : Lax485149.TransitiveClosure.TCSpec L} {spec₂ : Lax485149.TransitiveClosure.TCSpec L'}
+  {A B : Type} [L.Structure A] [LinearOrder A] [L'.Structure B] [LinearOrder B]
+
+namespace TCSpec
+
+/-- On a functional specification the deterministic reading changes nothing,
+acceptance included. -/
+theorem det_accepts_iff (spec : Lax485149.TransitiveClosure.TCSpec L) {A : Type} [L.Structure A] [LinearOrder A]
+    (h : spec.Functional A) : spec.det.Accepts A ↔ spec.Accepts A :=
+  accepts_congr (Equiv.refl (spec.Node A)) (fun a b => det_step_of_functional h a b)
+    (fun _ => Iff.rfl) fun _ => Iff.rfl
+
+end TCSpec
+
+end Transfer
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (det_accepts_iff)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Transfer
+
+variable {L L' : Language.{0, 0}} {spec₁ : Lax485149.TransitiveClosure.TCSpec L} {spec₂ : Lax485149.TransitiveClosure.TCSpec L'}
+  {A B : Type} [L.Structure A] [LinearOrder A] [L'.Structure B] [LinearOrder B]
+
+namespace TCSpec
+
+end TCSpec
+
+end Transfer
+
+/-! ### The pullback of a specification -/
+
+section Comap
+
+variable {L L' : Language.{0, 0}} [L'.IsRelational] {Tag : Type} [Finite Tag]
+  [LinearOrder Tag] {d : ℕ}
+
+/-- The renaming of the pulled transition formula's variables: a coordinate of
+an argument becomes a coordinate of the corresponding flat tuple, the two
+tuples staying apart. -/
+def comapStepIx (k d : ℕ) : (Fin k ⊕ Fin k) × Fin d → Fin (k * d) ⊕ Fin (k * d) :=
+  fun p =>
+    Sum.elim (fun i => Sum.inl (finProdFinEquiv (i, p.2)))
+      (fun i => Sum.inr (finProdFinEquiv (i, p.2))) p.1
+
+/-- The renaming of a pulled endpoint formula's variables: argument and
+coordinate become a position of the flat tuple. -/
+def comapEndIx (k d : ℕ) : Fin k × Fin d → Fin (k * d) :=
+  fun p => finProdFinEquiv p
+
+/-- **The pullback of a specification through an interpretation**: the walk of
+`spec` on the interpreted structure, written on the base structure. The tags of
+the current tuple ride along in the mode; its coordinates become the flat tuple
+of length `k · d`; the three formulas are pulled back at those tags, through
+the order-extended interpretation, the specification's formulas being allowed
+to mention the target's order. -/
+noncomputable def TCSpec.comap (spec : Lax485149.TransitiveClosure.TCSpec L')
+    (I : Lax904597.Interpretations.FOInterpretation (L.sum Language.order) L' Tag d) : Lax485149.TransitiveClosure.TCSpec L where
+  Mode := spec.Mode × (Fin spec.k → Tag)
+  k := spec.k * d
+  step p q :=
+    (I.ordExtend.pullF (spec.step p.1 q.1) (Sum.elim p.2 q.2)).relabel
+      (comapStepIx spec.k d)
+  src p := (I.ordExtend.pullF (spec.src p.1) p.2).relabel (comapEndIx spec.k d)
+  tgt p := (I.ordExtend.pullF (spec.tgt p.1) p.2).relabel (comapEndIx spec.k d)
+
+end Comap
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (comap)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Comap
+
+variable {L L' : Language.{0, 0}} [L'.IsRelational] {Tag : Type} [Finite Tag]
+  [LinearOrder Tag] {d : ℕ}
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L') (I : Lax904597.Interpretations.FOInterpretation (L.sum Language.order) L' Tag d)
+
+variable {A : Type} [L.Structure A] [LinearOrder A]
+
+/-- The bijection between the nodes of the pullback over the base structure and
+the nodes of the specification over the interpreted structure: a mode is a mode
+with a tuple of tags, and a flat tuple of coordinates is a tuple of tagged
+tuples. -/
+def comapNodeEquiv :
+    letI := I.mapLinearOrder A
+    (spec.comap I).Node A ≃ spec.Node (I.Map A) where
+  toFun a := (a.1.1, tagVal I a.1.2 a.2)
+  invFun b :=
+    ((b.1, fun p => (b.2 p).1),
+      fun m => (b.2 (finProdFinEquiv.symm m).1).2 (finProdFinEquiv.symm m).2)
+  left_inv a := by
+    refine Prod.ext_iff.mpr ⟨rfl, funext fun m => ?_⟩
+    exact congrArg a.2 ((congrArg finProdFinEquiv Prod.mk.eta).trans
+      (finProdFinEquiv.apply_symm_apply m))
+  right_inv b := Prod.ext_iff.mpr ⟨rfl, tagVal_split I b.2⟩
+
+/-! ### Correctness of the pullback
+
+Realizing a pulled formula on the base structure is realizing the original on
+the interpreted structure – once the latter is read with the lexicographic
+order, which is what the order-extended interpretation produces. The two
+structures live on the same type and differ only in how the order symbol is
+read, so the transport below is spelled with explicit instances. -/
+
+omit [Finite Tag] in
+/-- Reading a formula of the ordered expansion of the target on the structure
+produced by the order-extended interpretation is reading it on the interpreted
+structure equipped with the lexicographic order. -/
+theorem realize_ordExtend_iff {β : Type} (φ : (L'.sum Language.order).Formula β)
+    (v : β → I.Map A) :
+    @Formula.Realize (L'.sum Language.order) (I.ordExtend.Map A)
+        (Lax904597.Interpretations.FOInterpretation.mapStructure I.ordExtend A) β φ v ↔
+      @Formula.Realize (L'.sum Language.order) (I.Map A)
+        (letI := I.mapLinearOrder A; Lax904597.Interpretations.sumOrderStructure L' (I.Map A)) β φ v := by
+  let := I.mapLinearOrder A
+  exact (StrongHomClass.realize_formula (M := I.ordExtend.Map A)
+    (I.ordExtendLEquiv A) (φ := φ) (v := v)).symm
+
+/-- **Steps correspond**: a step of the pullback on the base structure is a step
+of the specification on the interpreted structure. -/
+theorem TCSpec.comap_step_iff (a b : (spec.comap I).Node A) :
+    letI := I.mapLinearOrder A
+    (spec.comap I).Step a b ↔
+      spec.Step (comapNodeEquiv spec I a) (comapNodeEquiv spec I b) := by
+  let := I.mapLinearOrder A
+  have h1 := (Formula.realize_relabel
+      (φ := I.ordExtend.pullF (spec.step a.1.1 b.1.1) (Sum.elim a.1.2 b.1.2))
+      (g := comapStepIx spec.k d) (v := Sum.elim a.2 b.2)).trans
+    (realize_pullF I.ordExtend (spec.step a.1.1 b.1.1) (Sum.elim a.1.2 b.1.2)
+      (Sum.elim a.2 b.2 ∘ comapStepIx spec.k d))
+  have henv : (fun s => ((Sum.elim a.1.2 b.1.2 s : Tag),
+        fun j => (Sum.elim a.2 b.2 ∘ comapStepIx spec.k d) (s, j)))
+      = Sum.elim (tagVal I a.1.2 a.2) (tagVal I b.1.2 b.2) := by
+    funext s
+    rcases s with i | i <;> rfl
+  refine (h1.trans (iff_of_eq (congrArg
+    (fun w => @Formula.Realize (L'.sum Language.order) (I.ordExtend.Map A)
+      (Lax904597.Interpretations.FOInterpretation.mapStructure I.ordExtend A) _ (spec.step a.1.1 b.1.1) w)
+    henv))).trans ?_
+  exact realize_ordExtend_iff I (spec.step a.1.1 b.1.1) _
+
+end Comap
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (comap_step_iff)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Comap
+
+variable {L L' : Language.{0, 0}} [L'.IsRelational] {Tag : Type} [Finite Tag]
+  [LinearOrder Tag] {d : ℕ}
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L') (I : Lax904597.Interpretations.FOInterpretation (L.sum Language.order) L' Tag d)
+
+variable {A : Type} [L.Structure A] [LinearOrder A]
+
+/-- **Starting nodes correspond.** -/
+theorem TCSpec.comap_isSrc_iff (a : (spec.comap I).Node A) :
+    letI := I.mapLinearOrder A
+    (spec.comap I).IsSrc a ↔ spec.IsSrc (comapNodeEquiv spec I a) := by
+  let := I.mapLinearOrder A
+  have h1 := (Formula.realize_relabel
+      (φ := I.ordExtend.pullF (spec.src a.1.1) a.1.2)
+      (g := comapEndIx spec.k d) (v := a.2)).trans
+    (realize_pullF I.ordExtend (spec.src a.1.1) a.1.2 (a.2 ∘ comapEndIx spec.k d))
+  exact h1.trans (realize_ordExtend_iff I (spec.src a.1.1) _)
+
+end Comap
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (comap_isSrc_iff)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Comap
+
+variable {L L' : Language.{0, 0}} [L'.IsRelational] {Tag : Type} [Finite Tag]
+  [LinearOrder Tag] {d : ℕ}
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L') (I : Lax904597.Interpretations.FOInterpretation (L.sum Language.order) L' Tag d)
+
+variable {A : Type} [L.Structure A] [LinearOrder A]
+
+/-- **Accepting nodes correspond.** -/
+theorem TCSpec.comap_isTgt_iff (a : (spec.comap I).Node A) :
+    letI := I.mapLinearOrder A
+    (spec.comap I).IsTgt a ↔ spec.IsTgt (comapNodeEquiv spec I a) := by
+  let := I.mapLinearOrder A
+  have h1 := (Formula.realize_relabel
+      (φ := I.ordExtend.pullF (spec.tgt a.1.1) a.1.2)
+      (g := comapEndIx spec.k d) (v := a.2)).trans
+    (realize_pullF I.ordExtend (spec.tgt a.1.1) a.1.2 (a.2 ∘ comapEndIx spec.k d))
+  exact h1.trans (realize_ordExtend_iff I (spec.tgt a.1.1) _)
+
+end Comap
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (comap_isTgt_iff)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Comap
+
+variable {L L' : Language.{0, 0}} [L'.IsRelational] {Tag : Type} [Finite Tag]
+  [LinearOrder Tag] {d : ℕ}
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L') (I : Lax904597.Interpretations.FOInterpretation (L.sum Language.order) L' Tag d)
+
+variable {A : Type} [L.Structure A] [LinearOrder A]
+
+/-- **The pullback is correct for the deterministic reading too**, by the same
+node bijection: determinism is a property of the walk. -/
+theorem TCSpec.comap_det_accepts_iff :
+    letI := I.mapLinearOrder A
+    (spec.comap I).det.Accepts A ↔ spec.det.Accepts (I.Map A) := by
+  let := I.mapLinearOrder A
+  exact TCSpec.accepts_congr (comapNodeEquiv spec I)
+    (TCSpec.det_step_congr (comapNodeEquiv spec I) (spec.comap_step_iff I))
+    (spec.comap_isSrc_iff I) (spec.comap_isTgt_iff I)
+
+end Comap
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (comap_det_accepts_iff)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Comap
+
+variable {L L' : Language.{0, 0}} [L'.IsRelational] {Tag : Type} [Finite Tag]
+  [LinearOrder Tag] {d : ℕ}
+
+variable (spec : Lax485149.TransitiveClosure.TCSpec L') (I : Lax904597.Interpretations.FOInterpretation (L.sum Language.order) L' Tag d)
+
+variable {A : Type} [L.Structure A] [LinearOrder A]
+
+end Comap
+
+/-! ### Closure under reductions -/
+
+section Closure
+
+variable {L L' : Language.{0, 0}} [L.IsRelational] [L'.IsRelational] {P : Lax904597.Problems.DecisionProblem L}
+  {Q : Lax904597.Problems.DecisionProblem L'}
+
+/-- **FO(DTC) definability is closed under ordered first-order reductions**, by
+the same pullback: the node bijection carries the determinized walk to the
+determinized walk. -/
+theorem DTCDefinable.of_orderedReduction (f : P ≤ᶠᵒ[≤] Q) (h : Lax485149.DeterministicTransitiveClosure.DTCDefinable Q) :
+    Lax485149.DeterministicTransitiveClosure.DTCDefinable P := by
+  obtain ⟨spec, hspec⟩ := h
+  let := f.tagFinite
+  let := f.tagNonempty
+  let : LinearOrder f.Tag := finiteLinearOrder f.Tag
+  refine ⟨spec.comap f.toInterpretation, ?_⟩
+  intro A _ _ _ _
+  let := f.toInterpretation.mapLinearOrder A
+  have := f.toInterpretation.map_finite A
+  have := f.toInterpretation.map_nonempty A
+  exact (f.correct A).trans ((hspec (f.toInterpretation.Map A)).trans
+    (spec.comap_det_accepts_iff f.toInterpretation).symm)
+
+end Closure
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.DeterministicTransitiveClosure.DTCDefinable
+
+export Lax945089Proofs.DescriptiveComplexity.DTCDefinable (of_orderedReduction)
+
+end Lax485149.DeterministicTransitiveClosure.DTCDefinable
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Closure
+
+variable {L L' : Language.{0, 0}} [L.IsRelational] [L'.IsRelational] {P : Lax904597.Problems.DecisionProblem L}
+  {Q : Lax904597.Problems.DecisionProblem L'}
+
+/-- FO(DTC) definability is closed under first-order reductions. -/
+theorem DTCDefinable.of_foReduction (f : P ≤ᶠᵒ Q) (h : Lax485149.DeterministicTransitiveClosure.DTCDefinable Q) : Lax485149.DeterministicTransitiveClosure.DTCDefinable P :=
+  h.of_orderedReduction f.toOrdered
+
+end Closure
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.DeterministicTransitiveClosure.DTCDefinable
+
+export Lax945089Proofs.DescriptiveComplexity.DTCDefinable (of_foReduction)
+
+end Lax485149.DeterministicTransitiveClosure.DTCDefinable
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Closure
+
+variable {L L' : Language.{0, 0}} [L.IsRelational] [L'.IsRelational] {P : Lax904597.Problems.DecisionProblem L}
+  {Q : Lax904597.Problems.DecisionProblem L'}
+
+end Closure
+
+end Lax945089Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax945089Proofs.DescriptiveComplexity.TransitiveClosureParam
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Data.Fintype.Card
+import Mathlib.Data.Fintype.Lattice
+import Mathlib.Data.Set.Card
+import Mathlib.ModelTheory.Semantics
+import Mathlib.ModelTheory.Syntax
+import Mathlib.Order.Lattice.Nat
+import Mathlib.Tactic.FinCases
+import Lax945089Proofs.DescriptiveComplexity.FixedPoint
+import Lax945089Proofs.DescriptiveComplexity.FixedPointInflationary
+import Lax945089Proofs.DescriptiveComplexity.FixedPointReduction
+import Lax945089Proofs.DescriptiveComplexity.FixedPointStep
+import Lax945089Proofs.DescriptiveComplexity.Hierarchy
+import Lax945089Proofs.DescriptiveComplexity.OrderWalk
+import Lax945089Proofs.DescriptiveComplexity.Ordered
+import Lax945089Proofs.DescriptiveComplexity.OrderedComposition
+import Lax945089Proofs.DescriptiveComplexity.RelComposition
+import Lax945089Proofs.DescriptiveComplexity.SecondOrder
+import Lax945089Proofs.DescriptiveComplexity.SecondOrderLift
+import Lax945089Proofs.DescriptiveComplexity.SecondOrderMerge
+import Lax945089Proofs.DescriptiveComplexity.SecondOrderPull
+import Lax945089Proofs.DescriptiveComplexity.SecondOrderTransitiveClosure
+import Lax945089Proofs.DescriptiveComplexity.Vocabulary
+import Lax134656.OrderFreeTransitiveClosure
+import Lax134656.PartialFixedPoint
+import Lax134656.Qsat
+import Lax134656.SecondOrderTransitiveClosure
+import Lax134656.SpaceBoundedMachines
+import Lax134656.SuccinctReach
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax564036.AlternatingMachines
+import Lax564036.Difference
+import Lax564036.QuantifiedBooleanFormulas
+import Lax564036.SatUnsat
+import Lax564036.Tautology
+import Lax564036.ThreeDnfTautology
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+import Lax945089.EhrenfeuchtGames
+import Lax945089.OrderFreeFirstOrder
+import Lax945089.Parity
+import Lax945089.PebbleGames
+import Lax945089.TransitiveClosureReductions
+
+namespace Lax535992.InflationaryFixedPoint.SOBlock
+end Lax535992.InflationaryFixedPoint.SOBlock
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax904597.Relativized
+end Lax904597.Relativized
+
+namespace Lax945089.TransitiveClosureReductions
+end Lax945089.TransitiveClosureReductions
+
+namespace Lax945089Proofs.DescriptiveComplexity.FOReduction
+end Lax945089Proofs.DescriptiveComplexity.FOReduction
+
+namespace Lax945089Proofs.DescriptiveComplexity.OrderedFOReduction
+end Lax945089Proofs.DescriptiveComplexity.OrderedFOReduction
+
+namespace Lax945089Proofs.DescriptiveComplexity.RelFOInterpretation
+end Lax945089Proofs.DescriptiveComplexity.RelFOInterpretation
+
+namespace Lax945089Proofs.DescriptiveComplexity.RelOrderedFOReduction
+end Lax945089Proofs.DescriptiveComplexity.RelOrderedFOReduction
+
+namespace Lax945089Proofs.DescriptiveComplexity.TCFamily
+end Lax945089Proofs.DescriptiveComplexity.TCFamily
+
+namespace Lax945089Proofs.DescriptiveComplexity.TCInterpretation
+end Lax945089Proofs.DescriptiveComplexity.TCInterpretation
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax945089.TransitiveClosureReductions (TCFamily TCInterpretation)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax904597.Relativized (RelFOInterpretation)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+export Lax535992.InflationaryFixedPoint.SOBlock (structure₁)
+end Lax904597.SecondOrder.SOBlock
+
+/-!
+# FO(TC) reductions: the logarithmic-space reductions
+
+The reduction notion of `DescriptiveComplexity.NL`: an interpretation whose
+defining formulas may consult, besides the input structure, the **reachability
+relations of first-order walks** (`DescriptiveComplexity.TCFamily`). It sits
+between the two notions already built,
+
+`≤ᶠᵒ[≤]` ⊆ `≤ᵗᶜ` ⊆ `≤ˡᶠᵖ`,
+
+the first inclusion strict (`DescriptiveComplexity.TransitiveClosureReductionStrict`),
+and it is what “logarithmic-space reduction” means in a machine-free
+development, exactly as `≤ˡᶠᵖ` is what “polynomial-time reduction” means.
+
+## What comes for free, and what does not
+
+A walk is an inflationary induction of a very restricted shape
+(`DescriptiveComplexity.TCFamily.inflLimit_toStepDef`), so an FO(TC)
+interpretation *is* an FO(LFP) interpretation
+(`DescriptiveComplexity.TCInterpretation.toLFP`) and an FO(TC) reduction is an
+FO(LFP) reduction (`DescriptiveComplexity.TCReduction.toLFP`). Every closure
+theorem of `DescriptiveComplexity.FixedPointReductionClosure` therefore
+transfers: PTIME, NP and coNP are closed under `≤ᵗᶜ`, and hardness under
+first-order reductions implies hardness under these.
+
+What does not transfer is the closure of NL itself: the membership walk
+pulled back through the reduction is a walk whose steps consult walks, and the
+route the other classes took is unavailable here – there the induction was
+absorbed by a *smaller* class already known to sit inside (PTIME inside NP),
+and NL has no smaller class to lean on. What it needs is its own normal form,
+a `TC` of a formula containing `TC`s being a single `TC`, and that is proved
+as an algebra of walks with two exits (`DescriptiveComplexity.Decider`,
+`DescriptiveComplexity.TransitiveClosureDecide` through
+`DescriptiveComplexity.TransitiveClosureSentenceDecide`): NL is closed under
+`≤ᵗᶜ` (`DescriptiveComplexity.mem_NL_of_tcReduction`, in
+`DescriptiveComplexity.TransitiveClosureReductionClosure`).
+
+Transitivity of `≤ᵗᶜ` (`DescriptiveComplexity.TCReduction.trans`, in
+`DescriptiveComplexity.TransitiveClosureReductionTrans`) composes two FO(TC)
+interpretations by pulling the outer walks back through the inner
+interpretation, flattening them with the same deciders, and extending the
+inner interpretation to the outer walks' vocabulary. So `≤ᵗᶜ` is a reduction
+*order*, with the closure properties of NL and of the classes above it.
+-/
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Interpretations that read walks -/
+
+namespace TCInterpretation
+
+variable {L L' : Language.{0, 0}} {Tag : Type} {dim : ℕ}
+
+variable (I : Lax945089.TransitiveClosureReductions.TCInterpretation L L' Tag dim) (A : Type) [L.Structure A]
+
+/-! ### A walk is an induction, so an FO(TC) interpretation is an FO(LFP) one -/
+
+end TCInterpretation
+
+/-! ### FO(TC) reductions -/
+
+variable {L L' : Language.{0, 0}}
+
+/-- An **FO(TC) reduction** from `P` to `Q` – a logarithmic-space reduction, in
+the logical form of [Immerman 1999][immerman1999descriptive]: an FO(TC)
+interpretation over the ordered expansion of the source vocabulary, mapping
+yes-instances exactly to yes-instances, for every finite linear order on the
+input. -/
+structure TCReduction [L.IsRelational] [L'.IsRelational] (P : Lax904597.Problems.DecisionProblem L)
+    (Q : Lax904597.Problems.DecisionProblem L') : Type 1 where
+  /-- The tags used by the underlying interpretation. -/
+  Tag : Type
+  /-- Tags are finite, so that finite structures map to finite structures. -/
+  [tagFinite : Finite Tag]
+  /-- The dimension of the underlying interpretation. -/
+  dim : ℕ
+  /-- The underlying FO(TC) interpretation, over the ordered expansion. -/
+  toInterpretation : Lax945089.TransitiveClosureReductions.TCInterpretation (L.sum Language.order) L' Tag dim
+  /-- The interpreted structure is nonempty on nonempty finite ordered
+  inputs. -/
+  map_nonempty : ∀ (A : Type) [L.Structure A] [LinearOrder A] [Finite A] [Nonempty A],
+    Nonempty (toInterpretation.Map A)
+  /-- Yes-instances map exactly to yes-instances, whatever the linear order. -/
+  correct : ∀ (A : Type) [L.Structure A] [LinearOrder A] [Finite A] [Nonempty A],
+    P A ↔ Q (toInterpretation.Map A)
+
+@[inherit_doc]
+scoped notation:50 P:51 " ≤ᵗᶜ " Q:51 => TCReduction P Q
+
+/-! ### Every FO(TC) reduction is an FO(LFP) reduction -/
+
+section ToLFP
+
+end ToLFP
+
+/-! ### Every first-order reduction is an FO(TC) reduction -/
+
+section OfFO
+
+end OfFO
+
+section Embed
+
+end Embed
+
+/-! ### The classes above NL are closed under FO(TC) reductions -/
+
+section Closure
+
+end Closure
+
+end Lax945089Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax945089Proofs.DescriptiveComplexity.TransitiveClosureReduction
+import Lax945089Proofs.DescriptiveComplexity.TransitiveClosureDet
+import Lax134656.OrderFreeTransitiveClosure
+import Lax134656.PartialFixedPoint
+import Lax134656.Qsat
+import Lax134656.SecondOrderTransitiveClosure
+import Lax134656.SpaceBoundedMachines
+import Lax134656.SuccinctReach
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax564036.AlternatingMachines
+import Lax564036.Difference
+import Lax564036.QuantifiedBooleanFormulas
+import Lax564036.SatUnsat
+import Lax564036.Tautology
+import Lax564036.ThreeDnfTautology
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+import Lax945089.EhrenfeuchtGames
+import Lax945089.OrderFreeFirstOrder
+import Lax945089.Parity
+import Lax945089.PebbleGames
+import Lax945089.TransitiveClosureReductions
+
+namespace Lax485149.TransitiveClosure
+end Lax485149.TransitiveClosure
+
+namespace Lax535992.InflationaryFixedPoint.SOBlock
+end Lax535992.InflationaryFixedPoint.SOBlock
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax904597.Relativized
+end Lax904597.Relativized
+
+namespace Lax945089.TransitiveClosureReductions
+end Lax945089.TransitiveClosureReductions
+
+namespace Lax945089Proofs.DescriptiveComplexity.DTCReduction
+end Lax945089Proofs.DescriptiveComplexity.DTCReduction
+
+namespace Lax945089Proofs.DescriptiveComplexity.FOReduction
+end Lax945089Proofs.DescriptiveComplexity.FOReduction
+
+namespace Lax945089Proofs.DescriptiveComplexity.OrderedFOReduction
+end Lax945089Proofs.DescriptiveComplexity.OrderedFOReduction
+
+namespace Lax945089Proofs.DescriptiveComplexity.ParamTCSpec
+end Lax945089Proofs.DescriptiveComplexity.ParamTCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity.RelOrderedFOReduction
+end Lax945089Proofs.DescriptiveComplexity.RelOrderedFOReduction
+
+namespace Lax945089Proofs.DescriptiveComplexity.TCFamily
+end Lax945089Proofs.DescriptiveComplexity.TCFamily
+
+namespace Lax945089Proofs.DescriptiveComplexity.TCSpec
+end Lax945089Proofs.DescriptiveComplexity.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax945089.TransitiveClosureReductions (DTCReduction ParamTCSpec TCFamily)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax904597.Relativized (RelFOInterpretation)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax485149.TransitiveClosure (TCSpec)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+export Lax535992.InflationaryFixedPoint.SOBlock (structure₁)
+end Lax904597.SecondOrder.SOBlock
+
+/-!
+# FO(DTC) reductions: the logarithmic-space reduction of the textbooks
+
+`DescriptiveComplexity.TCReduction` lets a reduction's formulas consult
+*nondeterministic* walks. The classical many-one reduction for the classes at
+this level is the **deterministic logarithmic-space** one, and this file is it:
+`DescriptiveComplexity.DTCReduction`, notation `P ≤ᵈᵗᶜ Q`, where every walk is
+read through its determinization – it may follow a step only when that step is
+the only one available.
+
+## Determinism as a formula
+
+The packaging is the library's own, from
+`DescriptiveComplexity.TransitiveClosureDet`: rather than carrying a proof that
+a walk is functional – which is not first-order data, and would have to be
+re-established after every pullback – the walk is *read* through
+
+```
+detStep(x̄, ȳ, z̄) := step(x̄, ȳ, z̄) ∧ ∀ w̄. step(x̄, w̄, z̄) → w̄ = ȳ
+```
+
+(`DescriptiveComplexity.ParamTCSpec.det`), which is again first-order. Every
+specification then denotes a legitimate deterministic walk
+(`DescriptiveComplexity.ParamTCSpec.det_functional`) and nothing has to be
+assumed; on a walk that is already functional the two readings agree
+(`DescriptiveComplexity.ParamTCSpec.detStepAt_of_functional`), which is how an
+existing walk – the parity walk, say – is reused at this notion.
+
+## Where it sits
+
+`≤ᶠᵒ[≤]` ⊆ `≤ᵈᵗᶜ` ⊆ `≤ᵗᶜ` ⊆ `≤ˡᶠᵖ`: a determinized walk is a walk, so
+everything `DescriptiveComplexity.TransitiveClosureReduction` proves transfers,
+and PTIME, NP and coNP are closed under `≤ᵈᵗᶜ` as well.
+
+`DescriptiveComplexity.LOGSPACE` is closed under it
+(`DescriptiveComplexity.mem_LOGSPACE_of_dtcReduction`, in
+`DescriptiveComplexity.TransitiveClosureReductionClosure`), by the same normal
+form as NL under `≤ᵗᶜ` with one difference at the atoms: flattening a walk
+that consults walks needs non-reachability at the negative occurrences, and a
+deterministic walk is witnessed not to arrive by a step budget
+(`DescriptiveComplexity.ParamTCSpec.detReachDecider`), where a
+nondeterministic one needs inductive counting. Transitivity is
+`DescriptiveComplexity.DTCReduction.trans`, the composite of
+`DescriptiveComplexity.TransitiveClosureReductionTrans` read through its
+determinization.
+-/
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Determinizing a parameterized walk -/
+
+namespace ParamTCSpec
+
+variable {L : Language.{0, 0}} (s : Lax945089.TransitiveClosureReductions.ParamTCSpec L)
+
+variable {A : Type} [L.Structure A]
+
+theorem realize_detStep (m n : s.Mode) (x y : Fin s.k → A) (z : Fin s.par → A) :
+    (s.detStep m n).Realize (Sum.elim (Sum.elim x y) z) ↔
+      (s.step m n).Realize (Sum.elim (Sum.elim x y) z) ∧
+        ∀ (m' : s.Mode) (w : Fin s.k → A),
+          (s.step m m').Realize (Sum.elim (Sum.elim x w) z) → m' = n ∧ w = y := by
+  classical
+  rw [Lax945089.TransitiveClosureReductions.ParamTCSpec.detStep, Formula.realize_inf, Formula.realize_iInf]
+  have hrel : ∀ w : Fin s.k → A,
+      (Sum.elim (Sum.elim (Sum.elim x y) z) w) ∘ s.detVar = Sum.elim (Sum.elim x w) z := by
+    intro w
+    funext i
+    rcases i with (i | i) | i <;> rfl
+  refine and_congr Iff.rfl ⟨fun h m' w hw => ?_, fun h m' => ?_⟩
+  · have hm := (Formula.realize_iAlls).mp (h m') w
+    rw [Formula.realize_imp, Formula.realize_relabel, hrel w] at hm
+    have hc := hm hw
+    by_cases hmn : m' = n
+    · refine ⟨hmn, ?_⟩
+      rw [if_pos hmn, Formula.realize_iInf] at hc
+      funext i
+      have hi := hc i
+      rw [Formula.realize_equal, Term.realize_var, Term.realize_var] at hi
+      exact hi
+    · rw [if_neg hmn, Formula.realize_bot] at hc
+      exact hc.elim
+  · refine Formula.realize_iAlls.mpr fun w => ?_
+    rw [Formula.realize_imp, Formula.realize_relabel, hrel w]
+    intro hw
+    obtain ⟨hmn, hwy⟩ := h m' w hw
+    rw [if_pos hmn, Formula.realize_iInf]
+    intro i
+    rw [Formula.realize_equal, Term.realize_var, Term.realize_var]
+    exact congrFun hwy i
+
+end ParamTCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.ParamTCSpec (realize_detStep)
+
+end Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace ParamTCSpec
+
+variable {L : Language.{0, 0}} (s : Lax945089.TransitiveClosureReductions.ParamTCSpec L)
+
+variable {A : Type} [L.Structure A]
+
+/-- **A determinized step is a step with no competitor.** -/
+theorem detStepAt_iff (z : Fin s.par → A) (a b : s.Node A) :
+    s.det.StepAt z a b ↔ s.StepAt z a b ∧ ∀ c : s.Node A, s.StepAt z a c → c = b := by
+  refine Iff.trans (s.realize_detStep a.1 b.1 a.2 b.2 z) (and_congr Iff.rfl ?_)
+  exact ⟨fun h c hc => Prod.ext_iff.mpr (h c.1 c.2 hc),
+    fun h m' w hw => ⟨congrArg Prod.fst (h (m', w) hw), congrArg Prod.snd (h (m', w) hw)⟩⟩
+
+end ParamTCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.ParamTCSpec (detStepAt_iff)
+
+end Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace ParamTCSpec
+
+variable {L : Language.{0, 0}} (s : Lax945089.TransitiveClosureReductions.ParamTCSpec L)
+
+variable {A : Type} [L.Structure A]
+
+variable (A) in
+/-- A walk is *functional* at a structure when no node has two successors. -/
+def Functional : Prop :=
+  ∀ (z : Fin s.par → A) (a b c : s.Node A), s.StepAt z a b → s.StepAt z a c → b = c
+
+end ParamTCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.ParamTCSpec (Functional)
+
+end Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace ParamTCSpec
+
+variable {L : Language.{0, 0}} (s : Lax945089.TransitiveClosureReductions.ParamTCSpec L)
+
+variable {A : Type} [L.Structure A]
+
+variable {s}
+
+/-- On a walk that is already functional, the deterministic reading is the
+original one. -/
+theorem detStepAt_of_functional (h : s.Functional A) (z : Fin s.par → A) (a b : s.Node A) :
+    s.det.StepAt z a b ↔ s.StepAt z a b := by
+  rw [s.detStepAt_iff z a b]
+  exact ⟨And.left, fun hab => ⟨hab, fun c hc => h z a c b hc hab⟩⟩
+
+end ParamTCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.ParamTCSpec (detStepAt_of_functional)
+
+end Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace ParamTCSpec
+
+variable {L : Language.{0, 0}} (s : Lax945089.TransitiveClosureReductions.ParamTCSpec L)
+
+variable {A : Type} [L.Structure A]
+
+variable {s}
+
+/-- Reachability is unchanged by determinizing a functional walk. -/
+theorem reachAt_det_of_functional (h : s.Functional A) (z : Fin s.par → A) (a b : s.Node A) :
+    s.det.ReachAt z a b ↔ s.ReachAt z a b := by
+  constructor
+  · intro hr
+    induction hr with
+    | refl => exact Relation.ReflTransGen.refl
+    | @tail c d _ hcd ih => exact ih.tail ((detStepAt_of_functional h z c d).mp hcd)
+  · intro hr
+    induction hr with
+    | refl => exact Relation.ReflTransGen.refl
+    | @tail c d _ hcd ih => exact ih.tail ((detStepAt_of_functional h z c d).mpr hcd)
+
+end ParamTCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.ParamTCSpec (reachAt_det_of_functional)
+
+end Lax945089.TransitiveClosureReductions.ParamTCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace ParamTCSpec
+
+variable {L : Language.{0, 0}} (s : Lax945089.TransitiveClosureReductions.ParamTCSpec L)
+
+variable {A : Type} [L.Structure A]
+
+variable {s}
+
+end ParamTCSpec
+
+/-! ### Determinizing a family -/
+
+namespace TCFamily
+
+variable {L : Language.{0, 0}} (F : Lax945089.TransitiveClosureReductions.TCFamily L)
+
+variable {F} {A : Type} [L.Structure A]
+
+variable (F A) in
+/-- A family is functional when each of its walks is. -/
+def Functional : Prop :=
+  ∀ i : F.Ix, (F.spec i).Functional A
+
+end TCFamily
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089.TransitiveClosureReductions.TCFamily
+
+export Lax945089Proofs.DescriptiveComplexity.TCFamily (Functional)
+
+end Lax945089.TransitiveClosureReductions.TCFamily
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace TCFamily
+
+variable {L : Language.{0, 0}} (F : Lax945089.TransitiveClosureReductions.TCFamily L)
+
+variable {F} {A : Type} [L.Structure A]
+
+/-- **A functional family is unchanged by determinization**: its relation
+variables hold the same relations either way. -/
+theorem reachAssign_det_of_functional (h : F.Functional A) :
+    F.det.reachAssign A = F.reachAssign A := by
+  funext q w
+  exact propext (ParamTCSpec.reachAt_det_of_functional (h q.1) _ _ _)
+
+end TCFamily
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089.TransitiveClosureReductions.TCFamily
+
+export Lax945089Proofs.DescriptiveComplexity.TCFamily (reachAssign_det_of_functional)
+
+end Lax945089.TransitiveClosureReductions.TCFamily
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace TCFamily
+
+variable {L : Language.{0, 0}} (F : Lax945089.TransitiveClosureReductions.TCFamily L)
+
+variable {F} {A : Type} [L.Structure A]
+
+end TCFamily
+
+/-! ### An FO(TC) sentence read deterministically -/
+
+namespace TCSpec
+
+variable {L₀ : Language.{0, 0}} (spec : Lax485149.TransitiveClosure.TCSpec L₀) {A : Type} [L₀.Structure A] [LinearOrder A]
+
+/-- **A functional walk may be read deterministically at no cost**: its
+walk-as-an-atom formula (`DescriptiveComplexity.TCSpec.acceptsF`) still says
+acceptance when the relation variables hold the *determinized* reachability
+relations. This is what lets an existing walk of the catalog be reused at the
+deterministic notion. -/
+theorem realize_acceptsF_det (h : (spec.toFamily).Functional A) :
+    (@Sentence.Realize _ A
+      (spec.toFamily.block.structure₁ (L := L₀.sum Language.order)
+        ((spec.toFamily).det.reachAssign A)) spec.acceptsF) ↔ spec.Accepts A := by
+  rw [TCFamily.reachAssign_det_of_functional h]
+  exact spec.realize_acceptsF
+
+end TCSpec
+
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax485149.TransitiveClosure.TCSpec
+
+export Lax945089Proofs.DescriptiveComplexity.TCSpec (realize_acceptsF_det)
+
+end Lax485149.TransitiveClosure.TCSpec
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+namespace TCSpec
+
+variable {L₀ : Language.{0, 0}} (spec : Lax485149.TransitiveClosure.TCSpec L₀) {A : Type} [L₀.Structure A] [LinearOrder A]
+
+end TCSpec
+
+/-! ### FO(DTC) reductions -/
+
+variable {L L' : Language.{0, 0}}
+
+@[inherit_doc]
+scoped notation:50 P:51 " ≤ᵈᵗᶜ " Q:51 => Lax945089.TransitiveClosureReductions.DTCReduction P Q
+
+section ToTC
+
+end ToTC
+
+end Lax945089Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax945089Proofs.DescriptiveComplexity.TransitiveClosureReductionDet
+import Lax945089Proofs.DescriptiveComplexity.FixedPointReductionStrict
+import Lax134656.OrderFreeTransitiveClosure
+import Lax134656.PartialFixedPoint
+import Lax134656.Qsat
+import Lax134656.SecondOrderTransitiveClosure
+import Lax134656.SpaceBoundedMachines
+import Lax134656.SuccinctReach
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax564036.AlternatingMachines
+import Lax564036.Difference
+import Lax564036.QuantifiedBooleanFormulas
+import Lax564036.SatUnsat
+import Lax564036.Tautology
+import Lax564036.ThreeDnfTautology
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+import Lax945089.EhrenfeuchtGames
+import Lax945089.OrderFreeFirstOrder
+import Lax945089.Parity
+import Lax945089.PebbleGames
+import Lax945089.TransitiveClosureReductions
+
+namespace Lax485149.DeterministicTransitiveClosure
+end Lax485149.DeterministicTransitiveClosure
+
+namespace Lax485149.DeterministicTransitiveClosure.TCSpec
+end Lax485149.DeterministicTransitiveClosure.TCSpec
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax945089.Parity
+end Lax945089.Parity
+
+namespace Lax945089.TransitiveClosureReductions
+end Lax945089.TransitiveClosureReductions
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax945089.TransitiveClosureReductions (TCInterpretation)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace Lax945089Proofs.DescriptiveComplexity
+export Lax485149.DeterministicTransitiveClosure (DTCDefinable)
+end Lax945089Proofs.DescriptiveComplexity
+
+namespace FirstOrder.Language
+export Lax945089.Parity (markedSet markedSetMark)
+end FirstOrder.Language
+
+namespace Lax485149.TransitiveClosure.TCSpec
+export Lax485149.DeterministicTransitiveClosure.TCSpec (det)
+end Lax485149.TransitiveClosure.TCSpec
+
+/-!
+# FO(TC) reductions are strictly stronger than first-order ones
+
+`DescriptiveComplexity.FOReduction.toTC` embeds every first-order reduction
+into the FO(TC) ones. The embedding is **strict**, and unconditionally:
+`DescriptiveComplexity.EVEN` reduces in FO(≤, TC) to a problem it does not
+reduce to first-order at all
+(`DescriptiveComplexity.exists_tcReduction_not_orderedReduction`).
+
+The witness is the one of `DescriptiveComplexity.FixedPointReductionStrict`,
+now at the weakest reduction notion that can carry it: the target is
+`DescriptiveComplexity.NONEMPTYMARK`, “some element is marked”, which is
+first-order definable, so nothing first-order-reducing to it can escape
+first-order logic – and EVEN does
+(`DescriptiveComplexity.even_not_foDefinable`). The reduction marks every
+element when the universe is even and none when it is odd, and the walk that
+decides which is the one already in the catalog
+(`DescriptiveComplexity.evenSpec`: step to the successor, flip a bit), read as
+an atom through `DescriptiveComplexity.TCSpec.acceptsF`.
+
+Since an FO(TC) reduction is an FO(LFP) reduction, this strengthens the
+separation of `DescriptiveComplexity.FixedPointReductionStrict`: the gap
+between `≤ᶠᵒ[≤]` and `≤ˡᶠᵖ` opens already at the logarithmic-space notion, and
+needs neither a fixed point nor a hard problem – only a walk along the order.
+
+The last section sharpens it once more. The parity walk is *functional* – the
+mode flips and the immediate successor is unique
+(`DescriptiveComplexity.evenSpec_functional`) – so it survives determinization,
+and the separation holds already for the **deterministic** logarithmic-space
+reductions (`DescriptiveComplexity.exists_dtcReduction_not_orderedReduction`),
+which is the reduction notion of the textbooks. The same observation gives EVEN
+its FO(DTC) definition (`DescriptiveComplexity.even_dtcDefinable`), and so its
+membership in `DescriptiveComplexity.LOGSPACE` by the logic rather than through
+the bit-level stack.
+-/
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### The interpretation -/
+
+/-- The FO(TC) interpretation reducing EVEN to `DescriptiveComplexity.NONEMPTYMARK`:
+the universe unchanged, every element marked exactly when the parity walk
+accepts. -/
+noncomputable def evenMarkTCInterp :
+    Lax945089.TransitiveClosureReductions.TCInterpretation (Language.empty.sum Language.order) Lax945089.Parity.markedSet Unit 1 where
+  fam := evenSpec.toFamily
+  toRel :=
+    { relFormula := fun {_n} _R _t => evenSpec.acceptsF.relabel fun z => z.elim
+      domFormula := fun _ => ⊤ }
+
+variable (A : Type) [Language.empty.Structure A] [LinearOrder A]
+
+/-! ### The reduction and the separation -/
+
+/-! ### The walk is deterministic, so the separation is one notion lower -/
+
+section Deterministic
+
+/-- **The parity walk is functional**: a node has at most one successor – the
+mode flips, and an element covers at most one element in a linear order. -/
+theorem evenSpec_functional : evenSpec.Functional A := by
+  intro a b c h₁ h₂
+  obtain ⟨hm₁, hc₁⟩ := (step_evenSpec_iff a.1 b.1 a.2 b.2).mp h₁
+  obtain ⟨hm₂, hc₂⟩ := (step_evenSpec_iff a.1 c.1 a.2 c.2).mp h₂
+  have key : ∀ u v w : Fin 1 → A, u 0 ⋖ v 0 → u 0 ⋖ w 0 → v = w := by
+    intro u v w huv huw
+    have h0 : v 0 = w 0 := by
+      rcases lt_trichotomy (v 0) (w 0) with h | h | h
+      · exact absurd h (huw.2 huv.1)
+      · exact h
+      · exact absurd h (huv.2 huw.1)
+    funext i
+    rw [Subsingleton.elim i 0]
+    exact h0
+  exact Prod.ext_iff.mpr ⟨hm₁.trans hm₂.symm,
+    key (fun i => a.2 i) (fun i => b.2 i) (fun i => c.2 i) hc₁ hc₂⟩
+
+/-- Determinization does not change what the parity walk reaches. -/
+theorem reach_det_evenSpec_iff (a b : evenSpec.Node A) :
+    evenSpec.det.Reach a b ↔ evenSpec.Reach a b := by
+  constructor
+  · intro h
+    induction h with
+    | refl => exact Relation.ReflTransGen.refl
+    | @tail c d _ hcd ih =>
+      exact ih.tail ((TCSpec.det_step_of_functional (evenSpec_functional A) c d).mp hcd)
+  · intro h
+    induction h with
+    | refl => exact Relation.ReflTransGen.refl
+    | @tail c d _ hcd ih =>
+      exact ih.tail ((TCSpec.det_step_of_functional (evenSpec_functional A) c d).mpr hcd)
+
+/-- The deterministic reading of the parity walk accepts exactly when the walk
+does: determinization changes nothing on a functional walk. -/
+theorem accepts_det_evenSpec_iff : evenSpec.det.Accepts A ↔ evenSpec.Accepts A :=
+  ⟨fun ⟨u, v, hu, hv, huv⟩ => ⟨u, v, hu, hv, (reach_det_evenSpec_iff A u v).mp huv⟩,
+    fun ⟨u, v, hu, hv, huv⟩ => ⟨u, v, hu, hv, (reach_det_evenSpec_iff A u v).mpr huv⟩⟩
+
+/-- **EVEN is FO(DTC) definable**: the parity walk is deterministic, so the
+walk that defines EVEN survives Immerman's determinization. Hence EVEN is in
+`DescriptiveComplexity.LOGSPACE` by the logic, the bit-level route
+(`DescriptiveComplexity.even_mem_LOGSPACE_bit`) being a second proof. -/
+theorem even_dtcDefinable : Lax485149.DeterministicTransitiveClosure.DTCDefinable EVEN := by
+  refine ⟨evenSpec, fun A _ _ _ _ => ?_⟩
+  exact (accepts_evenSpec_iff (A := A)).symm.trans (accepts_det_evenSpec_iff A).symm
+
+/-- The parity walk, as a parameterized walk, is functional too. -/
+theorem evenSpec_toParam_functional : (evenSpec.toParam).Functional A := by
+  intro z a b c hb hc
+  exact evenSpec_functional A a b c ((evenSpec.stepAt_toParam z a b).mp hb)
+    ((evenSpec.stepAt_toParam z a c).mp hc)
+
+/-- The one-element family of the parity walk is functional. -/
+theorem evenSpec_toFamily_functional : (evenSpec.toFamily).Functional A :=
+  fun _ => evenSpec_toParam_functional A
+
+/-- Every point of the interpreted universe is marked exactly when the
+*determinized* parity walk accepts – which, the walk being functional, is when
+the universe is even. -/
+theorem relMap_evenMarkDetInterp
+    (xs : Fin 1 → (Lax945089.TransitiveClosureReductions.TCInterpretation.mk evenSpec.toFamily.det evenMarkTCInterp.toRel).Map A) :
+    RelMap (M := (Lax945089.TransitiveClosureReductions.TCInterpretation.mk evenSpec.toFamily.det evenMarkTCInterp.toRel).Map A)
+      Lax945089.Parity.markedSetMark xs ↔ evenSpec.Accepts A := by
+  let : ((Language.empty.sum Language.order).sum
+      (Lax945089.TransitiveClosureReductions.TCInterpretation.mk evenSpec.toFamily.det evenMarkTCInterp.toRel).fam.block.lang).Structure
+      A := (Lax945089.TransitiveClosureReductions.TCInterpretation.mk evenSpec.toFamily.det evenMarkTCInterp.toRel).expStructure A
+  let : ((Language.empty.sum Language.order).sum evenSpec.toFamily.block.lang).Structure A :=
+    (Lax945089.TransitiveClosureReductions.TCInterpretation.mk evenSpec.toFamily.det evenMarkTCInterp.toRel).expStructure A
+  refine Iff.trans (Formula.realize_relabel (g := fun z : Empty => z.elim)) ?_
+  refine Iff.trans (iff_of_eq (congrArg (Formula.Realize evenSpec.acceptsF)
+    (Subsingleton.elim _ (default : Empty → A)))) ?_
+  exact evenSpec.realize_acceptsF_det (evenSpec_toFamily_functional A)
+
+/-- **EVEN reduces to NONEMPTYMARK by a deterministic logarithmic-space
+reduction**: the walk that decides the parity of the universe follows, from
+each element, its unique successor. -/
+theorem even_dtcReduction_nonemptyMark : Nonempty (EVEN ≤ᵈᵗᶜ NONEMPTYMARK) := by
+  refine ⟨{ Tag := Unit
+            dim := 1
+            fam := evenSpec.toFamily
+            toRel := evenMarkTCInterp.toRel
+            map_nonempty := fun A _ _ _ _ => ?_
+            correct := fun A _ _ _ _ => ?_ }⟩
+  · let := (Lax945089.TransitiveClosureReductions.TCInterpretation.mk evenSpec.toFamily.det evenMarkTCInterp.toRel).expStructure A
+    exact ⟨⟨((), fun _ => Classical.arbitrary A), Formula.realize_top.mpr trivial⟩⟩
+  · have hne : Nonempty ((Lax945089.TransitiveClosureReductions.TCInterpretation.mk evenSpec.toFamily.det
+        evenMarkTCInterp.toRel).Map A) := by
+      let := (Lax945089.TransitiveClosureReductions.TCInterpretation.mk evenSpec.toFamily.det evenMarkTCInterp.toRel).expStructure A
+      exact ⟨⟨((), fun _ => Classical.arbitrary A), Formula.realize_top.mpr trivial⟩⟩
+    refine Iff.trans (accepts_evenSpec_iff (A := A)).symm ⟨fun hacc => ?_, fun ⟨x, hx⟩ => ?_⟩
+    · exact ⟨hne.some, (relMap_evenMarkDetInterp A _).mpr hacc⟩
+    · exact (relMap_evenMarkDetInterp A _).mp hx
+
+/-- **Deterministic logarithmic-space reductions are already strictly stronger
+than first-order ones**: EVEN reduces to `DescriptiveComplexity.NONEMPTYMARK`
+in FO(≤, DTC) – one walk that never has a choice – and by no first-order
+reduction. This is the sharpest form of the separation: the notion on the left
+is the many-one reduction of the textbooks. -/
+theorem exists_dtcReduction_not_orderedReduction :
+    ∃ (L : Language.{0, 0}) (_ : L.IsRelational) (Q : Lax904597.Problems.DecisionProblem L),
+      Nonempty (EVEN ≤ᵈᵗᶜ Q) ∧ IsEmpty (EVEN ≤ᶠᵒ[≤] Q) :=
+  ⟨Lax945089.Parity.markedSet, inferInstance, NONEMPTYMARK,
+    even_dtcReduction_nonemptyMark, even_not_orderedReduction_nonemptyMark⟩
+
+end Deterministic
+
+end Lax945089Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Mathlib.ModelTheory.Syntax
+import Mathlib.ModelTheory.Semantics
+import Lax134656.OrderFreeTransitiveClosure
+import Lax134656.PartialFixedPoint
+import Lax134656.Qsat
+import Lax134656.SecondOrderTransitiveClosure
+import Lax134656.SpaceBoundedMachines
+import Lax134656.SuccinctReach
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax564036.AlternatingMachines
+import Lax564036.Difference
+import Lax564036.QuantifiedBooleanFormulas
+import Lax564036.SatUnsat
+import Lax564036.Tautology
+import Lax564036.ThreeDnfTautology
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+import Lax945089.EhrenfeuchtGames
+import Lax945089.OrderFreeFirstOrder
+import Lax945089.Parity
+import Lax945089.PebbleGames
+import Lax945089.TransitiveClosureReductions
+
+/-!
+# Declaring a vocabulary
+
+A relational vocabulary is always declared the same way: an inductive of
+relation symbols indexed by arity, a `Language` whose function symbols are
+`Empty`, its `IsRelational` instance, one abbreviation naming each symbol at
+its arity, and one predicate reading each symbol off a structure. Only the
+names and the arities differ.
+
+`fo_language` takes those and writes the rest:
+
+```
+/-- The relational language of pattern-and-host graphs. -/
+fo_language twoGraphs with tg where
+  /-- `patV a`: `a` is a vertex of the pattern graph. -/
+  patV : 1
+  /-- `hostV a`: `a` is a vertex of the host graph. -/
+  hostV : 1
+```
+
+declares `twoGraphsRel` (with `DecidableEq`), `Language.twoGraphs` with its
+`IsRelational` instance, and the symbols `tgPatV` and `tgHostV`. The prefix is
+the one the library's convention asks for, `tg` naming the symbols of
+`Language.twoGraphs`. The docstring of the command becomes the docstring of the
+language, and each symbol's becomes that of its constructor and its
+abbreviation.
+
+A vocabulary lives in `namespace FirstOrder.Language`, next to Mathlib's, while
+the predicates reading it off a structure live with the problem, in
+`namespace DescriptiveComplexity`. So they are two commands, and
+`fo_predicates Language.twoGraphs tg` writes the second half:
+
+```
+def TGPatV {A : Type} [Language.twoGraphs.Structure A] (a₀ : A) : Prop :=
+  RelMap tgPatV ![a₀]
+```
+
+one predicate per symbol, named by the prefix in upper case, as the catalog
+names them throughout. It reads the symbols out of the environment, so it takes
+no list; the vocabulary must have been declared by `fo_language`, or by hand
+following the same convention.
+
+The generated declarations are the hand-written ones, so a vocabulary
+converted to these commands changes nothing that reads it.
+-/
+
+namespace Lax945089Proofs.DescriptiveComplexity
+
+open Lean Elab Command
+
+/-- One symbol of a vocabulary: `patV : 1`. -/
+syntax foSymDecl := (docComment)? ident " : " num
+
+/-- Declare a relational language and its symbols; see the module docstring. -/
+syntax (name := foLanguage) (docComment)?
+  "fo_language " ident " with " ident " where" manyIndent(ppLine foSymDecl) : command
+
+/-- Declare the predicates reading a vocabulary's symbols off a structure; see
+the module docstring. -/
+syntax (name := foPredicates) "fo_predicates " ident ident : command
+
+namespace FOVocabulary
+
+end FOVocabulary
+
+end Lax945089Proofs.DescriptiveComplexity
+
+

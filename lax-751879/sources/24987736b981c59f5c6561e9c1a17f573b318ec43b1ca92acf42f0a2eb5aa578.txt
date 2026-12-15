@@ -1,0 +1,2995 @@
+import Lax751879Proofs.StackTake
+import Lax751879Proofs.StackPower
+
+namespace Lax751879Proofs.StackReadTable
+
+open StackProgram StackTransfer
+
+variable {K Aux : Type} [DecidableEq K]
+
+/-- Read one dense relation table, using the unary domain size and a fixed
+nesting depth. On insufficient input the validity bit becomes false. -/
+def readTable (domain input table count tmp rev : K) (counters : List K) :
+    BitProgram K (Aux × Bool) :=
+  .seq (StackPower.power domain count tmp counters)
+    (.seq (StackTake.takeBits count input rev) (transfer rev table))
+
+def result (input table : K) (n k : Nat) (s : BitStore K (Aux × Bool)) : BitStore K (Aux × Bool) :=
+  ⟨((s.state.1.1, s.state.1.2 && decide (n ^ k ≤ (s.stk input).length)), none),
+    Function.update (Function.update s.stk input ((s.stk input).drop (n ^ k)))
+      table (StackTake.paddedPrefix (n ^ k) (s.stk input))⟩
+
+noncomputable def costPolynomial (k : Nat) : Polynomial Nat :=
+  StackPower.costPolynomial k + Polynomial.C 7 * Polynomial.X ^ k + Polynomial.C 4
+
+def cost (k n : Nat) : Nat := StackPower.cost k n + 7 * n ^ k + 4
+
+theorem eval_costPolynomial (k n : Nat) : (costPolynomial k).eval n = cost k n := by
+  simp [costPolynomial, cost, StackPower.eval_costPolynomial]
+
+theorem readTable_executes (domain input table count tmp rev : K)
+    (hdc : domain ≠ count) (hdt : domain ≠ tmp) (hct : count ≠ tmp)
+    (hci : count ≠ input) (hcr : count ≠ rev)
+    (hir : input ≠ rev) (hib : input ≠ table) (hrb : rev ≠ table)
+    (counters : List K) (hnodup : counters.Nodup)
+    (hslots : ∀ c ∈ counters, c ≠ domain ∧ c ≠ count ∧ c ≠ tmp)
+    (n : Nat) (s : BitStore K (Aux × Bool))
+    (hd : s.stk domain = List.replicate n true) (ht : s.stk tmp = [])
+    (hc : s.stk count = []) (hr : s.stk rev = []) (hb : s.stk table = [])
+    (hs : ∀ c ∈ counters, s.stk c = []) :
+    ∃ t, t ≤ (costPolynomial counters.length).eval n ∧
+      Executes (readTable domain input table count tmp rev counters) s
+        (result input table n counters.length s) t := by
+  let m := n ^ counters.length
+  let bits := StackTake.paddedPrefix m (s.stk input)
+  let valid := s.state.1.2 && decide (m ≤ (s.stk input).length)
+  let u := StackPower.addTokens count m s
+  let v : BitStore K (Aux × Bool) :=
+    ⟨((s.state.1.1, valid), none),
+      Function.update (Function.update s.stk input ((s.stk input).drop m)) rev bits.reverse⟩
+  obtain ⟨a, ha, hp⟩ := StackPower.power_executes domain count tmp hdc hdt hct
+    counters hnodup hslots n s hd ht hs
+  change Executes _ s u a at hp
+  have htake : ∃ b, b ≤ 4 * m + 2 ∧ Executes (StackTake.takeBits count input rev) u v b := by
+    have h := StackTake.takeBits_store count input rev hci hcr hir u
+    have huc : u.stk count = List.replicate m true := by simp [u, StackPower.addTokens, hc]
+    have hui : u.stk input = s.stk input := by simp [u, StackPower.addTokens, Ne.symm hci]
+    have hur : u.stk rev = [] := by simp [u, StackPower.addTokens, Ne.symm hcr, hr]
+    rw [huc, hui, hur] at h
+    simp only [List.length_replicate, List.append_nil] at h
+    have he : (⟨((u.state.1.1, u.state.1.2 && decide (m ≤ (s.stk input).length)), none),
+        Function.update (Function.update (Function.update u.stk count [])
+          input ((s.stk input).drop m)) rev bits.reverse⟩ : BitStore K (Aux × Bool)) = v := by
+      apply Store.ext
+      · rfl
+      · simp [u, StackPower.addTokens, v, Function.update_idem, ← hc]
+    rw [he] at h
+    exact h
+  obtain ⟨b, hbtime, htake⟩ := htake
+  have hmove := transfer_store rev table hrb v
+  have hvr : v.stk rev = bits.reverse := by simp [v]
+  have hvb : v.stk table = [] := by simp [v, Ne.symm hrb, Ne.symm hib, hb]
+  rw [hvr, hvb, List.reverse_reverse, List.append_nil, List.length_reverse] at hmove
+  have he : (⟨(v.state.1, none), Function.update (Function.update v.stk rev []) table bits⟩ :
+      BitStore K (Aux × Bool)) = result input table n counters.length s := by
+    apply Store.ext
+    · rfl
+    · funext k
+      by_cases hkb : k = table
+      · subst k; simp [result, bits, m]
+      · by_cases hkr : k = rev
+        · subst k; simp [v, result, hkb, Ne.symm hir, hr]
+        · simp [v, result, hkb, hkr, bits, m, Function.update_apply]
+  rw [he] at hmove
+  have hlen : bits.length = m := StackTake.prefix_length m _
+  rw [hlen] at hmove
+  refine ⟨a + (b + (3 * m + 2)), ?_, Executes.seq hp (Executes.seq htake hmove)⟩
+  simp only [costPolynomial, Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C,
+    Polynomial.eval_pow, Polynomial.eval_X]
+  change a + (b + (3 * m + 2)) ≤ (StackPower.costPolynomial counters.length).eval n + 7 * m + 4
+  omega
+
+theorem result_preserves (input table key : K) (hi : key ≠ input) (ht : key ≠ table)
+    (n k : Nat) (s : BitStore K (Aux × Bool)) :
+    (result input table n k s).stk key = s.stk key := by
+  simp [result, hi, ht]
+
+theorem result_table (input table : K) (n k : Nat) (s : BitStore K (Aux × Bool))
+    (h : n ^ k ≤ (s.stk input).length) :
+    (result input table n k s).stk table = (s.stk input).take (n ^ k) := by
+  simp [result, StackTake.prefix_eq_take _ _ h]
+
+end Lax751879Proofs.StackReadTable
+import Lax751879Proofs.StackProgram
+
+namespace Lax751879Proofs.StackRename
+
+open StackProgram
+
+variable {K L Γ σ : Type} [DecidableEq K] [DecidableEq L]
+
+def renameOp (f : K → L) : Op (fun _ : K => Γ) σ → Op (fun _ : L => Γ) σ
+  | .push k g => .push (f k) g
+  | .pop k g => .pop (f k) g
+  | .peek k g => .peek (f k) g
+  | .load g => .load g
+
+def rename (f : K → L) : Program (fun _ : K => Γ) σ → Program (fun _ : L => Γ) σ
+  | .atom o => .atom (renameOp f o)
+  | .seq p q => .seq (rename f p) (rename f q)
+  | .branch b p q => .branch b (rename f p) (rename f q)
+  | .loop b p => .loop b (rename f p)
+
+def project (f : K → L) (s : Store (fun _ : L => Γ) σ) : Store (fun _ : K => Γ) σ :=
+  ⟨s.state, fun k => s.stk (f k)⟩
+
+theorem op_project (f : K → L) (hf : Function.Injective f)
+    (o : Op (fun _ : K => Γ) σ) (s : Store (fun _ : L => Γ) σ) :
+    project f ((renameOp f o).apply s) = o.apply (project f s) := by
+  cases o with
+  | push k g | pop k g =>
+      apply Store.ext
+      · rfl
+      · funext j
+        by_cases h : j = k
+        · subst j; simp [project, renameOp, Op.apply]
+        · have hj : f j ≠ f k := fun he => h (hf he)
+          simp [project, renameOp, Op.apply, h, hj]
+  | peek k g | load g => rfl
+
+omit [DecidableEq K] in
+theorem op_frame (f : K → L) (o : Op (fun _ : K => Γ) σ)
+    (s : Store (fun _ : L => Γ) σ) (key : L) (hk : key ∉ Set.range f) :
+    ((renameOp f o).apply s).stk key = s.stk key := by
+  have hne : ∀ k, key ≠ f k := fun k he => hk ⟨k, he.symm⟩
+  cases o <;> simp [renameOp, Op.apply, hne]
+
+/-- A verified program can be embedded in a larger finite stack layout.
+The execution cost is unchanged, and every extra stack is preserved. -/
+theorem rename_executes (f : K → L) (hf : Function.Injective f)
+    {p : Program (fun _ : K => Γ) σ} {s t : Store (fun _ : K => Γ) σ} {cost : Nat}
+    (h : Executes p s t cost) (s' : Store (fun _ : L => Γ) σ) (hs : project f s' = s) :
+    ∃ t', Executes (rename f p) s' t' cost ∧ project f t' = t ∧
+      ∀ key, key ∉ Set.range f → t'.stk key = s'.stk key := by
+  induction h generalizing s' with
+  | atom o s =>
+      refine ⟨(renameOp f o).apply s', Executes.atom _ _, ?_, ?_⟩
+      · rw [op_project f hf, hs]
+      · exact op_frame f o s'
+  | seq hp hq ihp ihq =>
+      obtain ⟨u', hp', hu, hpu⟩ := ihp s' hs
+      obtain ⟨t', hq', ht, hqt⟩ := ihq u' hu
+      exact ⟨t', Executes.seq hp' hq', ht, fun key hk => (hqt key hk).trans (hpu key hk)⟩
+  | branch_true hb hp ih =>
+      obtain ⟨t', hp', ht, hpt⟩ := ih s' hs
+      have hstate := congrArg (fun q => q.state) hs
+      dsimp only [project] at hstate
+      exact ⟨t', Executes.branch_true (by rw [hstate]; exact hb) hp', ht, hpt⟩
+  | branch_false hb hp ih =>
+      obtain ⟨t', hp', ht, hpt⟩ := ih s' hs
+      have hstate := congrArg (fun q => q.state) hs
+      dsimp only [project] at hstate
+      exact ⟨t', Executes.branch_false (by rw [hstate]; exact hb) hp', ht, hpt⟩
+  | loop_false hb =>
+      have hstate := congrArg (fun q => q.state) hs
+      dsimp only [project] at hstate
+      exact ⟨s', Executes.loop_false (by rw [hstate]; exact hb), hs, fun _ _ => rfl⟩
+  | loop_true hb hp hq ihp ihq =>
+      obtain ⟨u', hp', hu, hpu⟩ := ihp s' hs
+      obtain ⟨t', hq', ht, hqt⟩ := ihq u' hu
+      have hstate := congrArg (fun q => q.state) hs
+      dsimp only [project] at hstate
+      exact ⟨t', Executes.loop_true (by rw [hstate]; exact hb) hp' hq', ht,
+        fun key hk => (hqt key hk).trans (hpu key hk)⟩
+
+def sumStore (s : Store (fun _ : K => Γ) σ) (extra : L → List Γ) : Store (fun _ : K ⊕ L => Γ) σ :=
+  ⟨s.state, Sum.elim s.stk extra⟩
+
+theorem executes_in_sum {p : Program (fun _ : K => Γ) σ} {s t : Store (fun _ : K => Γ) σ}
+    {cost : Nat} (h : Executes p s t cost) (extra : L → List Γ) :
+    Executes (rename Sum.inl p) (sumStore s extra) (sumStore t extra) cost := by
+  obtain ⟨t', ht, hproj, hframe⟩ := rename_executes (L := K ⊕ L) Sum.inl Sum.inl_injective h
+    (sumStore s extra) rfl
+  have he : t' = sumStore t extra := by
+    apply Store.ext
+    · exact congrArg (fun q => q.state) hproj
+    · funext key
+      cases key with
+      | inl k => exact congrArg (fun q => q.stk k) hproj
+      | inr l => exact hframe (.inr l) (by simp)
+  rwa [he] at ht
+
+end Lax751879Proofs.StackRename
+import Lax751879Proofs.StackCopy
+
+namespace Lax751879Proofs.StackRepeat
+
+open StackProgram StackTransfer
+
+variable {K Aux : Type} [DecidableEq K]
+
+/-- The pure effect of reading one counter token into scratch control. -/
+def readStore (counter : K) (s : BitStore K Aux) : BitStore K Aux :=
+  Op.apply (.pop counter (fun q b => (q.1, b))) s
+
+@[simp] theorem readStore_counter (counter : K) (s : BitStore K Aux) :
+    (readStore counter s).stk counter = (s.stk counter).tail := by
+  simp [readStore, Op.apply]
+
+@[simp] theorem readStore_scratch (counter : K) (s : BitStore K Aux) :
+    (readStore counter s).state.2 = (s.stk counter).head? := rfl
+
+def repeatLoop (counter : K) (body : BitProgram K Aux) : BitProgram K Aux :=
+  .loop (fun s => s.2.isSome) (.seq body (read counter))
+
+/-- Execute the body once per token on a private counter stack. The body
+may change scratch control, but must preserve the remaining counter. -/
+def repeatCount (counter : K) (body : BitProgram K Aux) : BitProgram K Aux :=
+  .seq (read counter) (repeatLoop counter body)
+
+/-- Mathematical result of the bounded iteration, including the final read
+that detects exhaustion and clears scratch control. -/
+def result (counter : K) (f : BitStore K Aux → BitStore K Aux) :
+    Nat → BitStore K Aux → BitStore K Aux
+  | 0, s => readStore counter s
+  | n + 1, s => result counter f n (f (readStore counter s))
+
+theorem repeatLoop_executes (counter : K) (body : BitProgram K Aux)
+    (f : BitStore K Aux → BitStore K Aux) (Valid : BitStore K Aux → Prop) (B : Nat)
+    (hread : ∀ s, Valid s → Valid (readStore counter s))
+    (hf : ∀ s, Valid s → Valid (f s))
+    (hframe : ∀ s, Valid s → (f s).stk counter = s.stk counter)
+    (hbody : ∀ s, Valid s → ∃ c, c ≤ B ∧ Executes body s (f s) c)
+    (s : BitStore K Aux) (hs : Valid s) :
+    ∃ c, c ≤ (B + 2) * (s.stk counter).length + 1 ∧
+      Executes (repeatLoop counter body) (readStore counter s)
+        (result counter f (s.stk counter).length s) c := by
+  generalize hn : (s.stk counter).length = n
+  induction n generalizing s with
+  | zero =>
+      have he : s.stk counter = [] := List.length_eq_zero_iff.mp hn
+      refine ⟨1, by omega, ?_⟩
+      exact Executes.loop_false (by simp [readStore_scratch, he])
+  | succ n ih =>
+      have hr := hread s hs
+      obtain ⟨a, ha, hb⟩ := hbody (readStore counter s) hr
+      have he : (f (readStore counter s)).stk counter = (s.stk counter).tail := by
+        rw [hframe _ hr, readStore_counter]
+      have hn' : ((f (readStore counter s)).stk counter).length = n := by
+        rw [he, List.length_tail, hn]
+        omega
+      obtain ⟨c, hc, hh⟩ := ih (f (readStore counter s)) (hf _ hr) hn'
+      have hp : Executes (read counter) (f (readStore counter s))
+          (readStore counter (f (readStore counter s))) 1 := Executes.atom _ _
+      have guard : (readStore counter s).state.2.isSome = true := by
+        simp only [readStore_scratch]
+        cases he' : s.stk counter with
+        | nil => simp [he'] at hn
+        | cons b bs => rfl
+      refine ⟨(a + 1) + c + 1, ?_, Executes.loop_true guard (Executes.seq hb hp) hh⟩
+      simp only [Nat.mul_succ]
+      omega
+
+theorem repeat_executes (counter : K) (body : BitProgram K Aux)
+    (f : BitStore K Aux → BitStore K Aux) (Valid : BitStore K Aux → Prop) (B : Nat)
+    (hread : ∀ s, Valid s → Valid (readStore counter s))
+    (hf : ∀ s, Valid s → Valid (f s))
+    (hframe : ∀ s, Valid s → (f s).stk counter = s.stk counter)
+    (hbody : ∀ s, Valid s → ∃ c, c ≤ B ∧ Executes body s (f s) c)
+    (s : BitStore K Aux) (hs : Valid s) :
+    ∃ c, c ≤ (B + 2) * (s.stk counter).length + 2 ∧
+      Executes (repeatCount counter body) s (result counter f (s.stk counter).length s) c := by
+  obtain ⟨c, hc, hh⟩ := repeatLoop_executes counter body f Valid B hread hf hframe hbody s hs
+  exact ⟨1 + c, by omega, Executes.seq (Executes.atom _ _) hh⟩
+
+theorem result_spec (counter : K) (f : BitStore K Aux → BitStore K Aux)
+    (Valid : BitStore K Aux → Prop)
+    (hread : ∀ s, Valid s → Valid (readStore counter s))
+    (hf : ∀ s, Valid s → Valid (f s))
+    (hframe : ∀ s, Valid s → (f s).stk counter = s.stk counter)
+    (s : BitStore K Aux) (hs : Valid s) :
+    let t := result counter f (s.stk counter).length s
+    Valid t ∧ t.stk counter = [] ∧ t.state.2 = none := by
+  generalize hn : (s.stk counter).length = n
+  induction n generalizing s with
+  | zero =>
+      have he : s.stk counter = [] := List.length_eq_zero_iff.mp hn
+      exact ⟨hread s hs, by simp [result, he], by simp [result, he]⟩
+  | succ n ih =>
+      apply ih _ (hf _ (hread s hs))
+      rw [hframe _ (hread s hs), readStore_counter, List.length_tail, hn]
+      omega
+
+end Lax751879Proofs.StackRepeat
+import Lax751879Proofs.DenseTables
+
+namespace Lax751879Proofs.StackSemanticRounds
+
+open StackProgram StackTransfer StackTuples StackBoolean StackTableStages DenseTables
+
+variable {K Aux : Type} [DecidableEq K]
+
+/-- The retained machine table is exactly the dense representation of the
+rounds used by the existing semantic evaluator. The body contract uses
+ordinary Fin-valued tuples, so it can be supplied by formula induction. -/
+theorem semantic_rounds_executes (s : EvalStore K Aux)
+    (domain tmp rev current nextPort bound counter coord : K)
+    (powerCounters : List K) (tupleSlots : List (K × K))
+    (hsep : (domain :: tmp :: rev :: current :: nextPort :: bound :: counter :: coord ::
+      (powerCounters ++ ports tupleSlots)).Nodup)
+    (hempty : ∀ key, key ∈ tmp :: rev :: current :: nextPort :: bound :: counter :: coord ::
+      (powerCounters ++ ports tupleSlots) → s.stk key = [])
+    (hk : powerCounters.length = tupleSlots.length) (n B : Nat)
+    (p : TableEvaluation.Table n tupleSlots.length → (Fin tupleSlots.length → Fin n) → Bool)
+    (body : EvalProgram K Aux) (hdomain : s.stk domain = List.replicate n true)
+    (hbody : ∀ i, i < n ^ tupleSlots.length → ∀ R rem scratch,
+      ∀ v : Fin tupleSlots.length → Fin n,
+      ∀ remaining, remaining.length = tupleSlots.length → ∀ bits scratch',
+      ∃ c, c ≤ B ∧ Returns body
+        (packTuple (StackMaterialize.payload
+          (running s current bound counter coord (@dense n tupleSlots.length)
+            (n ^ tupleSlots.length) R i rem scratch) rev)
+          tupleSlots bits (tupleValues v) remaining scratch') (p R v) c) :
+    ∃ c, c ≤ (StackLfpTables.costPolynomial (Polynomial.C B) tupleSlots.length).eval n ∧
+      Executes (StackLfpTables.run domain tmp rev current nextPort bound counter coord powerCounters tupleSlots body) s
+        (setStack (result false s) current
+          (dense (TableEvaluation.rounds (DenseTables.next p) (n ^ tupleSlots.length)))) c := by
+  obtain ⟨c, hc, hp⟩ := StackLfpTables.run_executes s domain tmp rev current nextPort bound counter coord
+    powerCounters tupleSlots hsep hempty hk (@dense n tupleSlots.length) (DenseTables.next p)
+    (fun R => predicate (p R)) n B dense_length (dense_next p) body hdomain
+    (by
+      intro i hi R rem scratch values hlen hvalid remaining hrem bits scratch'
+      obtain ⟨v, rfl⟩ := valid_values n tupleSlots.length values hlen hvalid
+      simpa only [predicate_values] using hbody i hi R rem scratch v remaining hrem bits scratch')
+    [] (dense_empty n tupleSlots.length)
+  refine ⟨c, ?_, ?_⟩
+  · simpa only [StackLfpTables.eval_costPolynomial, Polynomial.eval_C] using hc
+  · simpa only [family, rounds_eq_iterate] using hp
+
+end Lax751879Proofs.StackSemanticRounds
+import Lax751879Proofs.StackPower
+import Lax751879Proofs.StackFor
+
+namespace Lax751879Proofs.StackStages
+
+open StackProgram StackTransfer StackFor
+
+variable {K Aux α : Type} [DecidableEq K]
+
+def prepared (base : α → BitStore K Aux) (bound : K) (m : Nat) (a : α) : BitStore K Aux :=
+  ⟨((base a).state.1, none), Function.update (base a).stk bound (List.replicate m true)⟩
+
+/-- Prepare the polynomial stage bound on a stack, run a fixed body under
+that bound, and remove the bound. Neither n nor its power occurs in the code. -/
+def stages (domain bound counter coord tmp : K) (powerCounters : List K)
+    (body : BitProgram K Aux) : BitProgram K Aux :=
+  .seq (StackPower.power domain bound tmp powerCounters)
+    (.seq (forValues bound counter coord tmp body) (StackClear.clear bound))
+
+noncomputable def costPolynomial (B : Polynomial Nat) (k : Nat) : Polynomial Nat :=
+  StackPower.costPolynomial k + (B + 14) * Polynomial.X ^ k + 10
+
+theorem eval_costPolynomial (B : Polynomial Nat) (n k : Nat) :
+    (costPolynomial B k).eval n = StackPower.cost k n + (B.eval n + 14) * n ^ k + 10 := by
+  simp [costPolynomial, StackPower.eval_costPolynomial]
+
+theorem foldRange_iterate (f : α → α) (start count : Nat) (a : α) :
+    foldRange (fun _ => f) start count a = (f^[count]) a := by
+  induction count generalizing start a with
+  | zero => rfl
+  | succ count ih => simp [foldRange, ih, Function.iterate_succ_apply]
+
+/-- Given the actual bounded executions of one stage, obtain n^k concrete
+stage executions and the corresponding mathematical iterate. All stage and
+power counters are returned empty; arbitrary surrounding data is framed by
+the semantic store family. -/
+theorem stages_executes (base : α → BitStore K Aux) (domain bound counter coord tmp : K)
+    (hsep : [domain, bound, counter, coord, tmp].Nodup)
+    (powerCounters : List K) (hpool : powerCounters.Nodup)
+    (hpoolFresh : ∀ key ∈ powerCounters, key ∉ [domain, bound, counter, coord, tmp])
+    (hempty : ∀ a key, key ∈ [bound, counter, coord, tmp] ++ powerCounters → (base a).stk key = [])
+    (body : BitProgram K Aux) (f : α → α) (n B : Nat)
+    (hbody : ∀ i, i < n ^ powerCounters.length → ∀ a remaining scratch,
+      ∃ c scratch', c ≤ B ∧ Executes body
+        (pack (prepared base bound (n ^ powerCounters.length)) counter coord a i remaining scratch)
+        (pack (prepared base bound (n ^ powerCounters.length)) counter coord (f a) i remaining scratch') c)
+    (a : α) (hdomain : (base a).stk domain = List.replicate n true) :
+    ∃ c, c ≤ StackPower.cost powerCounters.length n +
+        (B + 14) * n ^ powerCounters.length + 10 ∧
+      Executes (stages domain bound counter coord tmp powerCounters body) (base a)
+        (reset (base ((f^[n ^ powerCounters.length]) a))) c := by
+  have hb (a : α) : (base a).stk bound = [] := hempty a bound (by simp)
+  have hc (a : α) : (base a).stk counter = [] := hempty a counter (by simp)
+  have hx (a : α) : (base a).stk coord = [] := hempty a coord (by simp)
+  have ht (a : α) : (base a).stk tmp = [] := hempty a tmp (by simp)
+  simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, not_false_eq_true,
+    not_or, and_true] at hsep
+  have hdb : domain ≠ bound := by tauto
+  have hdt : domain ≠ tmp := by tauto
+  have hbt : bound ≠ tmp := by tauto
+  have hcb : counter ≠ bound := by tauto
+  have hxb : coord ≠ bound := by tauto
+  have hloop : [bound, counter, coord, tmp].Nodup := by
+    simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, not_false_eq_true,
+      not_or, and_true]
+    tauto
+  obtain ⟨p, hp, hpower⟩ := StackPower.power_executes domain bound tmp hdb hdt hbt
+    powerCounters hpool (by
+      intro key hk
+      have hf := hpoolFresh key hk
+      simp only [List.mem_cons, List.not_mem_nil, not_false_eq_true, not_or, and_true] at hf
+      tauto) n (base a) hdomain (ht a)
+    (fun key hk => hempty a key (by simp [hk]))
+  rw [StackPower.eval_costPolynomial] at hp
+  have he : StackPower.addTokens bound (n ^ powerCounters.length) (base a) =
+      prepared base bound (n ^ powerCounters.length) a := by
+    simp [StackPower.addTokens, prepared, hb]
+  rw [he] at hpower
+  obtain ⟨c, hcost, hfor⟩ := forValues_executes (prepared base bound (n ^ powerCounters.length))
+    bound counter coord tmp hloop body (fun _ => f) (n ^ powerCounters.length) B
+    (by intro a; simp [prepared, hcb, hc])
+    (by intro a; simp [prepared, hxb, hx])
+    (by intro a; simp [prepared, Ne.symm hbt, ht]) hbody a (by simp [prepared])
+  rw [foldRange_iterate] at hfor
+  let final := (f^[n ^ powerCounters.length]) a
+  have hclear := StackClear.clear_store bound
+    (reset (prepared base bound (n ^ powerCounters.length) final))
+  have hlen : (reset (prepared base bound (n ^ powerCounters.length) final)).stk bound =
+      List.replicate (n ^ powerCounters.length) true := by simp [reset, prepared]
+  rw [hlen, List.length_replicate] at hclear
+  have he' : (⟨((reset (prepared base bound (n ^ powerCounters.length) final)).state.1, none),
+      Function.update (reset (prepared base bound (n ^ powerCounters.length) final)).stk bound []⟩ :
+      BitStore K Aux) = reset (base final) := by
+    simp [reset, prepared, Function.update_idem, ← hb final]
+  rw [he'] at hclear
+  refine ⟨p + (c + (2 * n ^ powerCounters.length + 2)), ?_,
+    Executes.seq hpower (Executes.seq hfor hclear)⟩
+  simp only [Nat.add_mul] at hcost ⊢
+  omega
+
+end Lax751879Proofs.StackStages
+import Lax751879Proofs.StackReadBit
+import Lax751879Proofs.TupleRank
+
+namespace Lax751879Proofs.StackTableLookup
+
+open StackProgram StackTransfer StackBoolean StackTuples StackHorner TupleRank
+
+variable {K Aux : Type} [DecidableEq K]
+
+def lookup (domain table index counter buffer tmp : K) (coords : List K) : EvalProgram K Aux :=
+  .seq (StackIndex.build domain index counter tmp coords) (StackReadBit.readBit table index buffer tmp)
+
+noncomputable def costPolynomial (k : Nat) : Polynomial Nat :=
+  StackIndex.costPolynomial k + 12 * Polynomial.X ^ k + 9
+
+theorem eval_costPolynomial (n k : Nat) :
+    (costPolynomial k).eval n = StackIndex.budget n k + 12 * n ^ k + 9 := by
+  simp [costPolynomial, StackIndex.eval_costPolynomial]
+
+/-- A complete polynomial-time atomic table lookup. It handles repeated
+argument ports and nullary tables, returns the selected relation bit, and
+restores all inputs and every private workspace stack. -/
+theorem lookup_returns (domain table index counter buffer tmp : K)
+    (hsep : [domain, table, index, counter, buffer, tmp].Nodup)
+    {n k : Nat} (args : Fin k → K) (values : Fin k → Fin n)
+    (p : (Fin k → Fin n) → Bool)
+    (hfresh : ∀ i, args i ∉ [index, counter, buffer, tmp])
+    (s : EvalStore K Aux) (hdomain : s.stk domain = List.replicate n true)
+    (htable : s.stk table = (Lax751879.StructureEncoding.tuples n k).map p)
+    (hcoords : ∀ i, s.stk (args i) = List.replicate (values i).val true)
+    (hindex : s.stk index = []) (hcounter : s.stk counter = [])
+    (hbuffer : s.stk buffer = []) (htmp : s.stk tmp = []) :
+    ∃ c, c ≤ StackIndex.budget n k + 12 * n ^ k + 9 ∧
+      Returns (lookup domain table index counter buffer tmp (List.ofFn args)) s (p values) c := by
+  simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, not_false_eq_true,
+    not_or, and_true] at hsep
+  have hbuild : [domain, index, counter, tmp].Nodup := by
+    simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, not_false_eq_true,
+      not_or, and_true]
+    tauto
+  have hread : [table, index, buffer, tmp].Nodup := by
+    simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, not_false_eq_true,
+      not_or, and_true]
+    tauto
+  let val := fun key => (s.stk key).length
+  have hval (i : Fin k) : val (args i) = (values i).val := by simp [val, hcoords]
+  have hmap : (List.ofFn args).map val = tupleValues values := by
+    simp [tupleValues, List.map_ofFn, Function.comp_def, hval]
+  obtain ⟨c, hc, hp⟩ := StackIndex.build_executes domain index counter tmp (List.ofFn args) hbuild
+    (by
+      intro key hm
+      obtain ⟨i, rfl⟩ := List.mem_ofFn.mp hm
+      have hf := hfresh i
+      simp only [List.mem_cons, List.not_mem_nil, not_false_eq_true, not_or, and_true] at hf ⊢
+      tauto)
+    n val (by
+      intro key hm
+      obtain ⟨i, rfl⟩ := List.mem_ofFn.mp hm
+      rw [hval]
+      exact Nat.le_of_lt (values i).isLt) 0 s hdomain hindex
+    (by
+      intro key hm
+      obtain ⟨i, rfl⟩ := List.mem_ofFn.mp hm
+      rw [hval, hcoords]) hcounter htmp
+  simp only [Nat.zero_add, Nat.one_mul, List.length_ofFn] at hc
+  rw [value_eq_rank, hmap] at hp
+  let r := rank n (tupleValues values)
+  let t := setIndex s index r
+  have hbi : buffer ≠ index := by tauto
+  have hti : tmp ≠ index := by tauto
+  have htablei : table ≠ index := by tauto
+  obtain ⟨d, hd, hq⟩ := StackReadBit.readBit_executes table index buffer tmp hread t
+    (by simp [t, setIndex, hbi, hbuffer]) (by simp [t, setIndex, hti, htmp])
+  have ht : t.stk table = (Lax751879.StructureEncoding.tuples n k).map p := by
+    simp [t, setIndex, htablei, htable]
+  have hi : t.stk index = List.replicate r true := by simp [t, setIndex]
+  rw [ht, hi, List.length_map, StructureEncoding.tuples_length, List.length_replicate] at hd
+  rw [ht, hi, List.length_replicate] at hq
+  change Executes _ t (setStack (result
+    (((Lax751879.StructureEncoding.tuples n k).map p)[rank n (tupleValues values)]?.getD false) t) index []) d at hq
+  rw [table_at_rank] at hq
+  have he : setStack (result (p values) t) index [] = result (p values) s := by
+    simp [setStack, result, t, setIndex, Function.update_idem, ← hindex]
+  change Executes _ t (setStack (result (p values) t) index []) d at hq
+  rw [he] at hq
+  have hr : r < n ^ k := rank_lt n k values
+  exact ⟨c + d, by omega, Executes.seq hp hq⟩
+
+end Lax751879Proofs.StackTableLookup
+import Lax751879Proofs.StackMaterialize
+
+namespace Lax751879Proofs.StackTableRound
+
+open StackProgram StackTransfer StackBoolean StackTuples StackMaterialize
+
+variable {K Aux : Type} [DecidableEq K]
+
+/-- Read the previous table throughout construction of the complete next
+table. Only then discard the old table and install the new one. -/
+def round (domain tmp rev current next : K) (slots : List (K × K))
+    (body : EvalProgram K Aux) : EvalProgram K Aux :=
+  .seq (materialize domain tmp rev next slots body)
+    (.seq (StackClear.clear current)
+      (.seq (transfer next rev) (transfer rev current)))
+
+/-- Two transfers retain canonical order when replacing the old table. The
+round restores every stack except current, including the next-table buffer. -/
+theorem round_executes (s : EvalStore K Aux) (domain tmp rev current next : K)
+    (slots : List (K × K))
+    (hsep : (domain :: tmp :: rev :: current :: next :: ports slots).Nodup)
+    (hempty : ∀ key, key ∈ tmp :: rev :: next :: ports slots → s.stk key = [])
+    (body : EvalProgram K Aux) (b : List Nat → Bool) (n B : Nat)
+    (hdomain : s.stk domain = List.replicate n true)
+    (hbody : ∀ values, values.length = slots.length → (∀ i ∈ values, i < n) →
+      ∀ remaining, remaining.length = slots.length → ∀ bits scratch,
+      ∃ c, c ≤ B ∧ Returns body
+        (packTuple (payload s rev) slots bits values remaining scratch) (b values) c) :
+    ∃ c, c ≤ StackTuples.cost n (B + 2) slots.length +
+        9 * n ^ slots.length + 2 * (s.stk current).length + 9 ∧
+      Executes (round domain tmp rev current next slots body) s
+        (setStack (result false s) current (table n slots.length b)) c := by
+  have hnext : s.stk next = [] := hempty next (by simp)
+  have hrev : s.stk rev = [] := hempty rev (by simp)
+  have hcn : current ≠ next := by
+    simp only [List.nodup_cons, List.mem_cons, not_or] at hsep
+    tauto
+  have hrc : rev ≠ current := by
+    simp only [List.nodup_cons, List.mem_cons, not_or] at hsep
+    tauto
+  have hrn : rev ≠ next := by
+    simp only [List.nodup_cons, List.mem_cons, not_or] at hsep
+    tauto
+  have hmat : (domain :: tmp :: rev :: next :: ports slots).Nodup := by
+    simp only [List.nodup_cons, List.mem_cons, not_or] at hsep ⊢
+    tauto
+  obtain ⟨c, hc, hm⟩ := materialize_executes s domain tmp rev next slots hmat
+    (by intro key hk; apply hempty key; simp only [List.mem_cons] at hk ⊢; tauto)
+    body b n B hdomain hbody
+  rw [hnext, List.append_nil] at hm
+  let bits := table n slots.length b
+  let u := setStack (result false s) next bits
+  have hclear := StackClear.clear_store current u
+  have hu : u.stk current = s.stk current := by simp [u, setStack, result, hcn]
+  rw [hu] at hclear
+  let v : EvalStore K Aux := ⟨(u.state.1, none), Function.update u.stk current []⟩
+  have hfirst := transfer_store next rev (Ne.symm hrn) v
+  have hvn : v.stk next = bits := by simp [v, u, setStack, Ne.symm hcn]
+  have hvr : v.stk rev = [] := by simp [v, u, setStack, result, hrc, hrn, hrev]
+  rw [hvn, hvr, List.append_nil] at hfirst
+  let w : EvalStore K Aux :=
+    ⟨(v.state.1, none), Function.update (Function.update v.stk next []) rev bits.reverse⟩
+  have hsecond := transfer_store rev current hrc w
+  have hwr : w.stk rev = bits.reverse := by simp [w]
+  have hwc : w.stk current = [] := by simp [w, v, Ne.symm hrc, hcn]
+  rw [hwr, hwc, List.reverse_reverse, List.append_nil, List.length_reverse] at hsecond
+  have he : (⟨(w.state.1, none), Function.update (Function.update w.stk rev []) current bits⟩ :
+      EvalStore K Aux) = setStack (result false s) current bits := by
+    apply Store.ext
+    · rfl
+    · funext key
+      by_cases hkey : key = current
+      · subst key; simp [setStack]
+      · by_cases hkey' : key = next
+        · subst key; simp [w, v, u, setStack, result, hkey, Ne.symm hrn, hnext]
+        · by_cases hkey'' : key = rev
+          · subst key; simp [w, v, u, setStack, result, hkey, hrev]
+          · simp [w, v, u, setStack, result, hkey, hkey', hkey'']
+  rw [he] at hsecond
+  have hlen : bits.length = n ^ slots.length := table_length n slots.length b
+  rw [hlen] at hfirst hsecond
+  exact ⟨c + ((2 * (s.stk current).length + 2) +
+      ((3 * n ^ slots.length + 2) + (3 * n ^ slots.length + 2))), by omega,
+    Executes.seq hm (Executes.seq hclear (Executes.seq hfirst hsecond))⟩
+
+end Lax751879Proofs.StackTableRound
+import Lax751879Proofs.StackStages
+import Lax751879Proofs.StackTableRound
+
+namespace Lax751879Proofs.StackTableStages
+
+open StackProgram StackTransfer StackFor StackTuples StackBoolean StackStages
+
+variable {K Aux α : Type} [DecidableEq K]
+
+def family (s : EvalStore K Aux) (current : K) (encode : α → List Bool) (a : α) : EvalStore K Aux :=
+  setStack (result false s) current (encode a)
+
+def running (s : EvalStore K Aux) (current bound counter coord : K)
+    (encode : α → List Bool) (m : Nat) (a : α) (i remaining : Nat) (scratch : Option Bool) :
+    EvalStore K Aux :=
+  pack (prepared (family s current encode) bound m) counter coord a i remaining scratch
+
+def tableStages (domain tmp rev current next bound counter coord : K)
+    (powerCounters : List K) (tupleSlots : List (K × K)) (body : EvalProgram K Aux) : EvalProgram K Aux :=
+  stages domain bound counter coord tmp powerCounters
+    (StackTableRound.round domain tmp rev current next tupleSlots body)
+
+def roundCost (n k B : Nat) : Nat := StackTuples.cost n (B + 2) k + 11 * n ^ k + 9
+
+noncomputable def costPolynomial (B : Polynomial Nat) (k : Nat) : Polynomial Nat :=
+  StackStages.costPolynomial
+    (StackTuples.costPolynomial (B + 2) k + 11 * Polynomial.X ^ k + 9) k
+
+theorem eval_costPolynomial (B : Polynomial Nat) (n k : Nat) :
+    (costPolynomial B k).eval n = StackPower.cost k n + (roundCost n k (B.eval n) + 14) * n ^ k + 10 := by
+  simp [costPolynomial, StackStages.eval_costPolynomial, StackTuples.eval_costPolynomial, roundCost]
+
+set_option maxHeartbeats 800000 in
+/-- Iterate a represented table transformer exactly n^k times. The body
+premise is a bounded Boolean evaluation for each valid tuple in each old
+table; it does not assume executions or correctness of the stage loop. -/
+theorem tableStages_executes (s : EvalStore K Aux)
+    (domain tmp rev current next bound counter coord : K)
+    (powerCounters : List K) (tupleSlots : List (K × K))
+    (hsep : (domain :: tmp :: rev :: current :: next :: bound :: counter :: coord ::
+      (powerCounters ++ ports tupleSlots)).Nodup)
+    (hempty : ∀ key, key ∈ tmp :: rev :: next :: bound :: counter :: coord ::
+      (powerCounters ++ ports tupleSlots) → s.stk key = [])
+    (hk : powerCounters.length = tupleSlots.length)
+    (encode : α → List Bool) (step : α → α) (b : α → List Nat → Bool)
+    (n B : Nat) (hlength : ∀ a, (encode a).length = n ^ tupleSlots.length)
+    (hstep : ∀ a, encode (step a) = StackMaterialize.table n tupleSlots.length (b a))
+    (body : EvalProgram K Aux) (hdomain : s.stk domain = List.replicate n true)
+    (hbody : ∀ i, i < n ^ tupleSlots.length → ∀ a rem scratch,
+      ∀ values, values.length = tupleSlots.length → (∀ j ∈ values, j < n) →
+      ∀ remaining, remaining.length = tupleSlots.length → ∀ bits scratch',
+      ∃ c, c ≤ B ∧ Returns body
+        (packTuple (StackMaterialize.payload
+          (running s current bound counter coord encode (n ^ tupleSlots.length) a i rem scratch) rev)
+          tupleSlots bits values remaining scratch') (b a values) c)
+    (a : α) : ∃ c, c ≤ StackPower.cost tupleSlots.length n +
+        (roundCost n tupleSlots.length B + 14) * n ^ tupleSlots.length + 10 ∧
+      Executes (tableStages domain tmp rev current next bound counter coord powerCounters tupleSlots body)
+        (family s current encode a) (family s current encode ((step^[n ^ tupleSlots.length]) a)) c := by
+  have hcore := hsep
+  simp only [List.nodup_cons, List.mem_cons, List.mem_append, not_or] at hcore
+  have hstage : [domain, bound, counter, coord, tmp].Nodup := by
+    simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, not_false_eq_true,
+      not_or, and_true]
+    tauto
+  have hround : (domain :: tmp :: rev :: current :: next :: ports tupleSlots).Nodup := by
+    simp only [List.nodup_cons, List.mem_cons, not_or]
+    have htail := hcore
+    simp only [List.nodup_append] at htail
+    tauto
+  have hpool : powerCounters.Nodup := by
+    simp only [List.nodup_append] at hcore
+    tauto
+  have hpoolFresh : ∀ key ∈ powerCounters, key ∉ [domain, bound, counter, coord, tmp] := by
+    intro key hm
+    simp only [List.mem_cons, List.not_mem_nil, not_false_eq_true, not_or, and_true]
+    refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> intro he <;> subst key <;> tauto
+  have hcur (key : K) (hm : key ∈ [bound, counter, coord, tmp] ++ powerCounters) : key ≠ current := by
+    intro he
+    subst key
+    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hm
+    tauto
+  have hrun (key : K) (hm : key ∈ domain :: tmp :: rev :: next :: ports tupleSlots)
+      (a : α) (i rem : Nat) (scratch : Option Bool) :
+      (running s current bound counter coord encode (n ^ tupleSlots.length) a i rem scratch).stk key =
+        s.stk key := by
+    have hne : key ≠ coord ∧ key ≠ counter ∧ key ≠ bound ∧ key ≠ current := by
+      simp only [List.mem_cons] at hm
+      rcases hm with rfl | rfl | rfl | rfl | hm
+      · tauto
+      · tauto
+      · tauto
+      · tauto
+      · refine ⟨?_, ?_, ?_, ?_⟩ <;> intro he <;> subst key <;> tauto
+    simp [running, pack, working, prepared, family, setStack, result, hne.1, hne.2.1,
+      hne.2.2.1, hne.2.2.2]
+  obtain ⟨c, hc, hp⟩ := stages_executes (family s current encode) domain bound counter coord tmp
+    hstage powerCounters hpool hpoolFresh
+    (by
+      intro a key hm
+      simp only [family, setStack, result, Function.update_of_ne (hcur key hm)]
+      apply hempty key
+      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hm ⊢
+      tauto)
+    (StackTableRound.round domain tmp rev current next tupleSlots body) step n
+    (roundCost n tupleSlots.length B)
+    (by
+      intro i hi a rem scratch
+      rw [hk] at hi
+      let u := running s current bound counter coord encode (n ^ tupleSlots.length) a i rem scratch
+      obtain ⟨c, hc, hp⟩ := StackTableRound.round_executes u domain tmp rev current next tupleSlots hround
+        (by
+          intro key hm
+          rw [hrun key (by simp only [List.mem_cons] at hm ⊢; tauto)]
+          apply hempty key
+          simp only [List.mem_cons, List.mem_append] at hm ⊢
+          tauto)
+        body (b a) n B (by rw [hrun domain (by simp)]; exact hdomain)
+        (hbody i hi a rem scratch)
+      have hulen : u.stk current = encode a := by
+        have hne : current ≠ coord ∧ current ≠ counter ∧ current ≠ bound := by tauto
+        simp [u, running, pack, working, prepared, family, setStack, hne.1, hne.2.1, hne.2.2]
+      rw [hulen, hlength] at hc
+      have he : setStack (result false u) current (StackMaterialize.table n tupleSlots.length (b a)) =
+          running s current bound counter coord encode (n ^ tupleSlots.length) (step a) i rem none := by
+        apply Store.ext
+        · rfl
+        · funext key
+          by_cases he : key = current
+          · subst key
+            have hne : current ≠ coord ∧ current ≠ counter ∧ current ≠ bound := by tauto
+            simp [u, running, pack, working, prepared, family, setStack, result,
+              hne.1, hne.2.1, hne.2.2, hstep]
+          · simp [u, running, pack, working, prepared, family, setStack, result,
+              Function.update_apply, he]
+      rw [he] at hp
+      refine ⟨c, none, ?_, ?_⟩
+      · dsimp only [roundCost]; omega
+      · simpa only [hk] using! hp)
+    a (by
+      have hdc : domain ≠ current := by tauto
+      simpa [family, setStack, result, hdc] using hdomain)
+  simpa only [hk] using (show ∃ c, c ≤ StackPower.cost powerCounters.length n +
+      (roundCost n tupleSlots.length B + 14) * n ^ powerCounters.length + 10 ∧
+      Executes (tableStages domain tmp rev current next bound counter coord powerCounters tupleSlots body)
+        (family s current encode a) (family s current encode ((step^[n ^ powerCounters.length]) a)) c from
+    ⟨c, hc, hp⟩)
+
+end Lax751879Proofs.StackTableStages
+import Lax751879Proofs.StackRepeat
+
+namespace Lax751879Proofs.StackTake
+
+open StackProgram StackTransfer StackRepeat StackCopy
+
+variable {K Aux : Type} [DecidableEq K]
+
+/-- Fixed-length prefix, padding exhaustion with false. Padding keeps the
+machine total; a separate sticky validity bit records insufficient input. -/
+def paddedPrefix : Nat → List Bool → List Bool
+  | 0, _ => []
+  | n + 1, xs => xs.head?.getD false :: paddedPrefix n xs.tail
+
+@[simp] theorem prefix_length (n : Nat) (xs : List Bool) : (paddedPrefix n xs).length = n := by
+  induction n generalizing xs <;> simp [paddedPrefix, *]
+
+theorem prefix_eq_take (n : Nat) (xs : List Bool) (h : n ≤ xs.length) :
+    paddedPrefix n xs = xs.take n := by
+  induction n generalizing xs with
+  | zero => rfl
+  | succ n ih =>
+      cases xs with
+      | nil => simp at h
+      | cons b bs => simp only [paddedPrefix, List.head?_cons, Option.getD_some,
+          List.tail_cons, List.take_succ_cons]; rw [ih bs (by simpa using h)]
+
+theorem enough_succ (n : Nat) (xs : List Bool) :
+    (xs.head?.isSome && decide (n ≤ xs.tail.length)) = decide (n + 1 ≤ xs.length) := by
+  cases xs <;> simp <;> rfl
+
+def body (src dst : K) : BitProgram K (Aux × Bool) :=
+  .seq (.atom (.pop src (fun s b => ((s.1.1, s.1.2 && b.isSome), b))))
+    (.atom (.push dst (fun s => s.2.getD false)))
+
+def bodyStore (src dst : K) (s : BitStore K (Aux × Bool)) : BitStore K (Aux × Bool) :=
+  Op.apply (.push dst (fun s => s.2.getD false))
+    (Op.apply (.pop src (fun s b => ((s.1.1, s.1.2 && b.isSome), b))) s)
+
+/-- Extract a counted prefix in reverse order. The caller can transfer it
+once more to put a dense relation table into canonical order. -/
+def takeBits (counter src dst : K) : BitProgram K (Aux × Bool) :=
+  repeatCount counter (body src dst)
+
+theorem body_executes (src dst : K) (s : BitStore K (Aux × Bool)) :
+    Executes (body src dst) s (bodyStore src dst s) 2 :=
+  Executes.seq (Executes.atom _ _) (Executes.atom _ _)
+
+theorem body_working (base : K → List Bool) (counter src dst : K) (hsd : src ≠ dst)
+    (xs ys zs : List Bool) (a : Aux) (valid : Bool) (scratch : Option Bool) :
+    bodyStore src dst (working3 base counter src dst xs ys zs (a, valid) scratch) =
+      working3 base counter src dst xs ys.tail (ys.head?.getD false :: zs)
+        (a, valid && ys.head?.isSome) ys.head? := by
+  apply Store.ext
+  · simp [bodyStore, Op.apply, working3, hsd]
+  · funext k
+    by_cases hs : k = src <;> by_cases hd : k = dst <;>
+      simp_all [bodyStore, Op.apply, working3]
+
+theorem result_working (base : K → List Bool) (counter src dst : K)
+    (hcs : counter ≠ src) (hcd : counter ≠ dst) (hsd : src ≠ dst)
+    (xs ys zs : List Bool) (a : Aux) (valid : Bool) (scratch : Option Bool) :
+    result counter (bodyStore src dst) xs.length
+      (working3 base counter src dst xs ys zs (a, valid) scratch) =
+      working3 base counter src dst [] (ys.drop xs.length)
+        ((paddedPrefix xs.length ys).reverse ++ zs) (a, valid && decide (xs.length ≤ ys.length)) none := by
+  induction xs generalizing ys zs valid scratch with
+  | nil =>
+      simpa only [result, List.length_nil, List.drop_zero, paddedPrefix, List.reverse_nil,
+        List.nil_append, Nat.zero_le, decide_true, Bool.and_true] using!
+        pop_working3 base counter src dst hcs hcd [] ys zs (a, valid) scratch
+  | cons b bs ih =>
+      simp only [List.length_cons, result]
+      rw [show readStore counter (working3 base counter src dst (b :: bs) ys zs
+        (a, valid) scratch) = working3 base counter src dst bs ys zs (a, valid) (some b) from
+          pop_working3 base counter src dst hcs hcd (b :: bs) ys zs (a, valid) scratch]
+      rw [body_working base counter src dst hsd, ih]
+      simp only [paddedPrefix, List.reverse_cons, List.append_assoc, List.singleton_append,
+        Bool.and_assoc, enough_succ]
+      congr 1
+      cases ys <;> simp
+
+/-- A linear-time prefix extractor with exact rejection information. It
+consumes the count, preserves unrelated stacks, and clears scratch control. -/
+theorem takeBits_executes (base : K → List Bool) (counter src dst : K)
+    (hcs : counter ≠ src) (hcd : counter ≠ dst) (hsd : src ≠ dst)
+    (xs ys zs : List Bool) (a : Aux) (valid : Bool) (scratch : Option Bool) :
+    ∃ c, c ≤ 4 * xs.length + 2 ∧
+      Executes (takeBits counter src dst)
+        (working3 base counter src dst xs ys zs (a, valid) scratch)
+        (working3 base counter src dst [] (ys.drop xs.length)
+          ((paddedPrefix xs.length ys).reverse ++ zs)
+          (a, valid && decide (xs.length ≤ ys.length)) none) c := by
+  have h := repeat_executes counter (body src dst) (bodyStore src dst) (fun _ => True) 2
+    (fun _ _ => trivial) (fun _ _ => trivial)
+    (fun s _ => by simp [bodyStore, Op.apply, hcs, hcd])
+    (fun s _ => ⟨2, le_refl _, body_executes src dst s⟩)
+    (working3 base counter src dst xs ys zs (a, valid) scratch) trivial
+  have he : (working3 base counter src dst xs ys zs (a, valid) scratch).stk counter = xs := by
+    simp [working3, hcs, hcd]
+  rw [he, result_working base counter src dst hcs hcd hsd] at h
+  exact h
+
+theorem takeBits_store (counter src dst : K)
+    (hcs : counter ≠ src) (hcd : counter ≠ dst) (hsd : src ≠ dst)
+    (s : BitStore K (Aux × Bool)) :
+    ∃ c, c ≤ 4 * (s.stk counter).length + 2 ∧
+      Executes (takeBits counter src dst) s
+        ⟨((s.state.1.1, s.state.1.2 && decide ((s.stk counter).length ≤ (s.stk src).length)), none),
+          Function.update (Function.update (Function.update s.stk counter [])
+            src ((s.stk src).drop (s.stk counter).length)) dst
+            ((paddedPrefix (s.stk counter).length (s.stk src)).reverse ++ s.stk dst)⟩ c := by
+  simpa only [working3, Function.update_eq_self, Prod.mk.eta] using
+    takeBits_executes s.stk counter src dst hcs hcd hsd
+      (s.stk counter) (s.stk src) (s.stk dst) s.state.1.1 s.state.1.2 s.state.2
+
+end Lax751879Proofs.StackTake
+import Lax751879Proofs.StackProgram
+import Mathlib.Data.Fintype.Prod
+
+namespace Lax751879Proofs.StackTransfer
+
+open StackProgram
+
+variable {K Aux : Type}
+
+abbrev BitStore (K Aux : Type) := Store (fun _ : K => Bool) (Aux × Option Bool)
+abbrev BitProgram (K Aux : Type) := Program (fun _ : K => Bool) (Aux × Option Bool)
+
+def read (src : K) : BitProgram K Aux :=
+  .atom (.pop src (fun s b => (s.1, b)))
+
+def transferBody (src dst : K) : BitProgram K Aux :=
+  .seq (.atom (.push dst (fun s => s.2.getD false))) (read src)
+
+def transferLoop (src dst : K) : BitProgram K Aux :=
+  .loop (fun s => s.2.isSome) (transferBody src dst)
+
+/-- Move a bit string from one stack onto another, in reversed order.
+The auxiliary finite state and every other stack are preserved. -/
+def transfer (src dst : K) : BitProgram K Aux :=
+  .seq (read src) (transferLoop src dst)
+
+def working [DecidableEq K] (base : K → List Bool) (src dst : K)
+    (xs ys : List Bool) (a : Aux) (scratch : Option Bool) : BitStore K Aux :=
+  ⟨(a, scratch), Function.update (Function.update base src xs) dst ys⟩
+
+theorem pop_working [DecidableEq K] (base : K → List Bool) (src dst : K)
+    (hne : src ≠ dst) (xs ys : List Bool) (a : Aux) (scratch : Option Bool) :
+    Op.apply (.pop src (fun s : Aux × Option Bool => fun b => (s.1, b)))
+      (working base src dst xs ys a scratch) =
+      working base src dst xs.tail ys a xs.head? := by
+  apply Store.ext
+  · simp [Op.apply, working, hne]
+  · funext k
+    by_cases hs : k = src <;> by_cases hd : k = dst <;>
+      simp_all [Op.apply, working]
+
+theorem push_working [DecidableEq K] (base : K → List Bool) (src dst : K)
+    (xs ys : List Bool) (a : Aux) (b : Bool) :
+    Op.apply (.push dst (fun s : Aux × Option Bool => s.2.getD false))
+      (working base src dst xs ys a (some b)) =
+      working base src dst xs (b :: ys) a (some b) := by
+  apply Store.ext
+  · rfl
+  · funext k
+    by_cases hd : k = dst <;> simp_all [Op.apply, working, Function.update_apply]
+
+theorem transferLoop_executes [DecidableEq K] (base : K → List Bool) (src dst : K)
+    (hne : src ≠ dst) (xs ys : List Bool) (a : Aux) :
+    Executes (transferLoop src dst)
+      (working base src dst xs.tail ys a xs.head?)
+      (working base src dst [] (xs.reverse ++ ys) a none) (3 * xs.length + 1) := by
+  induction xs generalizing ys with
+  | nil => exact Executes.loop_false rfl
+  | cons b bs ih =>
+      have hp := Executes.atom (.push dst (fun s : Aux × Option Bool => s.2.getD false))
+        (working base src dst bs ys a (some b))
+      rw [push_working] at hp
+      have hr := Executes.atom (.pop src (fun s : Aux × Option Bool => fun b => (s.1, b)))
+        (working base src dst bs (b :: ys) a (some b))
+      rw [pop_working base src dst hne] at hr
+      have hh := Executes.loop_true (p := transferBody src dst)
+        (b := fun s : Aux × Option Bool => s.2.isSome) rfl
+        (Executes.seq hp hr) (ih (b :: ys))
+      have ht : (1 + 1) + (3 * bs.length + 1) + 1 = 3 * (bs.length + 1) + 1 := by omega
+      simpa only [List.tail_cons, List.head?_cons, List.reverse_cons,
+        List.length_cons, List.append_assoc, List.singleton_append, ht] using! hh
+
+theorem transfer_executes [DecidableEq K] (base : K → List Bool) (src dst : K)
+    (hne : src ≠ dst) (xs ys : List Bool) (a : Aux) (scratch : Option Bool) :
+    Executes (transfer src dst) (working base src dst xs ys a scratch)
+      (working base src dst [] (xs.reverse ++ ys) a none) (3 * xs.length + 2) := by
+  have hr := Executes.atom (.pop src (fun s : Aux × Option Bool => fun b => (s.1, b)))
+    (working base src dst xs ys a scratch)
+  rw [pop_working base src dst hne] at hr
+  have h := Executes.seq hr (transferLoop_executes base src dst hne xs ys a)
+  have ht : 1 + (3 * xs.length + 1) = 3 * xs.length + 2 := by omega
+  simpa only [ht] using! h
+
+theorem transfer_store [DecidableEq K] (src dst : K) (hne : src ≠ dst)
+    (s : BitStore K Aux) :
+    Executes (transfer src dst) s
+      ⟨(s.state.1, none), Function.update (Function.update s.stk src []) dst
+        ((s.stk src).reverse ++ s.stk dst)⟩ (3 * (s.stk src).length + 2) := by
+  simpa only [working, Function.update_eq_self, Prod.mk.eta] using!
+    transfer_executes s.stk src dst hne (s.stk src) (s.stk dst) s.state.1 s.state.2
+
+theorem working_input (xs : List Bool) :
+    working (fun _ : Bool => []) false true xs [] () none =
+      ioStore false ((), none) xs := by
+  apply Store.ext
+  · rfl
+  · funext k
+    cases k <;> rfl
+
+theorem working_output (xs : List Bool) :
+    working (fun _ : Bool => []) false true [] xs () none =
+      ioStore true ((), none) xs := by
+  apply Store.ext
+  · rfl
+  · funext k
+    cases k <;> rfl
+
+/-- An end-to-end use of the compiler, including the required input/output
+stack convention and finite-control reset. -/
+theorem reverse_polytime :
+    Nonempty (Turing.TM2ComputableInPolyTime (id : List Bool → List Bool) id List.reverse) := by
+  apply program_polytime (transfer (Aux := Unit) false true) false true ((), none)
+    id id List.reverse (Polynomial.C 3 * Polynomial.X + 2)
+  intro xs
+  refine ⟨3 * xs.length + 2, by simp, ?_⟩
+  simpa only [List.append_nil, working_input, working_output] using!
+    transfer_executes (fun _ : Bool => []) false true (by decide) xs [] () none
+
+end Lax751879Proofs.StackTransfer
+import Lax751879Proofs.StackFor
+import Lax751879.StructureEncoding
+
+namespace Lax751879Proofs.StackTuples
+
+open StackProgram StackTransfer StackFor
+
+variable {K Aux α : Type} [DecidableEq K]
+
+def ports (slots : List (K × K)) : List K := slots.flatMap (fun p => [p.1, p.2])
+
+def withScratch (s : BitStore K Aux) (scratch : Option Bool) : BitStore K Aux :=
+  ⟨(s.state.1, scratch), s.stk⟩
+
+/-- Install a tuple of unary coordinates and the loop counters surrounding
+the callback. This definition follows the nesting order of the program. -/
+def packTuple (base : α → BitStore K Aux) : List (K × K) → α →
+    List Nat → List Nat → Option Bool → BitStore K Aux
+  | [], a, _, _, scratch => withScratch (base a) scratch
+  | (c, x) :: slots, a, values, remaining, scratch =>
+      packTuple (fun a => pack base c x a (values.headD 0) (remaining.headD 0) scratch)
+        slots a values.tail remaining.tail scratch
+
+def clearScratch : BitProgram K Aux := .atom (.load (fun s => (s.1, none)))
+
+/-- The number of nesting levels is fixed by the arity. No domain size is
+captured in a control operation or in the program syntax. -/
+def forTuples (domain tmp : K) (body : BitProgram K Aux) : List (K × K) → BitProgram K Aux
+  | [] => .seq body clearScratch
+  | (c, x) :: slots => forValues domain c x tmp (forTuples domain tmp body slots)
+
+def tuples (n : Nat) : Nat → List (List Nat)
+  | 0 => [[]]
+  | k + 1 => (List.range n).flatMap (fun i => (tuples n k).map (i :: ·))
+
+def foldTuples (n : Nat) : Nat → (List Nat → α → α) → α → α
+  | 0, f, a => f [] a
+  | k + 1, f, a => foldRange (fun i a => foldTuples n k (fun xs => f (i :: xs)) a) 0 n a
+
+def cost (n B : Nat) : Nat → Nat
+  | 0 => B + 1
+  | k + 1 => (cost n B k + 12) * n + 8
+
+noncomputable def costPolynomial (B : Polynomial Nat) : Nat → Polynomial Nat
+  | 0 => B + 1
+  | k + 1 => (costPolynomial B k + 12) * Polynomial.X + 8
+
+theorem eval_costPolynomial (B : Polynomial Nat) (n k : Nat) :
+    (costPolynomial B k).eval n = cost n (B.eval n) k := by
+  induction k with
+  | zero => simp [costPolynomial, cost]
+  | succ k ih => simp [costPolynomial, cost, ih]
+
+theorem pack_fresh (base : α → BitStore K Aux) (c x key : K)
+    (hc : key ≠ c) (hx : key ≠ x) (a : α) (i remaining : Nat) (scratch : Option Bool) :
+    (pack base c x a i remaining scratch).stk key = (base a).stk key := by
+  simp [pack, working, hc, hx]
+
+theorem packTuple_pack_scratch (base : α → BitStore K Aux) (counter coord : K)
+    (i remaining : Nat) (initial : Option Bool) (slots : List (K × K))
+    (a : α) (values counters : List Nat) (scratch : Option Bool) :
+    packTuple (fun a => pack base counter coord a i remaining initial) slots a values counters scratch =
+      packTuple (fun a => pack base counter coord a i remaining none) slots a values counters scratch := by
+  cases slots <;> rfl
+
+/-- Nested domain loops call the body once for every tuple in lexicographic
+order, then restore their entire private workspace. The callback contract
+allows arbitrary payload changes and scratch values, but preserves counters. -/
+theorem forTuples_executes (base : α → BitStore K Aux) (domain tmp : K)
+    (body : BitProgram K Aux) (slots : List (K × K))
+    (hsep : (domain :: tmp :: ports slots).Nodup)
+    (hempty : ∀ a key, key ∈ tmp :: ports slots → (base a).stk key = [])
+    (f : List Nat → α → α) (n B : Nat)
+    (hdomain : ∀ a, (base a).stk domain = List.replicate n true)
+    (hbody : ∀ values, values.length = slots.length → (∀ i ∈ values, i < n) →
+      ∀ remaining, remaining.length = slots.length → ∀ a scratch,
+      ∃ c scratch', c ≤ B ∧ Executes body
+        (packTuple base slots a values remaining scratch)
+        (packTuple base slots (f values a) values remaining scratch') c)
+    (a : α) : ∃ c, c ≤ cost n B slots.length ∧
+      Executes (forTuples domain tmp body slots) (base a)
+        (reset (base (foldTuples n slots.length f a))) c := by
+  induction slots generalizing base f a with
+  | nil =>
+      obtain ⟨c, scratch, hc, hp⟩ := hbody [] rfl (by simp) [] rfl a (base a).state.2
+      have hz := Executes.atom (.load (fun s : Aux × Option Bool => (s.1, none)))
+        (packTuple base [] (f [] a) [] [] scratch)
+      exact ⟨c + 1, by simpa [cost] using Nat.add_le_add_right hc 1, Executes.seq hp hz⟩
+  | cons slot slots ih =>
+      rcases slot with ⟨counter, coord⟩
+      have hn : (domain :: tmp :: counter :: coord :: ports slots).Nodup := hsep
+      have htail : (domain :: tmp :: ports slots).Nodup := by
+        simp only [List.nodup_cons, List.mem_cons, not_or] at hn ⊢
+        tauto
+      have hfour : [domain, counter, coord, tmp].Nodup := by
+        simp only [List.nodup_cons, List.mem_cons, not_or] at hn
+        simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, not_false_eq_true,
+          not_or, and_true]
+        tauto
+      have hfresh (key : K) (hk : key ∈ domain :: tmp :: ports slots) :
+          key ≠ counter ∧ key ≠ coord := by
+        simp only [List.nodup_cons, List.mem_cons, not_or] at hn
+        simp only [List.mem_cons] at hk
+        rcases hk with rfl | rfl | hk
+        · tauto
+        · tauto
+        · constructor <;> intro he <;> subst key <;> tauto
+      have hcallback : ∀ i, i < n → ∀ a remaining scratch,
+          ∃ c scratch', c ≤ cost n B slots.length ∧
+            Executes (forTuples domain tmp body slots)
+              (pack base counter coord a i remaining scratch)
+              (pack base counter coord
+                (foldTuples n slots.length (fun xs => f (i :: xs)) a) i remaining scratch') c := by
+        intro i hi a remaining scratch
+        let base' := fun a => pack base counter coord a i remaining scratch
+        obtain ⟨c, hc, hp⟩ := ih base' htail
+          (by
+            intro a key hk
+            rw [pack_fresh base counter coord key (hfresh key (by simp [hk])).1
+              (hfresh key (by simp [hk])).2]
+            apply hempty a key
+            simp only [ports, List.flatMap_cons, List.cons_append, List.nil_append,
+              List.mem_cons] at hk ⊢
+            tauto)
+          (fun xs => f (i :: xs))
+          (by
+            intro a
+            rw [pack_fresh base counter coord domain (hfresh domain (by simp)).1
+              (hfresh domain (by simp)).2]
+            exact hdomain a)
+          (by
+            intro xs hxs hvalid rs hrs a scratch'
+            have hp := hbody (i :: xs) (by simp [hxs])
+              (by simp only [List.mem_cons, forall_eq_or_imp]; exact ⟨hi, hvalid⟩)
+              (remaining :: rs) (by simp [hrs]) a scratch'
+            simpa only [packTuple, List.headD_cons, List.tail_cons, base', packTuple_pack_scratch] using hp)
+          a
+        exact ⟨c, none, hc, hp⟩
+      obtain ⟨c, hc, hp⟩ := forValues_executes base domain counter coord tmp hfour
+        (forTuples domain tmp body slots)
+        (fun i a => foldTuples n slots.length (fun xs => f (i :: xs)) a) n (cost n B slots.length)
+        (fun a => hempty a counter (by simp [ports]))
+        (fun a => hempty a coord (by simp [ports]))
+        (fun a => hempty a tmp (by simp)) hcallback a (hdomain a)
+      exact ⟨c, hc, hp⟩
+
+theorem foldTuples_eq_foldl (n k : Nat) (f : List Nat → α → α) (a : α) :
+    foldTuples n k f a = (tuples n k).foldl (fun a xs => f xs a) a := by
+  induction k generalizing f a with
+  | zero => rfl
+  | succ k ih =>
+      simp only [foldTuples, foldRange_zero_eq, tuples, List.foldl_flatMap, List.foldl_map]
+      congr 1
+      funext a i
+      exact ih (fun xs => f (i :: xs)) a
+
+def tupleValues {n k : Nat} (v : Fin k → Fin n) : List Nat := List.ofFn (fun i => (v i).val)
+
+theorem tupleValues_cons {n k : Nat} (i : Fin n) (v : Fin k → Fin n) :
+    tupleValues (Fin.cons i v) = i.val :: tupleValues v := by
+  simp [tupleValues, List.ofFn_succ]
+
+/-- The machine loop uses exactly the order chosen in the approved dense
+encoding, including its unique nullary tuple. -/
+theorem tuples_eq_canonical (n k : Nat) :
+    tuples n k = (Lax751879.StructureEncoding.tuples n k).map tupleValues := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+      rw [tuples, Lax751879.StructureEncoding.tuples, List.map_flatMap,
+        ← List.map_coe_finRange_eq_range]
+      simp only [List.flatMap_map]
+      congr 1
+      funext i
+      rw [ih]
+      simp [List.map_map, Function.comp_def, tupleValues_cons]
+
+theorem tuples_length (n k : Nat) : (tuples n k).length = n ^ k := by
+  induction k with
+  | zero => simp [tuples]
+  | succ k ih =>
+      simp [tuples, List.length_flatMap, ih, List.sum_replicate, Nat.pow_succ, Nat.mul_comm]
+
+theorem packTuple_const (s : BitStore K Aux) (slots : List (K × K))
+    (a : α) (values remaining : List Nat) (scratch : Option Bool) :
+    packTuple (fun _ : α => s) slots a values remaining scratch =
+      packTuple (fun _ : Unit => s) slots () values remaining scratch := by
+  induction slots generalizing s values remaining with
+  | nil => rfl
+  | cons slot slots ih => exact ih _ _ _
+
+theorem packTuple_state (base : α → BitStore K Aux) (slots : List (K × K))
+    (a : α) (values remaining : List Nat) (scratch : Option Bool) :
+    (packTuple base slots a values remaining scratch).state = ((base a).state.1, scratch) := by
+  induction slots generalizing base values remaining with
+  | nil => rfl
+  | cons slot slots ih => exact ih _ _ _
+
+theorem packTuple_stk_scratch (base : α → BitStore K Aux) (slots : List (K × K))
+    (a : α) (values remaining : List Nat) (scratch : Option Bool) :
+    (packTuple base slots a values remaining scratch).stk =
+      (packTuple base slots a values remaining none).stk := by
+  induction slots generalizing base values remaining with
+  | nil => rfl
+  | cons slot slots ih =>
+      rw [packTuple, ih, packTuple_pack_scratch]
+      rfl
+
+theorem packTuple_fresh (base : α → BitStore K Aux) (slots : List (K × K))
+    (key : K) (hfresh : key ∉ ports slots) (a : α) (values remaining : List Nat)
+    (scratch : Option Bool) :
+    (packTuple base slots a values remaining scratch).stk key = (base a).stk key := by
+  induction slots generalizing base values remaining with
+  | nil => rfl
+  | cons slot slots ih =>
+      rcases slot with ⟨counter, coord⟩
+      have h : key ≠ counter ∧ key ≠ coord ∧ key ∉ ports slots := by simpa [ports] using hfresh
+      rw [packTuple, ih _ h.2.2, pack_fresh base counter coord key h.1 h.2.1]
+
+def setStack (s : BitStore K Aux) (key : K) (bits : List Bool) : BitStore K Aux :=
+  ⟨s.state, Function.update s.stk key bits⟩
+
+theorem pack_setStack (base : α → BitStore K Aux) (counter coord key : K)
+    (hcounter : key ≠ counter) (hcoord : key ≠ coord) (bits : α → List Bool)
+    (a : α) (i remaining : Nat) (scratch : Option Bool) :
+    pack (fun a => setStack (base a) key (bits a)) counter coord a i remaining scratch =
+      setStack (pack base counter coord a i remaining scratch) key (bits a) := by
+  apply Store.ext
+  · rfl
+  · funext j
+    by_cases hj : j = key <;> simp_all [pack, working, setStack, Function.update_apply]
+
+theorem packTuple_setStack (base : α → BitStore K Aux) (slots : List (K × K))
+    (key : K) (hfresh : key ∉ ports slots) (bits : α → List Bool)
+    (a : α) (values remaining : List Nat) (scratch : Option Bool) :
+    packTuple (fun a => setStack (base a) key (bits a)) slots a values remaining scratch =
+      setStack (packTuple base slots a values remaining scratch) key (bits a) := by
+  induction slots generalizing base values remaining with
+  | nil => rfl
+  | cons slot slots ih =>
+      rcases slot with ⟨counter, coord⟩
+      have h : key ≠ counter ∧ key ≠ coord ∧ key ∉ ports slots := by simpa [ports] using hfresh
+      simp only [packTuple, pack_setStack base counter coord key h.1 h.2.1]
+      exact ih _ h.2.2 _ _
+
+end Lax751879Proofs.StackTuples
+import Lax751879Proofs.StackTransfer
+import Lax751879Proofs.Decoding
+
+namespace Lax751879Proofs.StackUnary
+
+open StackProgram StackTransfer
+
+variable {K Aux : Type}
+
+/-- Count the leading true bits, distinguishing a delimiter from exhaustion. -/
+def splitUnary : List Bool → Nat × Option (List Bool)
+  | [] => (0, none)
+  | false :: xs => (0, some xs)
+  | true :: xs => let r := splitUnary xs; (r.1 + 1, r.2)
+
+def finished (rest : Option (List Bool)) : Option Bool := rest.map (fun _ => false)
+
+theorem splitUnary_le (xs : List Bool) : (splitUnary xs).1 ≤ xs.length := by
+  induction xs with
+  | nil => simp [splitUnary]
+  | cons b xs ih => cases b <;> simp [splitUnary]; omega
+
+theorem splitUnary_correct (xs : List Bool) :
+    Decoding.readUnary xs = (splitUnary xs).2.map (fun rest => ((splitUnary xs).1, rest)) := by
+  induction xs with
+  | nil => rfl
+  | cons b xs ih =>
+      cases b with
+      | false => rfl
+      | true =>
+          simp only [Decoding.readUnary, splitUnary, ih]
+          cases (splitUnary xs).2 <;> rfl
+
+theorem splitUnary_rest_le (xs : List Bool) :
+    ((splitUnary xs).2.getD []).length ≤ xs.length := by
+  induction xs with
+  | nil => simp [splitUnary]
+  | cons b xs ih => cases b <;> simp only [splitUnary, List.length_cons, Option.getD_some] <;> omega
+
+def body (src counter : K) : BitProgram K Aux :=
+  .seq (.atom (.push counter (fun _ => true))) (read src)
+
+def loop (src counter : K) : BitProgram K Aux :=
+  .loop (fun s => s.2 == some true) (body src counter)
+
+/-- Parse a unary number, storing its value as a unary counter stack. The
+scratch bit is `some false` on success and `none` on a missing delimiter. -/
+def parse (src counter : K) : BitProgram K Aux :=
+  .seq (read src) (loop src counter)
+
+theorem loop_executes [DecidableEq K] (base : K → List Bool) (src counter : K)
+    (hne : src ≠ counter) (xs ys : List Bool) (a : Aux) :
+    Executes (loop src counter)
+      (working base src counter xs.tail ys a xs.head?)
+      (working base src counter ((splitUnary xs).2.getD [])
+        (List.replicate (splitUnary xs).1 true ++ ys) a (finished (splitUnary xs).2))
+      (3 * (splitUnary xs).1 + 1) := by
+  induction xs generalizing ys with
+  | nil => exact Executes.loop_false rfl
+  | cons b xs ih =>
+      cases b with
+      | false => exact Executes.loop_false rfl
+      | true =>
+          have hp := Executes.atom (.push counter (fun _ : Aux × Option Bool => true))
+            (working base src counter xs ys a (some true))
+          have hpush : Op.apply (.push counter (fun _ : Aux × Option Bool => true))
+              (working base src counter xs ys a (some true)) =
+              working base src counter xs (true :: ys) a (some true) := by
+            apply Store.ext
+            · rfl
+            · funext k
+              by_cases hk : k = counter <;> simp_all [Op.apply, working]
+          rw [hpush] at hp
+          have hr := Executes.atom
+            (.pop src (fun s : Aux × Option Bool => fun b => (s.1, b)))
+            (working base src counter xs (true :: ys) a (some true))
+          rw [pop_working base src counter hne] at hr
+          have hh := Executes.loop_true (p := body src counter)
+            (b := fun s : Aux × Option Bool => s.2 == some true) rfl
+            (Executes.seq hp hr) (ih (true :: ys))
+          have ht : (1 + 1) + (3 * (splitUnary xs).1 + 1) + 1 =
+              3 * ((splitUnary xs).1 + 1) + 1 := by omega
+          simpa only [splitUnary, List.tail_cons, List.head?_cons, List.replicate_succ',
+            List.append_assoc, List.singleton_append, ht] using! hh
+
+theorem parse_executes [DecidableEq K] (base : K → List Bool) (src counter : K)
+    (hne : src ≠ counter) (xs ys : List Bool) (a : Aux) (scratch : Option Bool) :
+    Executes (parse src counter) (working base src counter xs ys a scratch)
+      (working base src counter ((splitUnary xs).2.getD [])
+        (List.replicate (splitUnary xs).1 true ++ ys) a (finished (splitUnary xs).2))
+      (3 * (splitUnary xs).1 + 2) := by
+  have hr := Executes.atom (.pop src (fun s : Aux × Option Bool => fun b => (s.1, b)))
+    (working base src counter xs ys a scratch)
+  rw [pop_working base src counter hne] at hr
+  have h := Executes.seq hr (loop_executes base src counter hne xs ys a)
+  have ht : 1 + (3 * (splitUnary xs).1 + 1) = 3 * (splitUnary xs).1 + 2 := by omega
+  simpa only [ht] using! h
+
+theorem parse_linear_bound (xs : List Bool) :
+    3 * (splitUnary xs).1 + 2 ≤ 3 * xs.length + 2 := by
+  have := splitUnary_le xs
+  omega
+
+end Lax751879Proofs.StackUnary
+import Lax751879.StructureEncoding
+import Mathlib.Data.List.OfFn
+import Mathlib.Algebra.BigOperators.Group.List.Basic
+import Lean.Elab.Tactic.Omega
+
+namespace Lax751879Proofs.StructureEncoding
+
+open Lax751879.OrderedStructures Lax751879.StructureEncoding
+
+theorem tuples_length (n k : Nat) : (tuples n k).length = n ^ k := by
+  induction k with
+  | zero => simp [tuples]
+  | succ k ih =>
+      simp [tuples, List.length_flatMap, ih, List.sum_replicate,
+        Nat.pow_succ, Nat.mul_comm]
+
+theorem mem_tuples (n k : Nat) (a : Fin k → Fin n) : a ∈ tuples n k := by
+  induction k with
+  | zero =>
+      have h : a = Fin.elim0 := Subsingleton.elim _ _
+      simp [tuples, h]
+  | succ k ih =>
+      apply List.mem_flatMap.mpr
+      refine ⟨a 0, by simp, ?_⟩
+      exact List.mem_map.mpr ⟨Fin.tail a, ih _, Fin.cons_self_tail a⟩
+
+theorem unary_length (n : Nat) : (unary n).length = n + 1 := by
+  simp [unary]
+
+theorem map_get_finRange (σ : Vocabulary) (f : Nat → Nat) :
+    ((List.finRange σ.length).map fun r => f (σ.get r)) = σ.map f := by
+  change List.map (f ∘ σ.get) (List.finRange σ.length) = σ.map f
+  rw [← List.map_map, List.map_get_finRange]
+
+/--
+---
+conclusion: Lax751879.StructureEncoding.encodeLength
+---
+-/
+theorem encodeLength {σ : Vocabulary} {k : Nat} (A : PointedStructure σ k) :
+    (encode A).length = A.structureValue.size + 1 +
+      (σ.map (fun r => A.structureValue.size ^ r)).sum +
+      ((List.finRange k).map (fun i => (A.tuple i).val + 1)).sum := by
+  simp only [encode, List.length_append, unary_length, List.length_flatMap,
+    List.length_map, tuples_length, map_get_finRange]
+
+/-- A unary code is self-delimiting even with an arbitrary suffix. -/
+theorem unary_append_inj (n m : Nat) (xs ys : List Bool)
+    (h : unary n ++ xs = unary m ++ ys) : n = m ∧ xs = ys := by
+  induction n generalizing m with
+  | zero =>
+      cases m with
+      | zero => simpa [unary] using h
+      | succ m => simp [unary, List.replicate_succ] at h
+  | succ n ih =>
+      cases m with
+      | zero => simp [unary, List.replicate_succ] at h
+      | succ m =>
+          have h' : unary n ++ xs = unary m ++ ys := by
+            simpa [unary, List.replicate_succ] using h
+          obtain ⟨hn, ht⟩ := ih m h'
+          exact ⟨congrArg Nat.succ hn, ht⟩
+
+/-- Fixed-length blocks can be recovered individually from their concatenation. -/
+theorem blocks_append_inj {ι : Type} (is : List ι) (f g : ι → List Bool)
+    (xs ys : List Bool) (hlen : ∀ i ∈ is, (f i).length = (g i).length)
+    (h : is.flatMap f ++ xs = is.flatMap g ++ ys) :
+    (∀ i ∈ is, f i = g i) ∧ xs = ys := by
+  induction is with
+  | nil => simpa using h
+  | cons i is ih =>
+      simp only [List.flatMap_cons, List.append_assoc] at h
+      obtain ⟨hi, ht⟩ := List.append_inj h (hlen i (by simp))
+      obtain ⟨hrest, htail⟩ := ih (fun j hj => hlen j (by simp [hj])) ht
+      refine ⟨?_, htail⟩
+      intro j hj
+      rcases List.mem_cons.mp hj with rfl | hj
+      · exact hi
+      · exact hrest j hj
+
+theorem unary_blocks_inj {ι : Type} (is : List ι) (f g : ι → Nat)
+    (h : is.flatMap (fun i => unary (f i)) =
+      is.flatMap (fun i => unary (g i))) : ∀ i ∈ is, f i = g i := by
+  induction is with
+  | nil => simp
+  | cons i is ih =>
+      obtain ⟨hi, ht⟩ := unary_append_inj (f i) (g i) _ _ h
+      intro j hj
+      rcases List.mem_cons.mp hj with rfl | hj
+      · exact hi
+      · exact ih ht j hj
+
+/--
+---
+conclusion: Lax751879.StructureEncoding.encodeInjective
+---
+-/
+theorem encodeInjective (σ : Vocabulary) (k : Nat) :
+    Function.Injective (@encode σ k) := by
+  rintro ⟨⟨n, R⟩, a⟩ ⟨⟨m, S⟩, b⟩ h
+  change (unary n ++ _) ++ _ = (unary m ++ _) ++ _ at h
+  rw [List.append_assoc, List.append_assoc] at h
+  obtain ⟨hn, hrest⟩ := unary_append_inj n m _ _ h
+  cases hn
+  obtain ⟨hR, ha⟩ := blocks_append_inj (List.finRange σ.length)
+    (fun r => (tuples n (σ.get r)).map (R r))
+    (fun r => (tuples n (σ.get r)).map (S r)) _ _ (by simp) hrest
+  have hRS : R = S := by
+    funext r t
+    exact List.map_inj_left.mp (hR r (by simp)) t (mem_tuples _ _ t)
+  cases hRS
+  have hab : a = b := by
+    funext i
+    apply Fin.ext
+    exact unary_blocks_inj (List.finRange k) (fun i => (a i).val)
+      (fun i => (b i).val) ha i (by simp)
+  cases hab
+  rfl
+
+end Lax751879Proofs.StructureEncoding
+import Lax751879Proofs.TupleCoding
+import Mathlib.Data.Finset.Card
+
+namespace Lax751879Proofs.SupportedCodes
+
+open TupleCoding
+
+variable {α : Type} (S : Finset α)
+
+open scoped Classical in
+noncomputable def tag (a : α) : Nat :=
+  if h : a ∈ S then finiteTag (⟨a, h⟩ : ↥S) + 1 else 0
+
+theorem tag_of_mem {a : α} (ha : a ∈ S) : tag S a = finiteTag (⟨a, ha⟩ : ↥S) + 1 := by
+  classical
+  simp [tag, ha]
+
+theorem tag_bound (a : α) : tag S a < S.card + 1 := by
+  classical
+  by_cases ha : a ∈ S
+  · rw [tag_of_mem S ha]
+    have h := finiteTag_lt (⟨a, ha⟩ : ↥S)
+    simpa using Nat.succ_lt_succ h
+  · simp [tag, ha]
+
+theorem tag_injective {a b : α} (ha : a ∈ S) (hb : b ∈ S) (he : tag S a = tag S b) : a = b := by
+  rw [tag_of_mem S ha, tag_of_mem S hb] at he
+  have hs := finiteTag_injective (Nat.add_right_cancel he)
+  exact congrArg Subtype.val hs
+
+/-- A total code on a possibly infinite type. Zero marks unsupported values;
+the code is injective on the proved finite support set. -/
+noncomputable def code {n : Nat} (hn : S.card + 1 ≤ n) (a : α) : Fin n :=
+  ⟨tag S a, (tag_bound S a).trans_le hn⟩
+
+theorem code_injective {n : Nat} (hn : S.card + 1 ≤ n)
+    {a b : α} (ha : a ∈ S) (hb : b ∈ S) (he : code S hn a = code S hn b) : a = b :=
+  tag_injective S ha hb (congrArg (fun x : Fin n => x.val) he)
+
+/-- A supported symbol cannot collide with an unsupported constant. This is
+needed when the distinguished accepting output symbol is never produced. -/
+theorem code_eq_iff {n : Nat} (hn : S.card + 1 ≤ n) {a b : α} (ha : a ∈ S) :
+    code S hn a = code S hn b ↔ a = b := by
+  classical
+  constructor
+  · intro he
+    by_cases hb : b ∈ S
+    · exact code_injective S hn ha hb he
+    · have ht := congrArg (fun x : Fin n => x.val) he
+      change tag S a = tag S b at ht
+      rw [tag_of_mem S ha] at ht
+      simp [tag, hb] at ht
+  · rintro rfl; rfl
+
+end Lax751879Proofs.SupportedCodes
+import Lax751879.FixedPointSemantics
+
+namespace Lax751879Proofs.SyntaxOperations
+
+open Lax751879.OrderedStructures Lax751879.FixedPointSyntax
+open Lax751879.FixedPointSemantics
+
+def liftOne {m l : Nat} (f : Fin m → Fin l) : Fin (m + 1) → Fin (l + 1) :=
+  Fin.cons 0 (fun x => (f x).succ)
+
+def liftBlock {m l : Nat} (k : Nat) (f : Fin m → Fin l) :
+    Fin (k + m) → Fin (k + l) :=
+  Fin.append (Fin.castAdd l) (fun x => Fin.natAdd k (f x))
+
+/-- Capture-avoiding renaming of the free element variables. -/
+def rename {σ : Vocabulary} {m : Nat} {ρ : List Nat}
+    (φ : RawFormula σ m ρ) {l : Nat} (f : Fin m → Fin l) : RawFormula σ l ρ :=
+  match φ with
+  | .truth => .truth
+  | .equal x y => .equal (f x) (f y)
+  | .less x y => .less (f x) (f y)
+  | .relation r args => .relation r (f ∘ args)
+  | .variable r args => .variable r (f ∘ args)
+  | .neg ψ => .neg (rename ψ f)
+  | .conj ψ χ => .conj (rename ψ f) (rename χ f)
+  | .exists' ψ => .exists' (rename ψ (liftOne f))
+  | .lfp k body args => .lfp k (rename body (liftBlock k f)) (f ∘ args)
+
+theorem rename_positiveAt {σ : Vocabulary} {m : Nat} {ρ : List Nat}
+    (φ : RawFormula σ m ρ) {l : Nat} (f : Fin m → Fin l)
+    (r : Fin ρ.length) (p : Bool) :
+    (rename φ f).positiveAt r p ↔ φ.positiveAt r p := by
+  induction φ generalizing l p with
+  | truth | equal | less | relation | «variable» => rfl
+  | neg ψ ih => exact ih _ r (!p)
+  | conj ψ χ ihψ ihχ => exact and_congr (ihψ _ r p) (ihχ _ r p)
+  | exists' ψ ih => exact ih _ r p
+  | lfp k body args ih => exact ih _ r.succ p
+
+theorem rename_admissible {σ : Vocabulary} {m : Nat} {ρ : List Nat}
+    (φ : RawFormula σ m ρ) {l : Nat} (f : Fin m → Fin l) :
+    (rename φ f).Admissible ↔ φ.Admissible := by
+  induction φ generalizing l with
+  | truth | equal | less | relation | «variable» => rfl
+  | neg ψ ih => exact ih _
+  | conj ψ χ ihψ ihχ => exact and_congr (ihψ _) (ihχ _)
+  | exists' ψ ih => exact ih _
+  | lfp k body args ih =>
+      exact and_congr (ih _) (rename_positiveAt body _ 0 true)
+
+theorem cons_comp_liftOne {α : Type} {m l : Nat} (a : α) (v : Fin l → α)
+    (f : Fin m → Fin l) :
+    Fin.cons a v ∘ liftOne f = Fin.cons a (v ∘ f) := by
+  funext x
+  exact Fin.cases rfl (fun _ => rfl) x
+
+theorem append_comp_liftBlock {α : Type} {m l k : Nat} (a : Fin k → α)
+    (v : Fin l → α) (f : Fin m → Fin l) :
+    Fin.append a v ∘ liftBlock k f = Fin.append a (v ∘ f) := by
+  funext x
+  refine Fin.addCases ?_ ?_ x
+  · intro i
+    simp [Function.comp_def, liftBlock, Fin.append]
+  · intro i
+    simp [Function.comp_def, liftBlock, Fin.append]
+
+theorem eval_rename {σ : Vocabulary} {m : Nat} {ρ : List Nat}
+    (φ : RawFormula σ m ρ) (A : OrderedStructure σ)
+    {l : Nat} (f : Fin m → Fin l) (v : Fin l → Fin A.size)
+    (η : RelationEnv A.size ρ) :
+    eval (rename φ f) A v η ↔ eval φ A (v ∘ f) η := by
+  induction φ generalizing l with
+  | truth | equal | less | relation | «variable» => rfl
+  | neg ψ ih => exact not_congr (ih f v η)
+  | conj ψ χ ihψ ihχ => exact and_congr (ihψ f v η) (ihχ f v η)
+  | exists' ψ ih =>
+      apply exists_congr
+      intro a
+      simpa only [cons_comp_liftOne] using ih (liftOne f) (Fin.cons a v) η
+  | lfp k body args ih =>
+      have hF : (fun R => {a | eval (rename body (liftBlock k f)) A
+          (Fin.append a v) (extend R η)}) =
+          (fun R => {a | eval body A (Fin.append a (v ∘ f)) (extend R η)}) := by
+        funext R
+        apply Set.ext
+        intro a
+        simpa only [Set.mem_setOf_eq, append_comp_liftBlock] using
+          ih (liftBlock k f) (Fin.append a v) (extend R η)
+      change Lax751879.LeastFixedPoints.leastFixedPoint _ (v ∘ (f ∘ args)) ↔
+        Lax751879.LeastFixedPoints.leastFixedPoint _ ((v ∘ f) ∘ args)
+      rw [hF]
+      rfl
+
+end Lax751879Proofs.SyntaxOperations
+import Lax751879Proofs.Positivity
+import Lax751879Proofs.StructureEncoding
+import Mathlib.Data.Fintype.Pi
+import Mathlib.Data.Fintype.BigOperators
+
+-- Preserve Lean 4.30 elaboration of dependent indices during this port.
+set_option backward.isDefEq.respectTransparency false
+
+namespace Lax751879Proofs.TableEvaluation
+
+open Lax751879.OrderedStructures Lax751879.FixedPointSyntax
+open Lax751879.FixedPointSemantics Lax751879.StructureEncoding
+open Lax751879.LeastFixedPoints
+
+/-- A materialized finite relation. Membership tests do not reevaluate the
+formula that produced the table. -/
+abbrev Table (n k : Nat) := List (Fin k → Fin n)
+
+abbrev TableEnv (n : Nat) (ρ : List Nat) :=
+  (r : Fin ρ.length) → Table n (ρ.get r)
+
+def denote {n : Nat} {ρ : List Nat} (η : TableEnv n ρ) : RelationEnv n ρ :=
+  fun r => {a | a ∈ η r}
+
+def rounds {α : Type} (next : List α → List α) : Nat → List α
+  | 0 => []
+  | t + 1 => next (rounds next t)
+
+/-- An executable evaluator. Every fixed-point round explicitly stores its
+result table before the next round begins. -/
+def evaluate {σ : Vocabulary} {m : Nat} {ρ : List Nat}
+    (φ : RawFormula σ m ρ) (A : OrderedStructure σ)
+    (v : Fin m → Fin A.size) (η : TableEnv A.size ρ) : Bool :=
+  match φ with
+  | .truth => true
+  | .equal x y => decide (v x = v y)
+  | .less x y => decide (v x < v y)
+  | .relation r args => A.relation r (v ∘ args)
+  | .variable r args => decide ((v ∘ args) ∈ η r)
+  | .neg ψ => !(evaluate ψ A v η)
+  | .conj ψ χ => evaluate ψ A v η && evaluate χ A v η
+  | .exists' ψ => (List.finRange A.size).any fun a =>
+      evaluate ψ A (Fin.cons a v) η
+  | .lfp k body args =>
+      let next := fun R => (tuples A.size k).filter fun a =>
+        evaluate body A (Fin.append a v) (Fin.cons R η)
+      decide ((v ∘ args) ∈ rounds next (A.size ^ k))
+
+theorem denote_cons {n k : Nat} {ρ : List Nat} (R : Table n k)
+    (η : TableEnv n ρ) :
+    denote (Fin.cons R η) = extend {a | a ∈ R} (denote η) := by
+  funext r
+  exact Fin.cases rfl (fun _ => rfl) r
+
+theorem rounds_correct {α : Type} (next : List α → List α)
+    (F : Set α → Set α)
+    (h : ∀ R, {a | a ∈ next R} = F {a | a ∈ R}) (t : Nat) :
+    {a | a ∈ rounds next t} = stage F t := by
+  induction t with
+  | zero => simp [rounds, stage]
+  | succ t ih => rw [rounds, h, ih, stage]
+
+theorem evaluate_correct {σ : Vocabulary} {m : Nat} {ρ : List Nat}
+    (φ : RawFormula σ m ρ) (hφ : φ.Admissible) (A : OrderedStructure σ)
+    (v : Fin m → Fin A.size) (η : TableEnv A.size ρ) :
+    evaluate φ A v η = true ↔ eval φ A v (denote η) := by
+  induction φ with
+  | truth => simp [evaluate, eval]
+  | equal x y => simp [evaluate, eval]
+  | less x y => simp [evaluate, eval]
+  | relation r args => rfl
+  | «variable» r args =>
+      simp only [evaluate, eval, denote, decide_eq_true_eq]
+      rfl
+  | neg ψ ih => simpa [evaluate, eval] using not_congr (ih hφ v η)
+  | conj ψ χ ihψ ihχ =>
+      simp only [evaluate, Bool.and_eq_true, eval]
+      exact and_congr (ihψ hφ.1 v η) (ihχ hφ.2 v η)
+  | exists' ψ ih =>
+      simp only [evaluate, List.any_eq_true, List.mem_finRange, true_and, eval]
+      exact exists_congr (fun a => ih hφ (Fin.cons a v) η)
+  | lfp k body args ih =>
+      let next := fun R => (tuples A.size k).filter fun a =>
+        evaluate body A (Fin.append a v) (Fin.cons R η)
+      let F := bodyOperator body A v (denote η)
+      have hnext : ∀ R, {a | a ∈ next R} = F {a | a ∈ R} := by
+        intro R
+        apply Set.ext
+        intro a
+        simp only [next, List.mem_filter, StructureEncoding.mem_tuples, true_and]
+        change evaluate body A (Fin.append a v) (Fin.cons R η) = true ↔
+          eval body A (Fin.append a v) (extend {a | a ∈ R} (denote η))
+        exact (ih hφ.1 (Fin.append a v) (Fin.cons R η)).trans
+          (iff_of_eq (congrArg (eval body A (Fin.append a v)) (denote_cons R η)))
+      have hrounds : {a | a ∈ rounds next (A.size ^ k)} = leastFixedPoint F := by
+        rw [rounds_correct next F hnext]
+        have hmono := Positivity.positiveBodyMonotone body hφ.1 hφ.2 A v (denote η)
+        simpa only [Fintype.card_fun, Fintype.card_fin] using
+          LeastFixedPoints.finiteConvergence F hmono
+      change decide ((v ∘ args) ∈ rounds next (A.size ^ k)) = true ↔
+        (v ∘ args) ∈ leastFixedPoint F
+      rw [decide_eq_true_eq, ← hrounds]
+      rfl
+
+end Lax751879Proofs.TableEvaluation
+import Lax751879Proofs.NodeMachine
+
+namespace Lax751879Proofs.TimedNodes
+
+open Turing PersistentStack NodeMachine
+
+variable {K Λ State Initial : Type} {Γ : K → Type} [DecidableEq K]
+
+abbrev Node (Initial : Type) := Initial ⊕ Nat
+
+def Before (t : Nat) : Node Initial → Prop
+  | .inl _ => True
+  | .inr u => u < t
+
+def Bounded (H : Records (Node Initial) Γ) (t : Nat) : Prop :=
+  ∀ n a p, (n, a, p) ∈ H → Before t n
+
+omit [DecidableEq K] in
+theorem bounded_mono {H : Records (Node Initial) Γ} {t u : Nat} (h : Bounded H t) (htu : t ≤ u) :
+    Bounded H u := by
+  intro n a p hn
+  have hb := h n a p hn
+  cases n with
+  | inl i => trivial
+  | inr v => exact Nat.lt_of_lt_of_le hb htu
+
+omit [DecidableEq K] in
+theorem bounded_fresh {H : Records (Node Initial) Γ} {t : Nat} (h : Bounded H t) : Fresh H (.inr t) := by
+  intro a p hm
+  exact Nat.lt_irrefl t (h (.inr t) a p hm)
+
+theorem step_bounded {M : Λ → TM2.Stmt Γ Λ State} {t : Nat} {H G : Records (Node Initial) Γ}
+    {c d : NodeMachine.Cfg Γ Λ State (Node Initial)} (h : Step M (.inr t) H c G d) (hH : Bounded H t) :
+    Bounded G (t + 1) := by
+  have hm := bounded_mono hH (Nat.le_succ t)
+  cases h with
+  | push k f q v heads =>
+      intro n a p hn
+      rcases Set.mem_insert_iff.mp hn with he | hn
+      · cases he; exact Nat.lt_succ_self t
+      · exact hm n a p hn
+  | stopped | enter | pop | peek | load | branch | goto | halt => exact hm
+
+/-- The node allocated by a push is indexed by its unique microstep time. -/
+inductive Run (M : Λ → TM2.Stmt Γ Λ State) (H₀ : Records (Node Initial) Γ)
+    (c₀ : NodeMachine.Cfg Γ Λ State (Node Initial)) :
+    Nat → Records (Node Initial) Γ → NodeMachine.Cfg Γ Λ State (Node Initial) → Prop
+  | zero : Run M H₀ c₀ 0 H₀ c₀
+  | succ {t H c G d} : Run M H₀ c₀ t H c → Step M (.inr t) H c G d → Run M H₀ c₀ (t + 1) G d
+
+theorem run_sound {M : Λ → TM2.Stmt Γ Λ State} {H₀ H : Records (Node Initial) Γ}
+    {c₀ c : NodeMachine.Cfg Γ Λ State (Node Initial)} {t : Nat}
+    (h : Run M H₀ c₀ t H c) (hF : Functional H₀) (hB : Bounded H₀ 0)
+    (d₀ : TM2Micro.Cfg Γ Λ State) (hM : Matches H₀ c₀ d₀) :
+    Functional H ∧ Bounded H t ∧ Matches H c ((TM2Micro.next M)^[t] d₀) := by
+  induction h with
+  | zero => exact ⟨hF, hB, hM⟩
+  | @succ t H c G d hr hs ih =>
+      obtain ⟨hG, hmatch⟩ := step_sound hs ih.1 (bounded_fresh ih.2.1)
+        ((TM2Micro.next M)^[t] d₀).stk ih.2.2.2.2
+      rw [ih.2.2.expand_eq] at hmatch
+      refine ⟨hG, step_bounded hs ih.2.1, ?_⟩
+      simpa only [Function.iterate_succ_apply'] using hmatch
+
+theorem run_exists (M : Λ → TM2.Stmt Γ Λ State) (H₀ : Records (Node Initial) Γ)
+    (c₀ : NodeMachine.Cfg Γ Λ State (Node Initial)) (hF : Functional H₀) (hB : Bounded H₀ 0)
+    (d₀ : TM2Micro.Cfg Γ Λ State) (hM : Matches H₀ c₀ d₀) (t : Nat) :
+    ∃ H c, Run M H₀ c₀ t H c := by
+  induction t with
+  | zero => exact ⟨H₀, c₀, .zero⟩
+  | succ t ih =>
+      obtain ⟨H, c, hr⟩ := ih
+      have hmatch := (run_sound hr hF hB d₀ hM).2.2
+      obtain ⟨G, d, hs⟩ := step_exists M (.inr t) H c ((TM2Micro.next M)^[t] d₀).stk hmatch.2.2
+      exact ⟨G, d, .succ hr hs⟩
+
+theorem run_unique {M : Λ → TM2.Stmt Γ Λ State} {H₀ H G : Records (Node Initial) Γ}
+    {c₀ c d : NodeMachine.Cfg Γ Λ State (Node Initial)} {t : Nat}
+    (hF : Functional H₀) (hB : Bounded H₀ 0) (d₀ : TM2Micro.Cfg Γ Λ State) (hM : Matches H₀ c₀ d₀)
+    (hc : Run M H₀ c₀ t H c) (hd : Run M H₀ c₀ t G d) : H = G ∧ c = d := by
+  induction hc generalizing G d with
+  | zero => cases hd; exact ⟨rfl, rfl⟩
+  | @succ t H c J e hr hs ih =>
+      cases hd with
+      | succ hr' hs' =>
+          obtain ⟨rfl, rfl⟩ := ih hr'
+          exact step_unique (run_sound hr hF hB d₀ hM).1 hs hs'
+
+end Lax751879Proofs.TimedNodes
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.Finset.Image
+
+namespace Lax751879Proofs.TM2Alphabet
+
+open Turing
+
+variable {K Λ State : Type} {Γ : K → Type}
+
+open scoped Classical in
+/-- All symbols a finite statement can push, over all finite control states. -/
+noncomputable def symbols [Fintype State] : TM2.Stmt Γ Λ State → Finset (Sigma Γ)
+  | .push k f q => (Finset.univ.image (fun v => Sigma.mk k (f v))) ∪ symbols q
+  | .peek _ _ q | .pop _ _ q | .load _ q => symbols q
+  | .branch _ p q => symbols p ∪ symbols q
+  | .goto _ | .halt => ∅
+
+def Supports (S : Set (Sigma Γ)) : TM2.Stmt Γ Λ State → Prop
+  | .push k f q => (∀ v, Sigma.mk k (f v) ∈ S) ∧ Supports S q
+  | .peek _ _ q | .pop _ _ q | .load _ q => Supports S q
+  | .branch _ p q => Supports S p ∧ Supports S q
+  | .goto _ | .halt => True
+
+theorem supports_symbols [Fintype State] (q : TM2.Stmt Γ Λ State) (S : Set (Sigma Γ))
+    (hS : ∀ a ∈ symbols q, a ∈ S) : Supports S q := by
+  classical
+  induction q with
+  | push k f q ih =>
+      exact ⟨fun v => hS _ (by simp [symbols]), ih (fun a ha => hS a (by simp [symbols, ha]))⟩
+  | peek k f q ih | pop k f q ih | load f q ih => exact ih hS
+  | branch f p q ihp ihq =>
+      exact ⟨ihp (fun a ha => hS a (by simp [symbols, ha])), ihq (fun a ha => hS a (by simp [symbols, ha]))⟩
+  | goto f | halt => trivial
+
+theorem supports_substatement {S : Set (Sigma Γ)} {p q : TM2.Stmt Γ Λ State}
+    (hp : p ∈ TM2.stmts₁ q) (hq : Supports S q) : Supports S p := by
+  classical
+  induction q with
+  | push k f q ih =>
+      simp only [TM2.stmts₁, Finset.mem_insert] at hp
+      rcases hp with rfl | hp
+      · exact hq
+      · exact ih hp hq.2
+  | peek k f q ih | pop k f q ih | load f q ih =>
+      simp only [TM2.stmts₁, Finset.mem_insert] at hp
+      rcases hp with rfl | hp
+      · exact hq
+      · exact ih hp hq
+  | branch f q r ihq ihr =>
+      simp only [TM2.stmts₁, Finset.mem_insert, Finset.mem_union] at hp
+      rcases hp with rfl | hp | hp
+      · exact hq
+      · exact ihq hp hq.1
+      · exact ihr hp hq.2
+  | goto f | halt =>
+      simp only [TM2.stmts₁, Finset.mem_singleton] at hp
+      subst p
+      exact hq
+
+def Valid (S : Set (Sigma Γ)) (stk : (k : K) → List (Γ k)) : Prop :=
+  ∀ k a, a ∈ stk k → Sigma.mk k a ∈ S
+
+theorem stepAux_valid [DecidableEq K] (S : Set (Sigma Γ)) (q : TM2.Stmt Γ Λ State)
+    (hq : Supports S q) (v : State) (stk : (k : K) → List (Γ k)) (hs : Valid S stk) :
+    Valid S (TM2.stepAux q v stk).stk := by
+  induction q generalizing v stk with
+  | push k f q ih =>
+      apply ih hq.2
+      intro j a ha
+      by_cases hj : j = k
+      · subst j
+        simp only [Function.update_self, List.mem_cons] at ha
+        rcases ha with rfl | ha
+        · exact hq.1 v
+        · exact hs k a ha
+      · rw [Function.update_of_ne hj] at ha
+        exact hs j a ha
+  | peek k f q ih | load f q ih => exact ih hq _ _ hs
+  | pop k f q ih =>
+      apply ih hq
+      intro j a ha
+      by_cases hj : j = k
+      · subst j
+        rw [Function.update_self] at ha
+        exact hs k a (List.mem_of_mem_tail ha)
+      · rw [Function.update_of_ne hj] at ha
+        exact hs j a ha
+  | branch f p q ihp ihq =>
+      cases hf : f v <;> simp only [TM2.stepAux, hf, cond_false, cond_true]
+      · exact ihq hq.2 _ _ hs
+      · exact ihp hq.1 _ _ hs
+  | goto f | halt => exact hs
+
+open scoped Classical in
+/-- A finite alphabet for every symbol reachable by this machine. Only the
+input alphabet is assumed finite by FinTM2; internal alphabets may be infinite. -/
+noncomputable def alphabet (tm : FinTM2) : Finset (Sigma tm.Γ) :=
+  letI := tm.σFin
+  letI := tm.Γk₀Fin
+  letI := tm.ΛFin
+  Finset.univ.image (fun a : tm.Γ tm.k₀ => Sigma.mk tm.k₀ a) ∪
+    Finset.univ.biUnion (fun l : tm.Λ => symbols (tm.m l))
+
+theorem machine_supports (tm : FinTM2) (l : tm.Λ) : Supports (alphabet tm : Set (Sigma tm.Γ)) (tm.m l) := by
+  classical
+  letI := tm.σFin
+  letI := tm.Γk₀Fin
+  letI := tm.ΛFin
+  apply supports_symbols
+  intro a ha
+  simp only [Finset.mem_coe, alphabet, Finset.mem_union, Finset.mem_biUnion, Finset.mem_univ, true_and]
+  exact Or.inr ⟨l, ha⟩
+
+theorem initial_valid (tm : FinTM2) (xs : List (tm.Γ tm.k₀)) :
+    Valid (alphabet tm : Set (Sigma tm.Γ)) (initList tm xs).stk := by
+  classical
+  intro k a ha
+  by_cases hk : k = tm.k₀
+  · subst k
+    simp [alphabet]
+  · simp [initList, hk] at ha
+
+theorem step_valid (tm : FinTM2) {c d : tm.Cfg} (h : tm.step c = some d)
+    (hc : Valid (alphabet tm : Set (Sigma tm.Γ)) c.stk) :
+    Valid (alphabet tm : Set (Sigma tm.Γ)) d.stk := by
+  cases c with
+  | mk l v stk =>
+      cases l with
+      | none => simp [FinTM2.step, TM2.step] at h
+      | some l =>
+          have he : TM2.stepAux (tm.m l) v stk = d := Option.some.inj h
+          rw [← he]
+          exact stepAux_valid _ _ (machine_supports tm l) v stk hc
+
+theorem iterate_valid (tm : FinTM2) (n : Nat) {c d : tm.Cfg}
+    (hc : Valid (alphabet tm : Set (Sigma tm.Γ)) c.stk)
+    (h : (fun q : Option tm.Cfg => q.bind tm.step)^[n] (some c) = some d) :
+    Valid (alphabet tm : Set (Sigma tm.Γ)) d.stk := by
+  induction n generalizing d with
+  | zero =>
+      have he : c = d := Option.some.inj h
+      exact he ▸ hc
+  | succ n ih =>
+      rw [Function.iterate_succ_apply'] at h
+      cases hr : (fun q : Option tm.Cfg => q.bind tm.step)^[n] (some c) with
+      | none => simp only [hr, Option.bind_none, reduceCtorEq] at h
+      | some e =>
+          have hs : tm.step e = some d := by simpa only [hr, Option.bind_some] using h
+          exact step_valid tm hs (ih hr)
+
+theorem evals_valid (tm : FinTM2) (xs : List (tm.Γ tm.k₀)) {d : tm.Cfg} {T : Nat}
+    (h : StateTransition.EvalsToInTime tm.step (initList tm xs) (some d) T) :
+    Valid (alphabet tm : Set (Sigma tm.Γ)) d.stk :=
+  iterate_valid tm h.steps (initial_valid tm xs) h.evals_in_steps
+
+/-- Finite tagged symbols available to the forthcoming logical simulation. -/
+abbrev Symbol (tm : FinTM2) := ↥(alphabet tm)
+
+noncomputable instance (tm : FinTM2) : Fintype (Symbol tm) := inferInstanceAs (Fintype ↥(alphabet tm))
+
+end Lax751879Proofs.TM2Alphabet
+import Lax751879Proofs.TM2Alphabet
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+
+namespace Lax751879Proofs.TM2Micro
+
+open Turing
+
+variable {K Λ State : Type} {Γ : K → Type} [DecidableEq K]
+
+inductive Cursor (Γ : K → Type) (Λ State : Type)
+  | boundary (label : Option Λ)
+  | instruction (stmt : TM2.Stmt Γ Λ State)
+
+structure Cfg (Γ : K → Type) (Λ State : Type) where
+  cursor : Cursor Γ Λ State
+  var : State
+  stk : (k : K) → List (Γ k)
+
+def boundary (c : TM2.Cfg Γ Λ State) : Cfg Γ Λ State := ⟨.boundary c.l, c.var, c.stk⟩
+
+def instruction (q : TM2.Stmt Γ Λ State) (v : State) (stk : (k : K) → List (Γ k)) : Cfg Γ Λ State :=
+  ⟨.instruction q, v, stk⟩
+
+/-- One explicit operation per transition, with an absorbing halt boundary. -/
+def next (M : Λ → TM2.Stmt Γ Λ State) (c : Cfg Γ Λ State) : Cfg Γ Λ State :=
+  match c.cursor with
+  | .boundary none => c
+  | .boundary (some l) => instruction (M l) c.var c.stk
+  | .instruction q => match q with
+    | .push k f q => instruction q c.var (Function.update c.stk k (f c.var :: c.stk k))
+    | .pop k f q => instruction q (f c.var (c.stk k).head?) (Function.update c.stk k (c.stk k).tail)
+    | .peek k f q => instruction q (f c.var (c.stk k).head?) c.stk
+    | .load f q => instruction q (f c.var) c.stk
+    | .branch f p q => instruction (if f c.var then p else q) c.var c.stk
+    | .goto f => ⟨.boundary (some (f c.var)), c.var, c.stk⟩
+    | .halt => ⟨.boundary none, c.var, c.stk⟩
+
+def weight : TM2.Stmt Γ Λ State → Nat
+  | .push _ _ q | .pop _ _ q | .peek _ _ q | .load _ q => weight q + 1
+  | .branch _ p q => max (weight p) (weight q) + 1
+  | .goto _ | .halt => 1
+
+/-- Executing one statement by individual operations agrees with the
+original macro-step, with a bound depending only on statement syntax. -/
+theorem statement_refines (M : Λ → TM2.Stmt Γ Λ State) (q : TM2.Stmt Γ Λ State)
+    (v : State) (stk : (k : K) → List (Γ k)) :
+    ∃ t, t ≤ weight q ∧ (next M)^[t] (instruction q v stk) = boundary (TM2.stepAux q v stk) := by
+  induction q generalizing v stk with
+  | push k f q ih | pop k f q ih | peek k f q ih | load f q ih =>
+      obtain ⟨t, ht, hp⟩ := ih _ _
+      exact ⟨t + 1, Nat.add_le_add_right ht 1, by simpa only [Function.iterate_succ_apply, next, instruction, TM2.stepAux] using hp⟩
+  | branch f p q ihp ihq =>
+      cases hf : f v with
+      | false =>
+          obtain ⟨t, ht, hp⟩ := ihq v stk
+          refine ⟨t + 1, Nat.add_le_add_right (ht.trans (Nat.le_max_right _ _)) 1, ?_⟩
+          simpa [Function.iterate_succ_apply, next, instruction, TM2.stepAux, hf] using hp
+      | true =>
+          obtain ⟨t, ht, hp⟩ := ihp v stk
+          refine ⟨t + 1, Nat.add_le_add_right (ht.trans (Nat.le_max_left _ _)) 1, ?_⟩
+          simpa [Function.iterate_succ_apply, next, instruction, TM2.stepAux, hf] using hp
+  | goto f | halt => exact ⟨1, le_rfl, rfl⟩
+
+def macroNext (M : Λ → TM2.Stmt Γ Λ State) (c : TM2.Cfg Γ Λ State) : TM2.Cfg Γ Λ State :=
+  (TM2.step M c).getD c
+
+theorem macro_refines (M : Λ → TM2.Stmt Γ Λ State) (C : Nat)
+    (hC : ∀ l, weight (M l) + 1 ≤ C) (c : TM2.Cfg Γ Λ State) :
+    ∃ t, t ≤ C ∧ (next M)^[t] (boundary c) = boundary (macroNext M c) := by
+  cases c with
+  | mk l v stk =>
+      cases l with
+      | none => exact ⟨0, Nat.zero_le _, rfl⟩
+      | some l =>
+          obtain ⟨t, ht, hp⟩ := statement_refines M (M l) v stk
+          refine ⟨t + 1, (Nat.add_le_add_right ht 1).trans (hC l), ?_⟩
+          simpa only [Function.iterate_succ_apply, next, boundary, macroNext, TM2.step, Option.getD_some] using hp
+
+theorem iterate_refines (M : Λ → TM2.Stmt Γ Λ State) (C : Nat)
+    (hC : ∀ l, weight (M l) + 1 ≤ C) (n : Nat) (c : TM2.Cfg Γ Λ State) :
+    ∃ t, t ≤ C * n ∧ (next M)^[t] (boundary c) = boundary ((macroNext M)^[n] c) := by
+  induction n with
+  | zero => exact ⟨0, by simp, rfl⟩
+  | succ n ih =>
+      obtain ⟨t, ht, hp⟩ := ih
+      obtain ⟨u, hu, hq⟩ := macro_refines M C hC ((macroNext M)^[n] c)
+      refine ⟨u + t, ?_, ?_⟩
+      · rw [Nat.mul_succ]; omega
+      · rw [Function.iterate_add_apply, hp, hq, Function.iterate_succ_apply']
+
+noncomputable def factor (tm : FinTM2) : Nat :=
+  letI := tm.ΛFin
+  (Finset.univ.sum fun l : tm.Λ => weight (tm.m l)) + 1
+
+theorem weight_le_factor (tm : FinTM2) (l : tm.Λ) : weight (tm.m l) + 1 ≤ factor tm := by
+  classical
+  letI := tm.ΛFin
+  change weight (tm.m l) + 1 ≤ (Finset.univ.sum fun j : tm.Λ => weight (tm.m j)) + 1
+  exact Nat.add_le_add_right
+    (Finset.single_le_sum (fun j _ => Nat.zero_le (weight (tm.m j))) (Finset.mem_univ l)) 1
+
+theorem finite_iterate_refines (tm : FinTM2) (n : Nat) (c : tm.Cfg) :
+    ∃ t, t ≤ factor tm * n ∧
+      (next tm.m)^[t] (boundary c) = boundary ((macroNext tm.m)^[n] c) :=
+  iterate_refines tm.m (factor tm) (weight_le_factor tm) n c
+
+theorem macro_matches (M : Λ → TM2.Stmt Γ Λ State) (n : Nat) {c d : TM2.Cfg Γ Λ State}
+    (h : (fun q : Option (TM2.Cfg Γ Λ State) => q.bind (TM2.step M))^[n] (some c) = some d) :
+    (macroNext M)^[n] c = d := by
+  induction n generalizing c with
+  | zero => exact Option.some.inj h
+  | succ n ih =>
+      rw [Function.iterate_succ_apply] at h ⊢
+      cases hs : TM2.step M c with
+      | none =>
+          have hn : (fun q : Option (TM2.Cfg Γ Λ State) => q.bind (TM2.step M))^[n] none = none :=
+            Function.iterate_fixed rfl n
+          simp only [Option.bind_some, hs, hn, reduceCtorEq] at h
+      | some e =>
+          have he : (fun q : Option (TM2.Cfg Γ Λ State) => q.bind (TM2.step M))^[n] (some e) = some d := by
+            simpa only [Option.bind_some, hs] using h
+          simpa only [macroNext, hs, Option.getD_some] using ih he
+
+/-- Bounded actual TM2 runs are reproduced with only a fixed multiplicative
+overhead. No step-count composition assertion is assumed. -/
+theorem evals_refines (tm : FinTM2) {c d : tm.Cfg} {T : Nat}
+    (h : StateTransition.EvalsToInTime tm.step c (some d) T) :
+    ∃ t, t ≤ factor tm * T ∧ (next tm.m)^[t] (boundary c) = boundary d := by
+  obtain ⟨t, ht, hp⟩ := finite_iterate_refines tm h.steps c
+  rw [macro_matches tm.m h.steps h.evals_in_steps] at hp
+  exact ⟨t, ht.trans (Nat.mul_le_mul_left _ h.steps_le_m), hp⟩
+
+theorem halt_fixed (M : Λ → TM2.Stmt Γ Λ State) (c : TM2.Cfg Γ Λ State) (hc : c.l = none) :
+    next M (boundary c) = boundary c := by
+  simp [next, boundary, hc]
+
+/-- After a bounded halting computation, any larger time gives the same
+terminal configuration. This permits a coarse tuple-sized time horizon. -/
+theorem evals_at_time (tm : FinTM2) {c d : tm.Cfg} {T N : Nat}
+    (h : StateTransition.EvalsToInTime tm.step c (some d) T) (hd : d.l = none)
+    (hN : factor tm * T ≤ N) : (next tm.m)^[N] (boundary c) = boundary d := by
+  obtain ⟨t, ht, hp⟩ := evals_refines tm h
+  have htn : t ≤ N := ht.trans hN
+  rw [show N = (N - t) + t from (Nat.sub_add_cancel htn).symm,
+    Function.iterate_add_apply, hp]
+  exact Function.iterate_fixed (halt_fixed tm.m d hd) _
+
+end Lax751879Proofs.TM2Micro
+import Lax751879Proofs.TM2Micro
+
+namespace Lax751879Proofs.TM2MicroSupport
+
+open Turing TM2Micro
+
+open scoped Classical in
+noncomputable def controls (tm : FinTM2) : Finset (Cursor tm.Γ tm.Λ tm.σ) :=
+  letI := tm.ΛFin
+  Finset.univ.image Cursor.boundary ∪
+    Finset.univ.biUnion (fun l : tm.Λ => (TM2.stmts₁ (tm.m l)).image Cursor.instruction)
+
+theorem boundary_mem (tm : FinTM2) (l : Option tm.Λ) : Cursor.boundary l ∈ controls tm := by
+  classical
+  simp [controls]
+
+theorem instruction_mem (tm : FinTM2) (q : TM2.Stmt tm.Γ tm.Λ tm.σ) :
+    Cursor.instruction q ∈ controls tm ↔ ∃ l, q ∈ TM2.stmts₁ (tm.m l) := by
+  classical
+  simp [controls]
+
+theorem instruction_sub (tm : FinTM2) {p q : TM2.Stmt tm.Γ tm.Λ tm.σ}
+    (hq : Cursor.instruction q ∈ controls tm) (hp : p ∈ TM2.stmts₁ q) :
+    Cursor.instruction p ∈ controls tm := by
+  obtain ⟨l, hl⟩ := (instruction_mem tm q).mp hq
+  exact (instruction_mem tm p).mpr ⟨l, TM2.stmts₁_trans hl hp⟩
+
+theorem next_control (tm : FinTM2) (c : Cfg tm.Γ tm.Λ tm.σ) (hc : c.cursor ∈ controls tm) :
+    (next tm.m c).cursor ∈ controls tm := by
+  classical
+  cases c with
+  | mk cursor v stk =>
+      cases cursor with
+      | boundary l =>
+          cases l with
+          | none => exact hc
+          | some l => exact (instruction_mem tm _).mpr ⟨l, TM2.stmts₁_self⟩
+      | instruction q =>
+          cases q with
+          | push k f q | pop k f q | peek k f q | load f q =>
+              apply instruction_sub tm hc
+              simp [TM2.stmts₁, TM2.stmts₁_self]
+          | branch f p q =>
+              cases hf : f v <;> simp only [next, hf, Bool.false_eq_true, ↓reduceIte]
+              · apply instruction_sub tm hc
+                simp [TM2.stmts₁, TM2.stmts₁_self]
+              · apply instruction_sub tm hc
+                simp [TM2.stmts₁, TM2.stmts₁_self]
+          | goto f | halt => exact boundary_mem tm _
+
+theorem next_alphabet (tm : FinTM2) (c : Cfg tm.Γ tm.Λ tm.σ)
+    (hc : c.cursor ∈ controls tm) (hs : TM2Alphabet.Valid (TM2Alphabet.alphabet tm : Set (Sigma tm.Γ)) c.stk) :
+    TM2Alphabet.Valid (TM2Alphabet.alphabet tm : Set (Sigma tm.Γ)) (next tm.m c).stk := by
+  cases c with
+  | mk cursor v stk =>
+      cases cursor with
+      | boundary l => cases l <;> exact hs
+      | instruction q =>
+          obtain ⟨l, hl⟩ := (instruction_mem tm q).mp hc
+          have hq := TM2Alphabet.supports_substatement hl (TM2Alphabet.machine_supports tm l)
+          cases q with
+          | push k f q =>
+              intro j a ha
+              by_cases hj : j = k
+              · subst j
+                simp only [next, instruction, Function.update_self, List.mem_cons] at ha
+                rcases ha with rfl | ha
+                · exact hq.1 v
+                · exact hs k a ha
+              · simp only [next, instruction, Function.update_of_ne hj] at ha
+                exact hs j a ha
+          | pop k f q =>
+              intro j a ha
+              by_cases hj : j = k
+              · subst j
+                simp only [next, instruction, Function.update_self] at ha
+                exact hs k a (List.mem_of_mem_tail ha)
+              · simp only [next, instruction, Function.update_of_ne hj] at ha
+                exact hs j a ha
+          | branch f p q => cases hf : f v <;> exact hs
+          | peek k f q | load f q | goto f | halt => exact hs
+
+theorem iterate_support (tm : FinTM2) (n : Nat) (c : Cfg tm.Γ tm.Λ tm.σ)
+    (hc : c.cursor ∈ controls tm) (hs : TM2Alphabet.Valid (TM2Alphabet.alphabet tm : Set (Sigma tm.Γ)) c.stk) :
+    ((next tm.m)^[n] c).cursor ∈ controls tm ∧
+      TM2Alphabet.Valid (TM2Alphabet.alphabet tm : Set (Sigma tm.Γ)) ((next tm.m)^[n] c).stk := by
+  induction n with
+  | zero => exact ⟨hc, hs⟩
+  | succ n ih =>
+      rw [Function.iterate_succ_apply']
+      exact ⟨next_control tm _ ih.1, next_alphabet tm _ ih.1 ih.2⟩
+
+theorem initial_run_support (tm : FinTM2) (xs : List (tm.Γ tm.k₀)) (n : Nat) :
+    ((next tm.m)^[n] (boundary (initList tm xs))).cursor ∈ controls tm ∧
+      TM2Alphabet.Valid (TM2Alphabet.alphabet tm : Set (Sigma tm.Γ))
+        ((next tm.m)^[n] (boundary (initList tm xs))).stk :=
+  iterate_support tm n _ (boundary_mem tm _) (TM2Alphabet.initial_valid tm xs)
+
+abbrev Control (tm : FinTM2) := ↥(controls tm)
+noncomputable instance (tm : FinTM2) : Fintype (Control tm) := inferInstanceAs (Fintype ↥(controls tm))
+
+theorem length_next (tm : FinTM2) (c : Cfg tm.Γ tm.Λ tm.σ) (key : tm.K) :
+    ((next tm.m c).stk key).length ≤ (c.stk key).length + 1 := by
+  cases c with
+  | mk cursor v stk =>
+      cases cursor with
+      | boundary l => cases l <;> simp [next, instruction]
+      | instruction q =>
+          cases q with
+          | push k f q =>
+              by_cases hk : key = k
+              · subst key; simp [next, instruction]
+              · simp [next, instruction, hk]
+          | pop k f q =>
+              by_cases hk : key = k
+              · subst key; simp [next, instruction]; omega
+              · simp [next, instruction, hk]
+          | branch f p q => simp [next, instruction]
+          | peek k f q | load f q | goto f | halt => simp [next, instruction]
+
+theorem length_iterate (tm : FinTM2) (n : Nat) (c : Cfg tm.Γ tm.Λ tm.σ) (key : tm.K) :
+    (((next tm.m)^[n] c).stk key).length ≤ (c.stk key).length + n := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+      rw [Function.iterate_succ_apply']
+      have h := length_next tm ((next tm.m)^[n] c) key
+      omega
+
+theorem initial_length (tm : FinTM2) (xs : List (tm.Γ tm.k₀)) (n : Nat) (key : tm.K) :
+    (((next tm.m)^[n] (boundary (initList tm xs))).stk key).length ≤ xs.length + n := by
+  have h := length_iterate tm n (boundary (initList tm xs)) key
+  have hi : ((initList tm xs).stk key).length ≤ xs.length := by
+    by_cases hk : key = tm.k₀
+    · subst key; simp [initList]
+    · simp [initList, hk]
+  exact h.trans (Nat.add_le_add_right hi n)
+
+end Lax751879Proofs.TM2MicroSupport
+import Lax751879Proofs.FactCodes
+import Lax751879Proofs.SimulationHorizon
+
+namespace Lax751879Proofs.TraceCodes
+
+open Turing Lax751879.OrderedStructures
+open InputSegments InputTupleCodes NodeClosure
+
+noncomputable def threshold (tm : FinTM2) (σ : Vocabulary) (m : Nat) : Nat :=
+  3 + tagBound σ m + ((TM2MicroSupport.controls tm).card + 1) +
+    ((TM2Alphabet.alphabet tm).card + 1) + @Fintype.card tm.σ tm.σFin
+
+@[reducible] def nodeWidth (σ : Vocabulary) (d : Nat) : Nat := max (width σ + 1) d
+@[reducible] def arity (tm : FinTM2) (σ : Vocabulary) (d : Nat) : Nat :=
+  FactCodes.payloadWidth tm d (nodeWidth σ d) + 1
+
+noncomputable def parameters (tm : FinTM2) {σ : Vocabulary} {m : Nat}
+    (d : Nat) (A : PointedStructure σ m) (hn : threshold tm σ m ≤ A.structureValue.size) :
+    FactCodes.Parameters tm (Identifier σ m A.structureValue.size) A.structureValue.size
+      (width σ + 1) d (nodeWidth σ d) where
+  enough := by unfold threshold at hn; omega
+  initial := InputTupleCodes.code (by unfold threshold at hn; omega) arity_le_width
+  initial_injective := InputTupleCodes.code_injective _ _
+  initial_width := Nat.le_max_left _ _
+  clock_width := Nat.le_max_right _ _
+  controls_bound := by unfold threshold at hn; omega
+  symbols_bound := by unfold threshold at hn; omega
+  states_bound := by unfold threshold at hn; omega
+
+noncomputable def code (tm : FinTM2) {σ : Vocabulary} {m : Nat} (d : Nat)
+    (A : PointedStructure σ m) (hn : threshold tm σ m ≤ A.structureValue.size)
+    (f : Fact tm.Γ tm.Λ tm.σ (Identifier σ m A.structureValue.size)) :
+    Fin (arity tm σ d) → Fin A.structureValue.size :=
+  FactCodes.code (parameters tm d A hn) f
+
+variable {f : List Bool → Bool}
+  (h : TM2ComputableInPolyTime id (fun b : Bool => [b]) f)
+  {σ : Vocabulary} {m : Nat} (d : Nat) (A : PointedStructure σ m)
+  (hn : threshold h.tm σ m ≤ A.structureValue.size)
+
+def encoded : Set (Fin (arity h.tm σ d) → Fin A.structureValue.size) :=
+  code h.tm d A hn '' closure (SimulationHorizon.context h A) (A.structureValue.size ^ d - 1)
+
+include hn in
+theorem closure_valid (fact : Fact h.tm.Γ h.tm.Λ h.tm.σ (Identifier σ m A.structureValue.size))
+    (hf : fact ∈ closure (SimulationHorizon.context h A) (A.structureValue.size ^ d - 1)) :
+    FactSupport.Valid h.tm (A.structureValue.size ^ d) fact := by
+  have hpos : 0 < A.structureValue.size := by unfold threshold at hn; omega
+  have he : A.structureValue.size ^ d - 1 + 1 = A.structureValue.size ^ d :=
+    Nat.sub_add_cancel (Nat.succ_le_of_lt (Nat.pow_pos hpos))
+  have hv := FactSupport.closure_valid h.tm (InitialInput.raw h.tm h.inputAlphabet A)
+    (InitialInput.names h.tm h.inputAlphabet A) (InitialInput.names_injective h.tm h.inputAlphabet A)
+    (A.structureValue.size ^ d - 1) fact hf
+  simpa only [he] using hv
+
+/-- Decoding an encoded closure fact is unambiguous throughout the actual
+bounded run, without an injectivity assumption on the unbounded raw type. -/
+theorem code_injective_on_closure
+    {p q : Fact h.tm.Γ h.tm.Λ h.tm.σ (Identifier σ m A.structureValue.size)}
+    (hp : p ∈ closure (SimulationHorizon.context h A) (A.structureValue.size ^ d - 1))
+    (hq : q ∈ closure (SimulationHorizon.context h A) (A.structureValue.size ^ d - 1))
+    (he : code h.tm d A hn p = code h.tm d A hn q) : p = q :=
+  FactCodes.code_injective (parameters h.tm d A hn)
+    (closure_valid h d A hn p hp) (closure_valid h d A hn q hq) he
+
+theorem mem_encoded_iff
+    (p : Fact h.tm.Γ h.tm.Λ h.tm.σ (Identifier σ m A.structureValue.size))
+    (hp : FactSupport.Valid h.tm (A.structureValue.size ^ d) p) :
+    code h.tm d A hn p ∈ encoded h d A hn ↔
+      p ∈ closure (SimulationHorizon.context h A) (A.structureValue.size ^ d - 1) := by
+  constructor
+  · rintro ⟨q, hq, he⟩
+    have hqp := FactCodes.code_injective (parameters h.tm d A hn)
+      (closure_valid h d A hn q hq) hp he
+    exact hqp ▸ hq
+  · intro hp; exact ⟨p, hp, rfl⟩
+
+end Lax751879Proofs.TraceCodes
+import Lax751879Proofs.TransitionDerivation
+
+namespace Lax751879Proofs.TransitionClosure
+
+open Turing Lax751879.OrderedStructures NodeClosure NodeTrace
+
+variable {f : List Bool → Bool} (h : TM2ComputableInPolyTime id (fun b : Bool => [b]) f)
+    {σ : Vocabulary} {m : Nat} (d : Nat) (A : PointedStructure σ m)
+    (hn : TraceCodes.threshold h.tm σ m ≤ A.structureValue.size)
+
+/-- Once the initial configuration and records are present, closure under
+the concrete transition rules derives each canonical snapshot and its heap. -/
+theorem at_time
+    (R : Set (Fin (TraceCodes.arity h.tm σ d) → Fin A.structureValue.size))
+    (hclosed : ParameterizedRules.operator (TransitionRules.rules h.tm σ m d (TraceCodes.nodeWidth σ d))
+      A.structureValue A.tuple R ⊆ R)
+    (hinit : TraceCodes.code h.tm d A hn (.config 0 (SimulationHorizon.context h A).config) ∈ R)
+    (hnodes : ∀ r ∈ (SimulationHorizon.context h A).heap, TraceCodes.code h.tm d A hn (.node r) ∈ R)
+    (t : Nat) (ht : t < A.structureValue.size ^ d) :
+    TraceCodes.code h.tm d A hn (.config t (snapshot (SimulationHorizon.context h A) t).2) ∈ R ∧
+      ∀ r ∈ (snapshot (SimulationHorizon.context h A) t).1, TraceCodes.code h.tm d A hn (.node r) ∈ R := by
+  induction t with
+  | zero =>
+      rw [snapshot_zero]
+      exact ⟨hinit, hnodes⟩
+  | succ t ih =>
+      obtain ⟨hcfg, hheap⟩ := ih (by omega)
+      have hsem := trace_in_closure (SimulationHorizon.context h A) (A.structureValue.size ^ d - 1) t (by omega)
+      have hvalid := TraceCodes.closure_valid h d A hn _ hsem.1
+      have hsupport : ∀ r ∈ (snapshot (SimulationHorizon.context h A) t).1, r.2.1 ∈ TM2Alphabet.alphabet h.tm :=
+        fun r hr => (TraceCodes.closure_valid h d A hn (.node r) (hsem.2 hr)).2.1
+      have hs := snapshot_step (SimulationHorizon.context h A) t
+      constructor
+      · exact hclosed (TransitionDerivation.step h d A hn hs hvalid.2.1 ht R hcfg hsupport hheap)
+      · intro r hr
+        rcases (NodeMachine.step_records hs r).mp hr with hold | hnew
+        · exact hheap r hold
+        · exact hclosed (TransitionDerivation.added h d A hn
+            (snapshot (SimulationHorizon.context h A) t).2 r hnew hvalid.2.1 ht R hcfg)
+
+/-- A closure principle for the concrete rules. The remaining initialization
+compiler must prove the two seed hypotheses for its actual LFP. -/
+theorem encoded_subset
+    (R : Set (Fin (TraceCodes.arity h.tm σ d) → Fin A.structureValue.size))
+    (hclosed : ParameterizedRules.operator (TransitionRules.rules h.tm σ m d (TraceCodes.nodeWidth σ d))
+      A.structureValue A.tuple R ⊆ R)
+    (hinit : TraceCodes.code h.tm d A hn (.config 0 (SimulationHorizon.context h A).config) ∈ R)
+    (hnodes : ∀ r ∈ (SimulationHorizon.context h A).heap, TraceCodes.code h.tm d A hn (.node r) ∈ R) :
+    TraceCodes.encoded h d A hn ⊆ R := by
+  have hnpos : 0 < A.structureValue.size := by unfold TraceCodes.threshold at hn; omega
+  have hpow : 0 < A.structureValue.size ^ d := Nat.pow_pos hnpos
+  rintro out ⟨fact, hf, rfl⟩
+  rw [closure_eq_trace] at hf
+  cases fact with
+  | config t cfg =>
+      rcases hf with ⟨ht, rfl⟩
+      exact (at_time h d A hn R hclosed hinit hnodes t (by omega)).1
+  | node r =>
+      exact (at_time h d A hn R hclosed hinit hnodes (A.structureValue.size ^ d - 1) (by omega)).2 r hf
+
+end Lax751879Proofs.TransitionClosure
+import Lax751879Proofs.ReadDerivation
+
+namespace Lax751879Proofs.TransitionDerivation
+
+open Turing Lax751879.OrderedStructures
+
+variable {f : List Bool → Bool} (h : TM2ComputableInPolyTime id (fun b : Bool => [b]) f)
+    {σ : Vocabulary} {m : Nat} (d : Nat) (A : PointedStructure σ m)
+    (hn : TraceCodes.threshold h.tm σ m ≤ A.structureValue.size)
+
+/-- The finite concrete rule list derives every bounded machine step,
+including both empty and nonempty read cases. -/
+theorem step {t : Nat}
+    {H G : NodeMachine.Records (TimedNodes.Node (InputSegments.Identifier σ m A.structureValue.size)) h.tm.Γ}
+    {cfg next : NodeMachine.Cfg h.tm.Γ h.tm.Λ h.tm.σ
+      (TimedNodes.Node (InputSegments.Identifier σ m A.structureValue.size))}
+    (hs : NodeMachine.Step h.tm.m (.inr t) H cfg G next)
+    (hc : cfg.cursor ∈ TM2MicroSupport.controls h.tm)
+    (ht : t + 1 < A.structureValue.size ^ d)
+    (R : Set (Fin (TraceCodes.arity h.tm σ d) → Fin A.structureValue.size))
+    (hp : TraceCodes.code h.tm d A hn (.config t cfg) ∈ R)
+    (hsupport : ∀ r ∈ H, r.2.1 ∈ TM2Alphabet.alphabet h.tm)
+    (hrecords : ∀ r ∈ H, TraceCodes.code h.tm d A hn (.node r) ∈ R) :
+    TraceCodes.code h.tm d A hn (.config (t + 1) next) ∈
+      ParameterizedRules.operator (TransitionRules.rules h.tm σ m d (TraceCodes.nodeWidth σ d))
+        A.structureValue A.tuple R := by
+  cases hs with
+  | stopped v heads =>
+      apply TransitionRules.plain h.tm A.structureValue A.tuple R
+      exact PlainClosure.derives h d A hn ⟨.boundary none, v, heads⟩ (.boundary none) v rfl hc ht R hp
+  | enter l v heads =>
+      apply TransitionRules.plain h.tm A.structureValue A.tuple R
+      exact PlainClosure.derives h d A hn ⟨.boundary (some l), v, heads⟩ (.instruction (h.tm.m l)) v rfl hc ht R hp
+  | push k f q v heads =>
+      apply TransitionRules.push h.tm false A.structureValue A.tuple R
+      exact PushClosure.derives h d A hn ⟨.instruction (.push k f q), v, heads⟩
+        ⟨k, f v, .instruction q⟩ false rfl hc ht R hp
+  | pop k f q v heads a parent hr =>
+      exact ReadDerivation.derives h d A hn H ⟨.instruction (.pop k f q), v, heads⟩
+        ⟨k, f v, .instruction q, true⟩ a parent rfl hr hc ht R hp hsupport hrecords
+  | peek k f q v heads a parent hr =>
+      exact ReadDerivation.derives h d A hn H ⟨.instruction (.peek k f q), v, heads⟩
+        ⟨k, f v, .instruction q, false⟩ a parent rfl hr hc ht R hp hsupport hrecords
+  | load f q v heads =>
+      apply TransitionRules.plain h.tm A.structureValue A.tuple R
+      exact PlainClosure.derives h d A hn ⟨.instruction (.load f q), v, heads⟩ (.instruction q) (f v) rfl hc ht R hp
+  | branch f p q v heads =>
+      apply TransitionRules.plain h.tm A.structureValue A.tuple R
+      exact PlainClosure.derives h d A hn ⟨.instruction (.branch f p q), v, heads⟩
+        (.instruction (if f v then p else q)) v rfl hc ht R hp
+  | goto f v heads =>
+      apply TransitionRules.plain h.tm A.structureValue A.tuple R
+      exact PlainClosure.derives h d A hn ⟨.instruction (.goto f), v, heads⟩ (.boundary (some (f v))) v rfl hc ht R hp
+  | halt v heads =>
+      apply TransitionRules.plain h.tm A.structureValue A.tuple R
+      exact PlainClosure.derives h d A hn ⟨.instruction .halt, v, heads⟩ (.boundary none) v rfl hc ht R hp
+
+/-- The separate record rule derives every node emitted by a bounded step. -/
+theorem added {t : Nat}
+    (cfg : NodeMachine.Cfg h.tm.Γ h.tm.Λ h.tm.σ
+      (TimedNodes.Node (InputSegments.Identifier σ m A.structureValue.size)))
+    (r : TimedNodes.Node (InputSegments.Identifier σ m A.structureValue.size) × Sigma h.tm.Γ ×
+      Option (TimedNodes.Node (InputSegments.Identifier σ m A.structureValue.size)))
+    (ha : NodeMachine.added (.inr t) cfg = some r)
+    (hc : cfg.cursor ∈ TM2MicroSupport.controls h.tm)
+    (ht : t + 1 < A.structureValue.size ^ d)
+    (R : Set (Fin (TraceCodes.arity h.tm σ d) → Fin A.structureValue.size))
+    (hp : TraceCodes.code h.tm d A hn (.config t cfg) ∈ R) :
+    TraceCodes.code h.tm d A hn (.node r) ∈
+      ParameterizedRules.operator (TransitionRules.rules h.tm σ m d (TraceCodes.nodeWidth σ d))
+        A.structureValue A.tuple R := by
+  cases cfg with
+  | mk c v heads =>
+      cases c with
+      | boundary l => cases ha
+      | instruction q =>
+          cases q with
+          | push k f q =>
+              cases ha
+              apply TransitionRules.push h.tm true A.structureValue A.tuple R
+              exact PushClosure.derives h d A hn ⟨.instruction (.push k f q), v, heads⟩
+                ⟨k, f v, .instruction q⟩ true rfl hc ht R hp
+          | pop | peek | load | branch | goto | halt => cases ha
+
+end Lax751879Proofs.TransitionDerivation
+import Lax751879Proofs.PushClosure
+import Lax751879Proofs.EmptyReadClosure
+import Lax751879Proofs.NonemptyReadClosure
+
+namespace Lax751879Proofs.TransitionRules
+
+open Turing Lax751879.OrderedStructures
+
+/-- All machine transitions, including the separate push-record conclusion.
+Initialization is supplied by a separate finite rule family. -/
+noncomputable def rules (tm : FinTM2) (σ : Vocabulary) (m d w : Nat) :
+    List (ParameterizedRules.Rule σ m (FactCodes.payloadWidth tm d w + 1)) :=
+  PlainControl.rules tm σ m d w ++ (PushRules.rules tm σ m d w false ++
+    (PushRules.rules tm σ m d w true ++ (EmptyReadRules.rules tm σ m d w ++
+      NonemptyReadRules.rules tm σ m d w)))
+
+theorem operator_iff (tm : FinTM2) {σ : Vocabulary} {m d w : Nat}
+    (A : OrderedStructure σ) (q : Fin m → Fin A.size)
+    (R : Set (Fin (FactCodes.payloadWidth tm d w + 1) → Fin A.size))
+    (out : Fin (FactCodes.payloadWidth tm d w + 1) → Fin A.size) :
+    out ∈ ParameterizedRules.operator (rules tm σ m d w) A q R ↔
+      out ∈ ParameterizedRules.operator (PlainControl.rules tm σ m d w) A q R ∨
+      out ∈ ParameterizedRules.operator (PushRules.rules tm σ m d w false) A q R ∨
+      out ∈ ParameterizedRules.operator (PushRules.rules tm σ m d w true) A q R ∨
+      out ∈ ParameterizedRules.operator (EmptyReadRules.rules tm σ m d w) A q R ∨
+      out ∈ ParameterizedRules.operator (NonemptyReadRules.rules tm σ m d w) A q R := by
+  simp only [ParameterizedRules.operator, rules, Set.mem_setOf_eq, List.mem_append, or_and_right, exists_or]
+
+theorem plain (tm : FinTM2) {σ : Vocabulary} {m d w : Nat}
+    (A : OrderedStructure σ) (q : Fin m → Fin A.size) (R) :
+    ParameterizedRules.operator (PlainControl.rules tm σ m d w) A q R ⊆
+      ParameterizedRules.operator (rules tm σ m d w) A q R :=
+  fun out ho => (operator_iff tm A q R out).mpr (Or.inl ho)
+
+theorem push (tm : FinTM2) {σ : Vocabulary} {m d w : Nat} (emit : Bool)
+    (A : OrderedStructure σ) (q : Fin m → Fin A.size) (R) :
+    ParameterizedRules.operator (PushRules.rules tm σ m d w emit) A q R ⊆
+      ParameterizedRules.operator (rules tm σ m d w) A q R := by
+  intro out ho
+  apply (operator_iff tm A q R out).mpr
+  cases emit with
+  | false => exact Or.inr (Or.inl ho)
+  | true => exact Or.inr (Or.inr (Or.inl ho))
+
+theorem empty (tm : FinTM2) {σ : Vocabulary} {m d w : Nat}
+    (A : OrderedStructure σ) (q : Fin m → Fin A.size) (R) :
+    ParameterizedRules.operator (EmptyReadRules.rules tm σ m d w) A q R ⊆
+      ParameterizedRules.operator (rules tm σ m d w) A q R :=
+  fun out ho => (operator_iff tm A q R out).mpr (Or.inr (Or.inr (Or.inr (Or.inl ho))))
+
+theorem nonempty (tm : FinTM2) {σ : Vocabulary} {m d w : Nat}
+    (A : OrderedStructure σ) (q : Fin m → Fin A.size) (R) :
+    ParameterizedRules.operator (NonemptyReadRules.rules tm σ m d w) A q R ⊆
+      ParameterizedRules.operator (rules tm σ m d w) A q R :=
+  fun out ho => (operator_iff tm A q R out).mpr (Or.inr (Or.inr (Or.inr (Or.inr ho))))
+
+theorem preserves {f : List Bool → Bool} (h : TM2ComputableInPolyTime id (fun b : Bool => [b]) f)
+    {σ : Vocabulary} {m : Nat} (d : Nat) (A : PointedStructure σ m)
+    (hn : TraceCodes.threshold h.tm σ m ≤ A.structureValue.size) :
+    ParameterizedRules.operator (rules h.tm σ m d (TraceCodes.nodeWidth σ d))
+      A.structureValue A.tuple (TraceCodes.encoded h d A hn) ⊆ TraceCodes.encoded h d A hn := by
+  intro out ho
+  rcases (operator_iff h.tm A.structureValue A.tuple _ out).mp ho with ho | ho | ho | ho | ho
+  · exact PlainClosure.preserves h d A hn ho
+  · exact PushClosure.preserves h d A hn false ho
+  · exact PushClosure.preserves h d A hn true ho
+  · exact EmptyReadClosure.preserves h d A hn ho
+  · exact NonemptyReadClosure.preserves h d A hn ho
+
+end Lax751879Proofs.TransitionRules
+import Lax751879Proofs.TupleOrder
+import Mathlib.Logic.Equiv.Fin.Basic
+import Mathlib.Data.Fintype.Pi
+
+namespace Lax751879Proofs.TupleAddresses
+
+open Lax751879.OrderedStructures Lax751879.FixedPointSyntax
+open Lax751879.FixedPointSemantics
+open TupleOrder
+
+/-- Big-endian tuple addresses, matching the lexicographic input encoding. -/
+def address (n : Nat) : (k : Nat) → (Fin k → Fin n) ≃ Fin (n ^ k)
+  | 0 => (Equiv.ofUnique (Fin 0 → Fin n) (Fin 1)).trans
+      (finCongr (Nat.pow_zero n).symm)
+  | k + 1 =>
+      (Fin.consEquiv (fun _ : Fin (k + 1) => Fin n)).symm |>.trans
+        ((Equiv.prodCongr (Equiv.refl _) (address n k)).trans
+          (finProdFinEquiv.trans (finCongr (pow_succ' n k).symm)))
+
+theorem address_succ (n k : Nat) (a : Fin (k + 1) → Fin n) :
+    (address n (k + 1) a).val = (address n k (Fin.tail a)).val +
+      n ^ k * (a 0).val := rfl
+
+theorem lex_succ {n k : Nat} (a b : Fin (k + 1) → Fin n) :
+    TupleLex a b ↔ a 0 < b 0 ∨
+      (a 0 = b 0 ∧ TupleLex (Fin.tail a) (Fin.tail b)) := by
+  constructor
+  · rintro ⟨i, hi, hp⟩
+    refine Fin.cases ?_ ?_ i hi hp
+    · intro hi _
+      exact Or.inl hi
+    · intro j hi hp
+      refine Or.inr ⟨hp 0 (by simp), j, hi, ?_⟩
+      intro l hl
+      exact hp l.succ (Fin.succ_lt_succ_iff.mpr hl)
+  · rintro (h | ⟨h, j, hj, hp⟩)
+    · exact ⟨0, h, fun i hi => (Fin.not_lt_zero i hi).elim⟩
+    · refine ⟨j.succ, hj, ?_⟩
+      intro i
+      refine Fin.cases ?_ ?_ i
+      · exact fun _ => h
+      · intro l hl
+        exact hp l (Fin.succ_lt_succ_iff.mp hl)
+
+theorem address_lt_iff (n k : Nat) (a b : Fin k → Fin n) :
+    address n k a < address n k b ↔ TupleLex a b := by
+  induction k with
+  | zero =>
+      have he : a = b := Subsingleton.elim _ _
+      subst b
+      constructor
+      · intro h
+        exact (Nat.lt_irrefl _ h).elim
+      · rintro ⟨i, _, _⟩
+        exact Fin.elim0 i
+  | succ k ih =>
+      rw [lex_succ]
+      have ha := (address n k (Fin.tail a)).isLt
+      have hb := (address n k (Fin.tail b)).isLt
+      change (address n (k + 1) a).val < (address n (k + 1) b).val ↔ _
+      rw [address_succ, address_succ]
+      rcases lt_trichotomy (a 0) (b 0) with h | h | h
+      · have hmul : n ^ k * (a 0).val + n ^ k ≤ n ^ k * (b 0).val := by
+          simpa only [Nat.succ_eq_add_one, Nat.mul_add, Nat.mul_one] using
+            Nat.mul_le_mul_left (n ^ k) (Nat.succ_le_of_lt h)
+        constructor
+        · exact fun _ => Or.inl h
+        · intro _
+          omega
+      · simp only [h, lt_self_iff_false, false_or, true_and,
+          Nat.add_lt_add_iff_right]
+        exact ih (Fin.tail a) (Fin.tail b)
+      · have hmul : n ^ k * (b 0).val + n ^ k ≤ n ^ k * (a 0).val := by
+          simpa only [Nat.succ_eq_add_one, Nat.mul_add, Nat.mul_one] using
+            Nat.mul_le_mul_left (n ^ k) (Nat.succ_le_of_lt h)
+        constructor
+        · intro hh
+          omega
+        · rintro (hh | ⟨hh, _⟩)
+          · exact (lt_asymm h hh).elim
+          · exact (ne_of_gt h hh).elim
+
+/-- The already constructed FO tuple comparison is numerical address order. -/
+theorem eval_lex_address {σ : Vocabulary} {m k : Nat} {ρ : List Nat}
+    (x y : Fin k → Fin m) (A : OrderedStructure σ)
+    (v : Fin m → Fin A.size) (η : RelationEnv A.size ρ) :
+    eval (lexFormula x y) A v η ↔
+      address A.size k (v ∘ x) < address A.size k (v ∘ y) :=
+  (eval_lexFormula x y A v η).trans (address_lt_iff _ _ _ _).symm
+
+end Lax751879Proofs.TupleAddresses
+import Lax751879Proofs.AddressFormulas
+import Mathlib.Data.Fintype.EquivFin
+
+namespace Lax751879Proofs.TupleCoding
+
+open Lax751879.OrderedStructures Lax751879.FixedPointSyntax
+open Lax751879.FixedPointSemantics
+
+def pad {n k w : Nat} (zero : Fin n) (x : Fin k → Fin n) : Fin w → Fin n :=
+  fun i => if h : i.val < k then x ⟨i.val, h⟩ else zero
+
+theorem pad_get {n k w : Nat} (zero : Fin n) (x : Fin k → Fin n) (h : k ≤ w) (i : Fin k) :
+    pad (w := w) zero x (Fin.castLE h i) = x i := by simp [pad, i.isLt]
+
+theorem pad_injective {n k w : Nat} (zero : Fin n) (h : k ≤ w) :
+    Function.Injective (pad (n := n) (k := k) (w := w) zero) := by
+  intro x y he
+  funext i
+  simpa only [pad_get] using congrFun he (Fin.castLE h i)
+
+noncomputable def finiteTag {α : Type} [Fintype α] (a : α) : Nat :=
+  (Fintype.equivFin α a).val
+
+theorem finiteTag_lt {α : Type} [Fintype α] (a : α) : finiteTag a < Fintype.card α :=
+  (Fintype.equivFin α a).isLt
+
+theorem finiteTag_injective {α : Type} [Fintype α] : Function.Injective (finiteTag (α := α)) := by
+  intro a b h
+  exact (Fintype.equivFin α).injective (Fin.ext h)
+
+noncomputable def finiteCode {α : Type} [Fintype α] {n : Nat} (hn : Fintype.card α ≤ n) (a : α) : Fin n :=
+  ⟨finiteTag a, (finiteTag_lt a).trans_le hn⟩
+
+theorem finiteCode_injective {α : Type} [Fintype α] {n : Nat} (hn : Fintype.card α ≤ n) :
+    Function.Injective (finiteCode hn) := fun _ _ h =>
+  finiteTag_injective (congrArg (fun x : Fin n => x.val) h)
+
+/-- Finite machine constants become fixed numerals in the logical guards. -/
+noncomputable def finiteGuard {σ : Vocabulary} {v : Nat} {ρ : List Nat}
+    {α : Type} [Fintype α] (c : α) (x : Fin v) : RawFormula σ v ρ :=
+  AddressFormulas.numeral (finiteTag c) x
+
+theorem finiteGuard_firstOrder {σ : Vocabulary} {v : Nat} {ρ : List Nat}
+    {α : Type} [Fintype α] (c : α) (x : Fin v) :
+    FormulaMacros.FirstOrder (finiteGuard (σ := σ) (ρ := ρ) c x) :=
+  AddressFormulas.numeral_firstOrder _ _
+
+theorem eval_finiteGuard {σ : Vocabulary} {v : Nat} {ρ : List Nat}
+    {α : Type} [Fintype α] (c : α) (x : Fin v) (A : OrderedStructure σ)
+    (hn : Fintype.card α ≤ A.size) (a : Fin v → Fin A.size) (η : RelationEnv A.size ρ) :
+    eval (finiteGuard c x) A a η ↔ a x = finiteCode hn c := by
+  rw [finiteGuard, AddressFormulas.eval_numeral]
+  constructor
+  · intro h; apply Fin.ext; exact h
+  · intro h; exact congrArg (fun x : Fin A.size => x.val) h
+
+def clock {n d : Nat} (hn : 0 < n) (t : Nat) : Fin d → Fin n :=
+  (TupleAddresses.address n d).symm ⟨t % n ^ d, Nat.mod_lt _ (Nat.pow_pos hn)⟩
+
+theorem clock_address {n d : Nat} (hn : 0 < n) (t : Nat) :
+    (TupleAddresses.address n d (clock hn t)).val = t % n ^ d := by simp [clock]
+
+theorem clock_injective {n d : Nat} (hn : 0 < n) {s t : Nat}
+    (hs : s < n ^ d) (ht : t < n ^ d) (he : clock (d := d) hn s = clock hn t) : s = t := by
+  have h := congrArg (fun x => (TupleAddresses.address n d x).val) he
+  simpa only [clock_address, Nat.mod_eq_of_lt hs, Nat.mod_eq_of_lt ht] using h
+
+def rows {K : Type} {c w n : Nat} (keys : K ≃ Fin c) (f : K → Fin w → Fin n) :
+    Fin (c * w) → Fin n :=
+  fun i => f (keys.symm (finProdFinEquiv.symm i).1) (finProdFinEquiv.symm i).2
+
+theorem rows_get {K : Type} {c w n : Nat} (keys : K ≃ Fin c) (f : K → Fin w → Fin n)
+    (k : K) (j : Fin w) : rows keys f (finProdFinEquiv (keys k, j)) = f k j := by
+  simp [rows]
+
+theorem rows_injective {K : Type} {c w n : Nat} (keys : K ≃ Fin c) :
+    Function.Injective (rows (w := w) (n := n) keys) := by
+  intro f g he
+  funext k j
+  simpa only [rows_get] using congrFun he (finProdFinEquiv (keys k, j))
+
+theorem append_inj {α : Type} {k m : Nat} {x y : Fin k → α} {u v : Fin m → α}
+    (h : Fin.append x u = Fin.append y v) : x = y ∧ u = v := by
+  constructor
+  · funext i; simpa only [Fin.append_left] using congrFun h (Fin.castAdd m i)
+  · funext i; simpa only [Fin.append_right] using congrFun h (Fin.natAdd k i)
+
+end Lax751879Proofs.TupleCoding
+import Lax751879Proofs.StackTuples
+
+namespace Lax751879Proofs.TupleCoordinates
+
+open StackProgram StackTransfer StackFor StackTuples
+
+variable {K Aux α : Type} [DecidableEq K]
+
+/-- Observe any coordinate installed by tuple traversal. The statement is
+uniform in arity and in the surrounding semantic payload and loop counters. -/
+theorem coordinate_ofFn (base : α → BitStore K Aux) {k : Nat}
+    (counter coord : Fin k → K)
+    (hsep : (ports (List.ofFn (fun i => (counter i, coord i)))).Nodup)
+    (values : Fin k → Nat) (a : α) (remaining : List Nat) (scratch : Option Bool) (i : Fin k) :
+    (packTuple base (List.ofFn (fun i => (counter i, coord i))) a (List.ofFn values) remaining scratch).stk
+      (coord i) = List.replicate (values i) true := by
+  induction k generalizing base remaining with
+  | zero => exact Fin.elim0 i
+  | succ k ih =>
+      have hs : List.ofFn (fun i => (counter i, coord i)) =
+          (counter 0, coord 0) :: List.ofFn (fun j : Fin k => (counter j.succ, coord j.succ)) := by
+        rw [List.ofFn_succ]
+      have hv : List.ofFn values = values 0 :: List.ofFn (fun j : Fin k => values j.succ) := by
+        rw [List.ofFn_succ]
+      rw [hs] at hsep ⊢
+      rw [hv]
+      have hn : counter 0 ≠ coord 0 ∧
+          counter 0 ∉ ports (List.ofFn (fun j : Fin k => (counter j.succ, coord j.succ))) ∧
+          coord 0 ∉ ports (List.ofFn (fun j : Fin k => (counter j.succ, coord j.succ))) ∧
+          (ports (List.ofFn (fun j : Fin k => (counter j.succ, coord j.succ)))).Nodup := by
+        simpa only [ports, List.flatMap_cons, List.cons_append, List.nil_append,
+          List.nodup_cons, List.mem_cons, not_or, and_assoc] using hsep
+      simp only [packTuple, List.headD_cons, List.tail_cons]
+      refine Fin.cases ?_ (fun j => ?_) i
+      · rw [packTuple_fresh _ _ (coord 0) hn.2.2.1]
+        simp [pack, working]
+      · exact ih _ (fun j => counter j.succ) (fun j => coord j.succ) hn.2.2.2
+          (fun j => values j.succ) remaining.tail j
+
+end Lax751879Proofs.TupleCoordinates
+import Lax751879Proofs.SyntaxOperations
+
+namespace Lax751879Proofs.TupleOrder
+
+open Lax751879.OrderedStructures Lax751879.FixedPointSyntax
+open Lax751879.FixedPointSemantics
+
+def disj {σ : Vocabulary} {m : Nat} {ρ : List Nat}
+    (φ ψ : RawFormula σ m ρ) : RawFormula σ m ρ :=
+  .neg (.conj (.neg φ) (.neg ψ))
+
+def allOf {σ : Vocabulary} {m : Nat} {ρ : List Nat} :
+    List (RawFormula σ m ρ) → RawFormula σ m ρ
+  | [] => .truth
+  | φ :: fs => .conj φ (allOf fs)
+
+def anyOf {σ : Vocabulary} {m : Nat} {ρ : List Nat} :
+    List (RawFormula σ m ρ) → RawFormula σ m ρ
+  | [] => .neg .truth
+  | φ :: fs => disj φ (anyOf fs)
+
+theorem eval_disj {σ : Vocabulary} {m : Nat} {ρ : List Nat}
+    (φ ψ : RawFormula σ m ρ) (A : OrderedStructure σ)
+    (v : Fin m → Fin A.size) (η : RelationEnv A.size ρ) :
+    eval (disj φ ψ) A v η ↔ eval φ A v η ∨ eval ψ A v η := by
+  classical
+  by_cases h : eval φ A v η <;> simp [disj, eval, h]
+
+theorem eval_allOf {σ : Vocabulary} {m : Nat} {ρ : List Nat}
+    (fs : List (RawFormula σ m ρ)) (A : OrderedStructure σ)
+    (v : Fin m → Fin A.size) (η : RelationEnv A.size ρ) :
+    eval (allOf fs) A v η ↔ ∀ φ ∈ fs, eval φ A v η := by
+  induction fs with
+  | nil => simp [allOf, eval]
+  | cons φ fs ih => simp [allOf, eval, ih]
+
+theorem eval_anyOf {σ : Vocabulary} {m : Nat} {ρ : List Nat}
+    (fs : List (RawFormula σ m ρ)) (A : OrderedStructure σ)
+    (v : Fin m → Fin A.size) (η : RelationEnv A.size ρ) :
+    eval (anyOf fs) A v η ↔ ∃ φ ∈ fs, eval φ A v η := by
+  induction fs with
+  | nil => simp [anyOf, eval]
+  | cons φ fs ih => simp [anyOf, eval_disj, ih]
+
+theorem admissible_allOf {σ : Vocabulary} {m : Nat} {ρ : List Nat}
+    (fs : List (RawFormula σ m ρ)) :
+    (allOf fs).Admissible ↔ ∀ φ ∈ fs, φ.Admissible := by
+  induction fs with
+  | nil => simp [allOf, RawFormula.Admissible]
+  | cons φ fs ih => simp [allOf, RawFormula.Admissible, ih]
+
+theorem admissible_anyOf {σ : Vocabulary} {m : Nat} {ρ : List Nat}
+    (fs : List (RawFormula σ m ρ)) :
+    (anyOf fs).Admissible ↔ ∀ φ ∈ fs, φ.Admissible := by
+  induction fs with
+  | nil => simp [anyOf, RawFormula.Admissible]
+  | cons φ fs ih => simp [anyOf, disj, RawFormula.Admissible, ih]
+
+/-- Lexicographic comparison of two tuples of variable indices. This formula
+is independent of the size of the input structure. -/
+def lexFormula {σ : Vocabulary} {m k : Nat} {ρ : List Nat}
+    (x y : Fin k → Fin m) : RawFormula σ m ρ :=
+  anyOf ((List.finRange k).map fun i =>
+    .conj (.less (x i) (y i))
+      (allOf ((List.finRange k).map fun j =>
+        if j < i then .equal (x j) (y j) else .truth)))
+
+def TupleLex {n k : Nat} (a b : Fin k → Fin n) : Prop :=
+  ∃ i, a i < b i ∧ ∀ j, j < i → a j = b j
+
+theorem exists_map {α β : Type} (xs : List α) (f : α → β) (P : β → Prop) :
+    (∃ y ∈ xs.map f, P y) ↔ ∃ x ∈ xs, P (f x) := by
+  constructor
+  · rintro ⟨y, hy, hp⟩
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
+    exact ⟨x, hx, hp⟩
+  · rintro ⟨x, hx, hp⟩
+    exact ⟨f x, List.mem_map.mpr ⟨x, hx, rfl⟩, hp⟩
+
+theorem lexFormula_admissible {σ : Vocabulary} {m k : Nat} {ρ : List Nat}
+    (x y : Fin k → Fin m) : (lexFormula (σ := σ) (ρ := ρ) x y).Admissible := by
+  simp only [lexFormula, admissible_anyOf, List.forall_mem_map, List.mem_finRange,
+    forall_const, RawFormula.Admissible, true_and, admissible_allOf]
+  intro i j
+  by_cases h : j < i <;> simp [h, RawFormula.Admissible]
+
+theorem eval_lexFormula {σ : Vocabulary} {m k : Nat} {ρ : List Nat}
+    (x y : Fin k → Fin m) (A : OrderedStructure σ)
+    (v : Fin m → Fin A.size) (η : RelationEnv A.size ρ) :
+    eval (lexFormula x y) A v η ↔ TupleLex (v ∘ x) (v ∘ y) := by
+  simp only [lexFormula, eval_anyOf, exists_map, List.mem_finRange,
+    true_and, eval, eval_allOf, List.forall_mem_map, forall_const, TupleLex,
+    Function.comp_apply]
+  apply exists_congr
+  intro i
+  apply and_congr_right
+  intro _
+  apply forall_congr'
+  intro j
+  by_cases h : j < i <;> simp [h, eval]
+
+end Lax751879Proofs.TupleOrder
+import Lax751879Proofs.StackIndex
+import Lax751879Proofs.StackTuples
+import Lax751879Proofs.TupleAddresses
+import Lax751879Proofs.StructureEncoding
+
+namespace Lax751879Proofs.TupleRank
+
+open StackTuples TupleAddresses
+
+def rank (n : Nat) (values : List Nat) : Nat := values.foldl (fun a v => n * a + v) 0
+
+def weighted (n : Nat) : List Nat → Nat
+  | [] => 0
+  | v :: values => v * n ^ values.length + weighted n values
+
+theorem fold_horner (n a : Nat) (values : List Nat) :
+    values.foldl (fun a v => n * a + v) a = a * n ^ values.length + weighted n values := by
+  induction values generalizing a with
+  | nil => simp [weighted]
+  | cons v values ih =>
+      rw [List.foldl_cons, ih]
+      simp only [List.length_cons, weighted, pow_succ]
+      ring
+
+theorem tupleValues_length {n k : Nat} (v : Fin k → Fin n) : (tupleValues v).length = k := by
+  simp [tupleValues]
+
+theorem tupleValues_succ {n k : Nat} (v : Fin (k + 1) → Fin n) :
+    tupleValues v = (v 0).val :: tupleValues (Fin.tail v) := by
+  simp [tupleValues, List.ofFn_succ, Fin.tail]
+
+theorem weighted_address (n k : Nat) (v : Fin k → Fin n) :
+    weighted n (tupleValues v) = (address n k v).val := by
+  induction k with
+  | zero =>
+      have h := (address n 0 v).isLt
+      simp only [pow_zero] at h
+      simp only [tupleValues, List.ofFn_zero, weighted]
+      omega
+  | succ k ih =>
+      rw [tupleValues_succ, weighted, tupleValues_length, ih, address_succ]
+      ring
+
+theorem rank_address (n k : Nat) (v : Fin k → Fin n) :
+    rank n (tupleValues v) = (address n k v).val := by
+  simp only [rank, fold_horner, Nat.zero_mul, Nat.zero_add]
+  exact weighted_address n k v
+
+theorem value_eq_rank {K : Type} (n : Nat) (coords : List K) (v : K → Nat) :
+    StackIndex.value n coords v 0 = rank n (coords.map v) := by
+  simp [StackIndex.value, rank, List.foldl_map]
+
+theorem rank_lt (n k : Nat) (v : Fin k → Fin n) : rank n (tupleValues v) < n ^ k := by
+  rw [rank_address]
+  exact (address n k v).isLt
+
+/-- Addressing a concatenation of equal-length blocks. -/
+theorem getElem?_blocks {α β : Type} (xs : List α) (f : α → List β) (m : Nat)
+    (hlen : ∀ x ∈ xs, (f x).length = m) (i j : Nat) (hj : j < m) :
+    (xs.flatMap f)[i * m + j]? = (xs[i]?).bind (fun x => (f x)[j]?) := by
+  induction xs generalizing i with
+  | nil => simp
+  | cons x xs ih =>
+      have hx := hlen x (by simp)
+      have ht : ∀ x ∈ xs, (f x).length = m := fun x hm => hlen x (by simp [hm])
+      cases i with
+      | zero =>
+          simp only [Nat.zero_mul, Nat.zero_add, List.flatMap_cons, List.getElem?_cons_zero,
+            Option.bind_some]
+          exact List.getElem?_append_left (by omega)
+      | succ i =>
+          rw [List.flatMap_cons, List.getElem?_append_right (by rw [hx, Nat.succ_mul]; omega)]
+          have he : (i + 1) * m + j - (f x).length = i * m + j := by rw [hx, Nat.succ_mul]; omega
+          rw [he, ih ht]
+          rfl
+
+/-- A tuple's numerical address selects exactly that tuple from the
+canonical encoding enumeration, without a sorting or permutation assumption. -/
+theorem canonical_at_address (n k : Nat) (v : Fin k → Fin n) :
+    (Lax751879.StructureEncoding.tuples n k)[(address n k v).val]? = some v := by
+  induction k with
+  | zero =>
+      have hz : (address n 0 v).val = 0 := by
+        have h := (address n 0 v).isLt
+        simp only [pow_zero] at h
+        omega
+      rw [hz]
+      have hv : v = Fin.elim0 := Subsingleton.elim _ _
+      simp [Lax751879.StructureEncoding.tuples, hv]
+  | succ k ih =>
+      rw [Lax751879.StructureEncoding.tuples, address_succ]
+      have he : (address n k (Fin.tail v)).val + n ^ k * (v 0).val =
+          (v 0).val * n ^ k + (address n k (Fin.tail v)).val := by ring
+      rw [he, getElem?_blocks (List.finRange n)
+        (fun (a : Fin n) => (Lax751879.StructureEncoding.tuples n k).map
+          (fun (t : Fin k → Fin n) => (Fin.cons a t : Fin (k + 1) → Fin n))) (n ^ k)
+        (by intro a ha; simp [StructureEncoding.tuples_length]) (v 0).val
+        (address n k (Fin.tail v)).val (address n k (Fin.tail v)).isLt]
+      have hget : (List.finRange n)[(v 0).val]? = some (v 0) := by simp
+      rw [hget]
+      simp only [Option.bind_some, List.getElem?_map, ih]
+      simp [Fin.cons_self_tail]
+
+theorem table_at_rank {n k : Nat} (p : (Fin k → Fin n) → Bool) (v : Fin k → Fin n) :
+    ((Lax751879.StructureEncoding.tuples n k).map p)[rank n (tupleValues v)]? = some (p v) := by
+  rw [rank_address, List.getElem?_map, canonical_at_address]
+  rfl
+
+end Lax751879Proofs.TupleRank

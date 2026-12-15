@@ -1,0 +1,1774 @@
+import Mathlib.Combinatorics.SimpleGraph.Acyclic
+import Lax68.GraphMinors
+
+/-!
+---
+title: Minors of acyclic graphs are acyclic
+type: theorem
+---
+Every minor of an acyclic graph is acyclic. Consequently, a graph containing
+a cycle cannot be a minor of a tree.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.AcyclicMinors
+
+/-- Taking a graph minor preserves acyclicity. -/
+axiom acyclic_minor {V W : Type*} {G : SimpleGraph V} {H : SimpleGraph W} :
+  G.IsAcyclic → Lax68.GraphMinors.IsMinor H G → H.IsAcyclic
+
+end Lax68.AcyclicMinors
+import Mathlib.Combinatorics.SimpleGraph.Connectivity.Connected
+
+/-!
+---
+title: Graph minors
+type: definition
+---
+
+![Graph minor illustration](https://raw.githubusercontent.com/lax-archive/lax-submissions/4dd917c8b9a1e181ec951b7f6fa384262af31fa9/planar-graph-classes-v4-33/assets/graph-minor.svg "Graph minor illustration")
+
+A graph *H* is a minor of a graph *G* when the vertices of *H* can be
+represented by pairwise disjoint connected branch sets in *G*, with an edge
+joining the corresponding branch sets for every edge of *H*.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.GraphMinors
+
+structure MinorModel {W V : Type*}
+    (H : SimpleGraph W) (G : SimpleGraph V) where
+  branchSet : W → Set V
+  connected : ∀ w, (G.induce (branchSet w)).Connected
+  disjoint :
+    ∀ {u v}, u ≠ v →
+      Disjoint (branchSet u) (branchSet v)
+  adjacent :
+    ∀ {u v}, H.Adj u v →
+      ∃ x ∈ branchSet u, ∃ y ∈ branchSet v, G.Adj x y
+
+def IsMinor {W V : Type*}
+    (H : SimpleGraph W) (G : SimpleGraph V) : Prop :=
+  Nonempty (MinorModel H G)
+
+abbrev K5 : SimpleGraph (Fin 5) :=
+  SimpleGraph.completeGraph (Fin 5)
+
+abbrev K4 : SimpleGraph (Fin 4) :=
+  SimpleGraph.completeGraph (Fin 4)
+
+abbrev K33 : SimpleGraph (Fin 3 ⊕ Fin 3) :=
+  completeBipartiteGraph (Fin 3) (Fin 3)
+
+abbrev K23 : SimpleGraph (Fin 2 ⊕ Fin 3) :=
+  completeBipartiteGraph (Fin 2) (Fin 3)
+
+end Lax68.GraphMinors
+import Mathlib.Combinatorics.SimpleGraph.Paths
+import Lax68.GraphMinors
+
+/-!
+---
+title: Topological graph minors
+type: definition
+---
+
+![Topological minor illustration](https://raw.githubusercontent.com/lax-archive/lax-submissions/4dd917c8b9a1e181ec951b7f6fa384262af31fa9/planar-graph-classes-v4-33/assets/topological-minor.svg "Topological minor illustration")
+
+A graph *H* is a topological minor of *G* when the vertices of *H* are
+represented by distinct branch vertices of *G* and its edges by paths whose
+interiors contain no branch vertex and are pairwise disjoint. Equivalently,
+*G* contains a subdivision of *H* as a subgraph.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.GraphTopologicalMinors
+
+def walkInterior {V : Type*} {G : SimpleGraph V} {a b : V}
+    (P : G.Walk a b) : Set V :=
+  {x | x ∈ P.support ∧ x ≠ a ∧ x ≠ b}
+
+structure TopologicalMinorModel {W V : Type*}
+    (H : SimpleGraph W) (G : SimpleGraph V) where
+  branch : W ↪ V
+  route :
+    ∀ {a b : W}, H.Adj a b →
+      G.Walk (branch a) (branch b)
+  route_isPath :
+    ∀ {a b : W} (h : H.Adj a b),
+      (route h).IsPath
+  branch_avoids_interiors :
+    ∀ {a b : W} (h : H.Adj a b) (w : W),
+      branch w ∉ walkInterior (route h)
+  route_interiors_disjoint :
+    ∀ {a b c d : W}
+        (hab : H.Adj a b) (hcd : H.Adj c d),
+      ¬ ((a = c ∧ b = d) ∨ (a = d ∧ b = c)) →
+        Disjoint
+          (walkInterior (route hab))
+          (walkInterior (route hcd))
+
+def IsTopologicalMinor {W V : Type*}
+    (H : SimpleGraph W) (G : SimpleGraph V) : Prop :=
+  Nonempty (TopologicalMinorModel H G)
+
+def IsKuratowskiFree {V : Type*} (G : SimpleGraph V) : Prop :=
+  ¬IsTopologicalMinor Lax68.GraphMinors.K5 G ∧
+  ¬IsTopologicalMinor Lax68.GraphMinors.K33 G
+
+end Lax68.GraphTopologicalMinors
+import Lax68.GridsAndWalls
+import Lax68.Planar
+
+/-!
+---
+title: Grids are planar
+type: theorem
+---
+Every grid graph is planar.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.GridPlanar
+
+/-- Every grid graph is planar. -/
+axiom grid_planar {V : Type*} {G : SimpleGraph V} :
+  Lax68.GridsAndWalls.IsGrid G →
+  Lax68.Planar.IsPlanar G
+
+end Lax68.GridPlanar
+import Mathlib.Combinatorics.SimpleGraph.Hasse
+
+/-!
+---
+title: Grids and walls
+type: definition
+---
+
+![Grid and wall illustration](https://raw.githubusercontent.com/lax-archive/lax-submissions/d0f2a7021b6428f55a4524763f47a4312c74348f/planar-graph-classes-v4-33/assets/grid-wall.svg "Grid and wall illustration")
+
+A nonempty rectangular grid has vertices in rows and columns, with edges
+between orthogonally consecutive positions. A wall is the brick-wall subgraph
+obtained by retaining alternating vertical grid edges.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.GridsAndWalls
+
+def consecutive (a b : ℕ) : Prop :=
+  a + 1 = b ∨ b + 1 = a
+
+def WallAdjacent {m n : ℕ} (u v : Fin m × Fin n) : Prop :=
+  (u.1 = v.1 ∧ consecutive u.2.val v.2.val) ∨
+  (u.2 = v.2 ∧
+    consecutive u.1.val v.1.val ∧
+    (Nat.min u.1.val v.1.val + u.2.val) % 2 = 0)
+
+def HasGridShape {V : Type*} (G : SimpleGraph V) : Prop :=
+  ∃ m n : ℕ,
+    0 < m ∧
+    0 < n ∧
+    Nonempty
+      (G ≃g (SimpleGraph.pathGraph m □ SimpleGraph.pathGraph n))
+
+def HasWallShape {V : Type*} (G : SimpleGraph V) : Prop :=
+  ∃ m n : ℕ,
+    0 < m ∧
+    0 < n ∧
+    ∃ e : Fin m × Fin n ≃ V,
+      ∀ u v,
+        G.Adj (e u) (e v) ↔ WallAdjacent u v
+
+def IsGrid {V : Type*} (G : SimpleGraph V) : Prop :=
+  HasGridShape G
+
+def IsWall {V : Type*} (G : SimpleGraph V) : Prop :=
+  HasWallShape G
+
+end Lax68.GridsAndWalls
+import Lax68.GraphTopologicalMinors
+import Lax68.Planar
+
+/-!
+---
+title: Kuratowski's theorem in straight-line form
+type: opn
+---
+A finite simple graph admits a crossing-free straight-line drawing exactly
+when it contains no subdivision of *K₅* or *K₃,₃*. This is Kuratowski's
+theorem together with Fáry's straight-line drawing theorem.
+
+This statement is open in this submission.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.KuratowskiPlanarity
+
+axiom planar_iff_kuratowskiFree
+    {V : Type*} {G : SimpleGraph V} :
+  Finite V →
+  (Lax68.Planar.IsPlanar G ↔
+    Lax68.GraphTopologicalMinors.IsKuratowskiFree G)
+
+end Lax68.KuratowskiPlanarity
+import Lax68.Ladders
+import Lax68.GridsAndWalls
+
+/-!
+---
+title: Ladders are grids
+type: theorem
+---
+Every ladder graph is a two-row grid.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.LadderGrid
+
+/-- Every ladder graph is a two-row grid. -/
+axiom ladder_grid {V : Type*} {G : SimpleGraph V} :
+  Lax68.Ladders.IsLadder G →
+  Lax68.GridsAndWalls.IsGrid G
+
+end Lax68.LadderGrid
+import Lax68.Ladders
+import Lax68.Planar
+
+/-!
+---
+title: Ladders are planar
+type: theorem
+---
+Every ladder graph is planar.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.LadderPlanar
+
+/-- Every ladder graph is planar. -/
+axiom ladder_planar {V : Type*} {G : SimpleGraph V} :
+  Lax68.Ladders.IsLadder G →
+  Lax68.Planar.IsPlanar G
+
+end Lax68.LadderPlanar
+import Mathlib.Combinatorics.SimpleGraph.Hasse
+
+/-!
+---
+title: Ladders
+type: definition
+---
+
+![Ladder graph illustration](https://raw.githubusercontent.com/lax-archive/lax-submissions/4dd917c8b9a1e181ec951b7f6fa384262af31fa9/planar-graph-classes-v4-33/assets/ladder.svg "Ladder graph illustration")
+
+A finite ladder is a nonempty two-row grid: two paths joined by corresponding
+rungs.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.Ladders
+
+def HasLadderShape {V : Type*} (G : SimpleGraph V) : Prop :=
+  ∃ n : ℕ,
+    0 < n ∧
+    Nonempty
+      (G ≃g (SimpleGraph.pathGraph n □ SimpleGraph.pathGraph 2))
+
+def IsLadder {V : Type*} (G : SimpleGraph V) : Prop :=
+  HasLadderShape G
+
+end Lax68.Ladders
+import Lax68.Outerplanar
+
+/-!
+---
+title: Maximal outerplanar graphs
+type: definition
+---
+
+![Maximal outerplanar illustration](https://raw.githubusercontent.com/lax-archive/lax-submissions/4dd917c8b9a1e181ec951b7f6fa384262af31fa9/planar-graph-classes-v4-33/assets/maximal-outerplanar.svg "Maximal outerplanar illustration")
+
+An outerplanar graph is maximal outerplanar when no edge can be added between
+its existing vertices while preserving outerplanarity.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.MaximalOuterplanar
+
+def IsMaximalOuterplanar {V : Type*}
+    (G : SimpleGraph V) : Prop :=
+  Outerplanar.IsOuterplanar G ∧
+    ∀ H : SimpleGraph V,
+      G < H →
+      ¬ Outerplanar.IsOuterplanar H
+
+end Lax68.MaximalOuterplanar
+import Lax68.MaximalOuterplanar
+import Lax68.Outerplanar
+
+/-!
+---
+title: Maximal outerplanar graphs are outerplanar
+type: theorem
+---
+Every maximal outerplanar graph is outerplanar.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.MaximalOuterplanarOuterplanar
+
+/-- Every maximal outerplanar graph is outerplanar. -/
+axiom maximalOuterplanar_outerplanar {V : Type*} {G : SimpleGraph V} :
+  Lax68.MaximalOuterplanar.IsMaximalOuterplanar G →
+  Lax68.Outerplanar.IsOuterplanar G
+
+end Lax68.MaximalOuterplanarOuterplanar
+import Lax68.MaximalOuterplanar
+import Lax68.Planar
+
+/-!
+---
+title: Maximal outerplanar graphs are planar
+type: theorem
+---
+Every maximal outerplanar graph is planar.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.MaximalOuterplanarPlanar
+
+/-- Every maximal outerplanar graph is planar. -/
+axiom maximalOuterplanar_planar {V : Type*} {G : SimpleGraph V} :
+  Lax68.MaximalOuterplanar.IsMaximalOuterplanar G →
+  Lax68.Planar.IsPlanar G
+
+end Lax68.MaximalOuterplanarPlanar
+import Lax68.GraphMinors
+import Lax68.StraightLineDrawings
+
+/-!
+---
+title: Outerplanar graphs
+type: definition
+---
+
+![Outerplanar graph illustration](https://raw.githubusercontent.com/lax-archive/lax-submissions/d475531e6ec14f564ed7488033e83d43ae8bd5e6/planar-graph-classes-v4-33/assets/outerplanar.svg "Outerplanar graph illustration")
+
+A graph is outerplanar here when it has a crossing-free straight-line drawing
+with every vertex on one circle, a compact certificate for having every
+vertex on the boundary of the outer face.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.Outerplanar
+
+structure OuterplaneDrawing {V : Type*} (G : SimpleGraph V)
+    extends StraightLineDrawings.StraightLineDrawing G where
+  radius : ℝ
+  radius_pos : 0 < radius
+  onBoundary :
+    ∀ v : V,
+      let p := toStraightLineDrawing.point v
+      p.1 ^ 2 + p.2 ^ 2 = radius ^ 2
+
+def IsOuterplanar {V : Type*} (G : SimpleGraph V) : Prop :=
+  Nonempty (OuterplaneDrawing G)
+
+/-- The usual forbidden-minor characterization of outerplanarity. -/
+def IsOuterplanarByExcludedMinors {V : Type*} (G : SimpleGraph V) : Prop :=
+  ¬ GraphMinors.IsMinor GraphMinors.K4 G ∧
+  ¬ GraphMinors.IsMinor GraphMinors.K23 G
+
+end Lax68.Outerplanar
+import Lax68.Outerplanar
+
+/-!
+---
+title: The excluded-minor characterization of outerplanarity
+type: opn
+---
+For every finite simple graph, having an outerplane drawing is equivalent to
+containing neither *K₄* nor *K₂,₃* as a minor.
+
+This is the standard excluded-minor characterization of outerplanar graphs.
+It is an open theorem in this submission.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.OuterplanarExcludedMinors
+
+/-- A finite graph is outerplanar exactly when it has neither `K₄` nor `K₂,₃`
+as a minor. This remains open in the present formalization. -/
+axiom outerplanar_iff_excludedMinors
+    {V : Type*} {G : SimpleGraph V} :
+  Finite V →
+  (Lax68.Outerplanar.IsOuterplanar G ↔
+    Lax68.Outerplanar.IsOuterplanarByExcludedMinors G)
+
+end Lax68.OuterplanarExcludedMinors
+import Lax68.Outerplanar
+import Lax68.Planar
+
+/-!
+---
+title: Outerplanar graphs are planar
+type: theorem
+---
+Every outerplanar graph is planar.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.OuterplanarPlanar
+
+/-- Every outerplanar graph is planar. -/
+axiom outerplanar_planar {V : Type*} {G : SimpleGraph V} :
+  Lax68.Outerplanar.IsOuterplanar G →
+  Lax68.Planar.IsPlanar G
+
+end Lax68.OuterplanarPlanar
+import Lax68.Paths
+import Lax68.Outerplanar
+
+/-!
+---
+title: Paths are outerplanar
+type: theorem
+---
+Every path graph is outerplanar.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.PathOuterplanar
+
+/-- Every path graph is outerplanar. -/
+axiom path_outerplanar {V : Type*} {G : SimpleGraph V} :
+  Lax68.Paths.IsPath G →
+  Lax68.Outerplanar.IsOuterplanar G
+
+end Lax68.PathOuterplanar
+import Lax68.Paths
+import Lax68.Planar
+
+/-!
+---
+title: Paths are planar
+type: theorem
+---
+Every path graph is planar.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.PathPlanar
+
+/-- Every path graph is planar. -/
+axiom path_planar {V : Type*} {G : SimpleGraph V} :
+  Lax68.Paths.IsPath G →
+  Lax68.Planar.IsPlanar G
+
+end Lax68.PathPlanar
+import Mathlib.Combinatorics.SimpleGraph.Hasse
+
+/-!
+---
+title: Paths
+type: definition
+---
+
+![Path graph illustration](https://raw.githubusercontent.com/lax-archive/lax-submissions/4dd917c8b9a1e181ec951b7f6fa384262af31fa9/planar-graph-classes-v4-33/assets/path.svg "Path graph illustration")
+
+A finite path graph is a graph isomorphic to the standard path graph on a
+positive number of vertices.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.Paths
+
+def HasPathShape {V : Type*} (G : SimpleGraph V) : Prop :=
+  ∃ n : ℕ,
+    0 < n ∧
+    Nonempty (G ≃g SimpleGraph.pathGraph n)
+
+def IsPath {V : Type*} (G : SimpleGraph V) : Prop :=
+  HasPathShape G
+
+end Lax68.Paths
+import Lax68.Paths
+import Lax68.Trees
+
+/-!
+---
+title: Paths are trees
+type: theorem
+---
+Every path graph is a tree.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.PathTree
+
+/-- Every path graph is a tree. -/
+axiom path_tree {V : Type*} {G : SimpleGraph V} :
+  Lax68.Paths.IsPath G →
+  Lax68.Trees.IsTree G
+
+end Lax68.PathTree
+import Lax68.GraphMinors
+import Lax68.StraightLineDrawings
+
+/-!
+---
+title: Planar graphs
+type: definition
+---
+
+![Planar graph illustration](https://raw.githubusercontent.com/lax-archive/lax-submissions/1d7f2bc99763b554a5d59824c6c0d682f8241254/planar-graph-classes-v4-33/assets/planar.svg "Planar graph illustration")
+
+A graph is planar here when it has a crossing-free straight-line drawing in
+the real plane. For finite simple graphs, this agrees with the usual notion
+of planarity. The drawing certificate is supplied by a separate concept.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.Planar
+
+/-- Existence of a crossing-free straight-line drawing in the real plane. -/
+def IsPlanar {V : Type*} (G : SimpleGraph V) : Prop :=
+  StraightLineDrawings.HasStraightLineDrawing G
+
+def IsPlanarByExcludedMinors {V : Type*} (G : SimpleGraph V) : Prop :=
+  ¬GraphMinors.IsMinor GraphMinors.K5 G ∧
+  ¬GraphMinors.IsMinor GraphMinors.K33 G
+
+end Lax68.Planar
+import Lax68.Planar
+
+/-!
+---
+title: Wagner's theorem
+type: opn
+---
+For every finite simple graph, admitting a crossing-free drawing is equivalent
+to containing neither *K₅* nor *K₃,₃* as a minor.
+
+This statement is open in this submission.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.PlanarExcludedMinors
+
+axiom planar_iff_excludedMinors
+    {V : Type*} {G : SimpleGraph V} :
+  Finite V →
+  (Lax68.Planar.IsPlanar G ↔
+    Lax68.Planar.IsPlanarByExcludedMinors G)
+
+end Lax68.PlanarExcludedMinors
+import Mathlib.Combinatorics.SimpleGraph.Basic
+
+/-!
+---
+title: Series-parallel graphs
+type: definition
+---
+
+![Series-parallel graph illustration](https://raw.githubusercontent.com/lax-archive/lax-submissions/4dd917c8b9a1e181ec951b7f6fa384262af31fa9/planar-graph-classes-v4-33/assets/series-parallel.svg "Series-parallel graph illustration")
+
+A finite two-terminal series-parallel graph is built from a single terminal
+edge by series and parallel composition. The side conditions say that the
+composed graphs meet only at the intended terminals, and the final support
+condition excludes unused isolated vertices.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.SeriesParallel
+
+def edgeGraph {V : Type*} (s t : V) : SimpleGraph V :=
+  SimpleGraph.fromRel fun u v =>
+    (u = s ∧ v = t) ∨
+    (u = t ∧ v = s)
+
+inductive TwoTerminal {V : Type*} : SimpleGraph V → V → V → Prop
+  | edge (s t : V) (hne : s ≠ t) :
+      TwoTerminal (edgeGraph s t) s t
+  | series
+      {G H : SimpleGraph V}
+      {s m t : V}
+      (left : TwoTerminal G s m)
+      (right : TwoTerminal H m t)
+      (meet :
+        ∀ v,
+          v ∈ G.support →
+          v ∈ H.support →
+          v = m) :
+      TwoTerminal (G ⊔ H) s t
+  | parallel
+      {G H : SimpleGraph V}
+      {s t : V}
+      (left : TwoTerminal G s t)
+      (right : TwoTerminal H s t)
+      (meet :
+        ∀ v,
+          v ∈ G.support →
+          v ∈ H.support →
+          v = s ∨ v = t) :
+      TwoTerminal (G ⊔ H) s t
+
+def IsSeriesParallel {V : Type*} (G : SimpleGraph V) : Prop :=
+  ∃ s t,
+    TwoTerminal G s t ∧
+    G.support = Set.univ
+
+end Lax68.SeriesParallel
+import Lax68.SeriesParallel
+import Lax68.Planar
+
+/-!
+---
+title: Series-parallel graphs are planar
+type: opn
+---
+Every series-parallel graph is planar.
+
+Open in this formalization: no proof is supplied yet.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.SeriesParallelPlanar
+
+/-- Every series-parallel graph is planar.
+
+Open in this formalization: no proof is supplied yet. -/
+axiom seriesParallel_planar {V : Type*} {G : SimpleGraph V} :
+  Lax68.SeriesParallel.IsSeriesParallel G →
+  Lax68.Planar.IsPlanar G
+
+end Lax68.SeriesParallelPlanar
+import Lax68.Stars
+import Lax68.Outerplanar
+
+/-!
+---
+title: Stars are outerplanar
+type: theorem
+---
+Every star graph is outerplanar.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.StarOuterplanar
+
+/-- Every finite star graph is outerplanar. -/
+axiom star_outerplanar {V : Type*} [Finite V] {G : SimpleGraph V} :
+  Lax68.Stars.IsStar G →
+  Lax68.Outerplanar.IsOuterplanar G
+
+end Lax68.StarOuterplanar
+import Lax68.Stars
+import Lax68.Planar
+
+/-!
+---
+title: Stars are planar
+type: theorem
+---
+Every star graph is planar.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.StarPlanar
+
+/-- Every finite star graph is planar. -/
+axiom star_planar {V : Type*} [Finite V] {G : SimpleGraph V} :
+  Lax68.Stars.IsStar G →
+  Lax68.Planar.IsPlanar G
+
+end Lax68.StarPlanar
+import Mathlib.Combinatorics.SimpleGraph.UniversalVerts
+
+/-!
+---
+title: Stars
+type: definition
+---
+
+![Star graph illustration](https://raw.githubusercontent.com/lax-archive/lax-submissions/4dd917c8b9a1e181ec951b7f6fa384262af31fa9/planar-graph-classes-v4-33/assets/star.svg "Star graph illustration")
+
+A star has a centre adjacent to every other vertex and has no edges between
+two non-central vertices.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.Stars
+
+def HasStarShape {V : Type*} (G : SimpleGraph V) : Prop :=
+  ∃ centre : V,
+    centre ∈ G.universalVerts ∧
+    ∀ ⦃u v⦄, G.Adj u v → u = centre ∨ v = centre
+
+def IsStar {V : Type*} (G : SimpleGraph V) : Prop :=
+  HasStarShape G
+
+end Lax68.Stars
+import Lax68.Stars
+import Lax68.Trees
+
+/-!
+---
+title: Stars are trees
+type: theorem
+---
+Every star graph is a tree.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.StarTree
+
+/-- Every star graph is a tree. -/
+axiom star_tree {V : Type*} {G : SimpleGraph V} :
+  Lax68.Stars.IsStar G →
+  Lax68.Trees.IsTree G
+
+end Lax68.StarTree
+import Mathlib.Analysis.Convex.Segment
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Data.Real.Basic
+
+/-!
+---
+title: Straight-line graph drawings
+type: definition
+---
+
+![Straight-line drawing illustration](https://raw.githubusercontent.com/lax-archive/lax-submissions/56a5a1328deb64eaacc857b9cb6f53fc0b0b3461/planar-graph-classes-v4-33/assets/straight-line-drawing.svg "Straight-line drawing illustration")
+
+A straight-line drawing assigns distinct points of the real plane to the
+vertices of a simple graph and draws every edge as the segment between its
+endpoints. No vertex lies inside an edge and disjoint edges do not meet.
+This is the geometric drawing certificate used by the planar-graph concept.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.StraightLineDrawings
+
+abbrev Point := ℝ × ℝ
+
+structure StraightLineDrawing {V : Type*} (G : SimpleGraph V) where
+  point : V → Point
+  injective : Function.Injective point
+  noVertexOnEdge :
+    ∀ {a b c : V},
+      G.Adj a b →
+      c ≠ a →
+      c ≠ b →
+      point c ∉ segment ℝ (point a) (point b)
+  disjointEdges :
+    ∀ {a b c d : V},
+      G.Adj a b →
+      G.Adj c d →
+      Disjoint ({a, b} : Set V) ({c, d} : Set V) →
+      Disjoint
+        (segment ℝ (point a) (point b))
+        (segment ℝ (point c) (point d))
+
+def HasStraightLineDrawing {V : Type*} (G : SimpleGraph V) : Prop :=
+  Nonempty (StraightLineDrawing G)
+
+end Lax68.StraightLineDrawings
+import Lax68.Trees
+import Lax68.Outerplanar
+
+/-!
+---
+title: Trees are outerplanar
+type: theorem
+---
+Every finite tree is outerplanar.
+
+The proof excludes `K₄` and `K₂,₃` using preservation of acyclicity under
+minors. It depends on the excluded-minor characterization of outerplanarity,
+which remains open in this submission.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.TreeOuterplanar
+
+/-- Every finite tree is outerplanar. -/
+axiom tree_outerplanar {V : Type*} [Finite V] {G : SimpleGraph V} :
+  Lax68.Trees.IsTree G →
+  Lax68.Outerplanar.IsOuterplanar G
+
+end Lax68.TreeOuterplanar
+import Lax68.Trees
+import Lax68.Planar
+
+/-!
+---
+title: Trees are planar
+type: theorem
+---
+Every finite tree is planar.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.TreePlanar
+
+/-- Every finite tree is planar. -/
+axiom tree_planar {V : Type*} [Finite V] {G : SimpleGraph V} :
+  Lax68.Trees.IsTree G →
+  Lax68.Planar.IsPlanar G
+
+end Lax68.TreePlanar
+import Mathlib.Combinatorics.SimpleGraph.Acyclic
+
+/-!
+---
+title: Trees
+type: definition
+---
+
+![Tree illustration](https://raw.githubusercontent.com/lax-archive/lax-submissions/4dd917c8b9a1e181ec951b7f6fa384262af31fa9/planar-graph-classes-v4-33/assets/tree.svg "Tree illustration")
+
+A tree is a connected acyclic simple graph, using mathlib's native
+`SimpleGraph.IsTree` predicate.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.Trees
+
+def IsTree {V : Type*} (G : SimpleGraph V) : Prop :=
+  G.IsTree
+
+end Lax68.Trees
+import Lax68.Triangles
+import Lax68.MaximalOuterplanar
+
+/-!
+---
+title: Triangles are maximal outerplanar
+type: theorem
+---
+Every triangle is maximal outerplanar.
+
+A triangle is drawn using three explicit points on a circle. Since the
+triangle is complete, no further edge can be added on its existing vertices.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.TriangleMaximalOuterplanar
+
+/-- Every triangle is maximal outerplanar. -/
+axiom triangle_maximalOuterplanar
+    {V : Type*} {G : SimpleGraph V} :
+  Lax68.Triangles.IsTriangle G →
+  Lax68.MaximalOuterplanar.IsMaximalOuterplanar G
+
+end Lax68.TriangleMaximalOuterplanar
+import Lax68.Triangles
+import Lax68.Outerplanar
+
+/-!
+---
+title: Triangles are outerplanar
+type: theorem
+---
+Every triangle is outerplanar.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.TriangleOuterplanar
+
+/-- Every triangle is outerplanar. -/
+axiom triangle_outerplanar
+    {V : Type*} {G : SimpleGraph V} :
+  Lax68.Triangles.IsTriangle G →
+  Lax68.Outerplanar.IsOuterplanar G
+
+end Lax68.TriangleOuterplanar
+import Lax68.Triangles
+import Lax68.Planar
+
+/-!
+---
+title: Triangles are planar
+type: theorem
+---
+Every triangle is planar.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.TrianglePlanar
+
+/-- Every triangle is planar. -/
+axiom triangle_planar
+    {V : Type*} {G : SimpleGraph V} :
+  Lax68.Triangles.IsTriangle G →
+  Lax68.Planar.IsPlanar G
+
+end Lax68.TrianglePlanar
+import Mathlib.Combinatorics.SimpleGraph.Maps
+
+/-!
+---
+title: Triangles
+type: definition
+---
+
+![Triangle graph illustration](https://raw.githubusercontent.com/lax-archive/lax-submissions/4dd917c8b9a1e181ec951b7f6fa384262af31fa9/planar-graph-classes-v4-33/assets/triangle.svg "Triangle graph illustration")
+
+A triangle is a finite complete graph on exactly three vertices.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.Triangles
+
+def IsTriangle {V : Type*} (G : SimpleGraph V) : Prop :=
+  Nonempty (G ≃g SimpleGraph.completeGraph (Fin 3))
+
+end Lax68.Triangles
+import Lax68.Triangulations
+import Lax68.Planar
+
+/-!
+---
+title: Triangulations of planar graphs are planar
+type: theorem
+---
+If T is a triangulation of a planar graph G, then T is planar.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.TriangulationPlanar
+
+/-- If T is a triangulation of a planar graph G, then T is planar. -/
+axiom triangulationOf_planar {V : Type*}
+    {G T : SimpleGraph V} :
+  Lax68.Planar.IsPlanar G →
+  Lax68.Triangulations.IsTriangulationOf G T →
+  Lax68.Planar.IsPlanar T
+
+end Lax68.TriangulationPlanar
+import Lax68.Planar
+
+/-!
+---
+title: Triangulations
+type: definition
+---
+
+![Triangulation illustration](https://raw.githubusercontent.com/lax-archive/lax-submissions/6a23e9f09597af8e83514df2442e5a47ed6ab095/planar-graph-classes-v4-33/assets/triangulation.svg "Triangulation illustration")
+
+A triangulation of a graph G is a planar supergraph T on the same vertex set,
+with at least three vertices, to which no edge can be added while preserving
+planarity. For a plane embedding this is equivalent to every face of T being
+bounded by a triangle.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.Triangulations
+
+def IsTriangulationOf {V : Type*}
+    (G T : SimpleGraph V) : Prop :=
+  (∃ a b c : V, a ≠ b ∧ a ≠ c ∧ b ≠ c) ∧
+    G ≤ T ∧
+    Planar.IsPlanar T ∧
+    ∀ H : SimpleGraph V,
+      T < H →
+      ¬ Planar.IsPlanar H
+
+end Lax68.Triangulations
+import Lax68.GridsAndWalls
+import Lax68.Planar
+
+/-!
+---
+title: Walls are planar
+type: theorem
+---
+Every wall graph is planar.
+-/
+
+set_option autoImplicit false
+
+namespace Lax68.WallPlanar
+
+/-- Every wall graph is planar. -/
+axiom wall_planar {V : Type*} {G : SimpleGraph V} :
+  Lax68.GridsAndWalls.IsWall G →
+  Lax68.Planar.IsPlanar G
+
+end Lax68.WallPlanar
+import Lax68
+
+set_option autoImplicit false
+
+namespace Lax68Proofs
+
+open SimpleGraph Lax68.GraphMinors
+
+private theorem branch_eq_of_mem {V W : Type*} {G : SimpleGraph V} {H : SimpleGraph W}
+    (M : MinorModel H G) {u v : W} {x : V}
+    (hu : x ∈ M.branchSet u) (hv : x ∈ M.branchSet v) : u = v := by
+  by_contra h
+  exact Set.disjoint_left.mp (M.disjoint h) hu hv
+
+private theorem branch_reachable {V W : Type*} {G : SimpleGraph V} {H : SimpleGraph W}
+    (M : MinorModel H G) {u : W} {x y : V}
+    (hx : x ∈ M.branchSet u) (hy : y ∈ M.branchSet u) : G.Reachable x y :=
+  ((M.connected u).preconnected ⟨x, hx⟩ ⟨y, hy⟩).map
+    (Embedding.induce (M.branchSet u)).toHom
+
+private theorem minor_reachable {V W : Type*} {G : SimpleGraph V} {H : SimpleGraph W}
+    (M : MinorModel H G) {u v : W} (h : H.Reachable u v) :
+    ∀ {x y : V}, x ∈ M.branchSet u → y ∈ M.branchSet v → G.Reachable x y := by
+  obtain ⟨p⟩ := h
+  induction p with
+  | nil => exact fun hx hy => branch_reachable M hx hy
+  | cons hab p ih =>
+    intro x y hx hy
+    obtain ⟨a, ha, b, hb, hab'⟩ := M.adjacent hab
+    exact (branch_reachable M hx ha).trans (hab'.reachable.trans (ih hb hy))
+
+/-- Deleting an edge between two branch sets leaves a model after deleting
+the corresponding edge of the minor. -/
+private def delete_model_edge {V W : Type*} {G : SimpleGraph V} {H : SimpleGraph W}
+    (M : MinorModel H G) {u v : W} (huv : u ≠ v) {x y : V}
+    (hx : x ∈ M.branchSet u) (hy : y ∈ M.branchSet v) :
+    MinorModel (H.deleteEdges {s(u, v)}) (G.deleteEdges {s(x, y)}) where
+  branchSet := M.branchSet
+  connected := by
+    intro w
+    have heq : (G.deleteEdges {s(x, y)}).induce (M.branchSet w) =
+        G.induce (M.branchSet w) := by
+      ext a b
+      simp only [induce_adj, deleteEdges_adj, Set.mem_singleton_iff]
+      constructor
+      · exact And.left
+      · intro hab
+        refine ⟨hab, ?_⟩
+        intro he
+        rcases Sym2.eq_iff.mp he with ⟨hax, hby⟩ | ⟨hay, hbx⟩
+        · have hw_u := branch_eq_of_mem M (hax ▸ a.property) hx
+          have hw_v := branch_eq_of_mem M (hby ▸ b.property) hy
+          exact huv (hw_u.symm.trans hw_v)
+        · have hw_v := branch_eq_of_mem M (hay ▸ a.property) hy
+          have hw_u := branch_eq_of_mem M (hbx ▸ b.property) hx
+          exact huv (hw_u.symm.trans hw_v)
+    rw [heq]
+    exact M.connected w
+  disjoint := M.disjoint
+  adjacent := by
+    intro a b hab
+    rw [deleteEdges_adj] at hab
+    obtain ⟨hab, hne⟩ := hab
+    obtain ⟨r, hr, t, ht, hrt⟩ := M.adjacent hab
+    refine ⟨r, hr, t, ht, ?_⟩
+    rw [deleteEdges_adj]
+    refine ⟨hrt, ?_⟩
+    intro he
+    have he' : s(r, t) = s(x, y) := Set.mem_singleton_iff.mp he
+    apply hne
+    apply Set.mem_singleton_iff.mpr
+    rcases Sym2.eq_iff.mp he' with ⟨hrx, hty⟩ | ⟨hry, htx⟩
+    · have ha := branch_eq_of_mem M (hrx ▸ hr) hx
+      have hb := branch_eq_of_mem M (hty ▸ ht) hy
+      simp [ha, hb]
+    · have ha := branch_eq_of_mem M (hry ▸ hr) hy
+      have hb := branch_eq_of_mem M (htx ▸ ht) hx
+      simp [ha, hb, Sym2.eq_swap]
+
+/--
+---
+conclusion: Lax68.AcyclicMinors.acyclic_minor
+---
+Every edge of an acyclic graph is a bridge. If an edge of the minor had an
+alternative route between its endpoints, that route would lift through the
+connected branch sets after deleting a corresponding edge of the original
+graph. This contradicts that edge being a bridge.
+-/
+theorem acyclic_minor {V W : Type*} {G : SimpleGraph V} {H : SimpleGraph W}
+    (hG : G.IsAcyclic) (hminor : IsMinor H G) : H.IsAcyclic := by
+  obtain ⟨M⟩ := hminor
+  apply isAcyclic_iff_forall_adj_isBridge.mpr
+  intro u v huv
+  obtain ⟨x, hx, y, hy, hxy⟩ := M.adjacent huv
+  have bridge := isAcyclic_iff_forall_adj_isBridge.mp hG hxy
+  rw [isBridge_iff] at bridge ⊢
+  intro hpath
+  exact bridge (minor_reachable (delete_model_edge M huv.ne hx hy) hpath hx hy)
+
+private theorem k4_not_acyclic : ¬K4.IsAcyclic := by
+  intro h
+  have bridge := isAcyclic_iff_forall_adj_isBridge.mp h (by decide : K4.Adj 0 1)
+  apply (isBridge_iff.mp bridge)
+  exact ⟨Walk.cons (v := 2) (by decide) (Walk.cons (by decide) Walk.nil)⟩
+
+private theorem k23_not_acyclic : ¬K23.IsAcyclic := by
+  intro h
+  have bridge := isAcyclic_iff_forall_adj_isBridge.mp h
+    (by simp [K23] : K23.Adj (Sum.inl 0) (Sum.inr 0))
+  apply (isBridge_iff.mp bridge)
+  exact ⟨Walk.cons (v := Sum.inr 1) (by simp [deleteEdges_adj, K23])
+    (Walk.cons (v := Sum.inl 1) (by simp [deleteEdges_adj, K23])
+      (Walk.cons (by simp [deleteEdges_adj, K23]) Walk.nil))⟩
+
+/--
+---
+conclusion: Lax68.TreeOuterplanar.tree_outerplanar
+---
+A tree is acyclic, and so are all its minors. The triangle in `K₄` and the
+four-cycle in `K₂,₃` therefore exclude both as minors. Apply the excluded-minor
+characterization of outerplanarity, which remains open in this submission.
+-/
+theorem tree_outerplanar {V : Type*} [Finite V] {G : SimpleGraph V}
+    (hG : Lax68.Trees.IsTree G) : Lax68.Outerplanar.IsOuterplanar G := by
+  apply (Lax68.OuterplanarExcludedMinors.outerplanar_iff_excludedMinors
+    (G := G) inferInstance).mpr
+  exact ⟨fun h => k4_not_acyclic (Lax68.AcyclicMinors.acyclic_minor hG.isAcyclic h),
+    fun h => k23_not_acyclic (Lax68.AcyclicMinors.acyclic_minor hG.isAcyclic h)⟩
+
+end Lax68Proofs
+import Lax68
+import Mathlib
+set_option autoImplicit false
+namespace Lax68Proofs
+open SimpleGraph Set
+
+private def gp {m n : ℕ} (v : Fin m × Fin n) : Lax68.StraightLineDrawings.Point :=
+  ((v.1.val : ℝ), (v.2.val : ℝ))
+
+private theorem gp_inj {m n : ℕ} : Function.Injective (@gp m n) := by
+  intro u v h; apply Prod.ext
+  · apply Fin.ext; exact_mod_cast (by simpa [gp] using congrArg Prod.fst h)
+  · apply Fin.ext; exact_mod_cast (by simpa [gp] using congrArg Prod.snd h)
+
+private theorem grid_adj {m n : ℕ} {a b : Fin m × Fin n}
+    (h : (pathGraph m □ pathGraph n).Adj a b) :
+    (Lax68.GridsAndWalls.consecutive a.1.val b.1.val ∧ a.2 = b.2) ∨
+    (Lax68.GridsAndWalls.consecutive a.2.val b.2.val ∧ a.1 = b.1) := by
+  rcases h with h | h
+  · exact Or.inl ⟨pathGraph_adj.mp h.1, h.2⟩
+  · exact Or.inr ⟨pathGraph_adj.mp h.1, h.2⟩
+
+private theorem same_seg {x y : ℝ} (h : y ∈ segment ℝ x x) : y = x := by
+  simpa [segment_same] using h
+
+private theorem nat_unit {a b c : ℕ} (hab : Lax68.GridsAndWalls.consecutive a b)
+    (hc : (c : ℝ) ∈ segment ℝ (a : ℝ) (b : ℝ)) : c = a ∨ c = b := by
+  rw [segment_eq_uIcc] at hc
+  rcases Set.mem_uIcc.mp hc with ⟨hl, hu⟩ | ⟨hl, hu⟩
+  · have hl' : a ≤ c := by exact_mod_cast hl
+    have hu' : c ≤ b := by exact_mod_cast hu
+    rcases hab with hab | hab <;> omega
+  · have hl' : b ≤ c := by exact_mod_cast hl
+    have hu' : c ≤ a := by exact_mod_cast hu
+    rcases hab with hab | hab <;> omega
+
+private theorem succ_overlap {a c : ℕ} {x : ℝ}
+    (ha : x ∈ segment ℝ (a : ℝ) ((a + 1 : ℕ) : ℝ))
+    (hc : x ∈ segment ℝ (c : ℝ) ((c + 1 : ℕ) : ℝ)) :
+    a = c ∨ a = c + 1 ∨ a + 1 = c ∨ a + 1 = c + 1 := by
+  rw [segment_eq_uIcc, Set.uIcc_of_le (by norm_num)] at ha
+  rw [segment_eq_uIcc, Set.uIcc_of_le (by norm_num)] at hc
+  have h₁ : a ≤ c + 1 := by exact_mod_cast (le_trans ha.1 hc.2)
+  have h₂ : c ≤ a + 1 := by exact_mod_cast (le_trans hc.1 ha.2)
+  omega
+
+private theorem unit_overlap {a b c d : ℕ} {x : ℝ}
+    (hab : Lax68.GridsAndWalls.consecutive a b)
+    (hcd : Lax68.GridsAndWalls.consecutive c d)
+    (ha : x ∈ segment ℝ (a : ℝ) (b : ℝ))
+    (hc : x ∈ segment ℝ (c : ℝ) (d : ℝ)) :
+    a = c ∨ a = d ∨ b = c ∨ b = d := by
+  rcases hab with hab | hab <;> rcases hcd with hcd | hcd
+  · subst b; subst d; exact succ_overlap ha hc
+  · subst b; subst c
+    rcases succ_overlap ha (by simpa [segment_symm] using hc) with h | h | h | h <;> omega
+  · subst a; subst d
+    rcases succ_overlap (by simpa [segment_symm] using ha) hc with h | h | h | h <;> omega
+  · subst a; subst c
+    rcases succ_overlap (by simpa [segment_symm] using ha)
+      (by simpa [segment_symm] using hc) with h | h | h | h <;> omega
+
+private theorem horizontal {m n : ℕ} {a b c d : Fin m × Fin n} {x : ℝ × ℝ}
+    (hab : Lax68.GridsAndWalls.consecutive a.1.val b.1.val) (hab₂ : a.2 = b.2)
+    (hcd : Lax68.GridsAndWalls.consecutive c.1.val d.1.val) (hcd₂ : c.2 = d.2)
+    (ha : x ∈ segment ℝ (gp a) (gp b)) (hc : x ∈ segment ℝ (gp c) (gp d)) :
+    a = c ∨ a = d ∨ b = c ∨ b = d := by
+  have ha' := Prod.segment_subset (𝕜 := ℝ) _ _ ha
+  have hc' := Prod.segment_subset (𝕜 := ℝ) _ _ hc
+  have hax : x.2 = (a.2.val : ℝ) := by simpa [gp, hab₂, segment_same] using ha'.2
+  have hcx : x.2 = (c.2.val : ℝ) := by simpa [gp, hcd₂, segment_same] using hc'.2
+  have hac₂ : a.2 = c.2 := by apply Fin.ext; exact_mod_cast hax.symm.trans hcx
+  rcases unit_overlap hab hcd (by simpa [gp] using ha'.1)
+      (by simpa [gp] using hc'.1) with h | h | h | h
+  · exact Or.inl (Prod.ext (Fin.ext h) hac₂)
+  · exact Or.inr (Or.inl (Prod.ext (Fin.ext h) (hac₂.trans hcd₂)))
+  · exact Or.inr (Or.inr (Or.inl (Prod.ext (Fin.ext h) (hab₂.symm.trans hac₂))))
+  · exact Or.inr (Or.inr (Or.inr (Prod.ext (Fin.ext h) ((hab₂.symm.trans hac₂).trans hcd₂))))
+
+private theorem vertical {m n : ℕ} {a b c d : Fin m × Fin n} {x : ℝ × ℝ}
+    (hab : Lax68.GridsAndWalls.consecutive a.2.val b.2.val) (hab₁ : a.1 = b.1)
+    (hcd : Lax68.GridsAndWalls.consecutive c.2.val d.2.val) (hcd₁ : c.1 = d.1)
+    (ha : x ∈ segment ℝ (gp a) (gp b)) (hc : x ∈ segment ℝ (gp c) (gp d)) :
+    a = c ∨ a = d ∨ b = c ∨ b = d := by
+  have ha' := Prod.segment_subset (𝕜 := ℝ) _ _ ha
+  have hc' := Prod.segment_subset (𝕜 := ℝ) _ _ hc
+  have hax : x.1 = (a.1.val : ℝ) := by simpa [gp, hab₁, segment_same] using ha'.1
+  have hcx : x.1 = (c.1.val : ℝ) := by simpa [gp, hcd₁, segment_same] using hc'.1
+  have hac₁ : a.1 = c.1 := by apply Fin.ext; exact_mod_cast hax.symm.trans hcx
+  rcases unit_overlap hab hcd (by simpa [gp] using ha'.2)
+      (by simpa [gp] using hc'.2) with h | h | h | h
+  · exact Or.inl (Prod.ext hac₁ (Fin.ext h))
+  · exact Or.inr (Or.inl (Prod.ext (hac₁.trans hcd₁) (Fin.ext h)))
+  · exact Or.inr (Or.inr (Or.inl (Prod.ext (hab₁.symm.trans hac₁) (Fin.ext h))))
+  · exact Or.inr (Or.inr (Or.inr (Prod.ext ((hab₁.symm.trans hac₁).trans hcd₁) (Fin.ext h))))
+
+private theorem crossing {m n : ℕ} {a b c d : Fin m × Fin n} {x : ℝ × ℝ}
+    (hab : Lax68.GridsAndWalls.consecutive a.1.val b.1.val) (hab₂ : a.2 = b.2)
+    (hcd : Lax68.GridsAndWalls.consecutive c.2.val d.2.val) (hcd₁ : c.1 = d.1)
+    (ha : x ∈ segment ℝ (gp a) (gp b)) (hc : x ∈ segment ℝ (gp c) (gp d)) :
+    a = c ∨ a = d ∨ b = c ∨ b = d := by
+  have ha' := Prod.segment_subset (𝕜 := ℝ) _ _ ha
+  have hc' := Prod.segment_subset (𝕜 := ℝ) _ _ hc
+  have hx₁ : x.1 = (c.1.val : ℝ) := by simpa [gp, hcd₁, segment_same] using hc'.1
+  have hx₂ : x.2 = (a.2.val : ℝ) := by simpa [gp, hab₂, segment_same] using ha'.2
+  have hf := nat_unit hab (c := c.1.val) (by simpa [gp, hx₁] using ha'.1)
+  have hs := nat_unit hcd (c := a.2.val) (by simpa [gp, hx₂] using hc'.2)
+  rcases hf with hf | hf <;> rcases hs with hs | hs
+  · exact Or.inl (Prod.ext (Fin.ext hf.symm) (Fin.ext hs))
+  · exact Or.inr (Or.inl (Prod.ext ((Fin.ext hf.symm).trans hcd₁) (Fin.ext hs)))
+  · exact Or.inr (Or.inr (Or.inl (Prod.ext (Fin.ext hf.symm) (hab₂.symm.trans (Fin.ext hs)))))
+  · exact Or.inr (Or.inr (Or.inr (Prod.ext ((Fin.ext hf.symm).trans hcd₁)
+      (hab₂.symm.trans (Fin.ext hs)))))
+
+private def gridDrawing (m n : ℕ) :
+    Lax68.StraightLineDrawings.StraightLineDrawing (pathGraph m □ pathGraph n) where
+  point := gp
+  injective := gp_inj
+  noVertexOnEdge := by
+    intro a b c hab hca hcb hc
+    have hc' := Prod.segment_subset (𝕜 := ℝ) _ _ hc
+    rcases grid_adj hab with ⟨hab, hab₂⟩ | ⟨hab, hab₁⟩
+    · have hc₂ : c.2 = b.2 := by
+        apply Fin.ext
+        have hreal : (c.2.val : ℝ) = (b.2.val : ℝ) :=
+          same_seg (by simpa [gp, hab₂] using hc'.2)
+        exact_mod_cast hreal
+      rcases nat_unit hab (by simpa [gp] using hc'.1) with h | h
+      · exact hca (Prod.ext (Fin.ext h) (hc₂.trans hab₂.symm))
+      · exact hcb (Prod.ext (Fin.ext h) hc₂)
+    · have hc₁ : c.1 = b.1 := by
+        apply Fin.ext
+        have hreal : (c.1.val : ℝ) = (b.1.val : ℝ) :=
+          same_seg (by simpa [gp, hab₁] using hc'.1)
+        exact_mod_cast hreal
+      rcases nat_unit hab (by simpa [gp] using hc'.2) with h | h
+      · exact hca (Prod.ext (hc₁.trans hab₁.symm) (Fin.ext h))
+      · exact hcb (Prod.ext hc₁ (Fin.ext h))
+  disjointEdges := by
+    intro a b c d hab hcd hd
+    rw [Set.disjoint_left]; intro x hax hcx
+    have ne : a ≠ c ∧ a ≠ d ∧ b ≠ c ∧ b ≠ d := by
+      constructor
+      · intro h
+        exact Set.disjoint_left.mp hd (show a ∈ ({a, b} : Set _) by simp)
+          (show a ∈ ({c, d} : Set _) by simp [h])
+      constructor
+      · intro h
+        exact Set.disjoint_left.mp hd (show a ∈ ({a, b} : Set _) by simp)
+          (show a ∈ ({c, d} : Set _) by simp [h])
+      constructor
+      · intro h
+        exact Set.disjoint_left.mp hd (show b ∈ ({a, b} : Set _) by simp)
+          (show b ∈ ({c, d} : Set _) by simp [h])
+      · intro h
+        exact Set.disjoint_left.mp hd (show b ∈ ({a, b} : Set _) by simp)
+          (show b ∈ ({c, d} : Set _) by simp [h])
+    rcases grid_adj hab with ⟨hab, h₂⟩ | ⟨hab, h₁⟩ <;>
+      rcases grid_adj hcd with ⟨hcd, k₂⟩ | ⟨hcd, k₁⟩
+    · rcases horizontal hab h₂ hcd k₂ hax hcx with h | h | h | h
+      · exact ne.1 h
+      · exact ne.2.1 h
+      · exact ne.2.2.1 h
+      · exact ne.2.2.2 h
+    · rcases crossing hab h₂ hcd k₁ hax hcx with h | h | h | h
+      · exact ne.1 h
+      · exact ne.2.1 h
+      · exact ne.2.2.1 h
+      · exact ne.2.2.2 h
+    · rcases crossing hcd k₂ hab h₁ hcx hax with h | h | h | h
+      · exact ne.1 h.symm
+      · exact ne.2.2.1 h.symm
+      · exact ne.2.1 h.symm
+      · exact ne.2.2.2 h.symm
+    · rcases vertical hab h₁ hcd k₁ hax hcx with h | h | h | h
+      · exact ne.1 h
+      · exact ne.2.1 h
+      · exact ne.2.2.1 h
+      · exact ne.2.2.2 h
+
+/--
+---
+conclusion: Lax68.GridPlanar.grid_planar
+---
+Place grid vertices at integer row-column coordinates. Grid edges become
+unit axis-aligned segments, which meet only at common endpoints.
+-/
+theorem grid_planar {V : Type*} {G : SimpleGraph V} :
+    Lax68.GridsAndWalls.IsGrid G → Lax68.Planar.IsPlanar G := by
+  rintro ⟨m, n, _, _, ⟨e⟩⟩
+  let D := gridDrawing m n
+  refine ⟨{
+    point := fun v => D.point (e v)
+    injective := D.injective.comp e.injective
+    noVertexOnEdge := ?_
+    disjointEdges := ?_
+  }⟩
+  · intro a b c hab hca hcb
+    exact D.noVertexOnEdge (e.map_adj_iff.mpr hab)
+      (fun h => hca (e.injective h)) (fun h => hcb (e.injective h))
+  · intro a b c d hab hcd hd
+    apply D.disjointEdges (e.map_adj_iff.mpr hab) (e.map_adj_iff.mpr hcd)
+    rw [Set.disjoint_left] at hd ⊢
+    intro x hx hy
+    apply hd (a := e.symm x)
+    · rcases hx with hx | hx
+      · left; simpa [hx]
+      · right
+        rw [Set.mem_singleton_iff] at hx
+        simpa [hx]
+    · rcases hy with hy | hy
+      · left; simpa [hy]
+      · right
+        rw [Set.mem_singleton_iff] at hy
+        simpa [hy]
+
+end Lax68Proofs
+import Lax68
+
+set_option autoImplicit false
+
+namespace Lax68Proofs
+
+/--
+---
+conclusion: Lax68.PathTree.path_tree
+---
+The standard path is connected. In a cycle, its greatest vertex would have
+two distinct neighbours below it, but a path has only one such neighbour.
+-/
+theorem path_tree {V : Type*} {G : SimpleGraph V} :
+    Lax68.Paths.IsPath G → Lax68.Trees.IsTree G := by
+  classical
+  rintro ⟨n, hn, ⟨e⟩⟩
+  apply e.isTree_iff.mpr
+  let : NeZero n := ⟨Nat.ne_of_gt hn⟩
+  refine ⟨⟨SimpleGraph.pathGraph_preconnected n⟩, ?_⟩
+  intro v p hp
+  let S := p.support.toFinset
+  have hS : S.Nonempty := ⟨v, by simp [S]⟩
+  let m := S.max' hS
+  have hm : m ∈ p.support := by
+    simpa [S] using Finset.max'_mem S hS
+  let q := p.rotate m hm
+  have hq : q.IsCycle := hp.rotate hm
+  have bound : ∀ x ∈ q.support, x ≤ m := by
+    intro x hx
+    apply Finset.le_max'
+    simpa [S, q, SimpleGraph.Walk.mem_support_rotate_iff] using hx
+  have hs := bound q.snd (q.getVert_mem_support 1)
+  have ht := bound q.penultimate (q.getVert_mem_support (q.length - 1))
+  have hsadj := SimpleGraph.pathGraph_adj.mp (q.adj_snd hq.not_nil)
+  have htadj := SimpleGraph.pathGraph_adj.mp (q.adj_penultimate hq.not_nil)
+  apply hq.snd_ne_penultimate
+  apply Fin.ext
+  change q.snd.val ≤ m.val at hs
+  change q.penultimate.val ≤ m.val at ht
+  omega
+
+/--
+---
+conclusion: Lax68.StarTree.star_tree
+---
+A star is connected through its centre. A cycle would give a noncentral
+vertex two distinct neighbours, although its only neighbour is the centre.
+-/
+theorem star_tree {V : Type*} {G : SimpleGraph V} :
+    Lax68.Stars.IsStar G → Lax68.Trees.IsTree G := by
+  classical
+  rintro ⟨centre, universal, edges⟩
+  have reach : ∀ v, G.Reachable centre v := by
+    intro v
+    by_cases h : centre = v
+    · subst v; exact .rfl
+    · exact (universal h).reachable
+  let : Nonempty V := ⟨centre⟩
+  refine ⟨⟨fun u v => (reach u).symm.trans (reach v)⟩, ?_⟩
+  have noCycle : ∀ v, v ≠ centre → ∀ p : G.Walk v v, ¬p.IsCycle := by
+    intro v hv p hp
+    have hs := (edges (p.adj_snd hp.not_nil)).resolve_left hv
+    have ht := (edges (p.adj_penultimate hp.not_nil)).resolve_right hv
+    exact hp.snd_ne_penultimate (hs.trans ht.symm)
+  intro v p hp
+  by_cases hv : v = centre
+  · subst v
+    have hs : p.snd ≠ centre := (p.adj_snd hp.not_nil).ne.symm
+    exact noCycle p.snd hs (p.rotate p.snd (p.getVert_mem_support 1))
+      (hp.rotate _)
+  · exact noCycle v hv p hp
+
+/--
+---
+conclusion: Lax68.OuterplanarPlanar.outerplanar_planar
+---
+An outerplane drawing is, after forgetting its boundary condition, a planar
+drawing.
+-/
+theorem outerplanar_planar {V : Type*} {G : SimpleGraph V} :
+    Lax68.Outerplanar.IsOuterplanar G →
+    Lax68.Planar.IsPlanar G := by
+  rintro ⟨drawing⟩
+  exact ⟨drawing.toStraightLineDrawing⟩
+
+/--
+---
+conclusion: Lax68.MaximalOuterplanarOuterplanar.maximalOuterplanar_outerplanar
+---
+Maximal outerplanarity includes outerplanarity.
+-/
+theorem maximalOuterplanar_outerplanar {V : Type*} {G : SimpleGraph V} :
+    Lax68.MaximalOuterplanar.IsMaximalOuterplanar G →
+    Lax68.Outerplanar.IsOuterplanar G :=
+  fun h => h.1
+
+/--
+---
+conclusion: Lax68.MaximalOuterplanarPlanar.maximalOuterplanar_planar
+---
+Maximal outerplanar graphs are outerplanar, and outerplanar graphs are planar.
+-/
+theorem maximalOuterplanar_planar {V : Type*} {G : SimpleGraph V} :
+    Lax68.MaximalOuterplanar.IsMaximalOuterplanar G →
+    Lax68.Planar.IsPlanar G :=
+  fun h =>
+    Lax68.OuterplanarPlanar.outerplanar_planar
+      (Lax68.MaximalOuterplanarOuterplanar.maximalOuterplanar_outerplanar h)
+
+/--
+---
+conclusion: Lax68.TriangleOuterplanar.triangle_outerplanar
+---
+Triangles are maximal outerplanar, and maximal outerplanar graphs are outerplanar.
+-/
+theorem triangle_outerplanar
+    {V : Type*} {G : SimpleGraph V} :
+    Lax68.Triangles.IsTriangle G →
+    Lax68.Outerplanar.IsOuterplanar G :=
+  fun h =>
+    Lax68.MaximalOuterplanarOuterplanar.maximalOuterplanar_outerplanar
+      (Lax68.TriangleMaximalOuterplanar.triangle_maximalOuterplanar h)
+
+/--
+---
+conclusion: Lax68.TrianglePlanar.triangle_planar
+---
+Triangles are outerplanar, and outerplanar graphs are planar.
+-/
+theorem triangle_planar
+    {V : Type*} {G : SimpleGraph V} :
+    Lax68.Triangles.IsTriangle G →
+    Lax68.Planar.IsPlanar G :=
+  fun h =>
+    Lax68.OuterplanarPlanar.outerplanar_planar
+      (Lax68.TriangleOuterplanar.triangle_outerplanar h)
+
+/--
+---
+conclusion: Lax68.StarOuterplanar.star_outerplanar
+---
+Stars are trees, and finite trees are outerplanar.
+-/
+theorem star_outerplanar {V : Type*} [Finite V] {G : SimpleGraph V} :
+    Lax68.Stars.IsStar G →
+    Lax68.Outerplanar.IsOuterplanar G :=
+  fun h =>
+    Lax68.TreeOuterplanar.tree_outerplanar
+      (Lax68.StarTree.star_tree h)
+
+/--
+---
+conclusion: Lax68.StarPlanar.star_planar
+---
+Stars are trees, and finite trees are planar.
+-/
+theorem star_planar {V : Type*} [Finite V] {G : SimpleGraph V} :
+    Lax68.Stars.IsStar G →
+    Lax68.Planar.IsPlanar G :=
+  fun h =>
+    Lax68.TreePlanar.tree_planar
+      (Lax68.StarTree.star_tree h)
+
+/--
+---
+conclusion: Lax68.LadderGrid.ladder_grid
+---
+Every ladder is a two-row grid.
+-/
+theorem ladder_grid {V : Type*} {G : SimpleGraph V} :
+    Lax68.Ladders.IsLadder G →
+    Lax68.GridsAndWalls.IsGrid G := by
+  rintro ⟨n, hn, hiso⟩
+  exact ⟨n, 2, hn, by decide, hiso⟩
+
+/--
+---
+conclusion: Lax68.LadderPlanar.ladder_planar
+---
+Ladders are grids, and grids are planar.
+-/
+theorem ladder_planar {V : Type*} {G : SimpleGraph V} :
+    Lax68.Ladders.IsLadder G →
+    Lax68.Planar.IsPlanar G :=
+  fun h =>
+    Lax68.GridPlanar.grid_planar
+      (Lax68.LadderGrid.ladder_grid h)
+
+/--
+---
+conclusion: Lax68.TreePlanar.tree_planar
+---
+Finite trees are outerplanar, and outerplanar graphs are planar.
+-/
+theorem tree_planar {V : Type*} [Finite V] {G : SimpleGraph V} :
+    Lax68.Trees.IsTree G →
+    Lax68.Planar.IsPlanar G :=
+  fun h =>
+    Lax68.OuterplanarPlanar.outerplanar_planar
+      (Lax68.TreeOuterplanar.tree_outerplanar h)
+
+/--
+---
+conclusion: Lax68.PathOuterplanar.path_outerplanar
+---
+Paths are trees, and finite trees are outerplanar. Finiteness follows from
+the defining isomorphism to a standard finite path graph.
+-/
+theorem path_outerplanar {V : Type*} {G : SimpleGraph V} :
+    Lax68.Paths.IsPath G →
+    Lax68.Outerplanar.IsOuterplanar G := by
+  intro h
+  have ht := Lax68.PathTree.path_tree h
+  obtain ⟨n, _, ⟨e⟩⟩ := h
+  let : Finite V := Finite.of_injective e e.injective
+  exact Lax68.TreeOuterplanar.tree_outerplanar ht
+
+/--
+---
+conclusion: Lax68.PathPlanar.path_planar
+---
+A path is a tree, and every finite tree is planar. Finiteness follows from
+the defining isomorphism to a standard finite path graph.
+-/
+theorem path_planar {V : Type*} {G : SimpleGraph V} :
+    Lax68.Paths.IsPath G →
+    Lax68.Planar.IsPlanar G := by
+  intro h
+  have ht := Lax68.PathTree.path_tree h
+  obtain ⟨n, _, ⟨e⟩⟩ := h
+  let : Finite V := Finite.of_injective e e.injective
+  exact Lax68.TreePlanar.tree_planar ht
+
+/--
+---
+conclusion: Lax68.TriangulationPlanar.triangulationOf_planar
+---
+Every triangulation of a planar graph is planar.
+-/
+theorem triangulationOf_planar {V : Type*}
+    {G T : SimpleGraph V} :
+    Lax68.Planar.IsPlanar G →
+    Lax68.Triangulations.IsTriangulationOf G T →
+    Lax68.Planar.IsPlanar T :=
+  fun _ h => h.2.2.1
+
+/--
+---
+conclusion: Lax68.WallPlanar.wall_planar
+---
+A wall uses a subset of the edges of its rectangular grid. Restrict a planar
+grid drawing to those edges and relabel its vertices by the wall isomorphism.
+-/
+theorem wall_planar {V : Type*} {G : SimpleGraph V} :
+    Lax68.GridsAndWalls.IsWall G → Lax68.Planar.IsPlanar G := by
+  rintro ⟨m, n, hm, hn, e, he⟩
+  let Q := SimpleGraph.pathGraph m □ SimpleGraph.pathGraph n
+  obtain ⟨D⟩ := Lax68.GridPlanar.grid_planar
+    (G := Q) ⟨m, n, hm, hn, ⟨SimpleGraph.Iso.refl⟩⟩
+  have edges : ∀ {a b : V}, G.Adj a b → Q.Adj (e.symm a) (e.symm b) := by
+    intro a b hab
+    have hw := (he (e.symm a) (e.symm b)).mp (by simpa using hab)
+    rcases hw with ⟨hr, hc⟩ | ⟨hc, hr, _⟩
+    · exact Or.inr ⟨SimpleGraph.pathGraph_adj.mpr hc, hr⟩
+    · exact Or.inl ⟨SimpleGraph.pathGraph_adj.mpr hr, hc⟩
+  refine ⟨{
+    point := fun v => D.point (e.symm v)
+    injective := D.injective.comp e.symm.injective
+    noVertexOnEdge := ?_
+    disjointEdges := ?_
+  }⟩
+  · intro a b c hab hca hcb
+    exact D.noVertexOnEdge (edges hab)
+      (fun h => hca (e.symm.injective h))
+      (fun h => hcb (e.symm.injective h))
+  · intro a b c d hab hcd hdis
+    apply D.disjointEdges (edges hab) (edges hcd)
+    rw [Set.disjoint_left] at hdis ⊢
+    intro x hx hy
+    apply hdis (a := e x)
+    · rcases hx with rfl | hx
+      · simp
+      · rw [Set.mem_singleton_iff] at hx
+        simp [hx]
+    · rcases hy with rfl | hy
+      · simp
+      · rw [Set.mem_singleton_iff] at hy
+        simp [hy]
+
+end Lax68Proofs
+import Lax68
+import Mathlib
+
+set_option autoImplicit false
+set_option maxRecDepth 10000
+
+namespace Lax68Proofs
+
+open SimpleGraph
+
+/-- Three explicit points on the unit circle, one for each vertex of `K₃`. -/
+private def trianglePoint (i : Fin 3) : Lax68.StraightLineDrawings.Point :=
+  if i = 0 then (1, 0)
+  else if i = 1 then (0, 1)
+  else (-1, 0)
+
+private theorem trianglePoint_injective : Function.Injective trianglePoint := by
+  intro i j
+  fin_cases i <;> fin_cases j <;> norm_num [trianglePoint]
+
+private theorem trianglePoint_onCircle (i : Fin 3) :
+    (trianglePoint i).1 ^ 2 + (trianglePoint i).2 ^ 2 = (1 : ℝ) ^ 2 := by
+  fin_cases i <;> norm_num [trianglePoint]
+
+/-- Among the three chosen points, the third never lies on the segment joining
+the other two. -/
+private theorem trianglePoint_not_mem_segment
+    {i j k : Fin 3} (hki : k ≠ i) (hkj : k ≠ j) :
+    trianglePoint k ∉ segment ℝ (trianglePoint i) (trianglePoint j) := by
+  rintro ⟨a, b, ha, hb, hab, hp⟩
+  have hp₁ := congrArg Prod.fst hp
+  have hp₂ := congrArg Prod.snd hp
+  fin_cases i <;> fin_cases j <;> fin_cases k
+  all_goals norm_num [trianglePoint] at *
+  all_goals linarith
+
+private theorem finThree_not_four_distinct (a b c d : Fin 3)
+    (hab : a ≠ b) (hac : a ≠ c) (had : a ≠ d)
+    (hbc : b ≠ c) (hbd : b ≠ d) (hcd : c ≠ d) : False := by
+  fin_cases a <;> fin_cases b <;> fin_cases c <;> fin_cases d <;> simp_all
+
+/-- Transport the explicit triangular drawing along a graph isomorphism. -/
+private def triangleOuterplaneDrawing {V : Type*} {G : SimpleGraph V}
+    (e : G ≃g SimpleGraph.completeGraph (Fin 3)) :
+    Lax68.Outerplanar.OuterplaneDrawing G where
+  point v := trianglePoint (e v)
+  injective := trianglePoint_injective.comp e.injective
+  noVertexOnEdge := by
+    intro a b c _ hca hcb
+    apply trianglePoint_not_mem_segment
+    · exact fun h => hca (e.injective h)
+    · exact fun h => hcb (e.injective h)
+  disjointEdges := by
+    intro a b c d hab hcd hd
+    exfalso
+    have hac : a ≠ c := by
+      intro h
+      exact Set.disjoint_left.1 hd (show a ∈ ({a, b} : Set _) by simp)
+        (show a ∈ ({c, d} : Set _) by simp [h])
+    have had : a ≠ d := by
+      intro h
+      exact Set.disjoint_left.1 hd (show a ∈ ({a, b} : Set _) by simp)
+        (show a ∈ ({c, d} : Set _) by simp [h])
+    have hbc : b ≠ c := by
+      intro h
+      exact Set.disjoint_left.1 hd (show b ∈ ({a, b} : Set _) by simp)
+        (show b ∈ ({c, d} : Set _) by simp [h])
+    have hbd : b ≠ d := by
+      intro h
+      exact Set.disjoint_left.1 hd (show b ∈ ({a, b} : Set _) by simp)
+        (show b ∈ ({c, d} : Set _) by simp [h])
+    exact finThree_not_four_distinct (e a) (e b) (e c) (e d)
+      (e.injective.ne hab.ne) (e.injective.ne hac) (e.injective.ne had)
+      (e.injective.ne hbc) (e.injective.ne hbd) (e.injective.ne hcd.ne)
+  radius := 1
+  radius_pos := by norm_num
+  onBoundary v := trianglePoint_onCircle (e v)
+
+/--
+---
+conclusion: Lax68.TriangleMaximalOuterplanar.triangle_maximalOuterplanar
+---
+A triangle is transported to three explicit points on the unit circle. The
+three sides do not cross, so this is an outerplane drawing. Completeness makes
+the graph maximal: no further edge can be added on the same vertices.
+-/
+theorem triangle_maximalOuterplanar {V : Type*} {G : SimpleGraph V}
+    (hG : Lax68.Triangles.IsTriangle G) :
+    Lax68.MaximalOuterplanar.IsMaximalOuterplanar G := by
+  obtain ⟨e⟩ := hG
+  have complete : G = ⊤ := by
+    apply eq_top_iff_forall_ne_adj.mpr
+    intro a b hab
+    exact e.map_adj_iff.mp (e.injective.ne hab)
+  refine ⟨?_, ?_⟩
+  · exact ⟨triangleOuterplaneDrawing e⟩
+  · intro H h
+    simp [complete] at h
+
+end Lax68Proofs

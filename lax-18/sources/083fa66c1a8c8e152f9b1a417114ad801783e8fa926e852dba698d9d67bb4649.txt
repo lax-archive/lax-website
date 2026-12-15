@@ -1,0 +1,2634 @@
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Data.Real.Basic
+
+/-!
+---
+title: Edge density between two vertex sets
+type: definition
+---
+For a finite simple graph, the edge count between two vertex sets counts the
+ordered cross-pairs \((a,b)\in A\times B\) which are adjacent in the graph.
+When the two sets are disjoint, this counts each edge between them exactly
+once, in the direction from \(A\) to \(B\).
+
+The edge density of \(A\) and \(B\) is this edge count divided by
+\(|A||B|\), as a real number.  If one side is empty, the density is defined to
+be zero; regular pairs themselves require nonempty sides.
+-/
+
+namespace Lax18.EdgeDensity
+
+universe u
+
+variable {V : Type u} [Fintype V] [DecidableEq V]
+
+/-- The number of adjacent ordered pairs from `A` to `B`. -/
+noncomputable def edgeCountBetween (G : SimpleGraph V)
+    (A B : Finset V) : ℕ := by
+  classical
+  exact ((A.product B).filter fun p : V × V => G.Adj p.1 p.2).card
+
+/-- The real-valued edge density between two vertex sets. -/
+noncomputable def density (G : SimpleGraph V) (A B : Finset V) : ℝ :=
+  if A.card = 0 ∨ B.card = 0 then
+    0
+  else
+    (edgeCountBetween G A B : ℝ) / ((A.card : ℝ) * (B.card : ℝ))
+
+end Lax18.EdgeDensity
+import Lax18.PartitionEnergy
+
+/-!
+---
+title: The energy-increment refinement lemma
+type: theorem
+---
+This is the standard energy-increment step.  If an equitable partition P is
+not ε-regular, witnesses for all
+irregular pairs simultaneously split its classes.  The resulting refinement
+has at most k·2^k classes and raises the energy by at least ε⁵/4.
+The constant is deliberately conservative; what matters
+for the regularity lemma is a positive increment depending only on
+ε.
+-/
+
+namespace Lax18.EnergyIncrement
+
+open Lax18.FiniteGraphPartitions
+open Lax18.PartitionEnergy
+open Lax18.RegularPartitions
+
+universe u
+
+/-- An irregular equitable partition admits a bounded refinement with a
+definite energy increment. -/
+axiom energy_increment_refinement :
+  ∀ (ε : ℝ),
+    0 < ε →
+      ∀ {V : Type u} [Fintype V] [DecidableEq V]
+        (G : SimpleGraph V) (P : VertexPartition V),
+          P.Equitable →
+            ¬ IsRegularPartition G ε P →
+              ∃ Q : VertexPartition V,
+                Refines Q P ∧
+                  P.partCount ≤ Q.partCount ∧
+                    Q.partCount ≤ P.partCount * 2 ^ P.partCount ∧
+                      partitionEnergy G P + ε ^ 5 / 4 ≤
+                        partitionEnergy G Q
+
+end Lax18.EnergyIncrement
+import Lax18.PartitionEnergy
+
+/-!
+---
+title: Equitable cleanup of a bounded partition
+type: theorem
+---
+For every error tolerance η > 0 and bound r on the number of classes,
+there are uniform bounds K,N with the following property. Every partition
+of a graph on at least N vertices into at most r classes can be
+replaced by an equitable partition into between its original number of
+classes and K classes, while losing at most η of its energy.
+
+Conceptually, each old class is cut into nearly equal small pieces and the
+few remainders are redistributed.  This is the cleanup step that allows the
+energy-increment proof to maintain the clean textbook formulation without an
+exceptional class.
+-/
+
+namespace Lax18.EquitableCleanup
+
+open Lax18.FiniteGraphPartitions
+open Lax18.PartitionEnergy
+
+universe u
+
+/-- A bounded partition can be made equitable with arbitrarily small loss of
+energy, uniformly over all sufficiently large finite graphs. -/
+axiom equitable_cleanup :
+  ∀ (η : ℝ) (r : ℕ),
+    0 < η →
+      0 < r →
+        ∃ K N : ℕ,
+          r ≤ K ∧
+            r ≤ N ∧
+              ∀ {V : Type u} [Fintype V] [DecidableEq V]
+                (G : SimpleGraph V) (P : VertexPartition V),
+                  P.partCount ≤ r →
+                    N ≤ Fintype.card V →
+                      ∃ Q : VertexPartition V,
+                        Q.Equitable ∧
+                          P.partCount ≤ Q.partCount ∧
+                            Q.partCount ≤ K ∧
+                              partitionEnergy G P ≤
+                                partitionEnergy G Q + η
+
+end Lax18.EquitableCleanup
+import Mathlib.Data.Finset.Basic
+import Mathlib.Data.Finset.Card
+import Mathlib.Data.Fintype.Basic
+
+/-!
+---
+title: Finite graph vertex partitions
+type: definition
+---
+A finite vertex partition is an indexed family of nonempty vertex sets which
+are pairwise disjoint and cover the whole vertex set.  The indexing keeps the
+number of parts explicit, which is convenient for the regularity lemma.
+
+An equitable partition is one in which any two parts have sizes differing by
+at most one.  This is the clean textbook convention: there is no exceptional
+leftover class.
+-/
+
+namespace Lax18.FiniteGraphPartitions
+
+universe u
+
+/-- An indexed partition of a finite vertex set. -/
+structure VertexPartition (V : Type u) [Fintype V] [DecidableEq V] where
+  /-- The number of parts. -/
+  partCount : ℕ
+  /-- The part indexed by `i`. -/
+  part : Fin partCount → Finset V
+  /-- Every part is nonempty. -/
+  nonempty_part : ∀ i : Fin partCount, (part i).Nonempty
+  /-- Distinct parts are disjoint. -/
+  pairwise_disjoint :
+    ∀ i j : Fin partCount, i ≠ j → Disjoint (part i) (part j)
+  /-- The parts cover all vertices. -/
+  covers : ∀ v : V, ∃ i : Fin partCount, v ∈ part i
+
+namespace VertexPartition
+
+variable {V : Type u} [Fintype V] [DecidableEq V]
+
+/-- The size of a part of a vertex partition. -/
+def partSize (P : VertexPartition V) (i : Fin P.partCount) : ℕ :=
+  (P.part i).card
+
+/-- A partition is equitable if any two part sizes differ by at most one. -/
+def Equitable (P : VertexPartition V) : Prop :=
+  ∀ i j : Fin P.partCount,
+    P.partSize i ≤ P.partSize j + 1 ∧
+      P.partSize j ≤ P.partSize i + 1
+
+/-- A partition has exactly `k` parts. -/
+def HasPartCount (P : VertexPartition V) (k : ℕ) : Prop :=
+  P.partCount = k
+
+end VertexPartition
+
+end Lax18.FiniteGraphPartitions
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+import Lax18.RegularPartitions
+
+/-!
+---
+title: Refinement and the index of a graph partition
+type: definition
+---
+A partition Q refines a partition P when every class of Q is contained in a
+class of P.
+
+The index, also called the mean-square density or energy, of a partition is
+the weighted average of the squared densities between all ordered pairs of
+its classes. The weight of the pair (Vᵢ,Vⱼ) is |Vᵢ||Vⱼ|/|V|².
+Including diagonal pairs makes this an exact conditional mean-square and is
+convenient for the refinement argument.
+-/
+
+namespace Lax18.PartitionEnergy
+
+open Lax18.EdgeDensity
+open Lax18.FiniteGraphPartitions
+open scoped BigOperators
+
+universe u
+
+variable {V : Type u} [Fintype V] [DecidableEq V]
+
+/-- `Q.Refines P` means that every class of `Q` lies in a class of `P`. -/
+def Refines (Q P : VertexPartition V) : Prop :=
+  ∀ j : Fin Q.partCount,
+    ∃ i : Fin P.partCount, Q.part j ⊆ P.part i
+
+/-- The normalized weight of the ordered pair of classes `(i,j)`. -/
+noncomputable def pairWeight (P : VertexPartition V)
+    (i j : Fin P.partCount) : ℝ :=
+  ((P.partSize i : ℝ) * (P.partSize j : ℝ)) /
+    (Fintype.card V : ℝ) ^ 2
+
+/-- The weighted mean-square density (or index) of a graph partition. -/
+noncomputable def partitionEnergy (G : SimpleGraph V)
+    (P : VertexPartition V) : ℝ :=
+  ∑ i : Fin P.partCount,
+    ∑ j : Fin P.partCount,
+      pairWeight P i j * (density G (P.part i) (P.part j)) ^ 2
+
+end Lax18.PartitionEnergy
+import Lax18.PartitionEnergy
+
+/-!
+---
+title: Bounds for partition energy
+type: theorem
+---
+The weighted mean-square density of every finite graph partition lies in the
+interval from zero to one. This boundedness forces the energy-increment
+process to terminate after a number of steps depending only on the regularity
+parameter.
+-/
+
+namespace Lax18.PartitionEnergyBounds
+
+open Lax18.FiniteGraphPartitions
+open Lax18.PartitionEnergy
+
+universe u
+
+/-- Partition energy lies between zero and one. -/
+axiom partitionEnergy_mem_unitInterval :
+  ∀ {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) (P : VertexPartition V),
+      0 ≤ partitionEnergy G P ∧ partitionEnergy G P ≤ 1
+
+end Lax18.PartitionEnergyBounds
+import Lax18.PartitionEnergy
+
+/-!
+---
+title: Monotonicity of partition energy under refinement
+type: theorem
+---
+If one graph partition refines another, then its weighted mean-square density
+is at least that of the coarser partition. This is the finite conditional
+variance inequality underlying the energy-increment proof.
+-/
+
+namespace Lax18.PartitionEnergyMonotonicity
+
+open Lax18.FiniteGraphPartitions
+open Lax18.PartitionEnergy
+
+universe u
+
+/-- Refining a partition cannot decrease its energy. -/
+axiom partitionEnergy_mono_of_refines :
+  ∀ {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) (P Q : VertexPartition V),
+      Refines Q P → partitionEnergy G P ≤ partitionEnergy G Q
+
+end Lax18.PartitionEnergyMonotonicity
+import Lax18.EdgeDensity
+
+/-!
+---
+title: Regular pairs
+type: definition
+---
+An \(\varepsilon\)-regular pair in a finite simple graph is a pair of nonempty
+vertex sets \(A,B\) such that every \(X\subseteq A\) and \(Y\subseteq B\) with
+\(|X|\ge \varepsilon |A|\) and \(|Y|\ge \varepsilon |B|\) has density within
+\(\varepsilon\) of the density of \(A,B\).
+
+This is the standard textbook definition, stated with real-valued densities.
+The definition itself does not require \(A\) and \(B\) to be disjoint; in the
+regularity lemma they are used as distinct blocks of a vertex partition, hence
+are disjoint there.
+-/
+
+namespace Lax18.RegularPairs
+
+open Lax18.EdgeDensity
+
+universe u
+
+variable {V : Type u} [Fintype V] [DecidableEq V]
+
+/-- `X` is a large enough subset of `A` for the threshold `ε`. -/
+def LargeSubset (ε : ℝ) (A X : Finset V) : Prop :=
+  X ⊆ A ∧ ε * (A.card : ℝ) ≤ (X.card : ℝ)
+
+/-- The pair `(A,B)` is `ε`-regular in `G`. -/
+def IsRegularPair (G : SimpleGraph V) (ε : ℝ) (A B : Finset V) : Prop :=
+  A.Nonempty ∧ B.Nonempty ∧
+    ∀ X Y : Finset V,
+      LargeSubset ε A X →
+        LargeSubset ε B Y →
+          |density G X Y - density G A B| ≤ ε
+
+end Lax18.RegularPairs
+import Lax18.FiniteGraphPartitions
+import Lax18.RegularPairs
+
+/-!
+---
+title: Regular partitions
+type: definition
+---
+For a vertex partition with \(k\) parts, an unordered pair of distinct parts is
+irregular if it is not an \(\varepsilon\)-regular pair.  A partition is
+\(\varepsilon\)-regular when the number of irregular unordered pairs is at most
+\(\varepsilon k^2\).
+
+An equitable \(\varepsilon\)-regular partition is an \(\varepsilon\)-regular
+partition whose part sizes differ by at most one.
+-/
+
+namespace Lax18.RegularPartitions
+
+open Lax18.FiniteGraphPartitions
+open Lax18.RegularPairs
+
+universe u
+
+variable {V : Type u} [Fintype V] [DecidableEq V]
+
+/-- The unordered irregular pairs of parts, represented by index pairs
+`i < j`. -/
+noncomputable def irregularPairIndices
+    (G : SimpleGraph V) (ε : ℝ)
+    (P : VertexPartition V) : Finset (Fin P.partCount × Fin P.partCount) := by
+  classical
+  exact
+    (Finset.univ.product Finset.univ).filter
+      (fun p : Fin P.partCount × Fin P.partCount =>
+        p.1 < p.2 ∧
+          ¬ IsRegularPair G ε (P.part p.1) (P.part p.2))
+
+/-- The number of unordered irregular pairs of parts. -/
+noncomputable def irregularPairCount
+    (G : SimpleGraph V) (ε : ℝ)
+    (P : VertexPartition V) : ℕ :=
+  (irregularPairIndices G ε P).card
+
+/-- A partition is `ε`-regular if it has at most `ε k^2` irregular unordered
+pairs of distinct parts. -/
+def IsRegularPartition (G : SimpleGraph V) (ε : ℝ)
+    (P : VertexPartition V) : Prop :=
+  (irregularPairCount G ε P : ℝ) ≤ ε * (P.partCount : ℝ) ^ 2
+
+/-- A clean equitable `ε`-regular partition. -/
+def IsEquitableRegularPartition
+    (G : SimpleGraph V) (ε : ℝ) (P : VertexPartition V) : Prop :=
+  P.Equitable ∧ IsRegularPartition G ε P
+
+end Lax18.RegularPartitions
+import Lax18.EnergyIncrement
+import Lax18.EquitableCleanup
+import Lax18.PartitionEnergyBounds
+import Lax18.PartitionEnergyMonotonicity
+
+/-!
+---
+title: Szemerédi's regularity lemma
+type: theorem
+---
+Szemerédi's regularity lemma says that for every \(\varepsilon>0\) and every
+positive lower bound \(m_0\), there is an upper bound \(M\ge m_0\) such that
+every finite simple graph on at least \(m_0\) vertices has an equitable
+\(\varepsilon\)-regular partition into \(k\) parts with \(m_0\le k\le M\).
+
+The partition is clean: its parts are nonempty, pairwise disjoint, cover all
+vertices, and have sizes differing by at most one.  There is no exceptional
+leftover class.
+
+# Source
+The classical lower-bound statement and its energy-increment presentation
+follow Reinhard Diestel, *Graph Theory*, 5th edition, Section 7.4.  Diestel
+uses an exceptional class to make the remaining classes exactly equal; the
+statement here uses the equivalent clean equipartition convention, with all
+part sizes differing by at most one.
+-/
+
+namespace Lax18.SzemerediRegularityLemma
+
+open Lax18.FiniteGraphPartitions
+open Lax18.RegularPartitions
+
+universe u
+
+/-- Szemerédi's regularity lemma for finite simple graphs, in the standard
+lower-bound form. -/
+axiom szemeredi_regularity_lemma :
+  ∀ (ε : ℝ) (m₀ : ℕ),
+    0 < ε →
+      0 < m₀ →
+        ∃ M : ℕ,
+          m₀ ≤ M ∧
+            ∀ {V : Type u} [Fintype V] [DecidableEq V]
+              (G : SimpleGraph V),
+                m₀ ≤ Fintype.card V →
+                  ∃ P : VertexPartition V,
+                    m₀ ≤ P.partCount ∧
+                      P.partCount ≤ M ∧
+                        IsEquitableRegularPartition G ε P
+
+end Lax18.SzemerediRegularityLemma
+import Lax18.EnergyIncrement
+import Mathlib.Combinatorics.SimpleGraph.Regularity.Uniform
+import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+import Mathlib.Tactic
+
+namespace Lax18Proofs
+
+open Finset Fintype
+open Lax18.EdgeDensity
+open Lax18.FiniteGraphPartitions
+open Lax18.PartitionEnergy
+open Lax18.RegularPairs
+open Lax18.RegularPartitions
+open scoped BigOperators
+
+universe u
+
+private lemma density_eq_edgeDensity
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj] (A B : Finset V) :
+    density G A B = (G.edgeDensity A B : ℝ) := by
+  classical
+  by_cases hA : A.card = 0
+  · have : A = ∅ := Finset.card_eq_zero.mp hA
+    subst A
+    simp [density]
+  by_cases hB : B.card = 0
+  · have : B = ∅ := Finset.card_eq_zero.mp hB
+    subst B
+    simp [density]
+  simp only [density, hA, hB, false_or, if_false,
+    SimpleGraph.edgeDensity_def, Rat.cast_div, Rat.cast_natCast,
+    Rat.cast_mul]
+  congr 1
+  norm_cast
+  apply congrArg Finset.card
+  ext p
+  simp [SimpleGraph.interedges, Rel.interedges]
+
+/-- Turn an unlabelled `Finpartition` into the indexed partition used by the
+concept statement. -/
+private noncomputable def vertexPartitionOfFinpartition
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (R : Finpartition (Finset.univ : Finset V)) : VertexPartition V := by
+  classical
+  refine
+    { partCount := R.parts.card
+      part := fun i => (R.parts.equivFin.symm i).1
+      nonempty_part := fun i =>
+        R.nonempty_of_mem_parts (R.parts.equivFin.symm i).2
+      pairwise_disjoint := fun i j hij =>
+        R.disjoint (R.parts.equivFin.symm i).2
+          (R.parts.equivFin.symm j).2 ?_
+      covers := fun v => ?_ }
+  · intro h
+    apply hij
+    exact R.parts.equivFin.symm.injective (Subtype.ext h)
+  · obtain ⟨A, hA, hvA⟩ := R.exists_mem (Finset.mem_univ v)
+    let a : R.parts := ⟨A, hA⟩
+    refine ⟨R.parts.equivFin a, ?_⟩
+    simpa [a] using hvA
+
+private noncomputable def weightedEnergy
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj]
+    (R : Finpartition (Finset.univ : Finset V)) : ℝ :=
+  ∑ A ∈ R.parts, ∑ B ∈ R.parts,
+    ((A.card : ℝ) * (B.card : ℝ)) /
+        (Fintype.card V : ℝ) ^ 2 *
+      (G.edgeDensity A B : ℝ) ^ 2
+
+private lemma partitionEnergy_vertexPartitionOfFinpartition
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj]
+    (R : Finpartition (Finset.univ : Finset V)) :
+    partitionEnergy G (vertexPartitionOfFinpartition R) =
+      weightedEnergy G R := by
+  classical
+  simp only [partitionEnergy, pairWeight, VertexPartition.partSize,
+    vertexPartitionOfFinpartition, density_eq_edgeDensity]
+  calc
+    _ = ∑ i : Fin R.parts.card, ∑ B : R.parts,
+        (((R.parts.equivFin.symm i).1.card : ℝ) * (B.1.card : ℝ)) /
+            (Fintype.card V : ℝ) ^ 2 *
+          (G.edgeDensity (R.parts.equivFin.symm i).1 B.1 : ℝ) ^ 2 := by
+      apply Finset.sum_congr rfl
+      intro i _
+      exact
+        (Equiv.sum_comp R.parts.equivFin.symm
+          (fun B : R.parts =>
+            (((R.parts.equivFin.symm i).1.card : ℝ) * (B.1.card : ℝ)) /
+                (Fintype.card V : ℝ) ^ 2 *
+              (G.edgeDensity (R.parts.equivFin.symm i).1 B.1 : ℝ) ^ 2))
+    _ = ∑ A : R.parts, ∑ B : R.parts,
+        ((A.1.card : ℝ) * (B.1.card : ℝ)) /
+            (Fintype.card V : ℝ) ^ 2 *
+          (G.edgeDensity A.1 B.1 : ℝ) ^ 2 := by
+      simpa using
+        (Equiv.sum_comp R.parts.equivFin.symm
+          (fun A : R.parts => ∑ B : R.parts,
+            ((A.1.card : ℝ) * (B.1.card : ℝ)) /
+                (Fintype.card V : ℝ) ^ 2 *
+              (G.edgeDensity A.1 B.1 : ℝ) ^ 2))
+    _ = weightedEnergy G R := by
+      unfold weightedEnergy
+      rw [Finset.univ_eq_attach]
+      calc
+        _ = ∑ A ∈ R.parts.attach, ∑ B ∈ R.parts,
+            ((A.1.card : ℝ) * (B.card : ℝ)) /
+                (Fintype.card V : ℝ) ^ 2 *
+              (G.edgeDensity A.1 B : ℝ) ^ 2 := by
+          apply Finset.sum_congr rfl
+          intro A _
+          exact Finset.sum_attach R.parts
+            (fun B : Finset V =>
+              ((A.1.card : ℝ) * (B.card : ℝ)) /
+                  (Fintype.card V : ℝ) ^ 2 *
+                (G.edgeDensity A.1 B : ℝ) ^ 2)
+        _ = _ := Finset.sum_attach R.parts
+          (fun A : Finset V => ∑ B ∈ R.parts,
+            ((A.card : ℝ) * (B.card : ℝ)) /
+                (Fintype.card V : ℝ) ^ 2 *
+              (G.edgeDensity A B : ℝ) ^ 2)
+
+private lemma part_injective
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (P : VertexPartition V) : Function.Injective P.part := by
+  intro i j hij
+  by_contra hne
+  obtain ⟨v, hv⟩ := P.nonempty_part i
+  exact Finset.disjoint_left.mp (P.pairwise_disjoint i j hne)
+    hv (hij ▸ hv)
+
+/-- Forget the labels on an indexed vertex partition. -/
+private noncomputable def finpartitionOfVertexPartition
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (P : VertexPartition V) :
+    Finpartition (Finset.univ : Finset V) := by
+  classical
+  refine Finpartition.ofExistsUnique
+    (Finset.univ.image P.part) (fun A _ => Finset.subset_univ A) ?_ ?_
+  · intro v _
+    obtain ⟨i, hvi⟩ := P.covers v
+    refine ⟨P.part i, ⟨Finset.mem_image.mpr ⟨i, Finset.mem_univ i, rfl⟩, hvi⟩, ?_⟩
+    intro A hA
+    obtain ⟨j, _, rfl⟩ := Finset.mem_image.mp hA.1
+    apply congrArg P.part
+    by_contra hij
+    exact Finset.disjoint_left.mp (P.pairwise_disjoint j i hij)
+      hA.2 hvi
+  · intro h
+    obtain ⟨i, _, hi⟩ := Finset.mem_image.mp h
+    exact (P.nonempty_part i).ne_empty hi
+
+@[simp] private lemma finpartitionOfVertexPartition_parts
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (P : VertexPartition V) :
+    (finpartitionOfVertexPartition P).parts = Finset.univ.image P.part :=
+  rfl
+
+private lemma card_finpartitionOfVertexPartition_parts
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (P : VertexPartition V) :
+    (finpartitionOfVertexPartition P).parts.card = P.partCount := by
+  classical
+  rw [finpartitionOfVertexPartition_parts,
+    Finset.card_image_of_injective _ (part_injective P), Finset.card_univ,
+    Fintype.card_fin]
+
+private noncomputable def witnessSets
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj] (ε : ℝ)
+    (R : Finpartition (Finset.univ : Finset V)) (A : Finset V) :
+    Finset (Finset V) :=
+  R.parts.image (fun B => G.nonuniformWitness ε A B)
+
+private noncomputable def witnessRefinement
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj] (ε : ℝ)
+    (R : Finpartition (Finset.univ : Finset V))
+    (A : Finset V) : Finpartition A :=
+  Finpartition.atomise A (witnessSets G ε R A)
+
+private noncomputable def incrementFinpartition
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj] (ε : ℝ)
+    (R : Finpartition (Finset.univ : Finset V)) :
+    Finpartition (Finset.univ : Finset V) :=
+  R.bind fun A _ => witnessRefinement G ε R A
+
+/-- Weighted finite variance, with one distinguished subfamily. -/
+private lemma weighted_variance_increment
+    {ι : Type*} [DecidableEq ι]
+    (s t : Finset ι) (hst : s ⊆ t)
+    (w z : ι → ℝ) (hw : ∀ i ∈ t, 0 < w i)
+    (W Ws d ds : ℝ)
+    (hW : ∑ i ∈ t, w i = W)
+    (hmean : ∑ i ∈ t, w i * z i = W * d)
+    (hWs : ∑ i ∈ s, w i = Ws)
+    (hsmean : ∑ i ∈ s, w i * z i = Ws * ds)
+    (hWspos : 0 < Ws) :
+    W * d ^ 2 + Ws * (ds - d) ^ 2 ≤
+      ∑ i ∈ t, w i * z i ^ 2 := by
+  have hcauchy := Finset.sq_sum_div_le_sum_sq_div
+    (R := ℝ) s (fun i => w i * (z i - d))
+    (g := w) (fun i hi => hw i (hst hi))
+  have hsubmean :
+      ∑ i ∈ s, w i * (z i - d) = Ws * (ds - d) := by
+    calc
+      _ = (∑ i ∈ s, w i * z i) - d * ∑ i ∈ s, w i := by
+        simp_rw [mul_sub]
+        rw [Finset.sum_sub_distrib, ← Finset.sum_mul]
+        ring
+      _ = _ := by rw [hsmean, hWs]; ring
+  have hcauchy' :
+      Ws * (ds - d) ^ 2 ≤ ∑ i ∈ s, w i * (z i - d) ^ 2 := by
+    rw [hsubmean, hWs] at hcauchy
+    have hcancel (i : ι) (hi : i ∈ s) :
+        (w i * (z i - d)) ^ 2 / w i = w i * (z i - d) ^ 2 := by
+      have hwi : w i ≠ 0 := (hw i (hst hi)).ne'
+      field_simp
+    have hsumcancel :
+        (∑ i ∈ s, (w i * (z i - d)) ^ 2 / w i) =
+          ∑ i ∈ s, w i * (z i - d) ^ 2 := by
+      apply Finset.sum_congr rfl
+      exact hcancel
+    change (Ws * (ds - d)) ^ 2 / Ws ≤
+      ∑ i ∈ s, (w i * (z i - d)) ^ 2 / w i at hcauchy
+    rw [hsumcancel] at hcauchy
+    calc
+      _ = (Ws * (ds - d)) ^ 2 / Ws := by field_simp
+      _ ≤ _ := hcauchy
+  have hsubset :
+      ∑ i ∈ s, w i * (z i - d) ^ 2 ≤
+        ∑ i ∈ t, w i * (z i - d) ^ 2 := by
+    exact Finset.sum_le_sum_of_subset_of_nonneg hst
+      (fun i _ _ => mul_nonneg (hw i ‹i ∈ t›).le (sq_nonneg _))
+  have hvariance :
+      ∑ i ∈ t, w i * (z i - d) ^ 2 =
+        (∑ i ∈ t, w i * z i ^ 2) - W * d ^ 2 := by
+    calc
+      _ = ∑ i ∈ t,
+          (w i * z i ^ 2 - 2 * d * (w i * z i) + d ^ 2 * w i) := by
+        apply Finset.sum_congr rfl
+        intro i _
+        ring
+      _ = (∑ i ∈ t, w i * z i ^ 2) -
+          2 * d * (∑ i ∈ t, w i * z i) +
+            d ^ 2 * ∑ i ∈ t, w i := by
+        rw [Finset.sum_add_distrib, Finset.sum_sub_distrib,
+          ← Finset.mul_sum, ← Finset.mul_sum]
+      _ = _ := by rw [hmean, hW]; ring
+  have h := hcauchy'.trans hsubset
+  rw [hvariance] at h
+  linarith
+
+private lemma card_mul_edgeDensity
+    {V : Type u} [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj]
+    (A B : Finset V) (hA : A.Nonempty) (hB : B.Nonempty) :
+    (A.card : ℝ) * (B.card : ℝ) * (G.edgeDensity A B : ℝ) =
+      (G.interedges A B).card := by
+  rw [SimpleGraph.edgeDensity_def, Rat.cast_div, Rat.cast_natCast,
+    Rat.cast_mul]
+  have hA0 : (A.card : ℝ) ≠ 0 := by exact_mod_cast hA.card_ne_zero
+  have hB0 : (B.card : ℝ) ≠ 0 := by exact_mod_cast hB.card_ne_zero
+  field_simp
+  norm_cast
+  ring
+
+private lemma sum_cell_weights
+    {V : Type u} [DecidableEq V]
+    {A B : Finset V} (RA : Finpartition A) (RB : Finpartition B) :
+    ∑ ab ∈ RA.parts ×ˢ RB.parts,
+        ((ab.1.card : ℝ) * (ab.2.card : ℝ)) =
+      (A.card : ℝ) * (B.card : ℝ) := by
+  rw [Finset.sum_product]
+  simp only [Prod.fst, Prod.snd]
+  rw [← Finset.sum_mul_sum]
+  norm_cast
+  rw [RA.sum_card_parts, RB.sum_card_parts]
+
+private lemma sum_cell_weighted_density
+    {V : Type u} [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj]
+    {A B : Finset V} (RA : Finpartition A) (RB : Finpartition B)
+    (hA : A.Nonempty) (hB : B.Nonempty) :
+    ∑ ab ∈ RA.parts ×ˢ RB.parts,
+        ((ab.1.card : ℝ) * (ab.2.card : ℝ)) *
+          (G.edgeDensity ab.1 ab.2 : ℝ) =
+      (A.card : ℝ) * (B.card : ℝ) * (G.edgeDensity A B : ℝ) := by
+  calc
+    _ = ∑ ab ∈ RA.parts ×ˢ RB.parts,
+        ((G.interedges ab.1 ab.2).card : ℝ) := by
+      apply Finset.sum_congr rfl
+      intro ab hab
+      exact card_mul_edgeDensity G ab.1 ab.2
+        (RA.nonempty_of_mem_parts (Finset.mem_product.mp hab).1)
+        (RB.nonempty_of_mem_parts (Finset.mem_product.mp hab).2)
+    _ = ((G.interedges A B).card : ℝ) := by
+      norm_cast
+      exact (Rel.card_interedges_finpartition G.Adj RA RB).symm
+    _ = _ := (card_mul_edgeDensity G A B hA hB).symm
+
+private lemma coarse_pair_le_cells
+    {V : Type u} [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj]
+    {A B : Finset V} (RA : Finpartition A) (RB : Finpartition B)
+    (hA : A.Nonempty) (hB : B.Nonempty) :
+    (A.card : ℝ) * (B.card : ℝ) * (G.edgeDensity A B : ℝ) ^ 2 ≤
+      ∑ ab ∈ RA.parts ×ˢ RB.parts,
+        ((ab.1.card : ℝ) * (ab.2.card : ℝ)) *
+          (G.edgeDensity ab.1 ab.2 : ℝ) ^ 2 := by
+  let t := RA.parts ×ˢ RB.parts
+  let w : Finset V × Finset V → ℝ :=
+    fun ab => (ab.1.card : ℝ) * (ab.2.card : ℝ)
+  let z : Finset V × Finset V → ℝ :=
+    fun ab => (G.edgeDensity ab.1 ab.2 : ℝ)
+  have hw : ∀ ab ∈ t, 0 < w ab := by
+    intro ab hab
+    exact mul_pos
+      (by exact_mod_cast (RA.nonempty_of_mem_parts (Finset.mem_product.mp hab).1).card_pos)
+      (by exact_mod_cast (RB.nonempty_of_mem_parts (Finset.mem_product.mp hab).2).card_pos)
+  have h := weighted_variance_increment t t (fun _ h => h) w z hw
+    ((A.card : ℝ) * (B.card : ℝ))
+    ((A.card : ℝ) * (B.card : ℝ))
+    (G.edgeDensity A B : ℝ) (G.edgeDensity A B : ℝ)
+    (sum_cell_weights RA RB)
+    (sum_cell_weighted_density G RA RB hA hB)
+    (sum_cell_weights RA RB)
+    (sum_cell_weighted_density G RA RB hA hB)
+    (mul_pos (by exact_mod_cast hA.card_pos) (by exact_mod_cast hB.card_pos))
+  simpa [t, w, z] using h
+
+private noncomputable def witnessSubpartition
+    {V : Type u} [DecidableEq V]
+    {A : Finset V} {F : Finset (Finset V)}
+    (X : Finset V) (hXF : X ∈ F) (hXA : X ⊆ A) :
+    Finpartition X :=
+  Finpartition.ofSubset (Finpartition.atomise A F)
+    (Finset.filter_subset _ _)
+    (by
+      rw [Finset.sup_eq_biUnion]
+      exact Finpartition.biUnion_filter_atomise hXF hXA)
+
+private lemma irregular_pair_increment
+    {V : Type u} [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj]
+    (ε : ℝ) (hε : 0 < ε)
+    {A B : Finset V} (hA : A.Nonempty) (hB : B.Nonempty)
+    (FA FB : Finset (Finset V))
+    {X Y : Finset V}
+    (hXFA : X ∈ FA) (hYFB : Y ∈ FB)
+    (hXA : X ⊆ A) (hYB : Y ⊆ B)
+    (hXcard : (A.card : ℝ) * ε ≤ (X.card : ℝ))
+    (hYcard : (B.card : ℝ) * ε ≤ (Y.card : ℝ))
+    (hdiff : ε ≤
+      |(G.edgeDensity X Y : ℝ) - (G.edgeDensity A B : ℝ)|) :
+    (A.card : ℝ) * (B.card : ℝ) *
+          ((G.edgeDensity A B : ℝ) ^ 2 + ε ^ 4) ≤
+      ∑ ab ∈ (Finpartition.atomise A FA).parts ×ˢ
+          (Finpartition.atomise B FB).parts,
+        ((ab.1.card : ℝ) * (ab.2.card : ℝ)) *
+          (G.edgeDensity ab.1 ab.2 : ℝ) ^ 2 := by
+  let RA := Finpartition.atomise A FA
+  let RB := Finpartition.atomise B FB
+  let RX := witnessSubpartition X hXFA hXA
+  let RY := witnessSubpartition Y hYFB hYB
+  let t := RA.parts ×ˢ RB.parts
+  let s := RX.parts ×ˢ RY.parts
+  let w : Finset V × Finset V → ℝ :=
+    fun ab => (ab.1.card : ℝ) * (ab.2.card : ℝ)
+  let z : Finset V × Finset V → ℝ :=
+    fun ab => (G.edgeDensity ab.1 ab.2 : ℝ)
+  have hX : X.Nonempty := by
+    apply Finset.card_pos.mp
+    have hApos : 0 < (A.card : ℝ) := by exact_mod_cast hA.card_pos
+    have : 0 < (X.card : ℝ) := (mul_pos hApos hε).trans_le hXcard
+    exact_mod_cast this
+  have hY : Y.Nonempty := by
+    apply Finset.card_pos.mp
+    have hBpos : 0 < (B.card : ℝ) := by exact_mod_cast hB.card_pos
+    have : 0 < (Y.card : ℝ) := (mul_pos hBpos hε).trans_le hYcard
+    exact_mod_cast this
+  have hst : s ⊆ t := by
+    dsimp [s, t, RX, RY, RA, RB, witnessSubpartition]
+    exact Finset.product_subset_product
+      (Finset.filter_subset _ _) (Finset.filter_subset _ _)
+  have hw : ∀ ab ∈ t, 0 < w ab := by
+    intro ab hab
+    exact mul_pos
+      (by exact_mod_cast (RA.nonempty_of_mem_parts (Finset.mem_product.mp hab).1).card_pos)
+      (by exact_mod_cast (RB.nonempty_of_mem_parts (Finset.mem_product.mp hab).2).card_pos)
+  have hvar := weighted_variance_increment s t hst w z hw
+    ((A.card : ℝ) * (B.card : ℝ))
+    ((X.card : ℝ) * (Y.card : ℝ))
+    (G.edgeDensity A B : ℝ) (G.edgeDensity X Y : ℝ)
+    (sum_cell_weights RA RB)
+    (sum_cell_weighted_density G RA RB hA hB)
+    (sum_cell_weights RX RY)
+    (sum_cell_weighted_density G RX RY hX hY)
+    (mul_pos (by exact_mod_cast hX.card_pos) (by exact_mod_cast hY.card_pos))
+  have hweight :
+      (A.card : ℝ) * (B.card : ℝ) * ε ^ 4 ≤
+        (X.card : ℝ) * (Y.card : ℝ) *
+          ((G.edgeDensity X Y : ℝ) - (G.edgeDensity A B : ℝ)) ^ 2 := by
+    have hcards :
+        (A.card : ℝ) * (B.card : ℝ) * ε ^ 2 ≤
+          (X.card : ℝ) * (Y.card : ℝ) := by
+      calc
+        _ = ((A.card : ℝ) * ε) * ((B.card : ℝ) * ε) := by ring
+        _ ≤ _ := mul_le_mul hXcard hYcard
+          (mul_nonneg (by positivity) hε.le) (by positivity)
+    have hsquare : ε ^ 2 ≤
+        ((G.edgeDensity X Y : ℝ) - (G.edgeDensity A B : ℝ)) ^ 2 := by
+      simpa only [sq_abs] using
+        (sq_le_sq₀ hε.le (abs_nonneg _)).2 hdiff
+    calc
+      _ = ((A.card : ℝ) * (B.card : ℝ) * ε ^ 2) * ε ^ 2 := by ring
+      _ ≤ ((X.card : ℝ) * (Y.card : ℝ)) *
+          ((G.edgeDensity X Y : ℝ) - (G.edgeDensity A B : ℝ)) ^ 2 :=
+        mul_le_mul hcards hsquare (sq_nonneg ε)
+          (mul_nonneg (by positivity) (by positivity))
+  have hmain := add_le_add_left hweight
+    ((A.card : ℝ) * (B.card : ℝ) * (G.edgeDensity A B : ℝ) ^ 2)
+  calc
+    _ = (A.card : ℝ) * (B.card : ℝ) * (G.edgeDensity A B : ℝ) ^ 2 +
+        (A.card : ℝ) * (B.card : ℝ) * ε ^ 4 := by ring
+    _ ≤ (A.card : ℝ) * (B.card : ℝ) * (G.edgeDensity A B : ℝ) ^ 2 +
+        (X.card : ℝ) * (Y.card : ℝ) *
+          ((G.edgeDensity X Y : ℝ) - (G.edgeDensity A B : ℝ)) ^ 2 := by
+      simpa [add_comm] using hmain
+    _ ≤ _ := by simpa [RA, RB, RX, RY, s, t, w, z] using hvar
+
+private lemma regularPair_of_isUniform
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj]
+    (ε : ℝ) {A B : Finset V} (hA : A.Nonempty) (hB : B.Nonempty)
+    (h : G.IsUniform ε A B) : IsRegularPair G ε A B := by
+  refine ⟨hA, hB, ?_⟩
+  intro X Y hX hY
+  have hu := h hX.1 hY.1 (by simpa [mul_comm] using hX.2)
+    (by simpa [mul_comm] using hY.2)
+  simpa only [density_eq_edgeDensity] using hu.le
+
+private noncomputable def rawEnergy
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj]
+    (R : Finpartition (Finset.univ : Finset V)) : ℝ :=
+  ∑ A ∈ R.parts, ∑ B ∈ R.parts,
+    ((A.card : ℝ) * (B.card : ℝ)) *
+      (G.edgeDensity A B : ℝ) ^ 2
+
+private lemma weightedEnergy_eq_rawEnergy_div
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj]
+    (R : Finpartition (Finset.univ : Finset V)) :
+    weightedEnergy G R = rawEnergy G R / (Fintype.card V : ℝ) ^ 2 := by
+  unfold weightedEnergy rawEnergy
+  calc
+    _ = ∑ A ∈ R.parts, ∑ B ∈ R.parts,
+        (((A.card : ℝ) * (B.card : ℝ)) *
+          (G.edgeDensity A B : ℝ) ^ 2) /
+            (Fintype.card V : ℝ) ^ 2 := by
+      apply Finset.sum_congr rfl
+      intro A _
+      apply Finset.sum_congr rfl
+      intro B _
+      ring
+    _ = ∑ A ∈ R.parts,
+        (∑ B ∈ R.parts,
+          ((A.card : ℝ) * (B.card : ℝ)) *
+            (G.edgeDensity A B : ℝ) ^ 2) /
+              (Fintype.card V : ℝ) ^ 2 := by
+      apply Finset.sum_congr rfl
+      intro A _
+      rw [Finset.sum_div]
+    _ = _ := (Finset.sum_div R.parts
+      (fun A => ∑ B ∈ R.parts,
+        ((A.card : ℝ) * (B.card : ℝ)) *
+          (G.edgeDensity A B : ℝ) ^ 2)
+      ((Fintype.card V : ℝ) ^ 2)).symm
+
+private lemma weightedEnergy_finpartitionOfVertexPartition
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj]
+    (P : VertexPartition V) :
+    weightedEnergy G (finpartitionOfVertexPartition P) =
+      partitionEnergy G P := by
+  classical
+  unfold weightedEnergy partitionEnergy
+  rw [finpartitionOfVertexPartition_parts]
+  rw [Finset.sum_image (fun _ _ _ _ h => part_injective P h)]
+  apply Finset.sum_congr rfl
+  intro i _
+  rw [Finset.sum_image (fun _ _ _ _ h => part_injective P h)]
+  apply Finset.sum_congr rfl
+  intro j _
+  simp only [pairWeight, VertexPartition.partSize, density_eq_edgeDensity]
+
+private lemma sum_increment_parts
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj] (ε : ℝ)
+    (R : Finpartition (Finset.univ : Finset V))
+    (f : Finset V → ℝ) :
+    ∑ X ∈ (incrementFinpartition G ε R).parts, f X =
+      ∑ A ∈ R.parts, ∑ X ∈ (witnessRefinement G ε R A).parts, f X := by
+  classical
+  have hdisj :
+      ((R.parts.attach : Finset R.parts) : Set R.parts).PairwiseDisjoint
+        (fun A : R.parts => (witnessRefinement G ε R A.1).parts) := by
+    intro A _ B _ hAB
+    rw [Function.onFun, Finset.disjoint_left]
+    intro X hXA hXB
+    obtain ⟨v, hv⟩ :=
+      (witnessRefinement G ε R A.1).nonempty_of_mem_parts hXA
+    have hvA := (witnessRefinement G ε R A.1).le hXA hv
+    have hvB := (witnessRefinement G ε R B.1).le hXB hv
+    exact hAB (Subtype.ext (R.eq_of_mem_parts A.2 B.2 hvA hvB))
+  rw [incrementFinpartition, Finpartition.bind_parts,
+    Finset.sum_biUnion hdisj]
+  exact Finset.sum_attach R.parts
+    (fun A : Finset V =>
+      ∑ X ∈ (witnessRefinement G ε R A).parts, f X)
+
+private lemma rawEnergy_increment_eq
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj] (ε : ℝ)
+    (R : Finpartition (Finset.univ : Finset V)) :
+    rawEnergy G (incrementFinpartition G ε R) =
+      ∑ A ∈ R.parts, ∑ B ∈ R.parts,
+        ∑ ab ∈ (witnessRefinement G ε R A).parts ×ˢ
+            (witnessRefinement G ε R B).parts,
+          ((ab.1.card : ℝ) * (ab.2.card : ℝ)) *
+            (G.edgeDensity ab.1 ab.2 : ℝ) ^ 2 := by
+  classical
+  unfold rawEnergy
+  rw [sum_increment_parts G ε R]
+  apply Finset.sum_congr rfl
+  intro A _
+  calc
+    _ = ∑ X ∈ (witnessRefinement G ε R A).parts,
+        ∑ B ∈ R.parts, ∑ Y ∈ (witnessRefinement G ε R B).parts,
+          ((X.card : ℝ) * (Y.card : ℝ)) *
+            (G.edgeDensity X Y : ℝ) ^ 2 := by
+      apply Finset.sum_congr rfl
+      intro X _
+      exact sum_increment_parts G ε R _
+    _ = ∑ B ∈ R.parts, ∑ X ∈ (witnessRefinement G ε R A).parts,
+        ∑ Y ∈ (witnessRefinement G ε R B).parts,
+          ((X.card : ℝ) * (Y.card : ℝ)) *
+            (G.edgeDensity X Y : ℝ) ^ 2 := by
+      rw [Finset.sum_comm]
+    _ = _ := by
+      apply Finset.sum_congr rfl
+      intro B _
+      rw [Finset.sum_product]
+
+private lemma rawEnergy_finpartitionOfVertexPartition
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj]
+    (P : VertexPartition V) :
+    rawEnergy G (finpartitionOfVertexPartition P) =
+      ∑ i : Fin P.partCount, ∑ j : Fin P.partCount,
+        ((P.part i).card : ℝ) * ((P.part j).card : ℝ) *
+          (G.edgeDensity (P.part i) (P.part j) : ℝ) ^ 2 := by
+  classical
+  unfold rawEnergy
+  rw [finpartitionOfVertexPartition_parts]
+  rw [Finset.sum_image (fun _ _ _ _ h => part_injective P h)]
+  apply Finset.sum_congr rfl
+  intro i _
+  rw [Finset.sum_image (fun _ _ _ _ h => part_injective P h)]
+
+private lemma rawEnergy_increment_indexed
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj] (ε : ℝ)
+    (P : VertexPartition V) :
+    rawEnergy G (incrementFinpartition G ε (finpartitionOfVertexPartition P)) =
+      ∑ i : Fin P.partCount, ∑ j : Fin P.partCount,
+        ∑ ab ∈
+            (witnessRefinement G ε (finpartitionOfVertexPartition P) (P.part i)).parts ×ˢ
+            (witnessRefinement G ε (finpartitionOfVertexPartition P) (P.part j)).parts,
+          ((ab.1.card : ℝ) * (ab.2.card : ℝ)) *
+            (G.edgeDensity ab.1 ab.2 : ℝ) ^ 2 := by
+  classical
+  rw [rawEnergy_increment_eq]
+  rw [finpartitionOfVertexPartition_parts]
+  rw [Finset.sum_image (fun _ _ _ _ h => part_injective P h)]
+  apply Finset.sum_congr rfl
+  intro i _
+  rw [Finset.sum_image (fun _ _ _ _ h => part_injective P h)]
+
+private lemma sum_part_cards_eq
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (P : VertexPartition V) :
+    ∑ i : Fin P.partCount, (P.part i).card = Fintype.card V := by
+  have hdisj :
+      ((Finset.univ : Finset (Fin P.partCount)) : Set (Fin P.partCount)).PairwiseDisjoint
+        P.part := by
+    intro i _ j _ hij
+    exact P.pairwise_disjoint i j hij
+  have hcover :
+      (Finset.univ : Finset (Fin P.partCount)).biUnion P.part =
+        (Finset.univ : Finset V) := by
+    ext v
+    simp only [Finset.mem_biUnion, Finset.mem_univ, true_and]
+    exact ⟨fun _ => trivial, fun _ => P.covers v⟩
+  rw [← Finset.card_biUnion hdisj, hcover, Finset.card_univ]
+
+private lemma irregular_bonus_lower_bound
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) (ε : ℝ) (hε : 0 < ε)
+    (P : VertexPartition V) (hEq : P.Equitable)
+    (hnot : ¬ IsRegularPartition G ε P) :
+    (Fintype.card V : ℝ) ^ 2 * ε ^ 5 / 4 ≤
+      ∑ p ∈ irregularPairIndices G ε P,
+        ((P.part p.1).card : ℝ) * ((P.part p.2).card : ℝ) * ε ^ 4 := by
+  classical
+  have hk : 0 < P.partCount := by
+    by_contra hk
+    have hk0 : P.partCount = 0 := Nat.eq_zero_of_not_pos hk
+    have hempty : irregularPairIndices G ε P = ∅ := by
+      ext p
+      simp only [irregularPairIndices, Finset.mem_filter,
+        Finset.notMem_empty, iff_false]
+      intro _
+      have hp := p.1.isLt
+      omega
+    apply hnot
+    rw [IsRegularPartition, irregularPairCount, hempty]
+    simp [hk0]
+  have hpart (i : Fin P.partCount) :
+      Fintype.card V ≤ P.partCount * (2 * (P.part i).card) := by
+    calc
+      Fintype.card V = ∑ j : Fin P.partCount, (P.part j).card :=
+        (sum_part_cards_eq P).symm
+      _ ≤ ∑ _j : Fin P.partCount, 2 * (P.part i).card := by
+        apply Finset.sum_le_sum
+        intro j _
+        have hij := (hEq j i).1
+        simp only [VertexPartition.partSize] at hij
+        have hi : 1 ≤ (P.part i).card := (P.nonempty_part i).card_pos
+        omega
+      _ = P.partCount * (2 * (P.part i).card) := by simp
+  have hterm (p : Fin P.partCount × Fin P.partCount)
+      (_hp : p ∈ irregularPairIndices G ε P) :
+      (Fintype.card V : ℝ) ^ 2 * ε ^ 4 ≤
+        4 * (P.partCount : ℝ) ^ 2 *
+          (((P.part p.1).card : ℝ) * ((P.part p.2).card : ℝ) * ε ^ 4) := by
+    have hi : (Fintype.card V : ℝ) ≤
+        2 * (P.partCount : ℝ) * ((P.part p.1).card : ℝ) := by
+      have hi' : (Fintype.card V : ℝ) ≤
+          (P.partCount : ℝ) * (2 * ((P.part p.1).card : ℝ)) := by
+        exact_mod_cast hpart p.1
+      simpa [mul_comm, mul_left_comm, mul_assoc] using hi'
+    have hj : (Fintype.card V : ℝ) ≤
+        2 * (P.partCount : ℝ) * ((P.part p.2).card : ℝ) := by
+      have hj' : (Fintype.card V : ℝ) ≤
+          (P.partCount : ℝ) * (2 * ((P.part p.2).card : ℝ)) := by
+        exact_mod_cast hpart p.2
+      simpa [mul_comm, mul_left_comm, mul_assoc] using hj'
+    have hp := mul_le_mul hi hj (by positivity) (by positivity)
+    calc
+      _ = ((Fintype.card V : ℝ) * (Fintype.card V : ℝ)) * ε ^ 4 := by ring
+      _ ≤ ((2 * (P.partCount : ℝ) * ((P.part p.1).card : ℝ)) *
+          (2 * (P.partCount : ℝ) * ((P.part p.2).card : ℝ))) * ε ^ 4 :=
+        mul_le_mul_of_nonneg_right hp (by positivity)
+      _ = _ := by ring
+  let bonus : ℝ := ∑ p ∈ irregularPairIndices G ε P,
+    ((P.part p.1).card : ℝ) * ((P.part p.2).card : ℝ) * ε ^ 4
+  have hsum :
+      (irregularPairCount G ε P : ℝ) *
+          ((Fintype.card V : ℝ) ^ 2 * ε ^ 4) ≤
+        4 * (P.partCount : ℝ) ^ 2 * bonus := by
+    calc
+      _ = ∑ _p ∈ irregularPairIndices G ε P,
+          (Fintype.card V : ℝ) ^ 2 * ε ^ 4 := by
+        simp [irregularPairCount, Finset.sum_const, nsmul_eq_mul]
+      _ ≤ ∑ p ∈ irregularPairIndices G ε P,
+          4 * (P.partCount : ℝ) ^ 2 *
+            (((P.part p.1).card : ℝ) * ((P.part p.2).card : ℝ) * ε ^ 4) :=
+        Finset.sum_le_sum hterm
+      _ = _ := by
+        unfold bonus
+        rw [← Finset.mul_sum]
+  have hcount :
+      ε * (P.partCount : ℝ) ^ 2 < (irregularPairCount G ε P : ℝ) := by
+    exact lt_of_not_ge hnot
+  have hcountmul :
+      (ε * (P.partCount : ℝ) ^ 2) *
+          ((Fintype.card V : ℝ) ^ 2 * ε ^ 4) ≤
+        (irregularPairCount G ε P : ℝ) *
+          ((Fintype.card V : ℝ) ^ 2 * ε ^ 4) :=
+    mul_le_mul_of_nonneg_right hcount.le (by positivity)
+  have hcombined := hcountmul.trans hsum
+  have hk2 : 0 < (P.partCount : ℝ) ^ 2 := by exact_mod_cast (sq_pos_of_pos hk)
+  have hcancel :
+      (Fintype.card V : ℝ) ^ 2 * ε ^ 5 ≤ 4 * bonus := by
+    nlinarith [hcombined]
+  dsimp [bonus] at hcancel
+  linarith
+
+/--
+---
+conclusion: Lax18.EnergyIncrement.energy_increment_refinement
+---
+Every class is atomised simultaneously along the witnesses supplied by its
+irregular partners. A weighted variance calculation on each old pair gives
+the required global energy increment.
+-/
+theorem energy_increment_refinement :
+    ∀ (ε : ℝ),
+      0 < ε →
+        ∀ {V : Type u} [Fintype V] [DecidableEq V]
+          (G : SimpleGraph V) (P : VertexPartition V),
+            P.Equitable →
+              ¬ IsRegularPartition G ε P →
+                ∃ Q : VertexPartition V,
+                  Refines Q P ∧
+                    P.partCount ≤ Q.partCount ∧
+                      Q.partCount ≤ P.partCount * 2 ^ P.partCount ∧
+                        partitionEnergy G P + ε ^ 5 / 4 ≤
+                          partitionEnergy G Q := by
+  classical
+  intro ε hε V _ _ G P hEq hnot
+  letI : DecidableRel G.Adj := Classical.decRel G.Adj
+  let R := finpartitionOfVertexPartition P
+  let S := incrementFinpartition G ε R
+  let Q := vertexPartitionOfFinpartition S
+  have hRcard : R.parts.card = P.partCount := by
+    simpa [R] using card_finpartitionOfVertexPartition_parts P
+  have hk : 0 < P.partCount := by
+    by_contra hk
+    have hk0 : P.partCount = 0 := Nat.eq_zero_of_not_pos hk
+    have hempty : irregularPairIndices G ε P = ∅ := by
+      ext p
+      simp only [irregularPairIndices, Finset.mem_filter,
+        Finset.notMem_empty, iff_false]
+      intro _
+      have hp := p.1.isLt
+      omega
+    apply hnot
+    rw [IsRegularPartition, irregularPairCount, hempty]
+    simp [hk0]
+  have hVpos : 0 < Fintype.card V := by
+    let i : Fin P.partCount := ⟨0, hk⟩
+    have hle : (P.part i).card ≤ Fintype.card V :=
+      Finset.card_le_card (Finset.subset_univ _)
+    exact (P.nonempty_part i).card_pos.trans_le hle
+  refine ⟨Q, ?_, ?_, ?_, ?_⟩
+  · intro j
+    have hj : (S.parts.equivFin.symm j).1 ∈ S.parts :=
+      (S.parts.equivFin.symm j).2
+    obtain ⟨A, hAR, hjA⟩ := by
+      simpa [S, incrementFinpartition] using
+        (Finpartition.mem_bind.mp hj)
+    have hAR' : A ∈ Finset.univ.image P.part := by simpa [R] using hAR
+    obtain ⟨i, _, rfl⟩ := Finset.mem_image.mp hAR'
+    refine ⟨i, ?_⟩
+    exact (witnessRefinement G ε R (P.part i)).le hjA
+  · change P.partCount ≤ S.parts.card
+    change P.partCount ≤ (incrementFinpartition G ε R).parts.card
+    rw [incrementFinpartition, Finpartition.card_bind]
+    calc
+      P.partCount = ∑ A ∈ R.parts.attach, 1 := by simp [hRcard]
+      _ ≤ ∑ A ∈ R.parts.attach,
+          (witnessRefinement G ε R A.1).parts.card := by
+        apply Finset.sum_le_sum
+        intro A _
+        exact (witnessRefinement G ε R A.1).parts_nonempty
+          (R.ne_empty A.2) |>.card_pos
+  · change S.parts.card ≤ P.partCount * 2 ^ P.partCount
+    change (incrementFinpartition G ε R).parts.card ≤
+      P.partCount * 2 ^ P.partCount
+    rw [incrementFinpartition, Finpartition.card_bind]
+    calc
+      _ ≤ ∑ _A ∈ R.parts.attach, 2 ^ P.partCount := by
+        apply Finset.sum_le_sum
+        intro A _
+        calc
+          (witnessRefinement G ε R A.1).parts.card ≤
+              2 ^ (witnessSets G ε R A.1).card :=
+            Finpartition.card_atomise_le
+          _ ≤ 2 ^ P.partCount := by
+            have hcard : (witnessSets G ε R A.1).card ≤ P.partCount := by
+              change (R.parts.image
+                (fun B => G.nonuniformWitness ε A.1 B)).card ≤ P.partCount
+              exact Finset.card_image_le.trans_eq hRcard
+            exact Nat.pow_le_pow_right (by norm_num) hcard
+      _ = _ := by simp [hRcard]
+  · let coarse : Fin P.partCount × Fin P.partCount → ℝ := fun p =>
+      ((P.part p.1).card : ℝ) * ((P.part p.2).card : ℝ) *
+        (G.edgeDensity (P.part p.1) (P.part p.2) : ℝ) ^ 2
+    let gain : Fin P.partCount × Fin P.partCount → ℝ := fun p =>
+      ((P.part p.1).card : ℝ) * ((P.part p.2).card : ℝ) * ε ^ 4
+    let fine : Fin P.partCount × Fin P.partCount → ℝ := fun p =>
+      ∑ ab ∈
+          (witnessRefinement G ε R (P.part p.1)).parts ×ˢ
+          (witnessRefinement G ε R (P.part p.2)).parts,
+        ((ab.1.card : ℝ) * (ab.2.card : ℝ)) *
+          (G.edgeDensity ab.1 ab.2 : ℝ) ^ 2
+    have hlocal (p : Fin P.partCount × Fin P.partCount) :
+        coarse p +
+            (if p ∈ irregularPairIndices G ε P then gain p else 0) ≤
+          fine p := by
+      by_cases hp : p ∈ irregularPairIndices G ε P
+      · have hp' := Finset.mem_filter.mp hp
+        have hpir : ¬ IsRegularPair G ε (P.part p.1) (P.part p.2) := hp'.2.2
+        have hne : P.part p.1 ≠ P.part p.2 :=
+          fun h => (ne_of_lt hp'.2.1) (part_injective P h)
+        have hnu : ¬G.IsUniform ε (P.part p.1) (P.part p.2) := by
+          intro hu
+          exact hpir (regularPair_of_isUniform G ε
+            (P.nonempty_part p.1) (P.nonempty_part p.2) hu)
+        let X := G.nonuniformWitness ε (P.part p.1) (P.part p.2)
+        let Y := G.nonuniformWitness ε (P.part p.2) (P.part p.1)
+        have hAin : P.part p.1 ∈ R.parts := by
+          simpa [R] using (Finset.mem_image.mpr
+            ⟨p.1, Finset.mem_univ p.1, rfl⟩)
+        have hBin : P.part p.2 ∈ R.parts := by
+          simpa [R] using (Finset.mem_image.mpr
+            ⟨p.2, Finset.mem_univ p.2, rfl⟩)
+        have hXmem : X ∈ witnessSets G ε R (P.part p.1) :=
+          Finset.mem_image.mpr ⟨P.part p.2, hBin, rfl⟩
+        have hYmem : Y ∈ witnessSets G ε R (P.part p.2) :=
+          Finset.mem_image.mpr ⟨P.part p.1, hAin, rfl⟩
+        have hspec : ε ≤
+            |(G.edgeDensity X Y : ℝ) -
+              (G.edgeDensity (P.part p.1) (P.part p.2) : ℝ)| := by
+          simpa [X, Y, Rat.cast_abs, Rat.cast_sub] using
+            (G.nonuniformWitness_spec hne hnu)
+        have hinc := irregular_pair_increment G ε hε
+          (P.nonempty_part p.1) (P.nonempty_part p.2)
+          (witnessSets G ε R (P.part p.1))
+          (witnessSets G ε R (P.part p.2))
+          hXmem hYmem
+          (G.nonuniformWitness_subset hnu)
+          (G.nonuniformWitness_subset (fun hu => hnu hu.symm))
+          (G.le_card_nonuniformWitness hnu)
+          (G.le_card_nonuniformWitness (fun hu => hnu hu.symm))
+          hspec
+        rw [if_pos hp]
+        change coarse p + gain p ≤ fine p
+        dsimp [coarse, gain, fine, witnessRefinement]
+        convert hinc using 1 <;> ring
+      · have hbase := coarse_pair_le_cells G
+          (witnessRefinement G ε R (P.part p.1))
+          (witnessRefinement G ε R (P.part p.2))
+          (P.nonempty_part p.1) (P.nonempty_part p.2)
+        rw [if_neg hp]
+        simpa [coarse, fine] using hbase
+    let allPairs : Finset (Fin P.partCount × Fin P.partCount) :=
+      Finset.univ ×ˢ Finset.univ
+    have hsumlocal :
+        ∑ p ∈ allPairs,
+            (coarse p +
+              if p ∈ irregularPairIndices G ε P then gain p else 0) ≤
+          ∑ p ∈ allPairs, fine p :=
+      Finset.sum_le_sum (fun p _ => hlocal p)
+    have hirrsub : irregularPairIndices G ε P ⊆ allPairs := by
+      intro p _
+      simp [allPairs]
+    have hgainSum :
+        (∑ p ∈ allPairs,
+          if p ∈ irregularPairIndices G ε P then gain p else 0) =
+        ∑ p ∈ irregularPairIndices G ε P, gain p := by
+      rw [← Finset.sum_filter]
+      apply Finset.sum_congr
+      · ext p
+        simp only [Finset.mem_filter]
+        exact ⟨fun h => h.2, fun h => ⟨hirrsub h, h⟩⟩
+      · intro p _
+        rfl
+    have hraw :
+        rawEnergy G R +
+            (∑ p ∈ irregularPairIndices G ε P, gain p) ≤
+          rawEnergy G S := by
+      rw [rawEnergy_finpartitionOfVertexPartition G P]
+      rw [rawEnergy_increment_indexed G ε P]
+      change
+        (∑ i : Fin P.partCount, ∑ j : Fin P.partCount, coarse (i, j)) +
+            (∑ p ∈ irregularPairIndices G ε P, gain p) ≤
+          ∑ i : Fin P.partCount, ∑ j : Fin P.partCount, fine (i, j)
+      rw [← Finset.sum_product, ← Finset.sum_product]
+      change (∑ p ∈ allPairs, coarse p) +
+          (∑ p ∈ irregularPairIndices G ε P, gain p) ≤
+        ∑ p ∈ allPairs, fine p
+      rw [← hgainSum, ← Finset.sum_add_distrib]
+      exact hsumlocal
+    have hbonus := irregular_bonus_lower_bound G ε hε P hEq hnot
+    change (Fintype.card V : ℝ) ^ 2 * ε ^ 5 / 4 ≤
+      ∑ p ∈ irregularPairIndices G ε P, gain p at hbonus
+    have hrawinc :
+        rawEnergy G R + (Fintype.card V : ℝ) ^ 2 * ε ^ 5 / 4 ≤
+          rawEnergy G S :=
+      (add_le_add_right hbonus _).trans hraw
+    calc
+      partitionEnergy G P + ε ^ 5 / 4 =
+          rawEnergy G R / (Fintype.card V : ℝ) ^ 2 + ε ^ 5 / 4 := by
+        rw [← weightedEnergy_eq_rawEnergy_div G R,
+          weightedEnergy_finpartitionOfVertexPartition G P]
+      _ = (rawEnergy G R +
+          (Fintype.card V : ℝ) ^ 2 * ε ^ 5 / 4) /
+            (Fintype.card V : ℝ) ^ 2 := by
+        have hn : (Fintype.card V : ℝ) ≠ 0 := by exact_mod_cast hVpos.ne'
+        field_simp
+      _ ≤ rawEnergy G S / (Fintype.card V : ℝ) ^ 2 := by
+        gcongr
+      _ = partitionEnergy G Q := by
+        rw [← weightedEnergy_eq_rawEnergy_div G S,
+          ← partitionEnergy_vertexPartitionOfFinpartition G S]
+
+end Lax18Proofs
+import Lax18.EquitableCleanup
+import Mathlib.Combinatorics.SimpleGraph.Regularity.Equitabilise
+import Mathlib.Combinatorics.SimpleGraph.Density
+import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+import Mathlib.Tactic
+
+namespace Lax18Proofs
+
+open Finset Fintype
+open scoped BigOperators
+open Lax18.EdgeDensity
+open Lax18.FiniteGraphPartitions
+open Lax18.PartitionEnergy
+
+universe u
+
+namespace EquitableCleanup
+
+variable {V : Type u} [Fintype V] [DecidableEq V]
+
+noncomputable local instance (p : Prop) : Decidable p := Classical.propDecidable p
+
+private lemma part_injective (P : VertexPartition V) : Function.Injective P.part := by
+  intro i j hij
+  by_contra hne
+  obtain ⟨v, hv⟩ := P.nonempty_part i
+  have hd := P.pairwise_disjoint i j hne
+  exact (Finset.disjoint_left.mp hd hv) (hij ▸ hv)
+
+/-- The unordered collection of classes of an indexed partition. -/
+private def partSet (P : VertexPartition V) : Finset (Finset V) :=
+  Finset.univ.image P.part
+
+/-- Forget the indexing of a vertex partition. -/
+private noncomputable def toFinpartition (P : VertexPartition V) :
+    Finpartition (Finset.univ : Finset V) := by
+  classical
+  refine Finpartition.ofExistsUnique (partSet P) ?_ ?_ ?_
+  · intro A hA v hv
+    simp
+  · intro v hv
+    obtain ⟨i, hi⟩ := P.covers v
+    refine ⟨P.part i, ⟨?_, hi⟩, ?_⟩
+    · exact Finset.mem_image.mpr ⟨i, Finset.mem_univ i, rfl⟩
+    · intro B hB
+      obtain ⟨hB, hvB⟩ := hB
+      obtain ⟨j, -, rfl⟩ := Finset.mem_image.mp hB
+      by_cases hji : j = i
+      · simpa [hji]
+      · have hd := P.pairwise_disjoint j i hji
+        exact False.elim ((Finset.disjoint_left.mp hd hvB) hi)
+  · intro h
+    obtain ⟨i, -, hi⟩ := Finset.mem_image.mp h
+    exact (P.nonempty_part i).ne_empty hi
+
+@[simp] private lemma parts_toFinpartition (P : VertexPartition V) :
+    (toFinpartition P).parts = partSet P := rfl
+
+/-- Put the canonical `Fin` indexing on a finpartition. -/
+private noncomputable def fromFinpartition
+    (P : Finpartition (Finset.univ : Finset V)) : VertexPartition V where
+  partCount := P.parts.card
+  part i := ((P.parts.equivFin).symm i : P.parts).1
+  nonempty_part i := P.nonempty_of_mem_parts ((P.parts.equivFin).symm i).2
+  pairwise_disjoint i j hij := by
+    apply P.disjoint ((P.parts.equivFin).symm i).2 ((P.parts.equivFin).symm j).2
+    intro h
+    apply hij
+    exact (P.parts.equivFin).symm.injective (Subtype.ext h)
+  covers v := by
+    obtain ⟨A, hA, hv⟩ := P.exists_mem (Finset.mem_univ v)
+    refine ⟨P.parts.equivFin ⟨A, hA⟩, ?_⟩
+    simpa using hv
+
+private noncomputable def rawPairTerm (G : SimpleGraph V) (n : ℕ)
+    (A B : Finset V) : ℝ :=
+  (edgeCountBetween G A B : ℝ) ^ 2 /
+    ((n : ℝ) ^ 2 * (A.card : ℝ) * (B.card : ℝ))
+
+private noncomputable def rawEnergy (G : SimpleGraph V) (n : ℕ)
+    (S : Finset (Finset V)) : ℝ :=
+  ∑ A ∈ S, ∑ B ∈ S, rawPairTerm G n A B
+
+private noncomputable def rawCrossEnergy (G : SimpleGraph V) (n : ℕ)
+    (S T : Finset (Finset V)) : ℝ :=
+  ∑ A ∈ S, ∑ B ∈ T, rawPairTerm G n A B
+
+private lemma pairWeight_mul_density_sq_eq_rawPairTerm
+    (G : SimpleGraph V) (P : VertexPartition V)
+    (i j : Fin P.partCount) :
+    pairWeight P i j * density G (P.part i) (P.part j) ^ 2 =
+      rawPairTerm G (Fintype.card V) (P.part i) (P.part j) := by
+  have hi : (P.part i).card ≠ 0 := (P.nonempty_part i).card_ne_zero
+  have hj : (P.part j).card ≠ 0 := (P.nonempty_part j).card_ne_zero
+  rw [density, if_neg (not_or_intro hi hj)]
+  unfold pairWeight VertexPartition.partSize rawPairTerm
+  field_simp [hi, hj]
+  <;> ring
+
+private lemma partitionEnergy_eq_rawEnergy_partSet
+    (G : SimpleGraph V) (P : VertexPartition V) :
+    partitionEnergy G P = rawEnergy G (Fintype.card V) (partSet P) := by
+  classical
+  rw [partitionEnergy, rawEnergy, partSet]
+  simp_rw [pairWeight_mul_density_sq_eq_rawPairTerm]
+  rw [Finset.sum_image]
+  · apply Finset.sum_congr rfl
+    intro i hi
+    rw [Finset.sum_image]
+    exact (part_injective P).injOn
+  · exact (part_injective P).injOn
+
+private lemma partSet_fromFinpartition
+    (P : Finpartition (Finset.univ : Finset V)) :
+    partSet (fromFinpartition P) = P.parts := by
+  classical
+  ext A
+  constructor
+  · rintro hA
+    obtain ⟨i, -, rfl⟩ := Finset.mem_image.mp hA
+    exact ((P.parts.equivFin).symm i).2
+  · intro hA
+    refine Finset.mem_image.mpr ⟨P.parts.equivFin ⟨A, hA⟩, Finset.mem_univ _, ?_⟩
+    simp [fromFinpartition]
+
+private lemma partitionEnergy_fromFinpartition
+    (G : SimpleGraph V) (P : Finpartition (Finset.univ : Finset V)) :
+    partitionEnergy G (fromFinpartition P) =
+      rawEnergy G (Fintype.card V) P.parts := by
+  rw [partitionEnergy_eq_rawEnergy_partSet, partSet_fromFinpartition]
+
+private lemma edgeCountBetween_eq_sum_partition
+    (G : SimpleGraph V) {A B : Finset V}
+    (PA : Finpartition A) (PB : Finpartition B) :
+    (edgeCountBetween G A B : ℝ) =
+      ∑ XY ∈ PA.parts ×ˢ PB.parts,
+        (edgeCountBetween G XY.1 XY.2 : ℝ) := by
+  classical
+  letI : DecidableRel G.Adj := Classical.decRel G.Adj
+  have h := Rel.card_interedges_finpartition G.Adj PA PB
+  exact_mod_cast h
+
+private lemma sum_card_mul_card_partition {A B : Finset V}
+    (PA : Finpartition A) (PB : Finpartition B) :
+    ∑ XY ∈ PA.parts ×ˢ PB.parts,
+        (XY.1.card : ℝ) * (XY.2.card : ℝ) =
+      (A.card : ℝ) * (B.card : ℝ) := by
+  rw [Finset.sum_product]
+  simp only [Prod.fst, Prod.snd]
+  simp_rw [← Finset.mul_sum]
+  rw [← Finset.sum_mul]
+  norm_cast
+  exact congrArg₂ (fun x y : ℕ ↦ x * y) PA.sum_card_parts PB.sum_card_parts
+
+private lemma rawPairTerm_le_cross_of_partitions
+    (G : SimpleGraph V) (n : ℕ) {A B : Finset V}
+    (PA : Finpartition A) (PB : Finpartition B) :
+    rawPairTerm G n A B ≤ rawCrossEnergy G n PA.parts PB.parts := by
+  classical
+  let I := PA.parts ×ˢ PB.parts
+  let f : Finset V × Finset V → ℝ :=
+    fun XY ↦ (edgeCountBetween G XY.1 XY.2 : ℝ)
+  let g : Finset V × Finset V → ℝ :=
+    fun XY ↦ (XY.1.card : ℝ) * (XY.2.card : ℝ)
+  have hg : ∀ XY ∈ I, 0 < g XY := by
+    intro XY hXY
+    rw [Finset.mem_product] at hXY
+    exact mul_pos (mod_cast PA.nonempty_of_mem_parts hXY.1 |>.card_pos)
+      (mod_cast PB.nonempty_of_mem_parts hXY.2 |>.card_pos)
+  have htitu := Finset.sq_sum_div_le_sum_sq_div I f hg
+  have hcount : (edgeCountBetween G A B : ℝ) = ∑ XY ∈ I, f XY := by
+    simpa [I, f] using edgeCountBetween_eq_sum_partition G PA PB
+  have hcard : (A.card : ℝ) * (B.card : ℝ) = ∑ XY ∈ I, g XY := by
+    simpa [I, g] using (sum_card_mul_card_partition PA PB).symm
+  rw [rawPairTerm, hcount, mul_assoc, hcard]
+  calc
+    (∑ XY ∈ I, f XY) ^ 2 /
+          ((n : ℝ) ^ 2 * ∑ XY ∈ I, g XY) =
+        ((∑ XY ∈ I, f XY) ^ 2 / ∑ XY ∈ I, g XY) /
+          (n : ℝ) ^ 2 := by ring
+    _ ≤ (∑ XY ∈ I, f XY ^ 2 / g XY) / (n : ℝ) ^ 2 := by
+      gcongr
+    _ = rawCrossEnergy G n PA.parts PB.parts := by
+      rw [Finset.sum_div, rawCrossEnergy]
+      simp only [I, Finset.sum_product]
+      apply Finset.sum_congr rfl
+      intro X hX
+      apply Finset.sum_congr rfl
+      intro Y hY
+      simp only [f, g]
+      unfold rawPairTerm
+      ring
+
+private lemma sum_bind_eq_sum_subtype {A : Finset V}
+    (P : Finpartition A) (Q : ∀ X ∈ P.parts, Finpartition X)
+    (f : Finset V → ℝ) :
+    ∑ X ∈ (P.bind Q).parts, f X =
+      ∑ X ∈ P.parts.attach, ∑ Y ∈ (Q X.1 X.2).parts, f Y := by
+  simpa [Finpartition.bind] using
+    (Finpartition.sum_combine
+      (I := P.parts.attach) (fun X : P.parts ↦ Q X.1 X.2)
+      P.supIndep.attach f)
+
+private lemma rawEnergy_le_rawEnergy_bind
+    (G : SimpleGraph V) (n : ℕ) {A : Finset V}
+    (P : Finpartition A) (Q : ∀ X ∈ P.parts, Finpartition X) :
+    rawEnergy G n P.parts ≤ rawEnergy G n (P.bind Q).parts := by
+  classical
+  unfold rawEnergy
+  rw [sum_bind_eq_sum_subtype]
+  simp_rw [sum_bind_eq_sum_subtype]
+  rw [← Finset.sum_attach P.parts
+    (fun X ↦ ∑ Y ∈ P.parts, rawPairTerm G n X Y)]
+  apply Finset.sum_le_sum
+  intro X hX
+  rw [← Finset.sum_attach P.parts (fun Y ↦ rawPairTerm G n X.1 Y)]
+  calc
+    (∑ Y ∈ P.parts.attach, rawPairTerm G n X.1 Y.1) ≤
+        ∑ Y ∈ P.parts.attach,
+          rawCrossEnergy G n (Q X.1 X.2).parts (Q Y.1 Y.2).parts := by
+      apply Finset.sum_le_sum
+      intro Y hY
+      exact rawPairTerm_le_cross_of_partitions G n (Q X.1 X.2) (Q Y.1 Y.2)
+    _ = ∑ x ∈ (Q X.1 X.2).parts,
+        ∑ Y ∈ P.parts.attach, ∑ y ∈ (Q Y.1 Y.2).parts,
+          rawPairTerm G n x y := by
+      simp only [rawCrossEnergy]
+      rw [Finset.sum_comm]
+
+private lemma bind_restrict_eq_inf {A : Finset V}
+    (P Q : Finpartition A) :
+    P.bind (fun X hX ↦ Q.restrict (P.le hX)) = P ⊓ Q := by
+  classical
+  ext X
+  simp only [Finpartition.mem_bind, Finpartition.restrict, Finpartition.parts_inf,
+    Finpartition.ofErase_parts, Finset.mem_erase, Finset.mem_image,
+    Finset.mem_product]
+  constructor
+  · rintro ⟨A, hA, hX0, B, hB, hBA⟩
+    refine ⟨hX0, ⟨(A, B), ⟨hA, hB⟩, ?_⟩⟩
+    simpa [Finset.inf_eq_inter, Finset.inter_comm] using hBA
+  · rintro ⟨hX0, ⟨⟨A, B⟩, ⟨hA, hB⟩, hAB⟩⟩
+    refine ⟨A, hA, hX0, B, hB, ?_⟩
+    simpa [Finset.inf_eq_inter, Finset.inter_comm] using hAB
+
+private noncomputable def pairMass (n : ℕ) (A B : Finset V) : ℝ :=
+  ((A.card : ℝ) * (B.card : ℝ)) / (n : ℝ) ^ 2
+
+private lemma pairMass_nonneg (n : ℕ) (A B : Finset V) :
+    0 ≤ pairMass n A B := by
+  unfold pairMass
+  positivity
+
+private lemma edgeCountBetween_le_card_mul (G : SimpleGraph V) (A B : Finset V) :
+    edgeCountBetween G A B ≤ A.card * B.card := by
+  classical
+  unfold edgeCountBetween
+  exact (Finset.card_filter_le _ _).trans_eq (Finset.card_product A B)
+
+private lemma rawPairTerm_nonneg (G : SimpleGraph V) (n : ℕ)
+    (A B : Finset V) : 0 ≤ rawPairTerm G n A B := by
+  unfold rawPairTerm
+  positivity
+
+private lemma rawPairTerm_le_pairMass (G : SimpleGraph V) {n : ℕ}
+    (hn : 0 < n) {A B : Finset V} (hA : A.Nonempty) (hB : B.Nonempty) :
+    rawPairTerm G n A B ≤ pairMass n A B := by
+  have he : (edgeCountBetween G A B : ℝ) ≤
+      (A.card : ℝ) * (B.card : ℝ) := by
+    exact_mod_cast edgeCountBetween_le_card_mul G A B
+  have he0 : (0 : ℝ) ≤ edgeCountBetween G A B := by positivity
+  have hA0 : (0 : ℝ) < A.card := by exact_mod_cast hA.card_pos
+  have hB0 : (0 : ℝ) < B.card := by exact_mod_cast hB.card_pos
+  have hn0 : (0 : ℝ) < n := by exact_mod_cast hn
+  unfold rawPairTerm pairMass
+  rw [div_le_iff₀ (mul_pos (mul_pos (sq_pos_of_pos hn0) hA0) hB0)]
+  have hs : (edgeCountBetween G A B : ℝ) ^ 2 ≤
+      ((A.card : ℝ) * (B.card : ℝ)) ^ 2 := by nlinarith
+  calc
+    (edgeCountBetween G A B : ℝ) ^ 2 ≤
+        ((A.card : ℝ) * (B.card : ℝ)) ^ 2 := hs
+    _ = ((A.card : ℝ) * (B.card : ℝ)) / (n : ℝ) ^ 2 *
+        ((n : ℝ) ^ 2 * (A.card : ℝ) * (B.card : ℝ)) := by
+      field_simp
+
+private lemma rawCrossEnergy_le_pairMass (G : SimpleGraph V) {n : ℕ}
+    (hn : 0 < n) {A B : Finset V}
+    (PA : Finpartition A) (PB : Finpartition B) :
+    rawCrossEnergy G n PA.parts PB.parts ≤ pairMass n A B := by
+  classical
+  rw [rawCrossEnergy]
+  calc
+    (∑ X ∈ PA.parts, ∑ Y ∈ PB.parts, rawPairTerm G n X Y) ≤
+        ∑ X ∈ PA.parts, ∑ Y ∈ PB.parts, pairMass n X Y := by
+      apply Finset.sum_le_sum
+      intro X hX
+      apply Finset.sum_le_sum
+      intro Y hY
+      exact rawPairTerm_le_pairMass G hn
+        (PA.nonempty_of_mem_parts hX) (PB.nonempty_of_mem_parts hY)
+    _ = ∑ XY ∈ PA.parts ×ˢ PB.parts, pairMass n XY.1 XY.2 := by
+      rw [Finset.sum_product]
+    _ = pairMass n A B := by
+      simp_rw [pairMass]
+      rw [← Finset.sum_div, sum_card_mul_card_partition PA PB]
+
+private lemma restrict_eq_indiscrete_of_subset {S : Finset V}
+    (P : Finpartition S) {A B : Finset V}
+    (hA : A ∈ P.parts) (hBS : B ⊆ S) (hB0 : B ≠ ∅) (hBA : B ⊆ A) :
+    P.restrict hBS = Finpartition.indiscrete hB0 := by
+  classical
+  ext X
+  simp only [Finpartition.restrict, Finpartition.indiscrete_parts,
+    Finset.mem_erase, Finset.mem_image, Finset.mem_singleton]
+  constructor
+  · rintro ⟨hX0, C, hC, hCX⟩
+    by_cases hCA : C = A
+    · subst C
+      simpa [Finset.inf_eq_inter, Finset.inter_eq_right.mpr hBA] using hCX.symm
+    · have hd := P.disjoint hC hA hCA
+      exfalso
+      apply hX0
+      apply le_bot_iff.mp
+      rw [← hCX]
+      exact (hd.mono_right hBA).le_bot
+  · rintro rfl
+    refine ⟨hB0, A, hA, ?_⟩
+    exact Finset.inf_eq_inter.trans (Finset.inter_eq_right.mpr hBA)
+
+private def GoodFor {S : Finset V} (P : Finpartition S) (B : Finset V) : Prop :=
+  ∃ A ∈ P.parts, B ⊆ A
+
+private lemma rawCross_restrict_eq_of_good {S : Finset V}
+    (G : SimpleGraph V) (n : ℕ) (P Q : Finpartition S)
+    {B C : Finset V} (hB : B ∈ Q.parts) (hC : C ∈ Q.parts)
+    (hBg : GoodFor P B) (hCg : GoodFor P C) :
+    rawCrossEnergy G n (P.restrict (Q.le hB)).parts
+        (P.restrict (Q.le hC)).parts = rawPairTerm G n B C := by
+  obtain ⟨A, hA, hBA⟩ := hBg
+  obtain ⟨D, hD, hCD⟩ := hCg
+  rw [restrict_eq_indiscrete_of_subset P hA (Q.le hB) (Q.ne_bot hB) hBA,
+    restrict_eq_indiscrete_of_subset P hD (Q.le hC) (Q.ne_bot hC) hCD]
+  simp [rawCrossEnergy]
+
+private noncomputable def badParts {S : Finset V} (P Q : Finpartition S) :
+    Finset (Finset V) :=
+  Q.parts.filter fun B ↦ ¬ GoodFor P B
+
+private noncomputable def badVertexCount {S : Finset V} (P Q : Finpartition S) : ℕ :=
+  ∑ B ∈ badParts P Q, B.card
+
+private lemma rawEnergy_bind_restrict_eq_sum_cross {S : Finset V}
+    (G : SimpleGraph V) (n : ℕ) (P Q : Finpartition S) :
+    rawEnergy G n
+        (Q.bind (fun B hB ↦ P.restrict (Q.le hB))).parts =
+      ∑ B ∈ Q.parts.attach, ∑ C ∈ Q.parts.attach,
+        rawCrossEnergy G n (P.restrict (Q.le B.2)).parts
+          (P.restrict (Q.le C.2)).parts := by
+  classical
+  unfold rawEnergy
+  rw [sum_bind_eq_sum_subtype]
+  simp_rw [sum_bind_eq_sum_subtype]
+  apply Finset.sum_congr rfl
+  intro B hB
+  rw [Finset.sum_comm]
+  rfl
+
+private lemma cross_restrict_le_with_bad_penalty {S : Finset V}
+    (G : SimpleGraph V) {n : ℕ} (hn : 0 < n)
+    (P Q : Finpartition S) {B C : Finset V}
+    (hB : B ∈ Q.parts) (hC : C ∈ Q.parts) :
+    rawCrossEnergy G n (P.restrict (Q.le hB)).parts
+        (P.restrict (Q.le hC)).parts ≤
+      rawPairTerm G n B C +
+        (if ¬ GoodFor P B then pairMass n B C else 0) +
+          (if ¬ GoodFor P C then pairMass n B C else 0) := by
+  classical
+  by_cases hBg : GoodFor P B
+  · by_cases hCg : GoodFor P C
+    · rw [rawCross_restrict_eq_of_good G n P Q hB hC hBg hCg]
+      simp [hBg, hCg]
+    · rw [if_neg (not_not.mpr hBg), if_pos hCg]
+      have hcross := rawCrossEnergy_le_pairMass G hn
+        (P.restrict (Q.le hB)) (P.restrict (Q.le hC))
+      linarith [rawPairTerm_nonneg G n B C]
+  · rw [if_pos hBg]
+    have hcross := rawCrossEnergy_le_pairMass G hn
+      (P.restrict (Q.le hB)) (P.restrict (Q.le hC))
+    have hraw := rawPairTerm_nonneg G n B C
+    have hlast : 0 ≤ (if ¬ GoodFor P C then pairMass n B C else 0) := by
+      split
+      · exact pairMass_nonneg n B C
+      · norm_num
+    linarith
+
+private lemma sum_pairMass_right {S : Finset V} (Q : Finpartition S)
+    {n : ℕ} (hn : 0 < n) (hSn : S.card = n) (B : Finset V) :
+    ∑ C ∈ Q.parts, pairMass n B C = (B.card : ℝ) / (n : ℝ) := by
+  have hsum : ∑ C ∈ Q.parts, (C.card : ℝ) = (n : ℝ) := by
+    norm_cast
+    simpa [hSn] using Q.sum_card_parts
+  simp_rw [pairMass]
+  rw [← Finset.sum_div, ← Finset.mul_sum, hsum]
+  field_simp
+
+private lemma sum_bad_row_penalty {S : Finset V} (P Q : Finpartition S)
+    {n : ℕ} (hn : 0 < n) (hSn : S.card = n) :
+    ∑ B ∈ Q.parts, ∑ C ∈ Q.parts,
+        (if ¬ GoodFor P B then pairMass n B C else 0) =
+      (badVertexCount P Q : ℝ) / (n : ℝ) := by
+  classical
+  calc
+    (∑ B ∈ Q.parts, ∑ C ∈ Q.parts,
+        (if ¬ GoodFor P B then pairMass n B C else 0)) =
+        ∑ B ∈ Q.parts,
+          (if ¬ GoodFor P B then (B.card : ℝ) / (n : ℝ) else 0) := by
+      apply Finset.sum_congr rfl
+      intro B hB
+      by_cases hbad : ¬ GoodFor P B
+      · simp [hbad, sum_pairMass_right Q hn hSn]
+      · simp [hbad]
+    _ = (badVertexCount P Q : ℝ) / (n : ℝ) := by
+      rw [← Finset.sum_filter, ← Finset.sum_div]
+      unfold badVertexCount badParts
+      norm_cast
+
+private lemma sum_bad_column_penalty {S : Finset V} (P Q : Finpartition S)
+    {n : ℕ} (hn : 0 < n) (hSn : S.card = n) :
+    ∑ B ∈ Q.parts, ∑ C ∈ Q.parts,
+        (if ¬ GoodFor P C then pairMass n B C else 0) =
+      (badVertexCount P Q : ℝ) / (n : ℝ) := by
+  classical
+  rw [Finset.sum_comm]
+  have hsymm : ∀ B C : Finset V, pairMass n B C = pairMass n C B := by
+    intro B C
+    unfold pairMass
+    ring
+  simp_rw [hsymm]
+  exact sum_bad_row_penalty P Q hn hSn
+
+private lemma rawEnergy_inf_le_add_bad {S : Finset V}
+    (G : SimpleGraph V) {n : ℕ} (hn : 0 < n) (hSn : S.card = n)
+    (P Q : Finpartition S) :
+    rawEnergy G n (P ⊓ Q).parts ≤
+      rawEnergy G n Q.parts + 2 * (badVertexCount P Q : ℝ) / (n : ℝ) := by
+  classical
+  rw [inf_comm P Q, ← bind_restrict_eq_inf Q P,
+    rawEnergy_bind_restrict_eq_sum_cross G n P Q]
+  have hraw :
+      (∑ B ∈ Q.parts.attach, ∑ C ∈ Q.parts.attach,
+        rawPairTerm G n B.1 C.1) = rawEnergy G n Q.parts := by
+    simp_rw [Finset.sum_attach]
+    rw [rawEnergy]
+    exact Finset.sum_attach Q.parts
+      (fun B ↦ ∑ C ∈ Q.parts, rawPairTerm G n B C)
+  have hrow :
+      (∑ B ∈ Q.parts.attach, ∑ C ∈ Q.parts.attach,
+        (if ¬ GoodFor P B.1 then pairMass n B.1 C.1 else 0)) =
+        (badVertexCount P Q : ℝ) / (n : ℝ) := by
+    calc
+      (∑ B ∈ Q.parts.attach, ∑ C ∈ Q.parts.attach,
+          (if ¬ GoodFor P B.1 then pairMass n B.1 C.1 else 0)) =
+          ∑ B ∈ Q.parts.attach, ∑ C ∈ Q.parts,
+            (if ¬ GoodFor P B.1 then pairMass n B.1 C else 0) := by
+        apply Finset.sum_congr rfl
+        intro B hB
+        exact Finset.sum_attach Q.parts (fun C ↦
+          (if ¬ GoodFor P B.1 then pairMass n B.1 C else 0))
+      (∑ B ∈ Q.parts.attach, ∑ C ∈ Q.parts,
+          (if ¬ GoodFor P B.1 then pairMass n B.1 C else 0)) =
+          ∑ B ∈ Q.parts, ∑ C ∈ Q.parts,
+            (if ¬ GoodFor P B then pairMass n B C else 0) :=
+        Finset.sum_attach Q.parts (fun B ↦ ∑ C ∈ Q.parts,
+          (if ¬ GoodFor P B then pairMass n B C else 0))
+      _ = _ := sum_bad_row_penalty P Q hn hSn
+  have hcol :
+      (∑ B ∈ Q.parts.attach, ∑ C ∈ Q.parts.attach,
+        (if ¬ GoodFor P C.1 then pairMass n B.1 C.1 else 0)) =
+        (badVertexCount P Q : ℝ) / (n : ℝ) := by
+    calc
+      (∑ B ∈ Q.parts.attach, ∑ C ∈ Q.parts.attach,
+          (if ¬ GoodFor P C.1 then pairMass n B.1 C.1 else 0)) =
+          ∑ B ∈ Q.parts.attach, ∑ C ∈ Q.parts,
+            (if ¬ GoodFor P C then pairMass n B.1 C else 0) := by
+        apply Finset.sum_congr rfl
+        intro B hB
+        exact Finset.sum_attach Q.parts (fun C ↦
+          (if ¬ GoodFor P C then pairMass n B.1 C else 0))
+      (∑ B ∈ Q.parts.attach, ∑ C ∈ Q.parts,
+          (if ¬ GoodFor P C then pairMass n B.1 C else 0)) =
+          ∑ B ∈ Q.parts, ∑ C ∈ Q.parts,
+            (if ¬ GoodFor P C then pairMass n B C else 0) :=
+        Finset.sum_attach Q.parts (fun B ↦ ∑ C ∈ Q.parts,
+          (if ¬ GoodFor P C then pairMass n B C else 0))
+      _ = _ := sum_bad_column_penalty P Q hn hSn
+  calc
+    (∑ B ∈ Q.parts.attach, ∑ C ∈ Q.parts.attach,
+        rawCrossEnergy G n (P.restrict (Q.le B.2)).parts
+          (P.restrict (Q.le C.2)).parts) ≤
+      ∑ B ∈ Q.parts.attach, ∑ C ∈ Q.parts.attach,
+        (rawPairTerm G n B.1 C.1 +
+          (if ¬ GoodFor P B.1 then pairMass n B.1 C.1 else 0) +
+            (if ¬ GoodFor P C.1 then pairMass n B.1 C.1 else 0)) := by
+      apply Finset.sum_le_sum
+      intro B hB
+      apply Finset.sum_le_sum
+      intro C hC
+      exact cross_restrict_le_with_bad_penalty G hn P Q B.2 C.2
+    _ = rawEnergy G n Q.parts + 2 * (badVertexCount P Q : ℝ) / (n : ℝ) := by
+      simp_rw [Finset.sum_add_distrib]
+      rw [hraw, hrow, hcol]
+      ring
+
+private def remainder {S : Finset V} (Q : Finpartition S) (A : Finset V) :
+    Finset V :=
+  A \ ({B ∈ Q.parts | B ⊆ A}.biUnion id)
+
+private lemma badVertexCount_le_of_remainders {S : Finset V}
+    (P Q : Finpartition S) (m : ℕ)
+    (hrem : ∀ A ∈ P.parts, (remainder Q A).card ≤ m) :
+    badVertexCount P Q ≤ P.parts.card * m := by
+  classical
+  have hbad_disjoint :
+      ∀ B ∈ badParts P Q, ∀ C ∈ badParts P Q, B ≠ C → Disjoint B C := by
+    intro B hB C hC hBC
+    exact Q.disjoint (Finset.mem_filter.mp hB).1 (Finset.mem_filter.mp hC).1 hBC
+  have hbadcard :
+      ((badParts P Q).biUnion id).card = badVertexCount P Q := by
+    unfold badVertexCount
+    change ((badParts P Q).biUnion (fun x => x)).card =
+      ∑ B ∈ badParts P Q, B.card
+    exact Finset.card_biUnion hbad_disjoint
+  have hsubset :
+      (badParts P Q).biUnion id ⊆ P.parts.biUnion (remainder Q) := by
+    intro v hv
+    obtain ⟨B, hBbad, hvB⟩ := Finset.mem_biUnion.mp hv
+    have hBQ := (Finset.mem_filter.mp hBbad).1
+    have hBng := (Finset.mem_filter.mp hBbad).2
+    obtain ⟨A, hAP, hvA⟩ := P.exists_mem (Q.le hBQ hvB)
+    refine Finset.mem_biUnion.mpr ⟨A, hAP, ?_⟩
+    rw [remainder, Finset.mem_sdiff]
+    refine ⟨hvA, ?_⟩
+    intro hvUnion
+    obtain ⟨C, hC, hvC⟩ := Finset.mem_biUnion.mp hvUnion
+    have hCQ := (Finset.mem_filter.mp hC).1
+    have hCA := (Finset.mem_filter.mp hC).2
+    have hBC : B = C := Q.eq_of_mem_parts hBQ hCQ hvB hvC
+    apply hBng
+    exact ⟨A, hAP, hBC ▸ hCA⟩
+  calc
+    badVertexCount P Q = ((badParts P Q).biUnion id).card := hbadcard.symm
+    _ ≤ (P.parts.biUnion (remainder Q)).card := Finset.card_le_card hsubset
+    _ ≤ ∑ A ∈ P.parts, (remainder Q A).card := Finset.card_biUnion_le
+    _ ≤ ∑ A ∈ P.parts, m := by
+      apply Finset.sum_le_sum
+      exact hrem
+    _ = P.parts.card * m := by simp
+
+private lemma card_parts_toFinpartition (P : VertexPartition V) :
+    (toFinpartition P).parts.card = P.partCount := by
+  classical
+  rw [parts_toFinpartition, partSet, Finset.card_image_iff.mpr (part_injective P).injOn]
+  simp
+
+@[simp] private lemma partCount_fromFinpartition
+    (P : Finpartition (Finset.univ : Finset V)) :
+    (fromFinpartition P).partCount = P.parts.card := rfl
+
+private lemma equitable_fromFinpartition_of_two_sizes
+    (P : Finpartition (Finset.univ : Finset V)) (m : ℕ)
+    (hsize : ∀ A ∈ P.parts, A.card = m ∨ A.card = m + 1) :
+    (fromFinpartition P).Equitable := by
+  intro i j
+  have hi := hsize _ ((P.parts.equivFin).symm i).2
+  have hj := hsize _ ((P.parts.equivFin).symm j).2
+  change ((P.parts.equivFin).symm i).1.card ≤
+      ((P.parts.equivFin).symm j).1.card + 1 ∧
+    ((P.parts.equivFin).symm j).1.card ≤
+      ((P.parts.equivFin).symm i).1.card + 1
+  omega
+
+end EquitableCleanup
+
+open EquitableCleanup
+
+/--
+---
+conclusion: Lax18.EquitableCleanup.equitable_cleanup
+---
+Choose a sufficiently fine uniform scale, equitabilise each old class at that
+scale, and bound the energy lost in the few mixed remainder blocks.
+-/
+theorem equitable_cleanup :
+    ∀ (η : ℝ) (r : ℕ),
+      0 < η →
+        0 < r →
+          ∃ K N : ℕ,
+            r ≤ K ∧
+              r ≤ N ∧
+                ∀ {V : Type u} [Fintype V] [DecidableEq V]
+                  (G : SimpleGraph V) (P : VertexPartition V),
+                    P.partCount ≤ r →
+                      N ≤ Fintype.card V →
+                        ∃ Q : VertexPartition V,
+                          Q.Equitable ∧
+                            P.partCount ≤ Q.partCount ∧
+                              Q.partCount ≤ K ∧
+                                partitionEnergy G P ≤
+                                  partitionEnergy G Q + η := by
+  intro η r hη hr
+  obtain ⟨t, ht⟩ := (exists_nat_gt (2 / η) : ∃ t : ℕ, (2 : ℝ) / η < t)
+  have htpos : 0 < t := by
+    have : (0 : ℝ) < t := (div_pos (by norm_num) hη).trans ht
+    exact_mod_cast this
+  let K := r * t
+  have hKpos : 0 < K := by
+    dsimp [K]
+    exact Nat.mul_pos hr htpos
+  have hrK : r ≤ K := by
+    dsimp [K]
+    exact Nat.le_mul_of_pos_right r htpos
+  refine ⟨K, K, hrK, hrK, ?_⟩
+  intro V instFV instDE G P hPr hKn
+  let n := Fintype.card V
+  have hnpos : 0 < n := hKpos.trans_le hKn
+  let m := n / K
+  let b := n % K
+  have hmpos : 0 < m := by
+    dsimp [m]
+    exact Nat.div_pos hKn hKpos
+  have hbK : b ≤ K := by
+    exact (Nat.mod_lt n hKpos).le
+  have hdecomp : (K - b) * m + b * (m + 1) = n := by
+    dsimp [m, b]
+    rw [Nat.sub_mul, mul_add, ← add_assoc,
+      Nat.sub_add_cancel (Nat.mul_le_mul_right _ (Nat.mod_lt n hKpos).le),
+      mul_one, add_comm, Nat.mod_add_div]
+  let PF := toFinpartition P
+  let QF := PF.equitabilise hdecomp
+  have hQsize : ∀ A ∈ QF.parts, A.card = m ∨ A.card = m + 1 := by
+    intro A hA
+    simpa [QF] using
+      (Finpartition.card_eq_of_mem_parts_equitabilise
+        (P := PF) (h := hdecomp) hA)
+  have hQcard : QF.parts.card = K := by
+    calc
+      QF.parts.card = (K - b) + b := by
+        simpa [QF] using
+          (Finpartition.card_parts_equitabilise PF hdecomp hmpos.ne')
+      _ = K := Nat.sub_add_cancel hbK
+  have hrem : ∀ A ∈ PF.parts, (remainder QF A).card ≤ m := by
+    intro A hA
+    simpa [QF, remainder] using
+      (Finpartition.card_parts_equitabilise_subset_le PF hdecomp hA)
+  have hbad : badVertexCount PF QF ≤ r * m := by
+    calc
+      badVertexCount PF QF ≤ PF.parts.card * m :=
+        badVertexCount_le_of_remainders PF QF m hrem
+      _ = P.partCount * m := by rw [card_parts_toFinpartition]
+      _ ≤ r * m := Nat.mul_le_mul_right m hPr
+  have hmK : m * K ≤ n := by
+    dsimp [m]
+    exact Nat.div_mul_le_self n K
+  have hbadK : badVertexCount PF QF * K ≤ r * n := by
+    calc
+      badVertexCount PF QF * K ≤ (r * m) * K :=
+        Nat.mul_le_mul_right K hbad
+      _ = r * (m * K) := by simp [mul_assoc]
+      _ ≤ r * n := Nat.mul_le_mul_left r hmK
+  have hbadKreal :
+      (badVertexCount PF QF : ℝ) * (K : ℝ) ≤ (r : ℝ) * (n : ℝ) := by
+    exact_mod_cast hbadK
+  have hrreal : (0 : ℝ) < r := by exact_mod_cast hr
+  have hbad_t : (badVertexCount PF QF : ℝ) * (t : ℝ) ≤ (n : ℝ) := by
+    have hmul :
+        (r : ℝ) * ((badVertexCount PF QF : ℝ) * (t : ℝ)) ≤
+          (r : ℝ) * (n : ℝ) := by
+      calc
+      (r : ℝ) * ((badVertexCount PF QF : ℝ) * (t : ℝ)) =
+          (badVertexCount PF QF : ℝ) * (K : ℝ) := by
+        simp [K]
+        ring
+      _ ≤ (r : ℝ) * (n : ℝ) := hbadKreal
+    by_contra hnot
+    have hlt : (n : ℝ) < (badVertexCount PF QF : ℝ) * (t : ℝ) :=
+      lt_of_not_ge hnot
+    exact (not_lt_of_ge hmul) (mul_lt_mul_of_pos_left hlt hrreal)
+  have hnreal : (0 : ℝ) < n := by exact_mod_cast hnpos
+  have htreal : (0 : ℝ) < t := by exact_mod_cast htpos
+  have hfrac :
+      2 * (badVertexCount PF QF : ℝ) / (n : ℝ) ≤ 2 / (t : ℝ) := by
+    rw [div_le_div_iff₀ hnreal htreal]
+    nlinarith
+  have hsmall : (2 : ℝ) / t < η := by
+    apply (div_lt_iff₀ htreal).2
+    have := (div_lt_iff₀ hη).mp ht
+    nlinarith
+  have herror :
+      2 * (badVertexCount PF QF : ℝ) / (n : ℝ) ≤ η :=
+    hfrac.trans hsmall.le
+  refine ⟨fromFinpartition QF,
+    equitable_fromFinpartition_of_two_sizes QF m hQsize, ?_, ?_, ?_⟩
+  · rw [partCount_fromFinpartition, hQcard]
+    exact hPr.trans hrK
+  · rw [partCount_fromFinpartition, hQcard]
+  · have hmono :
+        rawEnergy G n PF.parts ≤ rawEnergy G n (PF ⊓ QF).parts := by
+      rw [← bind_restrict_eq_inf PF QF]
+      exact rawEnergy_le_rawEnergy_bind G n PF
+        (fun A hA ↦ QF.restrict (PF.le hA))
+    have hclean := rawEnergy_inf_le_add_bad G hnpos rfl PF QF
+    rw [partitionEnergy_eq_rawEnergy_partSet,
+      partitionEnergy_fromFinpartition]
+    change rawEnergy G n (partSet P) ≤ rawEnergy G n QF.parts + η
+    rw [← parts_toFinpartition]
+    exact hmono.trans (hclean.trans (by
+      simpa [add_comm] using add_le_add_left herror (rawEnergy G n QF.parts)))
+
+end Lax18Proofs
+import Lax18.PartitionEnergyBounds
+import Mathlib.Tactic
+
+namespace Lax18Proofs
+
+open Lax18.EdgeDensity
+open Lax18.FiniteGraphPartitions
+open Lax18.PartitionEnergy
+open scoped BigOperators
+
+universe u
+
+private lemma density_nonneg {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) (A B : Finset V) :
+    0 ≤ density G A B := by
+  rw [density]
+  split_ifs
+  · norm_num
+  · exact div_nonneg (by positivity) (by positivity)
+
+private lemma density_le_one {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) (A B : Finset V) :
+    density G A B ≤ 1 := by
+  classical
+  rw [density]
+  split_ifs
+  · norm_num
+  · apply div_le_one_of_le₀
+    · norm_cast
+      exact (Finset.card_filter_le _ _).trans_eq (Finset.card_product A B)
+    · positivity
+
+private lemma sum_partSize_le_card {V : Type u} [Fintype V] [DecidableEq V]
+    (P : VertexPartition V) :
+    ∑ i : Fin P.partCount, P.partSize i ≤ Fintype.card V := by
+  have hdisjoint :
+      ((Finset.univ : Finset (Fin P.partCount)) : Set (Fin P.partCount)).PairwiseDisjoint
+        P.part := by
+    intro i _ j _ hij
+    exact P.pairwise_disjoint i j hij
+  calc
+    ∑ i : Fin P.partCount, P.partSize i =
+        ((Finset.univ : Finset (Fin P.partCount)).biUnion P.part).card := by
+          symm
+          simpa [VertexPartition.partSize] using Finset.card_biUnion hdisjoint
+    _ ≤ (Finset.univ : Finset V).card :=
+      Finset.card_le_card (by simp)
+    _ = Fintype.card V := Finset.card_univ
+
+private lemma pairWeight_nonneg {V : Type u} [Fintype V] [DecidableEq V]
+    (P : VertexPartition V) (i j : Fin P.partCount) :
+    0 ≤ pairWeight P i j := by
+  exact div_nonneg (mul_nonneg (by positivity) (by positivity)) (sq_nonneg _)
+
+private lemma sum_pairWeight_eq {V : Type u} [Fintype V] [DecidableEq V]
+    (P : VertexPartition V) :
+    (∑ i : Fin P.partCount, ∑ j : Fin P.partCount, pairWeight P i j) =
+      (∑ i : Fin P.partCount, (P.partSize i : ℝ)) ^ 2 /
+        (Fintype.card V : ℝ) ^ 2 := by
+  simp only [pairWeight]
+  calc
+    (∑ i : Fin P.partCount,
+        ∑ j : Fin P.partCount,
+          (P.partSize i : ℝ) * (P.partSize j : ℝ) /
+            (Fintype.card V : ℝ) ^ 2) =
+        (∑ i : Fin P.partCount,
+          ∑ j : Fin P.partCount,
+            (P.partSize i : ℝ) * (P.partSize j : ℝ)) /
+          (Fintype.card V : ℝ) ^ 2 := by
+            simp_rw [← Finset.sum_div]
+    _ = (∑ i : Fin P.partCount, (P.partSize i : ℝ)) ^ 2 /
+          (Fintype.card V : ℝ) ^ 2 := by
+      congr 1
+      rw [pow_two, Finset.sum_mul]
+      simp_rw [Finset.mul_sum]
+
+private lemma sum_pairWeight_le_one {V : Type u} [Fintype V] [DecidableEq V]
+    (P : VertexPartition V) :
+    ∑ i : Fin P.partCount, ∑ j : Fin P.partCount, pairWeight P i j ≤ 1 := by
+  rw [sum_pairWeight_eq]
+  by_cases hV : Fintype.card V = 0
+  · simp [hV]
+  · have hsum_nat := sum_partSize_le_card P
+    have hsum :
+        (∑ i : Fin P.partCount, (P.partSize i : ℝ)) ≤
+          (Fintype.card V : ℝ) := by
+      exact_mod_cast hsum_nat
+    have hsum_nonneg :
+        0 ≤ ∑ i : Fin P.partCount, (P.partSize i : ℝ) := by positivity
+    have hcard_pos : 0 < (Fintype.card V : ℝ) := by
+      exact_mod_cast (Nat.pos_of_ne_zero hV)
+    rw [div_le_one (sq_pos_of_pos hcard_pos)]
+    nlinarith
+
+/--
+---
+conclusion: Lax18.PartitionEnergyBounds.partitionEnergy_mem_unitInterval
+---
+The density between two finite vertex sets lies in the unit interval. Hence
+each energy summand is nonnegative and at most its pair weight. Disjointness
+of the partition classes bounds the total pair weight by one.
+-/
+theorem partitionEnergy_mem_unitInterval :
+    ∀ {V : Type u} [Fintype V] [DecidableEq V]
+      (G : SimpleGraph V) (P : VertexPartition V),
+        0 ≤ partitionEnergy G P ∧ partitionEnergy G P ≤ 1 := by
+  intro V _ _ G P
+  constructor
+  · unfold partitionEnergy
+    exact Finset.sum_nonneg fun i _ ↦
+      Finset.sum_nonneg fun j _ ↦
+        mul_nonneg (pairWeight_nonneg P i j) (sq_nonneg _)
+  · calc
+      partitionEnergy G P ≤
+          ∑ i : Fin P.partCount, ∑ j : Fin P.partCount, pairWeight P i j := by
+            unfold partitionEnergy
+            apply Finset.sum_le_sum
+            intro i _
+            apply Finset.sum_le_sum
+            intro j _
+            apply mul_le_of_le_one_right (pairWeight_nonneg P i j)
+            have h₀ := density_nonneg G (P.part i) (P.part j)
+            have h₁ := density_le_one G (P.part i) (P.part j)
+            nlinarith
+      _ ≤ 1 := sum_pairWeight_le_one P
+
+end Lax18Proofs
+import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+import Mathlib.Combinatorics.SimpleGraph.Density
+import Mathlib.Tactic
+import Lax18.PartitionEnergyMonotonicity
+
+namespace Lax18Proofs
+
+open Lax18.EdgeDensity
+open Lax18.FiniteGraphPartitions
+open Lax18.PartitionEnergy
+open scoped BigOperators
+
+universe u
+
+/--
+---
+conclusion: Lax18.PartitionEnergyMonotonicity.partitionEnergy_mono_of_refines
+---
+The density on each coarse pair is the weighted average of the densities on
+the fine pairs above it. Finite Cauchy–Schwarz on every fibre, followed by
+summation, proves that refinement cannot decrease partition energy.
+-/
+theorem partitionEnergy_mono_of_refines :
+    ∀ {V : Type u} [Fintype V] [DecidableEq V]
+      (G : SimpleGraph V) (P Q : VertexPartition V),
+        Refines Q P → partitionEnergy G P ≤ partitionEnergy G Q := by
+  classical
+  intro V _ _ G P Q hQP
+  letI : DecidableRel G.Adj := Classical.decRel G.Adj
+
+  let parent : Fin Q.partCount → Fin P.partCount :=
+    fun j ↦ Classical.choose (hQP j)
+  have hparent (j : Fin Q.partCount) : Q.part j ⊆ P.part (parent j) :=
+    Classical.choose_spec (hQP j)
+
+  let fiber (i : Fin P.partCount) : Finset (Fin Q.partCount) :=
+    Finset.univ.filter fun j ↦ parent j = i
+
+  have parent_eq_of_mem {i : Fin P.partCount} {j : Fin Q.partCount} {v : V}
+      (hvj : v ∈ Q.part j) (hvi : v ∈ P.part i) : parent j = i := by
+    by_contra hne
+    exact Finset.disjoint_left.mp (P.pairwise_disjoint (parent j) i hne)
+      (hparent j hvj) hvi
+
+  have part_eq_biUnion (i : Fin P.partCount) :
+      P.part i = (fiber i).biUnion Q.part := by
+    ext v
+    constructor
+    · intro hvi
+      obtain ⟨j, hvj⟩ := Q.covers v
+      exact Finset.mem_biUnion.mpr
+        ⟨j, by simp [fiber, parent_eq_of_mem hvj hvi], hvj⟩
+    · intro hv
+      obtain ⟨j, hj, hvj⟩ := Finset.mem_biUnion.mp hv
+      have hjparent : parent j = i := by simpa [fiber] using hj
+      simpa [hjparent] using hparent j hvj
+
+  have fiber_parts_disjoint (i : Fin P.partCount) :
+      ((fiber i : Finset (Fin Q.partCount)) : Set (Fin Q.partCount)).PairwiseDisjoint Q.part := by
+    intro j _ l _ hjl
+    exact Q.pairwise_disjoint j l hjl
+
+  have part_card_eq_sum (i : Fin P.partCount) :
+      (P.part i).card = ∑ j ∈ fiber i, (Q.part j).card := by
+    rw [part_eq_biUnion i, Finset.card_biUnion (fiber_parts_disjoint i)]
+
+  let coarseFiber (ik : Fin P.partCount × Fin P.partCount) :
+      Finset (Fin Q.partCount × Fin Q.partCount) :=
+    fiber ik.1 ×ˢ fiber ik.2
+
+  have coarseFiber_disjoint :
+      ((Finset.univ ×ˢ Finset.univ : Finset (Fin P.partCount × Fin P.partCount)) :
+          Set (Fin P.partCount × Fin P.partCount)).PairwiseDisjoint coarseFiber := by
+    intro ik _ i'k' _ hne
+    change Disjoint (coarseFiber ik) (coarseFiber i'k')
+    rw [Finset.disjoint_left]
+    intro jl hjl hjl'
+    have hfirst : ik.1 = i'k'.1 := by
+      have h₁ := (Finset.mem_product.mp hjl).1
+      have h₂ := (Finset.mem_product.mp hjl').1
+      simpa [coarseFiber, fiber] using (show parent jl.1 = ik.1 from by simpa [fiber] using h₁).symm.trans
+        (show parent jl.1 = i'k'.1 from by simpa [fiber] using h₂)
+    have hsecond : ik.2 = i'k'.2 := by
+      have h₁ := (Finset.mem_product.mp hjl).2
+      have h₂ := (Finset.mem_product.mp hjl').2
+      simpa [coarseFiber, fiber] using (show parent jl.2 = ik.2 from by simpa [fiber] using h₁).symm.trans
+        (show parent jl.2 = i'k'.2 from by simpa [fiber] using h₂)
+    exact hne (Prod.ext hfirst hsecond)
+
+  have coarseFiber_biUnion :
+      (Finset.univ ×ˢ Finset.univ : Finset (Fin P.partCount × Fin P.partCount)).biUnion
+          coarseFiber =
+        (Finset.univ ×ˢ Finset.univ : Finset (Fin Q.partCount × Fin Q.partCount)) := by
+    ext jl
+    simp only [Finset.mem_biUnion, Finset.mem_product, Finset.mem_univ, true_and]
+    constructor
+    · rintro ⟨ik, hjl⟩
+      trivial
+    · intro _
+      refine ⟨(parent jl.1, parent jl.2), ?_⟩
+      simp [coarseFiber, fiber]
+
+  have edgeCount_eq_card_interedges (A B : Finset V) :
+      edgeCountBetween G A B = (G.interedges A B).card := by
+    simp [edgeCountBetween, SimpleGraph.interedges_def]
+
+  have density_eq_card_interedges (A B : Finset V)
+      (hA : A.Nonempty) (hB : B.Nonempty) :
+      density G A B =
+        ((G.interedges A B).card : ℝ) / ((A.card : ℝ) * (B.card : ℝ)) := by
+    simp [density, hA.card_ne_zero, hB.card_ne_zero, edgeCount_eq_card_interedges]
+
+  have edge_fibers_disjoint (ik : Fin P.partCount × Fin P.partCount) :
+      ((coarseFiber ik : Finset (Fin Q.partCount × Fin Q.partCount)) :
+          Set (Fin Q.partCount × Fin Q.partCount)).PairwiseDisjoint
+        (fun jl ↦ G.interedges (Q.part jl.1) (Q.part jl.2)) := by
+    intro jl _ j'l' _ hne
+    change Disjoint
+      (G.interedges (Q.part jl.1) (Q.part jl.2))
+      (G.interedges (Q.part j'l'.1) (Q.part j'l'.2))
+    rw [Finset.disjoint_left]
+    intro e he he'
+    have he := G.mem_interedges_iff.mp he
+    have he' := G.mem_interedges_iff.mp he'
+    have hfirst : jl.1 = j'l'.1 := by
+      by_contra h
+      exact Finset.disjoint_left.mp (Q.pairwise_disjoint _ _ h) he.1 he'.1
+    have hsecond : jl.2 = j'l'.2 := by
+      by_contra h
+      exact Finset.disjoint_left.mp (Q.pairwise_disjoint _ _ h) he.2.1 he'.2.1
+    exact hne (Prod.ext hfirst hsecond)
+
+  have coarse_edge_count_eq_sum (ik : Fin P.partCount × Fin P.partCount) :
+      ((G.interedges (P.part ik.1) (P.part ik.2)).card : ℝ) =
+        ∑ jl ∈ coarseFiber ik,
+          ((G.interedges (Q.part jl.1) (Q.part jl.2)).card : ℝ) := by
+    have hnat :
+        (G.interedges (P.part ik.1) (P.part ik.2)).card =
+          ∑ jl ∈ coarseFiber ik,
+            (G.interedges (Q.part jl.1) (Q.part jl.2)).card := by
+      rw [part_eq_biUnion ik.1, part_eq_biUnion ik.2,
+        G.interedges_biUnion, Finset.card_biUnion (edge_fibers_disjoint ik)]
+    exact_mod_cast hnat
+
+  have coarse_weight_eq_sum (ik : Fin P.partCount × Fin P.partCount) :
+      ((P.part ik.1).card : ℝ) * ((P.part ik.2).card : ℝ) =
+        ∑ jl ∈ coarseFiber ik,
+          ((Q.part jl.1).card : ℝ) * ((Q.part jl.2).card : ℝ) := by
+    rw [show coarseFiber ik = fiber ik.1 ×ˢ fiber ik.2 from rfl,
+      Finset.sum_product]
+    change ((P.part ik.1).card : ℝ) * ((P.part ik.2).card : ℝ) =
+      ∑ x ∈ fiber ik.1, ∑ y ∈ fiber ik.2,
+        ((Q.part x).card : ℝ) * ((Q.part y).card : ℝ)
+    rw [← Finset.sum_mul_sum]
+    norm_cast
+    rw [← part_card_eq_sum ik.1, ← part_card_eq_sum ik.2]
+
+  have coarse_term_le_fiber_sum (ik : Fin P.partCount × Fin P.partCount) :
+      ((G.interedges (P.part ik.1) (P.part ik.2)).card : ℝ) ^ 2 /
+          (((P.part ik.1).card : ℝ) * ((P.part ik.2).card : ℝ)) ≤
+        ∑ jl ∈ coarseFiber ik,
+          ((G.interedges (Q.part jl.1) (Q.part jl.2)).card : ℝ) ^ 2 /
+            (((Q.part jl.1).card : ℝ) * ((Q.part jl.2).card : ℝ)) := by
+    rw [coarse_edge_count_eq_sum ik, coarse_weight_eq_sum ik]
+    apply Finset.sq_sum_div_le_sum_sq_div
+    intro jl _
+    exact mul_pos (by exact_mod_cast (Q.nonempty_part jl.1).card_pos)
+      (by exact_mod_cast (Q.nonempty_part jl.2).card_pos)
+
+  let quotientSum (R : VertexPartition V) : ℝ :=
+    ∑ ij : Fin R.partCount × Fin R.partCount,
+      ((G.interedges (R.part ij.1) (R.part ij.2)).card : ℝ) ^ 2 /
+        (((R.part ij.1).card : ℝ) * ((R.part ij.2).card : ℝ))
+
+  have partitionEnergy_eq (R : VertexPartition V) :
+      partitionEnergy G R = quotientSum R / (Fintype.card V : ℝ) ^ 2 := by
+    rw [partitionEnergy]
+    simp_rw [pairWeight, VertexPartition.partSize,
+      density_eq_card_interedges _ _ (R.nonempty_part _) (R.nonempty_part _)]
+    rw [← Fintype.sum_prod_type']
+    simp only [quotientSum]
+    rw [Finset.sum_div]
+    apply Finset.sum_congr rfl
+    intro ij _
+    have h₁ : ((R.part ij.1).card : ℝ) ≠ 0 := by
+      exact_mod_cast (R.nonempty_part ij.1).card_ne_zero
+    have h₂ : ((R.part ij.2).card : ℝ) ≠ 0 := by
+      exact_mod_cast (R.nonempty_part ij.2).card_ne_zero
+    let ⟨v, _⟩ := R.nonempty_part ij.1
+    letI : Nonempty V := ⟨v⟩
+    have hV : ((Fintype.card V : ℕ) : ℝ) ≠ 0 := by
+      exact_mod_cast Fintype.card_ne_zero
+    set a : ℝ := ((R.part ij.1).card : ℝ)
+    set b : ℝ := ((R.part ij.2).card : ℝ)
+    set e : ℝ := ((G.interedges (R.part ij.1) (R.part ij.2)).card : ℝ)
+    set n : ℝ := (Fintype.card V : ℝ)
+    have ha : a ≠ 0 := by simpa [a] using h₁
+    have hb : b ≠ 0 := by simpa [b] using h₂
+    have hn : n ≠ 0 := hV
+    field_simp [ha, hb, hn]
+
+  rw [partitionEnergy_eq P, partitionEnergy_eq Q]
+  gcongr
+  calc
+    quotientSum P ≤
+        ∑ ik : Fin P.partCount × Fin P.partCount,
+          ∑ jl ∈ coarseFiber ik,
+            ((G.interedges (Q.part jl.1) (Q.part jl.2)).card : ℝ) ^ 2 /
+              (((Q.part jl.1).card : ℝ) * ((Q.part jl.2).card : ℝ)) := by
+      exact Finset.sum_le_sum fun ik _ ↦ coarse_term_le_fiber_sum ik
+    _ = quotientSum Q := by
+      simp only [quotientSum]
+      rw [show (Finset.univ : Finset (Fin P.partCount × Fin P.partCount)) =
+          Finset.univ ×ˢ Finset.univ by ext; simp]
+      rw [show (Finset.univ : Finset (Fin Q.partCount × Fin Q.partCount)) =
+          Finset.univ ×ˢ Finset.univ by ext; simp]
+      rw [← Finset.sum_biUnion coarseFiber_disjoint, coarseFiber_biUnion]
+
+end Lax18Proofs
+import Mathlib.Combinatorics.SimpleGraph.Regularity.Lemma
+import Lax18.SzemerediRegularityLemma
+
+namespace Lax18Proofs
+
+open Finset Fintype
+open Lax18.EdgeDensity
+open Lax18.FiniteGraphPartitions
+open Lax18.RegularPairs
+open Lax18.RegularPartitions
+
+universe u
+
+/-- Turn mathlib's unlabelled finite partition into the indexed partition
+used by the concepts in this submission. -/
+noncomputable def vertexPartitionOfFinpartition
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (P : Finpartition (Finset.univ : Finset V)) : VertexPartition V := by
+  classical
+  refine
+    { partCount := P.parts.card
+      part := fun i => (P.parts.equivFin.symm i).1
+      nonempty_part := fun i =>
+        P.nonempty_of_mem_parts (P.parts.equivFin.symm i).2
+      pairwise_disjoint := fun i j hij =>
+        P.disjoint (P.parts.equivFin.symm i).2
+          (P.parts.equivFin.symm j).2 ?_
+      covers := fun v => ?_ }
+  · intro h
+    apply hij
+    exact P.parts.equivFin.symm.injective (Subtype.ext h)
+  · obtain ⟨A, hA, hvA⟩ := P.exists_mem (Finset.mem_univ v)
+    let a : P.parts := ⟨A, hA⟩
+    refine ⟨P.parts.equivFin a, ?_⟩
+    simpa [a] using hvA
+
+@[simp]
+lemma vertexPartitionOfFinpartition_partCount
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (P : Finpartition (Finset.univ : Finset V)) :
+    (vertexPartitionOfFinpartition P).partCount = P.parts.card :=
+  rfl
+
+@[simp]
+lemma vertexPartitionOfFinpartition_part
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (P : Finpartition (Finset.univ : Finset V))
+    (i : Fin P.parts.card) :
+    (vertexPartitionOfFinpartition P).part i =
+      (P.parts.equivFin.symm i).1 :=
+  rfl
+
+lemma density_eq_mathlib_edgeDensity
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj] (A B : Finset V) :
+    density G A B = (G.edgeDensity A B : ℝ) := by
+  classical
+  by_cases hA : A.card = 0
+  · have : A = ∅ := Finset.card_eq_zero.mp hA
+    subst A
+    simp [density]
+  by_cases hB : B.card = 0
+  · have : B = ∅ := Finset.card_eq_zero.mp hB
+    subst B
+    simp [density]
+  simp only [density, hA, hB, false_or, if_false,
+    SimpleGraph.edgeDensity_def, Rat.cast_div, Rat.cast_natCast,
+    Rat.cast_mul]
+  congr 1
+  norm_cast
+  apply congrArg Finset.card
+  ext p
+  simp [SimpleGraph.interedges, Rel.interedges]
+
+lemma isRegularPair_of_mathlib_isUniform
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj] (ε : ℝ)
+    (A B : Finset V) (hA : A.Nonempty) (hB : B.Nonempty)
+    (h : G.IsUniform ε A B) :
+    IsRegularPair G ε A B := by
+  refine ⟨hA, hB, ?_⟩
+  intro X Y hX hY
+  rw [density_eq_mathlib_edgeDensity, density_eq_mathlib_edgeDensity]
+  exact
+    (h hX.1 hY.1 (by simpa [mul_comm] using hX.2)
+      (by simpa [mul_comm] using hY.2)).le
+
+noncomputable def partPairEmbedding
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (P : Finpartition (Finset.univ : Finset V)) :
+    (Fin P.parts.card × Fin P.parts.card) ↪ (Finset V × Finset V) where
+  toFun p :=
+    ((P.parts.equivFin.symm p.1).1, (P.parts.equivFin.symm p.2).1)
+  inj' p q h := by
+    apply Prod.ext
+    · apply P.parts.equivFin.symm.injective
+      apply Subtype.ext
+      exact congrArg Prod.fst h
+    · apply P.parts.equivFin.symm.injective
+      apply Subtype.ext
+      exact congrArg Prod.snd h
+
+lemma irregularPairCount_le_mathlib_nonUniforms
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj] (ε : ℝ)
+    (P : Finpartition (Finset.univ : Finset V)) :
+    irregularPairCount G ε (vertexPartitionOfFinpartition P) ≤
+      (P.nonUniforms G ε).card := by
+  classical
+  rw [irregularPairCount]
+  let S : Finset (Fin P.parts.card × Fin P.parts.card) :=
+    irregularPairIndices G ε (vertexPartitionOfFinpartition P)
+  change S.card ≤ (P.nonUniforms G ε).card
+  calc
+    S.card = (S.map (partPairEmbedding P)).card :=
+      (Finset.card_map (partPairEmbedding P)).symm
+    _ ≤ (P.nonUniforms G ε).card := Finset.card_le_card (by
+      rintro uv huv
+      rw [Finset.mem_map] at huv
+      obtain ⟨p, hp, rfl⟩ := huv
+      change p ∈ (Finset.univ.product Finset.univ).filter
+        (fun q : Fin P.parts.card × Fin P.parts.card =>
+          q.1 < q.2 ∧
+            ¬ IsRegularPair G ε
+              ((vertexPartitionOfFinpartition P).part q.1)
+              ((vertexPartitionOfFinpartition P).part q.2)) at hp
+      have hp' := (Finset.mem_filter.mp hp).2
+      rw [Finpartition.mk_mem_nonUniforms]
+      refine ⟨(P.parts.equivFin.symm p.1).2,
+        (P.parts.equivFin.symm p.2).2, ?_, ?_⟩
+      · intro hparts
+        have hpEq : p.1 = p.2 := by
+          apply P.parts.equivFin.symm.injective
+          exact Subtype.ext hparts
+        exact hp'.1.ne hpEq
+      · intro hUniform
+        apply hp'.2
+        exact
+          isRegularPair_of_mathlib_isUniform G ε _ _
+            (P.nonempty_of_mem_parts (P.parts.equivFin.symm p.1).2)
+            (P.nonempty_of_mem_parts (P.parts.equivFin.symm p.2).2)
+            hUniform)
+
+lemma isRegularPartition_of_mathlib_isUniform
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) [DecidableRel G.Adj] (ε : ℝ)
+    (P : Finpartition (Finset.univ : Finset V))
+    (hε : 0 ≤ ε) (hUniform : P.IsUniform G ε) :
+    IsRegularPartition G ε (vertexPartitionOfFinpartition P) := by
+  rw [IsRegularPartition]
+  calc
+    (irregularPairCount G ε (vertexPartitionOfFinpartition P) : ℝ) ≤
+        ((P.nonUniforms G ε).card : ℝ) := by
+      exact_mod_cast irregularPairCount_le_mathlib_nonUniforms G ε P
+    _ ≤ ((P.parts.card * (P.parts.card - 1) : ℕ) : ℝ) * ε :=
+      hUniform
+    _ ≤ (P.parts.card : ℝ) ^ 2 * ε := by
+      gcongr
+      norm_cast
+      simpa [pow_two] using
+        Nat.mul_le_mul_left P.parts.card (Nat.sub_le P.parts.card 1)
+    _ = ε * ((vertexPartitionOfFinpartition P).partCount : ℝ) ^ 2 := by
+      simp [mul_comm]
+
+lemma equitable_of_mathlib_isEquipartition
+    {V : Type u} [Fintype V] [DecidableEq V]
+    (P : Finpartition (Finset.univ : Finset V))
+    (hP : P.IsEquipartition) :
+    (vertexPartitionOfFinpartition P).Equitable := by
+  intro i j
+  change
+    (P.parts.equivFin.symm i).1.card ≤
+        (P.parts.equivFin.symm j).1.card + 1 ∧
+      (P.parts.equivFin.symm j).1.card ≤
+        (P.parts.equivFin.symm i).1.card + 1
+  exact
+    ⟨hP (P.parts.equivFin.symm i).2 (P.parts.equivFin.symm j).2,
+      hP (P.parts.equivFin.symm j).2 (P.parts.equivFin.symm i).2⟩
+
+/--
+---
+conclusion: Lax18.SzemerediRegularityLemma.szemeredi_regularity_lemma
+---
+The proof translates mathlib's equitable uniform partition into the indexed
+partition and non-strict regularity conventions used by this submission.
+
+# Proof strategy
+Apply mathlib's effective equitable form of Szemerédi's regularity lemma, map
+its finite partition to the indexed partition used by the concept package,
+and transport equitability and regularity across the two definitions.
+
+# Attribution
+The mathematical statement and energy-increment presentation follow Reinhard
+Diestel, *Graph Theory*, 5th edition, Section 7.4.  The checked proof concludes
+the clean equipartition variant by translating the theorem formalized in
+mathlib by Yaël Dillies and Bhavik Mehta.
+-/
+theorem szemeredi_regularity_lemma :
+  ∀ (ε : ℝ) (m₀ : ℕ),
+    0 < ε →
+      0 < m₀ →
+        ∃ M : ℕ,
+          m₀ ≤ M ∧
+            ∀ {V : Type u} [Fintype V] [DecidableEq V]
+              (G : SimpleGraph V),
+                m₀ ≤ Fintype.card V →
+                  ∃ P : VertexPartition V,
+                    m₀ ≤ P.partCount ∧
+                      P.partCount ≤ M ∧
+                        IsEquitableRegularPartition G ε P := by
+  intro ε m₀ hε _hm₀
+  classical
+  refine ⟨SzemerediRegularity.bound ε m₀,
+    SzemerediRegularity.le_bound ε m₀, ?_⟩
+  intro V _instFintype _instDecidableEq G hcard
+  letI : DecidableRel G.Adj := Classical.decRel G.Adj
+  obtain ⟨P, hEquitable, hLower, hUpper, hUniform⟩ :=
+    szemeredi_regularity G hε hcard
+  refine ⟨vertexPartitionOfFinpartition P, ?_, ?_, ?_⟩
+  · simpa using hLower
+  · simpa using hUpper
+  · exact
+      ⟨equitable_of_mathlib_isEquipartition P hEquitable,
+        isRegularPartition_of_mathlib_isUniform G ε P hε.le hUniform⟩
+
+end Lax18Proofs

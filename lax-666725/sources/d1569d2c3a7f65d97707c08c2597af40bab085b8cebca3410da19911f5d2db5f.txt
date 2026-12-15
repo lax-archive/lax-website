@@ -1,0 +1,412 @@
+import Lax666725.RandomizedPolynomialTime
+import Lax666725.UnboundedError
+
+/-!
+---
+title: BPP is contained in PP
+type: theorem
+---
+Bounded-error polynomial time is contained in unbounded-error polynomial
+time: $\mathrm{BPP}\subseteq\mathrm{PP}$.
+The same procedure witnesses the inclusion, since $2/3>1/2$.
+-/
+
+namespace Lax666725.BPPSubsetPP
+
+open RandomizedPolynomialTime UnboundedError
+
+axiom BPP_subset_PP : BPP ⊆ PP
+
+end Lax666725.BPPSubsetPP
+import Lax666725.ProbabilisticMachines
+
+/-!
+---
+title: The complexity classes RP and coRP
+type: definition
+---
+A binary language belongs to $\mathrm{RP}$ if a polynomial-time
+probabilistic machine never accepts a nonmember and accepts each member
+with probability at least $2/3$. It belongs to $\mathrm{coRP}$ if its
+complement belongs to $\mathrm{RP}$.
+
+The success threshold $2/3$ is a standard constant-error convention for
+$\mathrm{RP}$; it gives the same class as the customary threshold $1/2$.
+The complement is taken among binary words, not among languages.
+-/
+
+namespace Lax666725.OneSidedError
+
+open Lax434930.PolynomialTime ProbabilisticMachines
+
+def RP : Set Language :=
+  {L | ∃ A : Procedure Bool, ∀ x,
+    (∀ r, A.eval x r = true → x ∈ L) ∧
+    (x ∈ L → (2 / 3 : ℚ) ≤ A.probability x (fun b => b = true))}
+
+def coRP : Set Language := {L | Lᶜ ∈ RP}
+
+end Lax666725.OneSidedError
+import Lax666725.RandomizedPolynomialTime
+import Lax666725.OneSidedError
+
+/-!
+---
+title: RP and coRP are contained in BPP
+type: theorem
+---
+The one-sided-error classes satisfy
+$\mathrm{RP}\cup\mathrm{coRP}\subseteq\mathrm{BPP}$.
+Their one-sided guarantees imply correctness with probability at least
+$2/3$ on every input.
+-/
+
+namespace Lax666725.OneSidedSubsetBPP
+
+open RandomizedPolynomialTime OneSidedError
+
+axiom RP_union_coRP_subset_BPP : RP ∪ coRP ⊆ BPP
+
+end Lax666725.OneSidedSubsetBPP
+import Lax434930.PolynomialTime
+import Mathlib.Computability.TuringMachine.PostTuringMachine
+import Mathlib.Data.Fintype.Pi
+import Mathlib.Data.Rat.Defs
+
+/-!
+---
+title: Polynomial-time probabilistic Turing machines
+type: definition
+---
+A probabilistic Turing machine has finite control and a finite tape alphabet.
+At each step an independent fair bit selects one of two transition tables.
+Each transition moves the tape head one square or writes one symbol. Both
+tables agree on which configurations are terminal. The input is an ordinary
+binary word, using the type `Lax434930.PolynomialTime.Word`.
+
+A polynomial-time procedure consists of one such machine, a polynomial
+$p\in\mathbb N[X]$, and an output attached to each control state. Every
+computation on $x$ must halt within $p(|x|)$ steps. Halted configurations are
+left fixed, so we may use exactly $p(|x|)$ random bits, including unused bits
+after termination. For an output event $E$, its probability is the number
+of bit strings producing an output in $E$, divided by $2^{p(|x|)}$.
+All machines and bounds are chosen uniformly, before the input.
+-/
+
+namespace Lax666725.ProbabilisticMachines
+
+open Lax434930.PolynomialTime Turing
+
+/-- Two finite local transition tables, with common halting configurations. -/
+structure Machine where
+  Γ : Type
+  Q : Type
+  [alphabet : Fintype Γ]
+  [control : Fintype Q]
+  [blank : Inhabited Γ]
+  [initial : Inhabited Q]
+  input : Bool ↪ Γ
+  input_ne_blank : ∀ b, input b ≠ default
+  transition : Bool → TM0.Machine Γ Q
+  same_halts : ∀ q a, transition false q a = none ↔ transition true q a = none
+
+attribute [instance] Machine.alphabet Machine.control Machine.blank Machine.initial
+
+/-- Perform one coin-selected transition, keeping terminal configurations fixed. -/
+def Machine.advance (M : Machine) (c : TM0.Cfg M.Γ M.Q) (b : Bool) :
+    TM0.Cfg M.Γ M.Q :=
+  (TM0.step (M.transition b) c).getD c
+
+/-- Execute a finite sequence of fair coin choices. -/
+def Machine.run (M : Machine) (x coins : Word) : TM0.Cfg M.Γ M.Q :=
+  coins.foldl M.advance (TM0.init (x.map M.input))
+
+/-- A uniform procedure with a worst-case polynomial bound on every branch. -/
+structure Procedure (α : Type) where
+  machine : Machine
+  time : Polynomial ℕ
+  output : machine.Q → α
+  halts : ∀ (x : Word) (r : Fin (time.eval x.length) → Bool),
+    TM0.step (machine.transition false) (machine.run x (List.ofFn r)) = none
+
+/-- The finite sample space of coin sequences on a particular input. -/
+abbrev Procedure.Coins {α : Type} (A : Procedure α) (x : Word) :=
+  Fin (A.time.eval x.length) → Bool
+
+/-- Read the output from the terminal control state. -/
+def Procedure.eval {α : Type} (A : Procedure α) (x : Word) (r : A.Coins x) : α :=
+  A.output (A.machine.run x (List.ofFn r)).q
+
+/-- Exact probability under independent uniform bits. -/
+noncomputable def Procedure.probability {α : Type} (A : Procedure α)
+    (x : Word) (E : α → Prop) : ℚ := by
+  classical
+  exact ((Finset.univ.filter (fun r : A.Coins x => E (A.eval x r))).card : ℚ) /
+    Fintype.card (A.Coins x)
+
+/-- A Boolean answer correctly decides membership of the given input. -/
+def Correct (L : Language) (x : Word) (b : Bool) : Prop :=
+  (b = true ↔ x ∈ L)
+
+end Lax666725.ProbabilisticMachines
+import Lax666725.ProbabilisticMachines
+
+/-!
+---
+title: The complexity class BPP
+type: definition
+---
+A binary language belongs to $\mathrm{BPP}$ if a probabilistic Turing
+machine, running in polynomial time on every branch, answers correctly
+with probability at least $2/3$ on every input. Both false acceptance and
+false rejection are allowed, each with probability at most $1/3$ on the
+corresponding inputs. Languages are exactly those of
+`Lax434930.PolynomialTime.Language`.
+-/
+
+namespace Lax666725.RandomizedPolynomialTime
+
+open Lax434930.PolynomialTime ProbabilisticMachines
+
+def BPP : Set Language :=
+  {L | ∃ A : Procedure Bool, ∀ x, (2 / 3 : ℚ) ≤ A.probability x (Correct L x)}
+
+end Lax666725.RandomizedPolynomialTime
+import Lax666725.ProbabilisticMachines
+
+/-!
+---
+title: The complexity class PP
+type: definition
+---
+A binary language belongs to $\mathrm{PP}$ if a polynomial-time
+probabilistic machine answers correctly with probability strictly greater
+than $1/2$ on every input. No constant or inverse-polynomial lower bound
+on the advantage over $1/2$ is imposed. We use the strict-correctness
+convention on both members and nonmembers; ties do not count as success.
+-/
+
+namespace Lax666725.UnboundedError
+
+open Lax434930.PolynomialTime ProbabilisticMachines
+
+def PP : Set Language :=
+  {L | ∃ A : Procedure Bool, ∀ x, (1 / 2 : ℚ) < A.probability x (Correct L x)}
+
+end Lax666725.UnboundedError
+import Lax666725.ProbabilisticMachines
+
+/-!
+---
+title: The complexity class ZPP
+type: definition
+---
+A binary language belongs to $\mathrm{ZPP}$ if a polynomial-time
+probabilistic machine may answer $0$, $1$, or "don't know", every definite
+answer is correct, and a definite answer occurs with probability at least
+$2/3$ on every input. The time bound holds on every branch, including
+branches that answer "don't know".
+
+This is the bounded-time, failure-allowed definition of zero-error
+polynomial time. Its familiar expected-polynomial-time characterization
+uses repeated independent trials until a definite answer is obtained;
+the equivalence of these characterizations is not a theorem of this
+submission. Here `none` denotes "don't know" and `some b` a definite answer.
+-/
+
+namespace Lax666725.ZeroError
+
+open Lax434930.PolynomialTime ProbabilisticMachines
+
+def ZPP : Set Language :=
+  {L | ∃ A : Procedure (Option Bool), ∀ x,
+    (∀ r b, A.eval x r = some b → Correct L x b) ∧
+    (2 / 3 : ℚ) ≤ A.probability x (fun a => a.isSome = true)}
+
+end Lax666725.ZeroError
+import Lax666725.RandomizedPolynomialTime
+import Lax666725.ZeroError
+
+/-!
+---
+title: ZPP is contained in BPP
+type: theorem
+---
+Zero-error polynomial time is contained in bounded-error polynomial time:
+$\mathrm{ZPP}\subseteq\mathrm{BPP}$.
+The proof combines the inclusion of ZPP in RP with the inclusion of the
+one-sided-error classes in BPP.
+-/
+
+namespace Lax666725.ZPPSubsetBPP
+
+open RandomizedPolynomialTime ZeroError
+
+axiom ZPP_subset_BPP : ZPP ⊆ BPP
+
+end Lax666725.ZPPSubsetBPP
+import Lax666725.OneSidedError
+import Lax666725.ZeroError
+
+/-!
+---
+title: ZPP is contained in RP and coRP
+type: theorem
+---
+Every zero-error polynomial-time language belongs to both one-sided-error
+classes: $\mathrm{ZPP}\subseteq\mathrm{RP}\cap\mathrm{coRP}$.
+Replacing "don't know" by rejection gives an RP procedure; replacing it
+by acceptance gives a coRP procedure.
+-/
+
+namespace Lax666725.ZPPSubsetOneSided
+
+open OneSidedError ZeroError
+
+axiom ZPP_subset_RP_inter_coRP : ZPP ⊆ RP ∩ coRP
+
+end Lax666725.ZPPSubsetOneSided
+import Lax666725.ZPPSubsetOneSided
+import Lax666725.OneSidedSubsetBPP
+import Lax666725.ZPPSubsetBPP
+import Lax666725.BPPSubsetPP
+import Mathlib.Tactic
+
+namespace Lax666725Proofs
+
+open Lax434930.PolynomialTime
+open Lax666725 ProbabilisticMachines RandomizedPolynomialTime OneSidedError ZeroError UnboundedError
+
+/-- Relabeling terminal states does not change any transition or running time. -/
+def relabel {α β : Type} (A : Procedure α) (f : α → β) : Procedure β where
+  machine := A.machine
+  time := A.time
+  output := f ∘ A.output
+  halts := A.halts
+
+lemma probability_mono {α : Type} (A : Procedure α) (x : Word) (E F : α → Prop)
+    (h : ∀ r, E (A.eval x r) → F (A.eval x r)) :
+    A.probability x E ≤ A.probability x F := by
+  classical
+  apply div_le_div_of_nonneg_right _ (Nat.cast_nonneg _)
+  exact_mod_cast Finset.card_le_card (show
+    Finset.univ.filter (fun r : A.Coins x => E (A.eval x r)) ⊆
+    Finset.univ.filter (fun r : A.Coins x => F (A.eval x r)) from by
+      intro r hr
+      exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, h r (Finset.mem_filter.mp hr).2⟩)
+
+lemma probability_one {α : Type} (A : Procedure α) (x : Word) (E : α → Prop)
+    (h : ∀ r, E (A.eval x r)) : A.probability x E = 1 := by
+  classical
+  simp [Procedure.probability, h]
+
+lemma correct_not (L : Language) (x : Word) (b : Bool) :
+    Correct Lᶜ x (!b) ↔ Correct L x b := by
+  cases b <;> simp [Correct]
+
+lemma zpp_subset_rp : ZPP ⊆ RP := by
+  rintro L ⟨A, hA⟩
+  refine ⟨relabel A (fun a => a.getD false), ?_⟩
+  intro x
+  obtain ⟨hsafe, hsuccess⟩ := hA x
+  constructor
+  · intro r hr
+    change (A.eval x r).getD false = true at hr
+    cases ha : A.eval x r with
+    | none => simp [ha] at hr
+    | some b =>
+      have hb : b = true := by simpa [ha] using hr
+      exact (hsafe r b ha).mp hb
+  · intro hx
+    change (2 / 3 : ℚ) ≤ A.probability x (fun a => a.getD false = true)
+    apply hsuccess.trans (probability_mono A x _ _ ?_)
+    intro r hr
+    cases ha : A.eval x r with
+    | none => simp [ha] at hr
+    | some b => simpa [ha] using (hsafe r b ha).mpr hx
+
+lemma zpp_complement {L : Language} (hL : L ∈ ZPP) : Lᶜ ∈ ZPP := by
+  obtain ⟨A, hA⟩ := hL
+  refine ⟨relabel A (Option.map Bool.not), ?_⟩
+  intro x
+  obtain ⟨hsafe, hsuccess⟩ := hA x
+  constructor
+  · intro r b hr
+    change (A.eval x r).map Bool.not = some b at hr
+    cases ha : A.eval x r with
+    | none => simp [ha] at hr
+    | some c =>
+      have hb : (!c) = b := by simpa [ha] using hr
+      rw [← hb]
+      exact (correct_not L x c).mpr (hsafe r c ha)
+  · change (2 / 3 : ℚ) ≤ A.probability x (fun a => (a.map Bool.not).isSome = true)
+    simpa only [Option.isSome_map] using hsuccess
+
+/--
+---
+conclusion: Lax666725.ZPPSubsetOneSided.ZPP_subset_RP_inter_coRP
+---
+Replace failure by rejection. Applying the same construction after
+complementing every definite answer gives the coRP witness.
+-/
+theorem ZPP_subset_RP_inter_coRP : ZPP ⊆ RP ∩ coRP := by
+  intro L hL
+  exact ⟨zpp_subset_rp hL, zpp_subset_rp (zpp_complement hL)⟩
+
+lemma rp_subset_bpp : RP ⊆ BPP := by
+  rintro L ⟨A, hA⟩
+  refine ⟨A, ?_⟩
+  intro x
+  obtain ⟨hsafe, hsuccess⟩ := hA x
+  by_cases hx : x ∈ L
+  · apply (hsuccess hx).trans (probability_mono A x _ _ ?_)
+    intro r hr
+    exact ⟨fun _ => hx, fun _ => hr⟩
+  · have hall : ∀ r, Correct L x (A.eval x r) := by
+      intro r
+      exact ⟨fun hr => (hx (hsafe r hr)).elim, fun h => (hx h).elim⟩
+    rw [probability_one A x _ hall]
+    norm_num
+
+lemma bpp_complement {L : Language} (hL : L ∈ BPP) : Lᶜ ∈ BPP := by
+  obtain ⟨A, hA⟩ := hL
+  refine ⟨relabel A Bool.not, ?_⟩
+  intro x
+  change (2 / 3 : ℚ) ≤ A.probability x (fun b => Correct Lᶜ x (!b))
+  simpa only [correct_not] using hA x
+
+/--
+---
+conclusion: Lax666725.OneSidedSubsetBPP.RP_union_coRP_subset_BPP
+---
+One-sided correctness implies bounded two-sided correctness. Complementing
+the output exchanges the two one-sided conventions.
+-/
+theorem RP_union_coRP_subset_BPP : RP ∪ coRP ⊆ BPP := by
+  intro L hL
+  rcases hL with hL | hL
+  · exact rp_subset_bpp hL
+  · simpa only [compl_compl] using bpp_complement (rp_subset_bpp hL)
+
+/--
+---
+conclusion: Lax666725.ZPPSubsetBPP.ZPP_subset_BPP
+---
+Compose the proved inclusion into RP with the proved bounded-error inclusion.
+-/
+theorem ZPP_subset_BPP : ZPP ⊆ BPP := by
+  intro L hL
+  exact OneSidedSubsetBPP.RP_union_coRP_subset_BPP
+    (Or.inl (ZPPSubsetOneSided.ZPP_subset_RP_inter_coRP hL).1)
+
+/--
+---
+conclusion: Lax666725.BPPSubsetPP.BPP_subset_PP
+---
+The bounded-error success probability exceeds one half.
+-/
+theorem BPP_subset_PP : BPP ⊆ PP := by
+  rintro L ⟨A, hA⟩
+  exact ⟨A, fun x => lt_of_lt_of_le (by norm_num) (hA x)⟩
+
+end Lax666725Proofs

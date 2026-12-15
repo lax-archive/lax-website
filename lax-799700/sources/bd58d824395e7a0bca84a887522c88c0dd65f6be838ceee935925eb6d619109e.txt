@@ -1,0 +1,2384 @@
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax799700Proofs.DescriptiveComplexity.OccurrenceFormulas
+import Lax799700Proofs.DescriptiveComplexity.Problems.ThreeSat.Defs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# SAT reduces to 3SAT by an ordered FO reduction
+
+The classical clause-splitting reduction, as an ordered first-order
+reduction – `Lax799700Proofs.DescriptiveComplexity.sat_ordered_fo_reduction_threeSat : SAT ≤ᶠᵒ[≤]
+ThreeSAT`. Every clause of the input CNF is split along the linear order of
+its literal occurrences (`Lax799700Proofs.DescriptiveComplexity.OccurrenceOrder`) into a chain of
+clauses of width at most three, linked by fresh variables.
+
+Concretely, the interpretation (`Lax799700Proofs.DescriptiveComplexity.SatToThreeSat.satToThreeSat`,
+tags `SplitTag`, dimension 2) produces, for each occurrence `(x, s)` of a
+clause `c`:
+
+* a linking variable `(.link s, (c, x))`, intended to mean “no occurrence of
+  `c` strictly before `(x, s)` is true”;
+* a clause piece `(.piece s, (c, x))` containing the literal `(x, s)` itself
+  (on the variable copy `(.var, (x, x))`), the linking variable of the
+  *successor* occurrence positively (if any), and its own linking variable
+  negatively (if the occurrence is not the first): at most three literals.
+
+For a clause with occurrences `ℓ₁ < ⋯ < ℓₖ`, this yields the usual chain
+`(ℓ₁ ∨ y₂), (¬y₂ ∨ ℓ₂ ∨ y₃), …, (¬yₖ ∨ ℓₖ)`. Empty input clauses are copied
+as empty clauses `(.empty, (c, c))`, keeping the output unsatisfiable. All
+other tuples are junk: they are neither clauses nor occur in any clause.
+
+The two halves of correctness are `SatToThreeSat.widthAtMostThree_map` (the
+output always satisfies the width promise – each piece has at most three
+literals, by uniqueness of the successor occurrence) and
+`SatToThreeSat.satisfiable_iff_map` (satisfiability is preserved, by the
+usual chain argument, threaded along the occurrence order).
+-/
+
+namespace Lax799700Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+namespace SatToThreeSat
+
+open Language Structure SatOcc
+
+/-- Tags for the clause-splitting interpretation of 3SAT instances in ordered
+CNF instances. -/
+inductive SplitTag : Type
+  /-- `(.var, (x, x))` is the copy of the propositional variable `x`. -/
+  | var
+  /-- `(.link s, (c, x))` is the fresh linking variable of the occurrence
+  `(x, s)` of the clause `c`. -/
+  | link (s : Bool)
+  /-- `(.piece s, (c, x))` is the clause piece of the occurrence `(x, s)` of
+  the clause `c`. -/
+  | piece (s : Bool)
+  /-- `(.empty, (c, c))` is the copy of the empty clause `c`. -/
+  | empty
+  deriving DecidableEq, Fintype, Nonempty
+
+/-- Defining formula for `satIsClause`: clause pieces sit on occurrences,
+empty-clause copies on diagonal pairs carrying an empty clause. -/
+noncomputable def isClauseF : SplitTag → satOrd.Formula (Fin 1 × Fin 2)
+  | .piece s => occF s (0, 0) (0, 1)
+  | .empty => eqF (0, 0) (0, 1) ⊓ emptyClF (0, 0)
+  | _ => ⊥
+
+/-- Defining formula for `satPosIn`: the piece of a positive occurrence
+contains its literal positively, and every piece contains the linking
+variable of the successor occurrence (if any) positively. -/
+noncomputable def posInF : SplitTag → SplitTag → satOrd.Formula (Fin 2 × Fin 2)
+  | .piece true, .var => eqF (1, 0) (1, 1) ⊓ eqF (1, 0) (0, 1) ⊓ occF true (0, 0) (0, 1)
+  | .piece s, .link t => eqF (0, 0) (1, 0) ⊓ succOccF s t (0, 0) (0, 1) (1, 1)
+  | _, _ => ⊥
+
+/-- Defining formula for `satNegIn`: the piece of a negative occurrence
+contains its literal negatively, and the piece of a non-first occurrence
+contains its own linking variable negatively. -/
+noncomputable def negInF : SplitTag → SplitTag → satOrd.Formula (Fin 2 × Fin 2)
+  | .piece false, .var => eqF (1, 0) (1, 1) ⊓ eqF (1, 0) (0, 1) ⊓ occF false (0, 0) (0, 1)
+  | .piece s, .link t =>
+      if t = s then eqF (0, 0) (1, 0) ⊓ eqF (0, 1) (1, 1) ⊓ chainedF s (0, 0) (0, 1) else ⊥
+  | _, _ => ⊥
+
+/-- The first-order interpretation producing, from an ordered CNF structure,
+its width-three split. -/
+noncomputable def satToThreeSat : Lax904597.Interpretations.FOInterpretation satOrd Lax904597.Sat.sat SplitTag 2 where
+  relFormula {n} R :=
+    match n, R with
+    | _, .isClause => fun t => isClauseF (t 0)
+    | _, .posIn => fun t => posInF (t 0) (t 1)
+    | _, .negIn => fun t => negInF (t 0) (t 1)
+
+/-! ### Characterizations of the interpreted relations -/
+
+section Characterizations
+
+variable {A : Type} [Lax904597.Sat.sat.Structure A] [LinearOrder A]
+
+@[simp]
+theorem isClause_iff (t : SplitTag) (w : Fin 2 → A) :
+    RelMap (M := satToThreeSat.Map A) Lax904597.Sat.satIsClause ![(t, w)] ↔
+      (∃ s, t = .piece s ∧ Lax799700.Common.SatOcc.OccIn (w 0) (w 1) s) ∨
+        (t = .empty ∧ w 0 = w 1 ∧ EmptyCl (w 0)) := by
+  rw [FOInterpretation.relMap_map]
+  cases t <;> simp [satToThreeSat, isClauseF]
+
+@[simp]
+theorem posIn_iff (t₁ t₂ : SplitTag) (w₁ w₂ : Fin 2 → A) :
+    RelMap (M := satToThreeSat.Map A) Lax904597.Sat.satPosIn ![(t₁, w₁), (t₂, w₂)] ↔
+      (t₁ = .piece true ∧ t₂ = .var ∧
+        (w₂ 0 = w₂ 1 ∧ w₂ 0 = w₁ 1) ∧ Lax799700.Common.SatOcc.OccIn (w₁ 0) (w₁ 1) true) ∨
+      (∃ s t, t₁ = .piece s ∧ t₂ = .link t ∧
+        w₁ 0 = w₂ 0 ∧ SuccOcc (w₁ 0) (w₁ 1) s (w₂ 1) t) := by
+  rw [FOInterpretation.relMap_map]
+  cases t₁ with
+  | var => cases t₂ <;> simp [satToThreeSat, posInF]
+  | link s => cases t₂ <;> simp [satToThreeSat, posInF]
+  | empty => cases t₂ <;> simp [satToThreeSat, posInF]
+  | piece s =>
+    cases t₂ with
+    | var => cases s <;> simp [satToThreeSat, posInF, and_assoc]
+    | link t => simp [satToThreeSat, posInF, and_assoc]
+    | piece t => simp [satToThreeSat, posInF]
+    | empty => simp [satToThreeSat, posInF]
+
+@[simp]
+theorem negIn_iff (t₁ t₂ : SplitTag) (w₁ w₂ : Fin 2 → A) :
+    RelMap (M := satToThreeSat.Map A) Lax904597.Sat.satNegIn ![(t₁, w₁), (t₂, w₂)] ↔
+      (t₁ = .piece false ∧ t₂ = .var ∧
+        (w₂ 0 = w₂ 1 ∧ w₂ 0 = w₁ 1) ∧ Lax799700.Common.SatOcc.OccIn (w₁ 0) (w₁ 1) false) ∨
+      (∃ s, t₁ = .piece s ∧ t₂ = .link s ∧
+        (w₁ 0 = w₂ 0 ∧ w₁ 1 = w₂ 1) ∧ Chained (w₁ 0) (w₁ 1) s) := by
+  rw [FOInterpretation.relMap_map]
+  cases t₁ with
+  | var => cases t₂ <;> simp [satToThreeSat, negInF]
+  | link s => cases t₂ <;> simp [satToThreeSat, negInF]
+  | empty => cases t₂ <;> simp [satToThreeSat, negInF]
+  | piece s =>
+    cases t₂ with
+    | var => cases s <;> simp [satToThreeSat, negInF, and_assoc]
+    | link t =>
+      rcases eq_or_ne t s with rfl | h
+      · simp [satToThreeSat, negInF, and_assoc]
+      · simp [satToThreeSat, negInF, h]
+    | piece t => simp [satToThreeSat, negInF]
+    | empty => simp [satToThreeSat, negInF]
+
+end Characterizations
+
+/-! ### The width bound -/
+
+section Width
+
+variable {A : Type} [Lax904597.Sat.sat.Structure A] [LinearOrder A]
+
+/-- Extensionality for pairs over `Fin 2`, stated with `exact`-friendly
+components. -/
+private theorem ext2 {B : Type} (w w' : Fin 2 → B) (h0 : w 0 = w' 0) (h1 : w 1 = w' 1) :
+    w = w' := by
+  funext k
+  fin_cases k
+  · exact h0
+  · exact h1
+
+/-- Congruence for pairs, at raw product type. -/
+private theorem pair_congr {B C : Type} {t t' : B} {w w' : C} (h1 : t = t') (h2 : w = w') :
+    (t, w) = (t', w') := by
+  rw [h1, h2]
+
+/-- The interpreted structure always satisfies the width promise of 3SAT:
+every clause piece has at most three literal occurrences (its own literal, the
+successor's linking variable – unique by `succOcc_right_unique` – and its own
+linking variable), and empty-clause copies have none. -/
+theorem widthAtMostThree_map : Lax799700.ThreeSat.WidthAtMostThree (satToThreeSat.Map A) := by
+  rintro ⟨tc, wc⟩ x s hocc
+  -- split each occurrence element into its components
+  have hx : ∀ i, ∃ t w, x i = (t, w) := fun i => ⟨(x i).1, (x i).2, rfl⟩
+  choose tx wx hx using hx
+  have hocc' : ∀ i, Lax799700.Common.SatOcc.OccIn (A := satToThreeSat.Map A) (tc, wc) (tx i, wx i) (s i) := by
+    intro i
+    have h := hocc i
+    rwa [hx i] at h
+  -- occurrences sit only on clause pieces
+  cases tc with
+  | var =>
+    have h : RelMap (M := satToThreeSat.Map A) Lax904597.Sat.satIsClause ![(SplitTag.var, wc)] :=
+      (hocc' 0).isCl
+    rw [isClause_iff] at h
+    simp at h
+  | link s' =>
+    have h : RelMap (M := satToThreeSat.Map A) Lax904597.Sat.satIsClause ![(SplitTag.link s', wc)] :=
+      (hocc' 0).isCl
+    rw [isClause_iff] at h
+    simp at h
+  | empty =>
+    have h := hocc' 0
+    cases hs0 : s 0 with
+    | false =>
+      rw [hs0] at h
+      have hsign : RelMap (M := satToThreeSat.Map A) Lax904597.Sat.satNegIn
+          ![(SplitTag.empty, wc), (tx 0, wx 0)] := h.2
+      rw [negIn_iff] at hsign
+      simp at hsign
+    | true =>
+      rw [hs0] at h
+      have hsign : RelMap (M := satToThreeSat.Map A) Lax904597.Sat.satPosIn
+          ![(SplitTag.empty, wc), (tx 0, wx 0)] := h.2
+      rw [posIn_iff] at hsign
+      simp at hsign
+  | piece s0 =>
+    -- classify the occurrences of the piece into three shapes
+    have classify : ∀ i,
+        (tx i = .var ∧ wx i = (fun _ => wc 1) ∧ s i = s0) ∨
+        (∃ t, tx i = .link t ∧ wx i 0 = wc 0 ∧
+          SuccOcc (wc 0) (wc 1) s0 (wx i 1) t ∧ s i = true) ∨
+        (tx i = .link s0 ∧ wx i = wc ∧ s i = false) := by
+      intro i
+      have h := hocc' i
+      cases hsi : s i with
+      | true =>
+        rw [hsi] at h
+        have hsign : RelMap (M := satToThreeSat.Map A) Lax904597.Sat.satPosIn
+            ![(SplitTag.piece s0, wc), (tx i, wx i)] := h.2
+        rw [posIn_iff] at hsign
+        rcases hsign with ⟨hpc, hvar, ⟨hd, he⟩, -⟩ | ⟨s', t', hpc, hlink, hce, hsucc⟩
+        · obtain rfl : s0 = true := by simpa using hpc
+          exact Or.inl ⟨hvar, ext2 _ _ he (hd.symm.trans he), rfl⟩
+        · have heq : s0 = s' := by simpa using hpc
+          refine Or.inr (Or.inl ⟨t', hlink, hce.symm, ?_, rfl⟩)
+          rw [heq]
+          exact hsucc
+      | false =>
+        rw [hsi] at h
+        have hsign : RelMap (M := satToThreeSat.Map A) Lax904597.Sat.satNegIn
+            ![(SplitTag.piece s0, wc), (tx i, wx i)] := h.2
+        rw [negIn_iff] at hsign
+        rcases hsign with ⟨hpc, hvar, ⟨hd, he⟩, -⟩ | ⟨s', hpc, hlink, ⟨h0, h1⟩, -⟩
+        · obtain rfl : s0 = false := by simpa using hpc
+          exact Or.inl ⟨hvar, ext2 _ _ he (hd.symm.trans he), rfl⟩
+        · have heq : s0 = s' := by simpa using hpc
+          refine Or.inr (Or.inr ⟨?_, ext2 _ _ h0.symm h1.symm, rfl⟩)
+          rw [heq]
+          exact hlink
+    -- pigeonhole: two of the four occurrences have the same shape
+    have pigeon : ∀ g : Fin 4 → Fin 3, ∃ i j, i ≠ j ∧ g i = g j := by decide
+    obtain ⟨i, j, hij, hg⟩ :=
+      pigeon fun i => if tx i = .var then 0 else if s i then 1 else 2
+    refine ⟨i, j, hij, ?_⟩
+    -- same shape forces the same occurrence; different shapes contradict the
+    -- shape collision `hg`
+    rcases classify i with ⟨hti, hwi, hsi⟩ | ⟨ti, hti, hw0i, hsucci, hsi⟩ | ⟨hti, hwi, hsi⟩ <;>
+        rcases classify j with ⟨htj, hwj, hsj⟩ | ⟨tj, htj, hw0j, hsuccj, hsj⟩ |
+          ⟨htj, hwj, hsj⟩ <;>
+        simp only [hti, htj, hsi, hsj] at hg
+    · -- both on the variable copy
+      refine ⟨((hx i).trans ?_).trans (hx j).symm, hsi.trans hsj.symm⟩
+      exact pair_congr (hti.trans htj.symm) (hwi.trans hwj.symm)
+    · simp at hg
+    · simp at hg
+    · simp at hg
+    · -- both on the successor's linking variable
+      obtain ⟨hw1, ht⟩ := succOcc_right_unique hsucci hsuccj
+      refine ⟨((hx i).trans ?_).trans (hx j).symm, hsi.trans hsj.symm⟩
+      refine pair_congr (hti.trans ((congrArg SplitTag.link ht).trans htj.symm)) ?_
+      exact ext2 _ _ (hw0i.trans hw0j.symm) hw1
+    · simp at hg
+    · simp at hg
+    · simp at hg
+    · -- both on the own linking variable
+      refine ⟨((hx i).trans ?_).trans (hx j).symm, hsi.trans hsj.symm⟩
+      exact pair_congr (hti.trans htj.symm) (hwi.trans hwj.symm)
+
+end Width
+
+/-! ### Preservation of satisfiability -/
+
+section Satisfiability
+
+variable {A : Type} [Lax904597.Sat.sat.Structure A] [LinearOrder A]
+
+/-- The assignment of the interpreted structure induced by an assignment of
+the input: variable copies follow `ν`, and the linking variable of an
+occurrence states that no earlier occurrence of its clause is true. -/
+def splitAssign (ν : A → Prop) : SplitTag × (Fin 2 → A) → Prop
+  | (.var, w) => ν (w 0)
+  | (.link s, w) => ¬PrefixOrStrict ν (w 0) (w 1) s
+  | _ => False
+
+variable [Finite A]
+
+/-- The chain argument of the reduction, isolated in the form its
+not-all-equal variant reuses (`Lax799700Proofs.DescriptiveComplexity.NaeSatToNaeThreeSat`): if an
+assignment of the split gives every output clause a true literal, then, read on
+the variable copies, it gives every clause of the input a true literal. -/
+theorem exists_litTrue_of_map {ν' : satToThreeSat.Map A → Prop}
+    (hν' : ∀ c : satToThreeSat.Map A, RelMap Lax904597.Sat.satIsClause ![c] → ∃ x : satToThreeSat.Map A,
+      (RelMap Lax904597.Sat.satPosIn ![c, x] ∧ ν' x) ∨ (RelMap Lax904597.Sat.satNegIn ![c, x] ∧ ¬ν' x))
+    {c : A} (hcl : Lax799700.Common.SatOcc.IsCl c) :
+    ∃ x s, Lax799700.Common.SatOcc.OccIn c x s ∧ Lax799700.Common.SatOcc.LitTrue (fun a => ν' (.var, fun _ => a)) x s := by
+  by_contra hno
+  -- every literal of `c` is false under the restricted assignment
+  have Hfalse : ∀ z u, Lax799700.Common.SatOcc.OccIn c z u → ¬Lax799700.Common.SatOcc.LitTrue (fun a => ν' (.var, fun _ => a)) z u :=
+    fun z u hz hT => hno ⟨z, u, hz, hT⟩
+  -- congruence of the assignment, at raw product type
+  have hcongr : ∀ (g : SplitTag × (Fin 2 → A) → Prop)
+      (p q : SplitTag × (Fin 2 → A)), p = q → g p → g q :=
+    fun g p q h hg => h ▸ hg
+  by_cases hocc : ∃ z u, Lax799700.Common.SatOcc.OccIn c z u
+  · -- the linking variables of the chained occurrences of `c` are all
+    -- forced true, from first to last
+    have step : ∀ x s, Lax799700.Common.SatOcc.OccIn c x s → Chained c x s →
+        (∀ y t, Lax799700.Common.SatOcc.OccIn c y t → Chained c y t → occLt y t x s →
+          ν' (.link t, ![c, y])) →
+        ν' (.link s, ![c, x]) := by
+      intro x s hxs hch IH
+      obtain ⟨z, u, hsucc⟩ := exists_succOcc hch
+      have hclz : RelMap (M := satToThreeSat.Map A) Lax904597.Sat.satIsClause
+          ![(SplitTag.piece u, ![c, z])] := by
+        rw [isClause_iff]
+        exact Or.inl ⟨u, rfl, by simpa using hsucc.1⟩
+      obtain ⟨⟨te, we⟩, hlit⟩ := hν' _ hclz
+      rcases hlit with ⟨hpos, hT⟩ | ⟨hneg, hF⟩
+      · rw [posIn_iff] at hpos
+        rcases hpos with ⟨hpc, rfl, ⟨hd, he⟩, -⟩ | ⟨s', t', hpc, rfl, hce, hsucc'⟩
+        · -- the literal of the predecessor would be true
+          obtain rfl : u = true := by simpa using hpc
+          exfalso
+          refine Hfalse z true hsucc.1 ?_
+          have hez : we 0 = z := by simpa using he
+          have hwe : we = fun _ => z := ext2 _ _ hez (hd.symm.trans hez)
+          exact hcongr ν' (SplitTag.var, we) (SplitTag.var, fun _ => z) (by rw [hwe]) hT
+        · -- the successor's linking variable is true, and the successor
+          -- is `(x, s)`
+          have heq : u = s' := by simpa using hpc
+          have hsucc'' : SuccOcc c z u (we 1) t' := by
+            rw [heq]
+            simpa using hsucc'
+          obtain ⟨hxeq, hteq⟩ := succOcc_right_unique hsucc'' hsucc
+          have hwe : we = ![c, x] :=
+            ext2 _ _ (by simpa using hce.symm) (by simpa using hxeq)
+          exact hcongr ν' (SplitTag.link t', we) (SplitTag.link s, ![c, x])
+            (by rw [hteq, hwe]) hT
+      · rw [negIn_iff] at hneg
+        rcases hneg with ⟨hpc, rfl, ⟨hd, he⟩, -⟩ | ⟨s', hpc, rfl, ⟨h0, h1⟩, hchz⟩
+        · -- the literal of the predecessor would be true
+          obtain rfl : u = false := by simpa using hpc
+          exfalso
+          refine hF ?_
+          have hez : we 0 = z := by simpa using he
+          have hwe : (fun _ => z : Fin 2 → A) = we := ext2 _ _ hez.symm (hez.symm.trans hd)
+          refine hcongr ν' (SplitTag.var, fun _ => z) (SplitTag.var, we) (by rw [hwe]) ?_
+          exact not_not.mp (Hfalse z false hsucc.1)
+        · -- the predecessor's own linking variable is true by induction
+          have heq : u = s' := by simpa using hpc
+          exfalso
+          refine hF ?_
+          have hchz' : Chained c z u := by
+            rw [heq]
+            simpa using hchz
+          have hwe : (![c, z] : Fin 2 → A) = we :=
+            ext2 _ _ (by simpa using h0) (by simpa using h1)
+          refine hcongr ν' (SplitTag.link u, ![c, z]) (SplitTag.link s', we) ?_
+            (IH z u hsucc.1 hchz' hsucc.2.2.1)
+          rw [heq, hwe]
+    have main : ∀ x : A, ∀ s, Lax799700.Common.SatOcc.OccIn c x s → Chained c x s →
+        ν' (.link s, ![c, x]) := by
+      intro x
+      refine wellFounded_lt.induction
+        (C := fun x => ∀ s, Lax799700.Common.SatOcc.OccIn c x s → Chained c x s → ν' (.link s, ![c, x])) x ?_
+      intro x IH s hxs hch
+      refine step x s hxs hch fun y t hyt hcht hlt => ?_
+      rcases hlt with hlt | ⟨heq, hlt⟩
+      · exact IH y hlt t hyt hcht
+      · rw [Bool.lt_iff] at hlt
+        obtain ⟨rfl, rfl⟩ := hlt
+        subst heq
+        refine step y false hyt hcht fun z u hz hchz hlt' => ?_
+        rcases hlt' with hlt' | ⟨heq', hlt'⟩
+        · exact IH z hlt' u hz hchz
+        · simp [Bool.lt_iff] at hlt'
+    -- the piece of the last occurrence cannot be satisfied
+    obtain ⟨xm, sm, hmax⟩ := exists_maxOcc hocc
+    have hclm : RelMap (M := satToThreeSat.Map A) Lax904597.Sat.satIsClause
+        ![(SplitTag.piece sm, ![c, xm])] := by
+      rw [isClause_iff]
+      exact Or.inl ⟨sm, rfl, by simpa using hmax.occIn⟩
+    obtain ⟨⟨te, we⟩, hlit⟩ := hν' _ hclm
+    rcases hlit with ⟨hpos, hT⟩ | ⟨hneg, hF⟩
+    · rw [posIn_iff] at hpos
+      rcases hpos with ⟨hpc, rfl, ⟨hd, he⟩, -⟩ | ⟨s', t', hpc, rfl, -, hsucc'⟩
+      · -- its literal would be true
+        obtain rfl : sm = true := by simpa using hpc
+        refine Hfalse xm true hmax.occIn ?_
+        have hez : we 0 = xm := by simpa using he
+        have hwe : we = fun _ => xm := ext2 _ _ hez (hd.symm.trans hez)
+        exact hcongr ν' (SplitTag.var, we) (SplitTag.var, fun _ => xm) (by rw [hwe]) hT
+      · -- the last occurrence has no successor
+        have heq : sm = s' := by simpa using hpc
+        have hsucc'' : SuccOcc c xm sm (we 1) t' := by
+          rw [heq]
+          simpa using hsucc'
+        exact hmax.2 (we 1) t' hsucc''.2.1 hsucc''.2.2.1
+    · rw [negIn_iff] at hneg
+      rcases hneg with ⟨hpc, rfl, ⟨hd, he⟩, -⟩ | ⟨s', hpc, rfl, ⟨h0, h1⟩, hch⟩
+      · -- its literal would be true
+        obtain rfl : sm = false := by simpa using hpc
+        refine hF ?_
+        have hez : we 0 = xm := by simpa using he
+        have hwe : (fun _ => xm : Fin 2 → A) = we := ext2 _ _ hez.symm (hez.symm.trans hd)
+        refine hcongr ν' (SplitTag.var, fun _ => xm) (SplitTag.var, we) (by rw [hwe]) ?_
+        exact not_not.mp (Hfalse xm false hmax.occIn)
+      · -- its own linking variable is true, by the chain invariant
+        have heq : sm = s' := by simpa using hpc
+        refine hF ?_
+        have hch' : Chained c xm sm := by
+          rw [heq]
+          simpa using hch
+        have hwe : (![c, xm] : Fin 2 → A) = we :=
+          ext2 _ _ (by simpa using h0) (by simpa using h1)
+        refine hcongr ν' (SplitTag.link sm, ![c, xm]) (SplitTag.link s', we) ?_
+          (main xm sm hmax.occIn hch')
+        rw [heq, hwe]
+  · -- `c` is an empty clause: its copy is an unsatisfiable output clause
+    have hemp : EmptyCl c := ⟨hcl, fun z u hz => hocc ⟨z, u, hz⟩⟩
+    have hcle : RelMap (M := satToThreeSat.Map A) Lax904597.Sat.satIsClause
+        ![(SplitTag.empty, fun _ => c)] := by
+      rw [isClause_iff]
+      exact Or.inr ⟨rfl, rfl, hemp⟩
+    obtain ⟨⟨te, we⟩, hlit⟩ := hν' _ hcle
+    rcases hlit with ⟨hpos, -⟩ | ⟨hneg, -⟩
+    · rw [posIn_iff] at hpos
+      simp at hpos
+    · rw [negIn_iff] at hneg
+      simp at hneg
+
+/-- Correctness of the reduction, satisfiability half: an ordered CNF
+structure is satisfiable iff its width-three split is. -/
+theorem satisfiable_iff_map :
+    Lax904597.Sat.Satisfiable A ↔ Lax904597.Sat.Satisfiable (satToThreeSat.Map A) := by
+  constructor
+  · -- a satisfying assignment extends to the split
+    rintro ⟨ν, hν⟩
+    have hν' := satClauses_occ hν
+    refine ⟨splitAssign ν, ?_⟩
+    rintro ⟨tc, wc⟩ hcl
+    rw [isClause_iff] at hcl
+    rcases hcl with ⟨s0, rfl, hocc⟩ | ⟨rfl, -, hemp⟩
+    · -- a clause piece
+      by_cases hpre : PrefixOrStrict ν (wc 0) (wc 1) s0
+      · -- an earlier occurrence is true: the own linking variable is false
+        have hch : Chained (wc 0) (wc 1) s0 := by
+          obtain ⟨y, t, hy, hlt, -⟩ := hpre
+          exact ⟨hocc, fun hmin => hmin.2 y t hy hlt⟩
+        refine ⟨(SplitTag.link s0, wc), Or.inr ⟨?_, ?_⟩⟩
+        · rw [negIn_iff]
+          exact Or.inr ⟨s0, rfl, rfl, ⟨rfl, rfl⟩, hch⟩
+        · change ¬¬PrefixOrStrict ν (wc 0) (wc 1) s0
+          exact not_not_intro hpre
+      · by_cases hlit : Lax799700.Common.SatOcc.LitTrue ν (wc 1) s0
+        · -- the literal itself is true
+          refine ⟨(SplitTag.var, fun _ => wc 1), ?_⟩
+          cases s0 with
+          | true =>
+            refine Or.inl ⟨?_, ?_⟩
+            · rw [posIn_iff]
+              exact Or.inl ⟨rfl, rfl, ⟨rfl, rfl⟩, hocc⟩
+            · exact hlit
+          | false =>
+            refine Or.inr ⟨?_, ?_⟩
+            · rw [negIn_iff]
+              exact Or.inl ⟨rfl, rfl, ⟨rfl, rfl⟩, hocc⟩
+            · exact hlit
+        · -- otherwise some later occurrence exists; its linking variable is
+          -- true and occurs positively in the piece
+          obtain ⟨z, u, hz, hT⟩ := hν' (wc 0) hocc.isCl
+          have hlater : ∃ y t, Lax799700.Common.SatOcc.OccIn (wc 0) y t ∧ occLt (wc 1) s0 y t := by
+            refine ⟨z, u, hz, ?_⟩
+            rcases occLt_trichotomy z u (wc 1) s0 with h | ⟨rfl, rfl⟩ | h
+            · exact absurd ⟨z, u, hz, h, hT⟩ hpre
+            · exact absurd hT hlit
+            · exact h
+          obtain ⟨y, t, hsucc⟩ := exists_succOcc_right hocc hlater
+          refine ⟨(SplitTag.link t, ![wc 0, y]), Or.inl ⟨?_, ?_⟩⟩
+          · rw [posIn_iff]
+            exact Or.inr ⟨s0, t, rfl, rfl, by simp, by simpa using hsucc⟩
+          · change ¬PrefixOrStrict ν (wc 0) y t
+            rw [prefixOrStrict_succ hsucc, prefixOr_iff hocc]
+            rintro (h | h)
+            exacts [hpre h, hlit h]
+    · -- an empty clause has no true literal in the input: contradiction
+      obtain ⟨z, u, hz, -⟩ := hν' (wc 0) hemp.1
+      exact absurd hz (hemp.2 z u)
+  · -- a satisfying assignment of the split restricts to the input
+    rintro ⟨ν', hν'⟩
+    refine ⟨fun a => ν' (.var, fun _ => a), fun c hcl => ?_⟩
+    obtain ⟨x, s, hocc, hT⟩ := exists_litTrue_of_map hν' hcl
+    cases s with
+    | true => exact ⟨x, Or.inl ⟨hocc.2, hT⟩⟩
+    | false => exact ⟨x, Or.inr ⟨hocc.2, hT⟩⟩
+
+end Satisfiability
+
+/-- Correctness of the reduction: an ordered CNF structure is satisfiable iff
+its width-three split is a yes-instance of 3SAT. -/
+theorem satisfiable_iff_threeSatisfiable (A : Type) [Lax904597.Sat.sat.Structure A]
+    [LinearOrder A] [Finite A] :
+    Lax904597.Sat.Satisfiable A ↔ Lax799700.ThreeSat.ThreeSatisfiable (satToThreeSat.Map A) := by
+  rw [Lax799700.ThreeSat.ThreeSatisfiable, and_iff_right widthAtMostThree_map]
+  exact satisfiable_iff_map
+
+end SatToThreeSat
+
+open SatToThreeSat in
+/-- **SAT FO-reduces to 3SAT on ordered structures.** The clause-splitting
+interpretation `SatToThreeSat.satToThreeSat`, over the ordered expansion of
+the language of CNF instances, maps a finite CNF structure to a yes-instance
+of 3SAT iff it is satisfiable. Together with `threeSat_fo_reduction_sat`, SAT
+and 3SAT are FO-interreducible. -/
+noncomputable def sat_ordered_fo_reduction_threeSat : Lax904597.Sat.SAT ≤ᶠᵒ[≤] ThreeSAT where
+  Tag := SplitTag
+  dim := 2
+  toInterpretation := satToThreeSat
+  correct A _ _ _ _ := satisfiable_iff_threeSatisfiable A
+
+end Lax799700Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax799700Proofs.DescriptiveComplexity.Problems.ThreeSat.Defs
+import Lax799700Proofs.DescriptiveComplexity.OccurrenceFormulas
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# 3SAT FO-reduces to SAT
+
+This file constructs a first-order reduction from 3SAT to SAT,
+`Lax799700Proofs.DescriptiveComplexity.threeSat_fo_reduction_sat : ThreeSAT ≤ᶠᵒ SAT`, over the identity
+of vocabularies. The point of the reduction is the width bound: a 3SAT
+instance is a SAT instance *plus* the promise that every clause has at most
+three literals, and the promise is checked by a closed first-order sentence.
+
+The interpretation (`Lax799700Proofs.DescriptiveComplexity.ThreeSatToSat.threeSatToSat`) is
+identity-like – one tag, dimension one – with all relation formulas gated on
+the sentence `Lax799700Proofs.DescriptiveComplexity.ThreeSatToSat.wideS` (“some clause has at least four
+distinct literal occurrences”):
+
+* if the input is not wide, the output is a copy of the input, so the output
+  is satisfiable iff the input is (and the width promise holds);
+* if the input is wide, every element of the output becomes an empty clause,
+  so the output is unsatisfiable, matching the violated promise.
+
+The order is not needed: this is an order-free FO reduction (though not a
+quantifier-free one, since `wideS` quantifies over clauses and occurrences).
+-/
+
+namespace Lax799700Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+namespace ThreeSatToSat
+
+open Language Structure SatOcc
+
+/-! ### Order-free formulas over the vocabulary of CNF instances -/
+
+section Builders
+
+variable {α : Type}
+
+/-- `c` is a clause, as a formula. -/
+def clF (c : α) : Lax904597.Sat.sat.Formula α :=
+  Relations.formula₁ Lax904597.Sat.satIsClause (Term.var c)
+
+/-- `x` occurs positively in `c`, as a formula. -/
+def posF (c x : α) : Lax904597.Sat.sat.Formula α :=
+  Relations.formula₂ Lax904597.Sat.satPosIn (Term.var c) (Term.var x)
+
+/-- `x` occurs negatively in `c`, as a formula. -/
+def negF (c x : α) : Lax904597.Sat.sat.Formula α :=
+  Relations.formula₂ Lax904597.Sat.satNegIn (Term.var c) (Term.var x)
+
+/-- `x = y`, as a formula. -/
+def eqF (x y : α) : Lax904597.Sat.sat.Formula α :=
+  Term.equal (Term.var x) (Term.var y)
+
+/-- The literal `(x, s)` occurs in the clause `c`, as a formula. -/
+def occF (s : Bool) (c x : α) : Lax904597.Sat.sat.Formula α :=
+  clF c ⊓ if s then posF c x else negF c x
+
+end Builders
+
+/-- Some clause has at least four distinct literal occurrences, as a sentence:
+the clause is variable `0` and the four occurrence variables are `1`, …, `4`;
+the disjunction ranges over the sign vectors, and distinctness is only
+required between occurrences carrying the same sign. -/
+noncomputable def wideS : Lax904597.Sat.sat.Sentence :=
+  (Formula.iSup fun s : Fin 4 → Bool =>
+      (Formula.iInf fun i : Fin 4 =>
+        occF (s i) (Sum.inr 0) (Sum.inr i.succ)) ⊓
+      Formula.iInf fun p : {p : Fin 4 × Fin 4 // p.1 ≠ p.2 ∧ s p.1 = s p.2} =>
+        ∼(eqF (Sum.inr (p.1.1.succ : Fin 5)) (Sum.inr p.1.2.succ))).iExs (Fin 5)
+
+section Semantics
+
+variable {A : Type} [Lax904597.Sat.sat.Structure A] {α : Type} {v : α → A}
+
+@[simp]
+theorem realize_clF {c : α} : (clF c).Realize v ↔ Lax799700.Common.SatOcc.IsCl (v c) := by
+  rw [clF, Formula.realize_rel₁]
+  exact Iff.rfl
+
+@[simp]
+theorem realize_posF {c x : α} : (posF c x).Realize v ↔ Lax799700.Common.SatOcc.PosIn (v c) (v x) := by
+  rw [posF, Formula.realize_rel₂]
+  exact Iff.rfl
+
+@[simp]
+theorem realize_negF {c x : α} : (negF c x).Realize v ↔ Lax799700.Common.SatOcc.NegIn (v c) (v x) := by
+  rw [negF, Formula.realize_rel₂]
+  exact Iff.rfl
+
+@[simp]
+theorem realize_eqF {x y : α} : (eqF x y).Realize v ↔ v x = v y := by
+  simp [eqF]
+
+@[simp]
+theorem realize_occF {s : Bool} {c x : α} :
+    (occF s c x).Realize v ↔ Lax799700.Common.SatOcc.OccIn (v c) (v x) s := by
+  cases s <;> simp [occF, Lax799700.Common.SatOcc.OccIn]
+
+variable (A)
+
+/-- Some clause has at least four distinct literal occurrences. This is the
+negation of the width bound of 3SAT (`wide_iff_not_widthAtMostThree`). -/
+def Wide : Prop :=
+  ∃ (c : A) (x : Fin 4 → A) (s : Fin 4 → Bool),
+    (∀ i, Lax799700.Common.SatOcc.OccIn c (x i) (s i)) ∧ ∀ i j, i ≠ j → s i = s j → x i ≠ x j
+
+theorem wide_iff_not_widthAtMostThree : Wide A ↔ ¬Lax799700.ThreeSat.WidthAtMostThree A := by
+  constructor
+  · rintro ⟨c, x, s, hocc, hdist⟩ h
+    obtain ⟨i, j, hij, hx, hs⟩ := h c x s hocc
+    exact hdist i j hij hs hx
+  · intro h
+    rw [Lax799700.ThreeSat.WidthAtMostThree] at h
+    push Not at h
+    obtain ⟨c, x, s, hocc, hdist⟩ := h
+    exact ⟨c, x, s, hocc, fun i j hij hs hx => hdist i j hij hx hs⟩
+
+/-- Realization of the formula `wideS` (under any assignment of its – absent –
+free variables). -/
+@[simp]
+theorem realize_wideS {w : Empty → A} : Formula.Realize wideS w ↔ Wide A := by
+  simp only [wideS, Formula.realize_iExs, Formula.realize_iSup, Formula.realize_inf,
+    Formula.realize_iInf, Formula.realize_not, realize_occF, realize_eqF, Sum.elim_inr]
+  constructor
+  · rintro ⟨e, s, hocc, hdist⟩
+    exact ⟨e 0, fun i => e i.succ, s, hocc, fun i j hij hs => hdist ⟨(i, j), hij, hs⟩⟩
+  · rintro ⟨c, x, s, hocc, hdist⟩
+    refine ⟨Fin.cases c x, s, fun i => ?_, fun p => ?_⟩
+    · simpa using hocc i
+    · simpa using hdist p.1.1 p.1.2 p.2.1 p.2.2
+
+/-! ### The same check over the ordered expansion
+
+The reductions that build gadgets over `SatOcc.satOrd` (Max Cut, 1-in-SAT)
+gate themselves on the width check too, and need it as a formula of the
+ordered vocabulary. -/
+
+section Ordered
+
+variable {α : Type}
+
+/-- Some clause has at least four distinct literal occurrences, as a formula
+over the ordered expansion: `wideS` read there. -/
+noncomputable def wideOrdF : SatOcc.satOrd.Formula α :=
+  (Formula.iSup fun s : Fin 4 → Bool =>
+      (Formula.iInf fun i : Fin 4 => SatOcc.occF (s i) (Sum.inr 0) (Sum.inr i.succ)) ⊓
+      Formula.iInf fun p : {p : Fin 4 × Fin 4 // p.1 ≠ p.2 ∧ s p.1 = s p.2} =>
+        ∼(SatOcc.eqF (Sum.inr (p.1.1.succ : Fin 5)) (Sum.inr p.1.2.succ))).iExs (Fin 5)
+
+@[simp]
+theorem realize_wideOrdF {A : Type} [Lax904597.Sat.sat.Structure A] [LinearOrder A]
+    {v : α → A} : (wideOrdF (α := α)).Realize v ↔ Wide A := by
+  simp only [wideOrdF, Formula.realize_iExs, Formula.realize_iSup, Formula.realize_inf,
+    Formula.realize_iInf, Formula.realize_not, SatOcc.realize_occF, SatOcc.realize_eqF,
+    Sum.elim_inr]
+  constructor
+  · rintro ⟨e, s, hocc, hdist⟩
+    exact ⟨e 0, fun i => e i.succ, s, hocc, fun i j hij hs => hdist ⟨(i, j), hij, hs⟩⟩
+  · rintro ⟨c, x, s, hocc, hdist⟩
+    refine ⟨Fin.cases c x, s, fun i => ?_, fun p => ?_⟩
+    · simpa using hocc i
+    · simpa using hdist p.1.1 p.1.2 p.2.1 p.2.2
+
+end Ordered
+
+end Semantics
+
+/-! ### The interpretation -/
+
+/-- The identity-like interpretation of SAT instances in 3SAT instances,
+gated on the width check: a faithful copy if no clause is wide, an
+unsatisfiable structure made of empty clauses otherwise. -/
+noncomputable def threeSatToSat : Lax904597.Interpretations.FOInterpretation Lax904597.Sat.sat Lax904597.Sat.sat Unit 1 where
+  relFormula {n} R :=
+    match n, R with
+    | _, .isClause => fun _ => clF (0, 0) ⊔ wideS.relabel Empty.elim
+    | _, .posIn => fun _ => posF (0, 0) (1, 0) ⊓ ∼(wideS.relabel Empty.elim)
+    | _, .negIn => fun _ => negF (0, 0) (1, 0) ⊓ ∼(wideS.relabel Empty.elim)
+
+section Characterizations
+
+variable {A : Type} [Lax904597.Sat.sat.Structure A]
+
+@[simp]
+theorem isClause_iff (w : Fin 1 → A) :
+    RelMap (M := threeSatToSat.Map A) Lax904597.Sat.satIsClause ![((), w)] ↔ Lax799700.Common.SatOcc.IsCl (w 0) ∨ Wide A := by
+  rw [FOInterpretation.relMap_map]
+  simp [threeSatToSat]
+
+@[simp]
+theorem posIn_iff (wc wx : Fin 1 → A) :
+    RelMap (M := threeSatToSat.Map A) Lax904597.Sat.satPosIn ![((), wc), ((), wx)] ↔
+      Lax799700.Common.SatOcc.PosIn (wc 0) (wx 0) ∧ ¬Wide A := by
+  rw [FOInterpretation.relMap_map]
+  simp [threeSatToSat]
+
+@[simp]
+theorem negIn_iff (wc wx : Fin 1 → A) :
+    RelMap (M := threeSatToSat.Map A) Lax904597.Sat.satNegIn ![((), wc), ((), wx)] ↔
+      Lax799700.Common.SatOcc.NegIn (wc 0) (wx 0) ∧ ¬Wide A := by
+  rw [FOInterpretation.relMap_map]
+  simp [threeSatToSat]
+
+end Characterizations
+
+/-! ### Correctness -/
+
+/-- Correctness of the reduction: a CNF structure is a yes-instance of 3SAT
+iff the interpreted CNF structure is satisfiable. -/
+theorem threeSatisfiable_iff_satisfiable (A : Type) [Lax904597.Sat.sat.Structure A] :
+    Lax799700.ThreeSat.ThreeSatisfiable A ↔ Lax904597.Sat.Satisfiable (threeSatToSat.Map A) := by
+  by_cases hw : Wide A
+  · -- wide input: both sides fail
+    refine iff_of_false
+      (fun h => (wide_iff_not_widthAtMostThree A).mp hw h.1) ?_
+    rintro ⟨ν, hν⟩
+    have hw' := hw
+    obtain ⟨c, -, -, -, -⟩ := hw'
+    obtain ⟨⟨⟨⟩, wx⟩, hx⟩ := hν ((), fun _ => c) ((isClause_iff _).mpr (Or.inr hw))
+    rcases hx with ⟨hpos, -⟩ | ⟨hneg, -⟩
+    · exact ((posIn_iff _ _).mp hpos).2 hw
+    · exact ((negIn_iff _ _).mp hneg).2 hw
+  · -- non-wide input: faithful copy
+    have hwidth : Lax799700.ThreeSat.WidthAtMostThree A := by
+      by_contra h
+      exact hw ((wide_iff_not_widthAtMostThree A).mpr h)
+    rw [Lax799700.ThreeSat.ThreeSatisfiable, and_iff_right hwidth]
+    constructor
+    · rintro ⟨ν, hν⟩
+      refine ⟨fun p => ν (p.2 0), ?_⟩
+      rintro ⟨⟨⟩, w⟩ hcl
+      rcases (isClause_iff w).mp hcl with hcl' | hcl'
+      · obtain ⟨z, hz⟩ := hν (w 0) hcl'
+        rcases hz with ⟨hp, hT⟩ | ⟨hn, hT⟩
+        · exact ⟨((), fun _ => z), Or.inl ⟨(posIn_iff _ _).mpr ⟨hp, hw⟩, hT⟩⟩
+        · exact ⟨((), fun _ => z), Or.inr ⟨(negIn_iff _ _).mpr ⟨hn, hw⟩, hT⟩⟩
+      · exact absurd hcl' hw
+    · rintro ⟨ν, hν⟩
+      refine ⟨fun a => ν ((), fun _ => a), ?_⟩
+      intro c hc
+      obtain ⟨⟨⟨⟩, wz⟩, hz⟩ := hν ((), fun _ => c) ((isClause_iff _).mpr (Or.inl hc))
+      -- transport along `(fun _ => wz 0) = wz`, at raw product type
+      have hsub : ∀ (g : Unit × (Fin 1 → A) → Prop) (w : Fin 1 → A),
+          g ((), w) ↔ g ((), fun _ => w 0) := fun g w => by
+        have hw : (fun _ => w 0) = w := funext fun i => congrArg w (Subsingleton.elim 0 i)
+        rw [hw]
+      rcases hz with ⟨hp, hT⟩ | ⟨hn, hT⟩
+      · exact ⟨wz 0, Or.inl ⟨((posIn_iff _ _).mp hp).1, (hsub ν wz).mp hT⟩⟩
+      · exact ⟨wz 0, Or.inr ⟨((negIn_iff _ _).mp hn).1, fun h => hT ((hsub ν wz).mpr h)⟩⟩
+
+end ThreeSatToSat
+
+open ThreeSatToSat in
+/-- **3SAT FO-reduces to SAT.** The identity-like interpretation
+`ThreeSatToSat.threeSatToSat`, gated on the first-order width check, maps a
+CNF structure to a satisfiable CNF instance iff it is a yes-instance of
+3SAT. -/
+noncomputable def threeSat_fo_reduction_sat : ThreeSAT ≤ᶠᵒ Lax904597.Sat.SAT where
+  Tag := Unit
+  dim := 1
+  toInterpretation := threeSatToSat
+  correct A _ _ _ := threeSatisfiable_iff_satisfiable A
+
+end Lax799700Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax799700Proofs.DescriptiveComplexity.Vocabulary
+import Lax799700Proofs.DescriptiveComplexity.Numbers.BinRel
+import Lax799700Proofs.DescriptiveComplexity.Interpretation
+import Mathlib.Algebra.BigOperators.Finprod
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# 0-1 integer programming: definition
+
+0-1 INTEGER PROGRAMMING ([Karp 1972][karp1972reducibility]): given a matrix
+`C` and a vector `d`, is there a `0-1` vector `x` with `C x = d`? It is the
+multi-row form of Knapsack, and like it is written in **binary**
+(`Lax799700Proofs.DescriptiveComplexity.Numbers.BinRel`), since under the unary encoding the
+problem is solvable in polynomial time by dynamic programming and is therefore
+not NP-hard at all.
+
+## The vocabulary
+
+`FirstOrder.Language.zeroOneIP` carries
+
+* `col j`, `row r` and `posn p`, the columns (the `0-1` variables), the rows
+  (the equations) and the bit positions;
+* `coef r j p`, “the entry of row `r` in column `j` has bit 1 at position
+  `p`”, the only ternary symbol of the catalog;
+* `rhs r p`, the bits of the right-hand side of row `r`;
+* `le`, a linear order fixing the place values, folded into the yes-instances
+  (`Lax799700Proofs.DescriptiveComplexity.IsLinOrd`) as everywhere in the binary encoding.
+
+Entries are **natural numbers**: Karp states the problem over the integers,
+and the restriction formalized here is the one his reduction produces – a
+special case, so its NP-hardness gives his problem's a fortiori, while
+membership in NP for signed entries would need the two sides of each equation
+weighed separately and is not claimed.
+-/
+
+namespace FirstOrder
+
+namespace Language
+
+end Language
+
+end FirstOrder
+
+namespace Lax799700Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### The shorthands of the vocabulary -/
+
+section Shorthands
+
+variable {A : Type} [Lax799700.ZeroOneIP.zeroOneIP.Structure A]
+
+end Shorthands
+
+/-! ### The problem -/
+
+section Problem
+
+variable (A : Type) [Lax799700.ZeroOneIP.zeroOneIP.Structure A]
+
+end Problem
+
+section Iso
+
+variable {A B : Type} [Lax799700.ZeroOneIP.zeroOneIP.Structure A] [Lax799700.ZeroOneIP.zeroOneIP.Structure B]
+
+private theorem hasZeroOneSolution_of_iso (e : A ≃[Lax799700.ZeroOneIP.zeroOneIP] B)
+    (h : Lax799700.ZeroOneIP.HasZeroOneSolution A) : Lax799700.ZeroOneIP.HasZeroOneSolution B := by
+  obtain ⟨hfin, hlin, x, hxc, hsum⟩ := h
+  have hle : ∀ a a' : A, Lax799700.ZeroOneIP.IPLe a a' ↔ Lax799700.ZeroOneIP.IPLe (e a) (e a') := fun a a' =>
+    relMap_equiv₂ e Lax799700.ZeroOneIP.ipLe a a'
+  have hposn : ∀ a : A, Lax799700.ZeroOneIP.IPPosn a ↔ Lax799700.ZeroOneIP.IPPosn (e a) := fun a => relMap_equiv₁ e Lax799700.ZeroOneIP.ipPosn a
+  have hcol : ∀ a : A, Lax799700.ZeroOneIP.IPCol a ↔ Lax799700.ZeroOneIP.IPCol (e a) := fun a => relMap_equiv₁ e Lax799700.ZeroOneIP.ipCol a
+  have hrow : ∀ a : A, Lax799700.ZeroOneIP.IPRow a ↔ Lax799700.ZeroOneIP.IPRow (e a) := fun a => relMap_equiv₁ e Lax799700.ZeroOneIP.ipRow a
+  have hcoef : ∀ a b c : A, Lax799700.ZeroOneIP.IPCoef a b c ↔ Lax799700.ZeroOneIP.IPCoef (e a) (e b) (e c) := fun a b c =>
+    relMap_equiv₃ e Lax799700.ZeroOneIP.ipCoef a b c
+  have hrhs : ∀ a b : A, Lax799700.ZeroOneIP.IPRhs a b ↔ Lax799700.ZeroOneIP.IPRhs (e a) (e b) := fun a b => relMap_equiv₂ e Lax799700.ZeroOneIP.ipRhs a b
+  have hcv : ∀ r j : A, Lax799700.ZeroOneIP.IPCoefVal r j = Lax799700.ZeroOneIP.IPCoefVal (e r) (e j) := fun r j =>
+    binNum_equiv e.toEquiv hle hposn (hcoef r j)
+  have hrv : ∀ r : A, Lax799700.ZeroOneIP.IPRhsVal r = Lax799700.ZeroOneIP.IPRhsVal (e r) := fun r =>
+    binNum_equiv e.toEquiv hle hposn (hrhs r)
+  refine ⟨e.toEquiv.finite_iff.mp hfin, IsLinOrd.of_equiv e.toEquiv hle hlin,
+    fun b => x (e.toEquiv.symm b), fun b hb => ?_, fun r hr => ?_⟩
+  · have hb' : e.toEquiv (e.toEquiv.symm b) = b := e.toEquiv.apply_symm_apply b
+    rw [← hb']
+    exact (hcol _).mp (hxc _ hb)
+  · have hsymm : ∀ b : B, e (e.toEquiv.symm b) = b := fun b => e.toEquiv.apply_symm_apply b
+    have hr' : Lax799700.ZeroOneIP.IPRow (e.toEquiv.symm r) := by
+      rw [hrow, hsymm]
+      exact hr
+    have hbij : Set.BijOn e.toEquiv {j : A | x j} {b : B | x (e.toEquiv.symm b)} := by
+      refine ⟨fun j hj => ?_, e.toEquiv.injective.injOn,
+        fun b hb => ⟨e.toEquiv.symm b, hb, e.toEquiv.apply_symm_apply b⟩⟩
+      simpa using hj
+    have hstep : ∀ j : A, Lax799700.ZeroOneIP.IPCoefVal (e.toEquiv.symm r) j = Lax799700.ZeroOneIP.IPCoefVal r (e j) := by
+      intro j
+      rw [hcv (e.toEquiv.symm r) j, hsymm]
+    have hrhs' : Lax799700.ZeroOneIP.IPRhsVal (e.toEquiv.symm r) = Lax799700.ZeroOneIP.IPRhsVal r := by
+      rw [hrv (e.toEquiv.symm r), hsymm]
+    rw [← finsum_mem_eq_of_bijOn e.toEquiv hbij fun j _ => hstep j, hsum _ hr', hrhs']
+
+/-- Being a yes-instance of 0-1 integer programming is
+isomorphism-invariant. -/
+theorem hasZeroOneSolution_iso (e : A ≃[Lax799700.ZeroOneIP.zeroOneIP] B) :
+    Lax799700.ZeroOneIP.HasZeroOneSolution A ↔ Lax799700.ZeroOneIP.HasZeroOneSolution B :=
+  ⟨hasZeroOneSolution_of_iso e, hasZeroOneSolution_of_iso e.symm⟩
+
+end Iso
+
+/-- 0-1 INTEGER PROGRAMMING, as a problem on 0-1 integer programs: is there a
+set of columns whose entries sum, row by row, exactly to the right-hand
+sides? The entries are written in *binary*, which is what makes the problem
+NP-hard rather than polynomial-time. -/
+def ZeroOneIP : Lax904597.Problems.DecisionProblem Lax799700.ZeroOneIP.zeroOneIP where
+  Holds := fun A inst => @Lax799700.ZeroOneIP.HasZeroOneSolution A inst
+  iso_invariant := fun e => hasZeroOneSolution_iso e
+
+end Lax799700Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Mathlib.ModelTheory.Semantics
+import Mathlib.ModelTheory.Syntax
+import Lax799700Proofs.DescriptiveComplexity.Problems.ZeroOneIP.Defs
+import Lax799700Proofs.DescriptiveComplexity.Problems.Knapsack.Defs
+import Lax799700Proofs.DescriptiveComplexity.Padding
+import Mathlib.Data.Fintype.Lattice
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# 0-1 integer programming is NP-hard
+
+A single equation with `0-1` variables *is* a subset-sum instance, so the
+reduction from Knapsack is the identity in everything but the vocabulary: the
+items become the columns, the target becomes the right-hand side, and the
+whole instance becomes **one** equation.
+
+The only thing to build is that single row. The interpretation has one tag and
+dimension one, so its universe is a copy of the input
+(`Lax799700Proofs.DescriptiveComplexity.IPRed.ipPt`); the row is the *minimum* of the input order,
+which is the one element a first-order formula can name. Everything else –
+columns, positions, bits, and the order carrying the place values, which stays
+the input's own `le` – is read off unchanged, so no arithmetic appears
+anywhere and the correctness proof is a transport of `binNum` along that copy.
+
+Naming the minimum is the only use of the order, so this is an
+`Lax799700Proofs.DescriptiveComplexity.OrderedFOReduction`; conveniently, being one also supplies the
+finiteness and nonemptiness that make the minimum exist.
+-/
+
+namespace Lax799700Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+namespace IPRed
+
+open Language Structure
+
+/-! ### Formula builders over the ordered expansion of binary-weighted instances -/
+
+/-- The ordered expansion of the language of binary-weighted instances. -/
+abbrev bwOrd : Language := Lax799700.Knapsack.binWeights.sum Language.order
+
+/-- The item symbol in the ordered expansion. -/
+abbrev itemSym : bwOrd.Relations 1 := Sum.inl Lax799700.Knapsack.bwItem
+
+/-- The position symbol in the ordered expansion. -/
+abbrev posnSym : bwOrd.Relations 1 := Sum.inl Lax799700.Knapsack.bwPosn
+
+/-- The bit symbol in the ordered expansion. -/
+abbrev bitSym : bwOrd.Relations 2 := Sum.inl Lax799700.Knapsack.bwBit
+
+/-- The target symbol in the ordered expansion. -/
+abbrev tgtSym : bwOrd.Relations 1 := Sum.inl Lax799700.Knapsack.bwTgt
+
+/-- The place-value order symbol in the ordered expansion. -/
+abbrev leBwSym : bwOrd.Relations 2 := Sum.inl Lax799700.Knapsack.bwLe
+
+section Builders
+
+variable {α : Type}
+
+/-- `x` is an item, as a formula. -/
+def itemF (x : α) : bwOrd.Formula α := Relations.formula₁ itemSym (Term.var x)
+
+/-- `x` is a bit position, as a formula. -/
+def posnF (x : α) : bwOrd.Formula α := Relations.formula₁ posnSym (Term.var x)
+
+/-- The weight of `i` has bit 1 at `p`, as a formula. -/
+def bitF (i p : α) : bwOrd.Formula α :=
+  Relations.formula₂ bitSym (Term.var i) (Term.var p)
+
+/-- The target has bit 1 at `p`, as a formula. -/
+def tgtF (p : α) : bwOrd.Formula α := Relations.formula₁ tgtSym (Term.var p)
+
+/-- `x` is below `y` in the place-value order, as a formula. -/
+def leBwF (x y : α) : bwOrd.Formula α :=
+  Relations.formula₂ leBwSym (Term.var x) (Term.var y)
+
+/-- `x` is a minimum of the *input* order, as a formula. -/
+noncomputable def minF (x : α) : bwOrd.Formula α := botF (L := Lax799700.Knapsack.binWeights) x
+
+end Builders
+
+section RealizeBuilders
+
+variable {α A : Type} [Lax799700.Knapsack.binWeights.Structure A] [LinearOrder A] {v : α → A}
+
+@[simp]
+theorem realize_itemF {x : α} : (itemF x).Realize v ↔ Lax799700.Knapsack.BWItem (v x) := by
+  rw [itemF, Formula.realize_rel₁]
+  exact Iff.rfl
+
+@[simp]
+theorem realize_posnF {x : α} : (posnF x).Realize v ↔ Lax799700.Knapsack.BWPosn (v x) := by
+  rw [posnF, Formula.realize_rel₁]
+  exact Iff.rfl
+
+@[simp]
+theorem realize_bitF {i p : α} : (bitF i p).Realize v ↔ Lax799700.Knapsack.BWBit (v i) (v p) := by
+  rw [bitF, Formula.realize_rel₂]
+  exact Iff.rfl
+
+@[simp]
+theorem realize_tgtF {p : α} : (tgtF p).Realize v ↔ Lax799700.Knapsack.BWTgt (v p) := by
+  rw [tgtF, Formula.realize_rel₁]
+  exact Iff.rfl
+
+@[simp]
+theorem realize_leBwF {x y : α} : (leBwF x y).Realize v ↔ Lax799700.Knapsack.BWLe (v x) (v y) := by
+  rw [leBwF, Formula.realize_rel₂]
+  exact Iff.rfl
+
+@[simp]
+theorem realize_minF {x : α} : (minF x).Realize v ↔ IsBot (v x) := realize_botF
+
+end RealizeBuilders
+
+/-! ### The interpretation -/
+
+/-- The interpretation of a 0-1 integer program in a binary-weighted
+instance: one column per item, one bit position per bit position, and a single
+row – the minimum of the input order – whose entries are the weights and whose
+right-hand side is the target. -/
+noncomputable def ipInterp : Lax904597.Interpretations.FOInterpretation bwOrd Lax799700.ZeroOneIP.zeroOneIP Unit 1 where
+  relFormula {n} R :=
+    match n, R with
+    | _, .col => fun _ => itemF (0, 0)
+    | _, .row => fun _ => minF (0, 0)
+    | _, .posn => fun _ => posnF (0, 0)
+    | _, .coef => fun _ => minF (0, 0) ⊓ itemF (1, 0) ⊓ posnF (2, 0) ⊓ bitF (1, 0) (2, 0)
+    | _, .rhs => fun _ => minF (0, 0) ⊓ posnF (1, 0) ⊓ tgtF (1, 0)
+    | _, .le => fun _ => leBwF (0, 0) (1, 0)
+
+/-! ### The interpreted structure is a copy of the input -/
+
+section Points
+
+variable {A : Type}
+
+/-- The point of the interpreted structure carrying `a`. -/
+def ipPt (a : A) : ipInterp.Map A := ((), fun _ => a)
+
+@[simp]
+theorem ipPt_snd (a : A) (j : Fin 1) : (ipPt a).2 j = a := rfl
+
+theorem ipPt_surj (q : ipInterp.Map A) : q = ipPt (q.2 0) := by
+  obtain ⟨u, w⟩ := q
+  refine Prod.ext (Subsingleton.elim _ _) ?_
+  funext j
+  exact congrArg w (Subsingleton.elim j 0)
+
+theorem ipPt_injective : Function.Injective (ipPt (A := A)) := fun _ _ h =>
+  congrArg (fun q : ipInterp.Map A => q.2 0) h
+
+/-- The interpreted universe is a copy of the input, which is what makes the
+whole correctness proof a transport. -/
+def ipEquiv : A ≃ ipInterp.Map A where
+  toFun := ipPt
+  invFun := fun q => q.2 0
+  left_inv := fun _ => rfl
+  right_inv := fun q => (ipPt_surj q).symm
+
+@[simp]
+theorem ipEquiv_apply (a : A) : ipEquiv a = ipPt a := rfl
+
+end Points
+
+/-! ### Characterization of the interpreted relations -/
+
+section Characterizations
+
+variable {A : Type} [Lax799700.Knapsack.binWeights.Structure A] [LinearOrder A]
+
+@[simp]
+theorem ipCol_iff (a : A) : Lax799700.ZeroOneIP.IPCol (ipPt a) ↔ Lax799700.Knapsack.BWItem a := by
+  rw [Lax799700.ZeroOneIP.IPCol, ipPt, FOInterpretation.relMap_map]
+  simp [ipInterp]
+
+@[simp]
+theorem ipRow_iff (a : A) : Lax799700.ZeroOneIP.IPRow (ipPt a) ↔ IsBot a := by
+  rw [Lax799700.ZeroOneIP.IPRow, ipPt, FOInterpretation.relMap_map]
+  simp [ipInterp]
+
+@[simp]
+theorem ipPosn_iff (a : A) : Lax799700.ZeroOneIP.IPPosn (ipPt a) ↔ Lax799700.Knapsack.BWPosn a := by
+  rw [Lax799700.ZeroOneIP.IPPosn, ipPt, FOInterpretation.relMap_map]
+  simp [ipInterp]
+
+@[simp]
+theorem ipCoef_iff (r j p : A) :
+    Lax799700.ZeroOneIP.IPCoef (ipPt r) (ipPt j) (ipPt p) ↔ IsBot r ∧ Lax799700.Knapsack.BWItem j ∧ Lax799700.Knapsack.BWPosn p ∧ Lax799700.Knapsack.BWBit j p := by
+  rw [Lax799700.ZeroOneIP.IPCoef, ipPt, ipPt, ipPt, FOInterpretation.relMap_map]
+  simp [ipInterp, and_assoc]
+
+@[simp]
+theorem ipRhs_iff (r p : A) :
+    Lax799700.ZeroOneIP.IPRhs (ipPt r) (ipPt p) ↔ IsBot r ∧ Lax799700.Knapsack.BWPosn p ∧ Lax799700.Knapsack.BWTgt p := by
+  rw [Lax799700.ZeroOneIP.IPRhs, ipPt, ipPt, FOInterpretation.relMap_map]
+  simp [ipInterp, and_assoc]
+
+@[simp]
+theorem ipLe_iff (a b : A) : Lax799700.ZeroOneIP.IPLe (ipPt a) (ipPt b) ↔ Lax799700.Knapsack.BWLe a b := by
+  rw [Lax799700.ZeroOneIP.IPLe, ipPt, ipPt, FOInterpretation.relMap_map]
+  simp [ipInterp]
+
+/-- The interpreted order is the input's own place-value order, read on the
+copy. -/
+theorem isLinOrd_ipLe (h : Lax904597.Machines.IsLinOrd (Lax799700.Knapsack.BWLe (A := A))) :
+    Lax904597.Machines.IsLinOrd (Lax799700.ZeroOneIP.IPLe (A := ipInterp.Map A)) :=
+  IsLinOrd.of_equiv ipEquiv (fun a a' => (ipLe_iff a a').symm) h
+
+end Characterizations
+
+/-! ### The numbers, transported -/
+
+section Numbers
+
+variable {A : Type} [Lax799700.Knapsack.binWeights.Structure A] [LinearOrder A]
+
+/-- Transport of a decoded number along the copy: only bits at positions
+matter, which is what lets the interpreted bits carry their guards. -/
+private theorem binNum_ipPt (b : A → Prop) (b' : ipInterp.Map A → Prop)
+    (hb : ∀ a : A, Lax799700.Knapsack.BWPosn a → (b a ↔ b' (ipPt a))) :
+    Lax799700.Common.binNum (Lax799700.Knapsack.BWLe (A := A)) Lax799700.Knapsack.BWPosn b = Lax799700.Common.binNum (Lax799700.ZeroOneIP.IPLe (A := ipInterp.Map A)) Lax799700.ZeroOneIP.IPPosn b' := by
+  have h1 : Lax799700.Common.binNum (Lax799700.ZeroOneIP.IPLe (A := ipInterp.Map A)) Lax799700.ZeroOneIP.IPPosn b' =
+      Lax799700.Common.binNum (Lax799700.ZeroOneIP.IPLe (A := ipInterp.Map A)) Lax799700.ZeroOneIP.IPPosn fun q => b (q.2 0) := by
+    refine binNum_congr_on fun q hq => ?_
+    obtain ⟨a, rfl⟩ : ∃ a, q = ipPt a := ⟨q.2 0, ipPt_surj q⟩
+    exact (hb a ((ipPosn_iff a).mp hq)).symm
+  rw [h1]
+  exact binNum_equiv ipEquiv (fun a a' => (ipLe_iff a a').symm)
+    (fun a => (ipPosn_iff a).symm) fun _ => Iff.rfl
+
+/-- The entry of the single row in the column of an item is the weight of that
+item. -/
+theorem ipCoefVal_eq {r j : A} (hr : IsBot r) (hj : Lax799700.Knapsack.BWItem j) :
+    Lax799700.ZeroOneIP.IPCoefVal (ipPt r) (ipPt j) = Lax799700.Knapsack.BWWeight j :=
+  (binNum_ipPt (Lax799700.Knapsack.BWBit j) _ fun p hp => by
+    rw [ipCoef_iff]
+    exact ⟨fun h => ⟨hr, hj, hp, h⟩, fun h => h.2.2.2⟩).symm
+
+/-- The right-hand side of the single row is the target. -/
+theorem ipRhsVal_eq {r : A} (hr : IsBot r) : Lax799700.ZeroOneIP.IPRhsVal (ipPt r) = Lax799700.Knapsack.BWTarget A :=
+  (binNum_ipPt Lax799700.Knapsack.BWTgt _ fun p hp => by
+    rw [ipRhs_iff]
+    exact ⟨fun h => ⟨hr, hp, h⟩, fun h => h.2.2⟩).symm
+
+end Numbers
+
+/-! ### Correctness -/
+
+section Correctness
+
+variable (A : Type) [Lax799700.Knapsack.binWeights.Structure A] [LinearOrder A] [Finite A] [Nonempty A]
+
+/-- **Correctness of the reduction**: a binary-weighted instance has a set of
+items summing to the target iff the one-equation program interpreted in it has
+a `0-1` solution. -/
+theorem hasSubsetSum_iff_hasZeroOneSolution :
+    Lax799700.Knapsack.HasSubsetSum A ↔ Lax799700.ZeroOneIP.HasZeroOneSolution (ipInterp.Map A) := by
+  obtain ⟨a₀, ha₀⟩ : ∃ a₀ : A, IsBot a₀ := Finite.exists_min (id : A → A)
+  have : Finite (ipInterp.Map A) := ipInterp.map_finite A
+  constructor
+  · rintro ⟨-, hlin, S, hSi, hsum⟩
+    refine ⟨inferInstance, isLinOrd_ipLe hlin, fun q => S (q.2 0), fun q hq => ?_, ?_⟩
+    · rw [ipPt_surj q, ipCol_iff]
+      exact hSi _ hq
+    · intro r hr
+      obtain ⟨a, rfl⟩ : ∃ a, r = ipPt a := ⟨r.2 0, ipPt_surj r⟩
+      have ha : IsBot a := (ipRow_iff a).mp hr
+      have hbij : Set.BijOn ipPt {i : A | S i} {q : ipInterp.Map A | S (q.2 0)} :=
+        ⟨fun i hi => hi, ipPt_injective.injOn, fun q hq => ⟨q.2 0, hq, (ipPt_surj q).symm⟩⟩
+      rw [← finsum_mem_eq_of_bijOn ipPt hbij fun i hi => (ipCoefVal_eq ha (hSi i hi)).symm,
+        hsum, ipRhsVal_eq ha]
+  · rintro ⟨-, hlin, x, hxc, heq⟩
+    have hlin' : Lax904597.Machines.IsLinOrd (Lax799700.Knapsack.BWLe (A := A)) :=
+      IsLinOrd.of_equiv ipEquiv.symm (fun q q' => by
+        rw [ipPt_surj q, ipPt_surj q', ipLe_iff]
+        exact Iff.rfl) hlin
+    refine ⟨inferInstance, hlin', fun a => x (ipPt a), fun a ha => ?_, ?_⟩
+    · exact (ipCol_iff a).mp (hxc _ ha)
+    · have hrow : Lax799700.ZeroOneIP.IPRow (ipPt a₀) := (ipRow_iff a₀).mpr ha₀
+      have hbij : Set.BijOn ipPt {i : A | x (ipPt i)} {q : ipInterp.Map A | x q} := by
+        refine ⟨fun i hi => hi, ipPt_injective.injOn, fun q hq => ⟨q.2 0, ?_, (ipPt_surj q).symm⟩⟩
+        change x (ipPt (q.2 0))
+        rw [← ipPt_surj q]
+        exact hq
+      have hstep : ∀ i : A, x (ipPt i) → Lax799700.Knapsack.BWWeight i = Lax799700.ZeroOneIP.IPCoefVal (ipPt a₀) (ipPt i) :=
+        fun i hi => (ipCoefVal_eq ha₀ ((ipCol_iff i).mp (hxc _ hi))).symm
+      rw [finsum_mem_eq_of_bijOn ipPt hbij fun i hi => hstep i hi, heq _ hrow,
+        ipRhsVal_eq ha₀]
+
+end Correctness
+
+end IPRed
+
+open IPRed in
+/-- **Knapsack FO-reduces to 0-1 integer programming**, over any linear order
+on the input: the items become the columns, the target the right-hand side,
+and the whole instance a single equation, carried by the minimum of the
+order. -/
+noncomputable def knapsack_ordered_fo_reduction_zeroOneIP : Knapsack ≤ᶠᵒ[≤] ZeroOneIP where
+  Tag := Unit
+  dim := 1
+  toInterpretation := ipInterp
+  correct A _ _ _ _ := hasSubsetSum_iff_hasZeroOneSolution A
+
+end Lax799700Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax799700Proofs.DescriptiveComplexity.Block
+import Mathlib.ModelTheory.Semantics
+import Mathlib.ModelTheory.Syntax
+import Lax799700Proofs.DescriptiveComplexity.Problems.ZeroOneIP.Defs
+import Lax799700Proofs.DescriptiveComplexity.Problems.Knapsack.Chain
+import Lax799700Proofs.DescriptiveComplexity.SecondOrder
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# 0-1 integer programming is in NP
+
+The certificate guesses the `0-1` vector and, for **each row**, a ripple-carry
+walk along the columns:
+
+* `x j`, the columns set to `1`;
+* `ps r j p`, the bits of the running total of the row `r` over the chosen
+  columns up to `j`;
+* `cy r j p`, the carries of the step appending `j` to that total,
+
+and the kernel asks that each row's walk be a ripple-carry addition ending on
+that row's right-hand side. It is Knapsack's certificate
+(`Lax799700Proofs.DescriptiveComplexity.Problems.Knapsack.Membership`) with a row argument
+threaded through the two arithmetic relations and a guard `row r` in front of
+every clause: the rows do not interact, so the walks are independent and the
+semantic work is `Lax799700Proofs.DescriptiveComplexity.chain_sound` and
+`Lax799700Proofs.DescriptiveComplexity.exists_chain` (`Lax799700Proofs.DescriptiveComplexity.Problems.Knapsack.Chain`)
+applied once per row – the reason those two are stated over an arbitrary walk
+order and item predicate rather than over one vocabulary.
+
+Unlike Partition, the walks run on the *instance's own* positions: each row's
+total is its right-hand side, which is written there, so it fits.
+-/
+
+namespace Lax799700Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure Lax904597.SecondOrder.SOBlock
+
+section SigmaOne
+
+end SigmaOne
+
+end Lax799700Proofs.DescriptiveComplexity
+
+namespace Lax799700Proofs.DescriptiveComplexity
+
+/-- The relation variables of the block. -/
+inductive ZeroOneIPGuessBlockIx where
+/-- The columns set to `1`. -/
+
+  | x
+/-- The running partial sums: `pS r j p` is the bit `p` of the total of the
+  row `r` up to the column `j`. -/
+
+  | pS
+/-- The carries of the step appending a column to a row's total. -/
+
+  | cy
+  deriving DecidableEq
+
+instance : Fintype _root_.Lax799700Proofs.DescriptiveComplexity.ZeroOneIPGuessBlockIx :=
+  ⟨List.toFinset [.x, .pS, .cy], by intro x; cases x <;> simp⟩
+
+/-- The single existential block of the `Σ₁` definition of 0-1 integer
+programming: the columns set to `1` (unary), and the running partial sums and
+the carries (ternary: a row, a column and a bit position). -/
+def zeroOneIPGuessBlock : Lax904597.SecondOrder.SOBlock
+    where
+  ι := _root_.Lax799700Proofs.DescriptiveComplexity.ZeroOneIPGuessBlockIx
+  arity := fun i =>
+    match i with
+    | .x => 1
+    | .pS => 3
+    | .cy => 3
+
+/-- The vocabulary of the kernel: the instance expanded by the block. -/
+abbrev zoSOLang : FirstOrder.Language :=
+  (Lax799700.ZeroOneIP.zeroOneIP).sum (Lax904597.SecondOrder.SOBlock.lang _root_.Lax799700Proofs.DescriptiveComplexity.zeroOneIPGuessBlock)
+
+/-- The `col` symbol over the sum. -/
+abbrev zoColSym : (_root_.Lax799700Proofs.DescriptiveComplexity.zoSOLang).Relations 1 :=
+  Sum.inl Lax799700.ZeroOneIP.ipCol
+
+/-- The `row` symbol over the sum. -/
+abbrev zoRowSym : (_root_.Lax799700Proofs.DescriptiveComplexity.zoSOLang).Relations 1 :=
+  Sum.inl Lax799700.ZeroOneIP.ipRow
+
+/-- The `posn` symbol over the sum. -/
+abbrev zoPosnSym : (_root_.Lax799700Proofs.DescriptiveComplexity.zoSOLang).Relations 1 :=
+  Sum.inl Lax799700.ZeroOneIP.ipPosn
+
+/-- The `coef` symbol over the sum. -/
+abbrev zoCoefSym : (_root_.Lax799700Proofs.DescriptiveComplexity.zoSOLang).Relations 3 :=
+  Sum.inl Lax799700.ZeroOneIP.ipCoef
+
+/-- The `rhs` symbol over the sum. -/
+abbrev zoRhsSym : (_root_.Lax799700Proofs.DescriptiveComplexity.zoSOLang).Relations 2 :=
+  Sum.inl Lax799700.ZeroOneIP.ipRhs
+
+/-- The `le` symbol over the sum. -/
+abbrev zoLeSym : (_root_.Lax799700Proofs.DescriptiveComplexity.zoSOLang).Relations 2 :=
+  Sum.inl Lax799700.ZeroOneIP.ipLe
+
+/-- The `x` relation variable. -/
+def zoXRel : (Lax904597.SecondOrder.SOBlock.lang _root_.Lax799700Proofs.DescriptiveComplexity.zeroOneIPGuessBlock).Relations 1 :=
+  ⟨.x, rfl⟩
+
+/-- The `x` symbol over the sum. -/
+abbrev zoXSym : (_root_.Lax799700Proofs.DescriptiveComplexity.zoSOLang).Relations 1 :=
+  Sum.inr _root_.Lax799700Proofs.DescriptiveComplexity.zoXRel
+
+/-- The `pS` relation variable. -/
+def zoPSRel : (Lax904597.SecondOrder.SOBlock.lang _root_.Lax799700Proofs.DescriptiveComplexity.zeroOneIPGuessBlock).Relations 3 :=
+  ⟨.pS, rfl⟩
+
+/-- The `pS` symbol over the sum. -/
+abbrev zoPSSym : (_root_.Lax799700Proofs.DescriptiveComplexity.zoSOLang).Relations 3 :=
+  Sum.inr _root_.Lax799700Proofs.DescriptiveComplexity.zoPSRel
+
+/-- The `cy` relation variable. -/
+def zoCyRel : (Lax904597.SecondOrder.SOBlock.lang _root_.Lax799700Proofs.DescriptiveComplexity.zeroOneIPGuessBlock).Relations 3 :=
+  ⟨.cy, rfl⟩
+
+/-- The `cy` symbol over the sum. -/
+abbrev zoCySym : (_root_.Lax799700Proofs.DescriptiveComplexity.zoSOLang).Relations 3 :=
+  Sum.inr _root_.Lax799700Proofs.DescriptiveComplexity.zoCyRel
+
+end Lax799700Proofs.DescriptiveComplexity
+
+namespace Lax799700Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure Lax904597.SecondOrder.SOBlock
+
+section SigmaOne
+
+/-! ### Formula builders -/
+
+section Builders
+
+variable {α : Type}
+
+/-- `x` is a column, as a formula. -/
+def zoColF (x : α) : zoSOLang.Formula α := Relations.formula₁ zoColSym (Term.var x)
+
+/-- `x` is a row, as a formula. -/
+def zoRowF (x : α) : zoSOLang.Formula α := Relations.formula₁ zoRowSym (Term.var x)
+
+/-- `x` is a bit position, as a formula. -/
+def zoPosnF (x : α) : zoSOLang.Formula α := Relations.formula₁ zoPosnSym (Term.var x)
+
+/-- The entry of the row `r` in the column `j` has bit 1 at `p`, as a
+formula. -/
+def zoCoefF (r j p : α) : zoSOLang.Formula α :=
+  zoCoefSym.formula ![Term.var r, Term.var j, Term.var p]
+
+/-- The right-hand side of the row `r` has bit 1 at `p`, as a formula. -/
+def zoRhsF (r p : α) : zoSOLang.Formula α :=
+  Relations.formula₂ zoRhsSym (Term.var r) (Term.var p)
+
+/-- `x ≤ y`, as a formula. -/
+def zoLeF (x y : α) : zoSOLang.Formula α :=
+  Relations.formula₂ zoLeSym (Term.var x) (Term.var y)
+
+/-- `x = y`, as a formula. -/
+def zoEqF (x y : α) : zoSOLang.Formula α := Term.equal (Term.var x) (Term.var y)
+
+/-- The column `x` is set to `1`, as a formula. -/
+def zoXF (x : α) : zoSOLang.Formula α := Relations.formula₁ zoXSym (Term.var x)
+
+/-- Bit `p` of the running total of the row `r` at the column `j`, as a
+formula. -/
+def zoPSF (r j p : α) : zoSOLang.Formula α :=
+  zoPSSym.formula ![Term.var r, Term.var j, Term.var p]
+
+/-- The carry at `p` of the step appending the column `j` to the total of the
+row `r`, as a formula. -/
+def zoCyF (r j p : α) : zoSOLang.Formula α :=
+  zoCySym.formula ![Term.var r, Term.var j, Term.var p]
+
+/-- The bit that the column `j` contributes to the row `r` at `p`: the entry's
+bit, if the column is set to `1`. -/
+def zoAddF (r j p : α) : zoSOLang.Formula α := zoXF j ⊓ zoCoefF r j p
+
+/-- The exclusive or of three formulas, as `x ↔ (y ↔ z)`. -/
+def zoXor3F (x y z : zoSOLang.Formula α) : zoSOLang.Formula α := x.iff (y.iff z)
+
+/-- The majority of three formulas. -/
+def zoMaj3F (x y z : zoSOLang.Formula α) : zoSOLang.Formula α :=
+  (x ⊓ y) ⊔ ((x ⊓ z) ⊔ (y ⊓ z))
+
+/-- `j` is the first column, as a formula. -/
+noncomputable def zoMinColF (j : α) : zoSOLang.Formula α :=
+  zoColF j ⊓ FirstOrder.Language.Formula.iAlls (Fin 1) ((zoColF (Sum.inr 0)).imp (zoLeF (Sum.inl j) (Sum.inr 0)))
+
+/-- `j` is the last column, as a formula. -/
+noncomputable def zoMaxColF (j : α) : zoSOLang.Formula α :=
+  zoColF j ⊓ FirstOrder.Language.Formula.iAlls (Fin 1) ((zoColF (Sum.inr 0)).imp (zoLeF (Sum.inr 0) (Sum.inl j)))
+
+/-- `j` is the column right after `i`, as a formula. -/
+noncomputable def zoSuccColF (i j : α) : zoSOLang.Formula α :=
+  zoColF i ⊓
+      (zoColF j ⊓
+        (zoLeF i j ⊓
+          (FirstOrder.Language.BoundedFormula.not (zoEqF i j) ⊓
+            FirstOrder.Language.Formula.iAlls (Fin 1)
+              ((zoColF (Sum.inr 0)).imp
+                ((zoLeF (Sum.inl i) (Sum.inr 0)).imp
+                  ((zoLeF (Sum.inr 0) (Sum.inl j)).imp (zoEqF (Sum.inr 0) (Sum.inl i) ⊔ zoEqF (Sum.inr 0) (Sum.inl j))))))))
+
+/-- `p` is the lowest position, as a formula. -/
+noncomputable def zoMinPosnF (p : α) : zoSOLang.Formula α :=
+  zoPosnF p ⊓ FirstOrder.Language.Formula.iAlls (Fin 1) ((zoPosnF (Sum.inr 0)).imp (zoLeF (Sum.inl p) (Sum.inr 0)))
+
+/-- `p` is the highest position, as a formula. -/
+noncomputable def zoMaxPosnF (p : α) : zoSOLang.Formula α :=
+  zoPosnF p ⊓ FirstOrder.Language.Formula.iAlls (Fin 1) ((zoPosnF (Sum.inr 0)).imp (zoLeF (Sum.inr 0) (Sum.inl p)))
+
+/-- `q` is the position right above `p`, as a formula. -/
+noncomputable def zoSuccPosnF (p q : α) : zoSOLang.Formula α :=
+  zoPosnF p ⊓
+      (zoPosnF q ⊓
+        (zoLeF p q ⊓
+          (FirstOrder.Language.BoundedFormula.not (zoEqF p q) ⊓
+            FirstOrder.Language.Formula.iAlls (Fin 1)
+              ((zoPosnF (Sum.inr 0)).imp
+                ((zoLeF (Sum.inl p) (Sum.inr 0)).imp
+                  ((zoLeF (Sum.inr 0) (Sum.inl q)).imp (zoEqF (Sum.inr 0) (Sum.inl p) ⊔ zoEqF (Sum.inr 0) (Sum.inl q))))))))
+
+end Builders
+
+/-! ### The clauses
+
+Every clause of a walk is guarded by `row r`: the rows do not interact, so the
+kernel is Knapsack's read once per row. -/
+
+/-- Kernel clause: the order is reflexive. -/
+private noncomputable def zoReflClause : zoSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 1) (zoLeF (Sum.inr 0) (Sum.inr 0))
+
+/-- Kernel clause: the order is transitive. -/
+private noncomputable def zoTransClause : zoSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 3)
+      ((zoLeF (Sum.inr 0) (Sum.inr 1) ⊓ zoLeF (Sum.inr 1) (Sum.inr 2)).imp (zoLeF (Sum.inr 0) (Sum.inr 2)))
+
+/-- Kernel clause: the order is antisymmetric. -/
+private noncomputable def zoAntisymmClause : zoSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 2)
+      ((zoLeF (Sum.inr 0) (Sum.inr 1) ⊓ zoLeF (Sum.inr 1) (Sum.inr 0)).imp (zoEqF (Sum.inr 0) (Sum.inr 1)))
+
+/-- Kernel clause: the order is total. -/
+private noncomputable def zoTotalClause : zoSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 2) (zoLeF (Sum.inr 0) (Sum.inr 1) ⊔ zoLeF (Sum.inr 1) (Sum.inr 0))
+
+/-- Kernel clause: only columns are set to `1`. -/
+private noncomputable def zoXClause : zoSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 1) ((zoXF (Sum.inr 0)).imp (zoColF (Sum.inr 0)))
+
+/-- Kernel clause: at the first column each row's running total is that
+column's contribution. -/
+private noncomputable def zoBaseClause : zoSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 3)
+      ((zoRowF (Sum.inr 0) ⊓ (zoMinColF (Sum.inr 1) ⊓ zoPosnF (Sum.inr 2))).imp
+        ((zoPSF (Sum.inr 0) (Sum.inr 1) (Sum.inr 2)).iff (zoAddF (Sum.inr 0) (Sum.inr 1) (Sum.inr 2))))
+
+/-- Kernel clause: each step adds a bit. -/
+private noncomputable def zoSumClause : zoSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 4)
+      ((zoRowF (Sum.inr 0) ⊓ (zoSuccColF (Sum.inr 1) (Sum.inr 2) ⊓ zoPosnF (Sum.inr 3))).imp
+        ((zoPSF (Sum.inr 0) (Sum.inr 2) (Sum.inr 3)).iff
+          (zoXor3F (zoPSF (Sum.inr 0) (Sum.inr 1) (Sum.inr 3)) (zoAddF (Sum.inr 0) (Sum.inr 2) (Sum.inr 3))
+            (zoCyF (Sum.inr 0) (Sum.inr 2) (Sum.inr 3)))))
+
+/-- Kernel clause: each step propagates its carry. -/
+private noncomputable def zoCarryClause : zoSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 5)
+      ((zoRowF (Sum.inr 0) ⊓ (zoSuccColF (Sum.inr 1) (Sum.inr 2) ⊓ zoSuccPosnF (Sum.inr 3) (Sum.inr 4))).imp
+        ((zoCyF (Sum.inr 0) (Sum.inr 2) (Sum.inr 4)).iff
+          (zoMaj3F (zoPSF (Sum.inr 0) (Sum.inr 1) (Sum.inr 3)) (zoAddF (Sum.inr 0) (Sum.inr 2) (Sum.inr 3))
+            (zoCyF (Sum.inr 0) (Sum.inr 2) (Sum.inr 3)))))
+
+/-- Kernel clause: nothing is carried into the lowest position. -/
+private noncomputable def zoBottomClause : zoSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 4)
+      ((zoRowF (Sum.inr 0) ⊓ (zoSuccColF (Sum.inr 1) (Sum.inr 2) ⊓ zoMinPosnF (Sum.inr 3))).imp
+        (FirstOrder.Language.BoundedFormula.not (zoCyF (Sum.inr 0) (Sum.inr 2) (Sum.inr 3))))
+
+/-- Kernel clause: nothing is carried out of the highest position. -/
+private noncomputable def zoTopClause : zoSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 4)
+      ((zoRowF (Sum.inr 0) ⊓ (zoSuccColF (Sum.inr 1) (Sum.inr 2) ⊓ zoMaxPosnF (Sum.inr 3))).imp
+        (FirstOrder.Language.BoundedFormula.not
+          (zoMaj3F (zoPSF (Sum.inr 0) (Sum.inr 1) (Sum.inr 3)) (zoAddF (Sum.inr 0) (Sum.inr 2) (Sum.inr 3))
+            (zoCyF (Sum.inr 0) (Sum.inr 2) (Sum.inr 3)))))
+
+/-- Kernel clause: at the last column each row's running total is that row's
+right-hand side. -/
+private noncomputable def zoFinalClause : zoSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 3)
+      ((zoRowF (Sum.inr 0) ⊓ (zoMaxColF (Sum.inr 1) ⊓ zoPosnF (Sum.inr 2))).imp
+        ((zoPSF (Sum.inr 0) (Sum.inr 1) (Sum.inr 2)).iff (zoRhsF (Sum.inr 0) (Sum.inr 2))))
+
+/-- Kernel clause: with no column at all, every right-hand side must be
+zero. -/
+private noncomputable def zoEmptyClause : zoSOLang.Sentence :=
+  (FirstOrder.Language.Formula.iAlls (Fin 1) (FirstOrder.Language.BoundedFormula.not (zoColF (Sum.inr 0)))).imp
+      (FirstOrder.Language.Formula.iAlls (Fin 2)
+        ((zoRowF (Sum.inr 0) ⊓ zoPosnF (Sum.inr 1)).imp
+          (FirstOrder.Language.BoundedFormula.not (zoRhsF (Sum.inr 0) (Sum.inr 1)))))
+
+/-- The first-order kernel of the `Σ₁` definition of 0-1 integer
+programming. -/
+noncomputable def zeroOneIPKernel : zoSOLang.Sentence :=
+  (zoReflClause ⊓ (zoTransClause ⊓ (zoAntisymmClause ⊓ zoTotalClause))) ⊓
+    (zoXClause ⊓ (zoBaseClause ⊓ (zoSumClause ⊓ (zoCarryClause ⊓
+      (zoBottomClause ⊓ (zoTopClause ⊓ (zoFinalClause ⊓ zoEmptyClause)))))))
+
+/-! ### Realization -/
+
+section Realize
+
+variable {A : Type} [Lax799700.ZeroOneIP.zeroOneIP.Structure A]
+
+variable (ρ : zeroOneIPGuessBlock.Assignment A)
+
+/-- The columns set to `1`, read off an assignment of the block. -/
+def ZX (j : A) : Prop := ρ .x ![j]
+
+/-- The running total of a row, read off an assignment of the block. -/
+def ZPS (r j p : A) : Prop := ρ .pS ![r, j, p]
+
+/-- The carries of a row, read off an assignment of the block. -/
+def ZCy (r j p : A) : Prop := ρ .cy ![r, j, p]
+
+private theorem realize_zeroOneIPKernel :
+    (@Sentence.Realize zoSOLang A
+        (@sumStructure _ _ A _ (zeroOneIPGuessBlock.structure ρ)) zeroOneIPKernel) ↔
+      Lax904597.Machines.IsLinOrd (Lax799700.ZeroOneIP.IPLe (A := A)) ∧
+        (∀ j : A, ZX ρ j → Lax799700.ZeroOneIP.IPCol j) ∧
+        (∀ r j p : A, Lax799700.ZeroOneIP.IPRow r → Lax904597.Machines.MinPos Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPCol j → Lax799700.ZeroOneIP.IPPosn p →
+          (ZPS ρ r j p ↔ ChainAdd (ZX ρ) (Lax799700.ZeroOneIP.IPCoef r) j p)) ∧
+        (∀ r i j p : A, Lax799700.ZeroOneIP.IPRow r → Lax904597.Machines.SuccPos Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPCol i j → Lax799700.ZeroOneIP.IPPosn p →
+          (ZPS ρ r j p ↔ (ZPS ρ r i p ↔
+            (ChainAdd (ZX ρ) (Lax799700.ZeroOneIP.IPCoef r) j p ↔ ZCy ρ r j p)))) ∧
+        (∀ r i j p q : A, Lax799700.ZeroOneIP.IPRow r → Lax904597.Machines.SuccPos Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPCol i j → Lax904597.Machines.SuccPos Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPPosn p q →
+          (ZCy ρ r j q ↔
+            maj (ZPS ρ r i p) (ChainAdd (ZX ρ) (Lax799700.ZeroOneIP.IPCoef r) j p) (ZCy ρ r j p))) ∧
+        (∀ r i j p : A, Lax799700.ZeroOneIP.IPRow r → Lax904597.Machines.SuccPos Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPCol i j → Lax904597.Machines.MinPos Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPPosn p →
+          ¬ZCy ρ r j p) ∧
+        (∀ r i j p : A, Lax799700.ZeroOneIP.IPRow r → Lax904597.Machines.SuccPos Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPCol i j → MaxPos Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPPosn p →
+          ¬maj (ZPS ρ r i p) (ChainAdd (ZX ρ) (Lax799700.ZeroOneIP.IPCoef r) j p) (ZCy ρ r j p)) ∧
+        (∀ r j p : A, Lax799700.ZeroOneIP.IPRow r → MaxPos Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPCol j → Lax799700.ZeroOneIP.IPPosn p →
+          (ZPS ρ r j p ↔ Lax799700.ZeroOneIP.IPRhs r p)) ∧
+        ((∀ j : A, ¬Lax799700.ZeroOneIP.IPCol j) → ∀ r p : A, Lax799700.ZeroOneIP.IPRow r → Lax799700.ZeroOneIP.IPPosn p → ¬Lax799700.ZeroOneIP.IPRhs r p) := by
+  let := zeroOneIPGuessBlock.structure ρ
+  have hsubX : ∀ w : Fin 1 → A,
+      RelMap (L := zoSOLang) (M := A) zoXSym w ↔ ρ .x w := fun _ => Iff.rfl
+  have hsubP : ∀ w : Fin 3 → A,
+      RelMap (L := zoSOLang) (M := A) zoPSSym w ↔ ρ .pS w := fun _ => Iff.rfl
+  have hsubC : ∀ w : Fin 3 → A,
+      RelMap (L := zoSOLang) (M := A) zoCySym w ↔ ρ .cy w := fun _ => Iff.rfl
+  rw [zeroOneIPKernel]
+  simp only [zoReflClause, zoTransClause, zoAntisymmClause, zoTotalClause, zoXClause,
+    zoBaseClause, zoSumClause, zoCarryClause, zoBottomClause, zoTopClause, zoFinalClause,
+    zoEmptyClause, zoColF, zoRowF, zoPosnF, zoCoefF, zoRhsF, zoLeF, zoEqF, zoXF, zoPSF,
+    zoCyF, zoAddF, zoXor3F, zoMaj3F, zoMinColF, zoMaxColF, zoSuccColF, zoMinPosnF,
+    zoMaxPosnF, zoSuccPosnF, Sentence.Realize, Formula.realize_inf, Formula.realize_sup,
+    Formula.realize_imp, Formula.realize_iff, Formula.realize_not, Formula.realize_iAlls,
+    Formula.realize_rel₁, Formula.realize_rel₂, realize_rel₃, Formula.realize_equal,
+    Term.realize_var, Sum.elim_inr, Sum.elim_inl, Language.relMap_sumInl, hsubX, hsubP,
+    hsubC]
+  constructor
+  · rintro ⟨⟨hrefl, htrans, hanti, htot⟩, hx, hbase, hsum, hcarry, hbot, htop, hfin, hemp⟩
+    have hminU : ∀ (P : A → Prop) (x : A), Lax904597.Machines.MinPos Lax799700.ZeroOneIP.IPLe P x →
+        P x ∧ ∀ y : Fin 1 → A, P (y 0) → Lax799700.ZeroOneIP.IPLe x (y 0) :=
+      fun P x h => ⟨h.1, fun y hy => h.2 (y 0) hy⟩
+    have hmaxU : ∀ (P : A → Prop) (x : A), MaxPos Lax799700.ZeroOneIP.IPLe P x →
+        P x ∧ ∀ y : Fin 1 → A, P (y 0) → Lax799700.ZeroOneIP.IPLe (y 0) x :=
+      fun P x h => ⟨h.1, fun y hy => h.2 (y 0) hy⟩
+    have hsuccU : ∀ (P : A → Prop) (x y : A), Lax904597.Machines.SuccPos Lax799700.ZeroOneIP.IPLe P x y →
+        P x ∧ (P y ∧ (Lax799700.ZeroOneIP.IPLe x y ∧ (¬x = y ∧ ∀ r : Fin 1 → A,
+          P (r 0) → Lax799700.ZeroOneIP.IPLe x (r 0) → Lax799700.ZeroOneIP.IPLe (r 0) y → r 0 = x ∨ r 0 = y))) :=
+      fun P x y h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1,
+        fun r hr h1 h2 => h.2.2.2.2 (r 0) hr h1 h2⟩
+    exact ⟨⟨fun a => hrefl (fun _ => a), fun a b c hab hbc => htrans ![a, b, c] ⟨hab, hbc⟩,
+        fun a b hab hba => hanti ![a, b] ⟨hab, hba⟩, fun a b => htot ![a, b]⟩,
+      fun j hj => hx (fun _ => j) hj,
+      fun r j p hr hj hp => hbase ![r, j, p] ⟨hr, hminU _ _ hj, hp⟩,
+      fun r i j p hr hij hp => hsum ![r, i, j, p] ⟨hr, hsuccU _ _ _ hij, hp⟩,
+      fun r i j p q hr hij hpq =>
+        hcarry ![r, i, j, p, q] ⟨hr, hsuccU _ _ _ hij, hsuccU _ _ _ hpq⟩,
+      fun r i j p hr hij hp => hbot ![r, i, j, p] ⟨hr, hsuccU _ _ _ hij, hminU _ _ hp⟩,
+      fun r i j p hr hij hp => htop ![r, i, j, p] ⟨hr, hsuccU _ _ _ hij, hmaxU _ _ hp⟩,
+      fun r j p hr hj hp => hfin ![r, j, p] ⟨hr, hmaxU _ _ hj, hp⟩,
+      fun hno r p hr hp => hemp (fun j => hno (j 0)) ![r, p] ⟨hr, hp⟩⟩
+  · rintro ⟨⟨hrefl, htrans, hanti, htot⟩, hx, hbase, hsum, hcarry, hbot, htop, hfin, hemp⟩
+    have hminM : ∀ (P : A → Prop) (x : A),
+        (P x ∧ ∀ y : Fin 1 → A, P (y 0) → Lax799700.ZeroOneIP.IPLe x (y 0)) → Lax904597.Machines.MinPos Lax799700.ZeroOneIP.IPLe P x :=
+      fun P x h => ⟨h.1, fun y hy => h.2 (fun _ => y) hy⟩
+    have hmaxM : ∀ (P : A → Prop) (x : A),
+        (P x ∧ ∀ y : Fin 1 → A, P (y 0) → Lax799700.ZeroOneIP.IPLe (y 0) x) → MaxPos Lax799700.ZeroOneIP.IPLe P x :=
+      fun P x h => ⟨h.1, fun y hy => h.2 (fun _ => y) hy⟩
+    have hsuccM : ∀ (P : A → Prop) (x y : A),
+        (P x ∧ (P y ∧ (Lax799700.ZeroOneIP.IPLe x y ∧ (¬x = y ∧ ∀ r : Fin 1 → A,
+          P (r 0) → Lax799700.ZeroOneIP.IPLe x (r 0) → Lax799700.ZeroOneIP.IPLe (r 0) y → r 0 = x ∨ r 0 = y)))) →
+        Lax904597.Machines.SuccPos Lax799700.ZeroOneIP.IPLe P x y :=
+      fun P x y h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1,
+        fun r hr h1 h2 => h.2.2.2.2 (fun _ => r) hr h1 h2⟩
+    exact ⟨⟨fun w => hrefl (w 0), fun w h => htrans (w 0) (w 1) (w 2) h.1 h.2,
+        fun w h => hanti (w 0) (w 1) h.1 h.2, fun w => htot (w 0) (w 1)⟩,
+      fun w h => hx (w 0) h,
+      fun w h => hbase (w 0) (w 1) (w 2) h.1 (hminM _ _ h.2.1) h.2.2,
+      fun w h => hsum (w 0) (w 1) (w 2) (w 3) h.1 (hsuccM _ _ _ h.2.1) h.2.2,
+      fun w h => hcarry (w 0) (w 1) (w 2) (w 3) (w 4) h.1 (hsuccM _ _ _ h.2.1)
+        (hsuccM _ _ _ h.2.2),
+      fun w h => hbot (w 0) (w 1) (w 2) (w 3) h.1 (hsuccM _ _ _ h.2.1) (hminM _ _ h.2.2),
+      fun w h => htop (w 0) (w 1) (w 2) (w 3) h.1 (hsuccM _ _ _ h.2.1) (hmaxM _ _ h.2.2),
+      fun w h => hfin (w 0) (w 1) (w 2) h.1 (hmaxM _ _ h.2.1) h.2.2,
+      fun hno w h => hemp (fun j => hno (fun _ => j)) (w 0) (w 1) h.1 h.2⟩
+
+end Realize
+
+/-! ### Membership -/
+
+section Membership
+
+variable {A : Type} [Finite A] [Lax799700.ZeroOneIP.zeroOneIP.Structure A]
+
+/-- **0-1 integer programming is `Σ₁`-definable**: guess the `0-1` vector and,
+for each row, the running totals and the carries of a ripple-carry addition,
+and check first-order that every row's walk ends on that row's right-hand
+side. Since NP is defined as `Σ₁`-definability, this is the membership half of
+the NP-completeness of 0-1 integer programming. -/
+theorem zeroOneIP_sigmaSODefinable : Lax904597.SecondOrder.SigmaSODefinable 1 ZeroOneIP := by
+  refine ⟨[zeroOneIPGuessBlock], rfl, zeroOneIPKernel, ?_⟩
+  intro A _ _ _
+  constructor
+  · -- a solution yields a certificate: one walk per row
+    rintro ⟨hfin, hlin, S, hScol, hsumeq⟩
+    have hex : ∀ r : A, ∃ PS Cy : A → A → Prop,
+        Lax799700.ZeroOneIP.IPRow r → IsChain Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPCol Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPPosn S (Lax799700.ZeroOneIP.IPCoef r) PS Cy := by
+      intro r
+      by_cases hr : Lax799700.ZeroOneIP.IPRow r
+      · have hbound : (∑ᶠ j ∈ {j : A | S j}, Lax799700.Common.binNum Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPPosn (Lax799700.ZeroOneIP.IPCoef r j)) <
+            2 ^ ({p : A | Lax799700.ZeroOneIP.IPPosn p} : Set A).ncard := by
+          rw [show (∑ᶠ j ∈ {j : A | S j}, Lax799700.Common.binNum Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPPosn (Lax799700.ZeroOneIP.IPCoef r j)) =
+            ∑ᶠ j ∈ {j : A | S j}, Lax799700.ZeroOneIP.IPCoefVal r j from rfl, hsumeq r hr, Lax799700.ZeroOneIP.IPRhsVal]
+          exact binNum_lt_two_pow hlin _ Lax799700.ZeroOneIP.IPPosn rfl (Lax799700.ZeroOneIP.IPRhs r)
+        obtain ⟨PS, Cy, hchain⟩ := exists_chain (ILe := Lax799700.ZeroOneIP.IPLe) (IItem := Lax799700.ZeroOneIP.IPCol)
+          (PLe := Lax799700.ZeroOneIP.IPLe) (PPosn := Lax799700.ZeroOneIP.IPPosn) (S := S) (wt := Lax799700.ZeroOneIP.IPCoef r) hlin hlin hScol hbound
+        exact ⟨PS, Cy, fun _ => hchain⟩
+      · exact ⟨fun _ _ => False, fun _ _ => False, fun h => absurd h hr⟩
+    choose PS Cy hchain using hex
+    refine ⟨fun idx => match idx with
+      | .x => fun w : Fin 1 → A => S (w 0)
+      | .pS => fun w : Fin 3 → A => PS (w 0) (w 1) (w 2)
+      | .cy => fun w : Fin 3 → A => Cy (w 0) (w 1) (w 2), ?_⟩
+    refine (realize_zeroOneIPKernel _).mpr ⟨hlin, hScol,
+      fun r j p hr => (hchain r hr).1 j p,
+      fun r i j p hr => (hchain r hr).2.1 i j p,
+      fun r i j p q hr => (hchain r hr).2.2.1 i j p q,
+      fun r i j p hr => (hchain r hr).2.2.2.1 i j p,
+      fun r i j p hr => (hchain r hr).2.2.2.2 i j p, ?_, ?_⟩
+    · -- at the last column the running total is the right-hand side
+      intro r j p hr hj hp
+      refine binNum_inj_on hlin _ Lax799700.ZeroOneIP.IPPosn rfl (PS r j) (Lax799700.ZeroOneIP.IPRhs r) ?_ p hp
+      rw [chain_sound hlin hlin hScol (hchain r hr) j hj.1, partSum_max hScol hj]
+      rw [show (∑ᶠ j ∈ {j : A | S j}, Lax799700.Common.binNum Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPPosn (Lax799700.ZeroOneIP.IPCoef r j)) =
+        ∑ᶠ j ∈ {j : A | S j}, Lax799700.ZeroOneIP.IPCoefVal r j from rfl, hsumeq r hr, Lax799700.ZeroOneIP.IPRhsVal]
+    · -- with no columns every right-hand side must vanish
+      intro hno r p hr hp
+      have hSempty : {j : A | S j} = (∅ : Set A) := by
+        ext j
+        simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false]
+        exact fun hj => hno j (hScol j hj)
+      have hzero : Lax799700.Common.binNum (Lax799700.ZeroOneIP.IPLe (A := A)) Lax799700.ZeroOneIP.IPPosn (Lax799700.ZeroOneIP.IPRhs r) = 0 := by
+        rw [show Lax799700.Common.binNum (Lax799700.ZeroOneIP.IPLe (A := A)) Lax799700.ZeroOneIP.IPPosn (Lax799700.ZeroOneIP.IPRhs r) = Lax799700.ZeroOneIP.IPRhsVal r from rfl,
+          ← hsumeq r hr, hSempty, finsum_mem_empty]
+      have := binNum_inj_on hlin _ Lax799700.ZeroOneIP.IPPosn rfl (Lax799700.ZeroOneIP.IPRhs r) (fun _ => False)
+        (by rw [hzero, binNum_bot]) p hp
+      exact this.mp
+  · -- a certificate yields a solution: every row's walk is sound
+    rintro ⟨ρ, hρ⟩
+    obtain ⟨hlin, hx, hbase, hsum, hcarry, hbot, htop, hfin, hemp⟩ :=
+      (realize_zeroOneIPKernel ρ).mp hρ
+    refine ⟨‹Finite A›, hlin, ZX ρ, hx, ?_⟩
+    intro r hr
+    have hchain : IsChain Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPCol Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPPosn (ZX ρ) (Lax799700.ZeroOneIP.IPCoef r) (ZPS ρ r) (ZCy ρ r) :=
+      ⟨fun j p => hbase r j p hr, fun i j p => hsum r i j p hr,
+        fun i j p q => hcarry r i j p q hr, fun i j p => hbot r i j p hr,
+        fun i j p => htop r i j p hr⟩
+    by_cases hcols : ∃ j : A, Lax799700.ZeroOneIP.IPCol j
+    · obtain ⟨jmax, hjmax⟩ := exists_maxPos hlin hcols
+      have h1 := chain_sound hlin hlin hx hchain jmax hjmax.1
+      have h2 : Lax799700.Common.binNum Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPPosn (ZPS ρ r jmax) = Lax799700.ZeroOneIP.IPRhsVal r :=
+        binNum_congr_on fun p hp => hfin r jmax p hr hjmax hp
+      rw [show (∑ᶠ j ∈ {j : A | ZX ρ j}, Lax799700.ZeroOneIP.IPCoefVal r j) =
+        ∑ᶠ j ∈ {j : A | ZX ρ j}, Lax799700.Common.binNum Lax799700.ZeroOneIP.IPLe Lax799700.ZeroOneIP.IPPosn (Lax799700.ZeroOneIP.IPCoef r j) from rfl,
+        ← partSum_max hx hjmax, ← h1, h2]
+    · have hno : ∀ j : A, ¬Lax799700.ZeroOneIP.IPCol j := fun j hj => hcols ⟨j, hj⟩
+      have hSempty : {j : A | ZX ρ j} = (∅ : Set A) := by
+        ext j
+        simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false]
+        exact fun hj => hno j (hx j hj)
+      have hrhs : {p : A | Lax799700.ZeroOneIP.IPPosn p ∧ Lax799700.ZeroOneIP.IPRhs r p} = (∅ : Set A) := by
+        ext p
+        simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false]
+        exact fun h => hemp hno r p hr h.1 h.2
+      rw [hSempty, finsum_mem_empty, Lax799700.ZeroOneIP.IPRhsVal, Lax799700.Common.binNum, hrhs, finsum_mem_empty]
+
+end Membership
+
+end SigmaOne
+
+end Lax799700Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax799700Proofs.DescriptiveComplexity.Ordered
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Relativized first-order interpretations (definable target universes)
+
+An `Lax799700Proofs.DescriptiveComplexity.FOInterpretation` fixes the target universe to all of
+`Tag × A^dim`. That is convenient for *subset*-style problems – a yes-witness
+lives on part of the universe and junk elements sit isolated and unused – but
+it cannot target a **spanning** problem such as HAMILTON CIRCUIT, where a
+yes-witness (a tour) must visit *every* universe element: junk points with no
+valid incident edges make every interpreted instance a no-instance.
+
+The textbook remedy ([Immerman 1999][immerman1999descriptive]) is a **domain
+formula**: the target universe is a *definable subset* of `Tag × A^dim`. This
+file adds it as a layer *on top of* `FOInterpretation`, so that no existing
+interpretation, reduction or problem file changes:
+
+* `Lax799700Proofs.DescriptiveComplexity.RelFOInterpretation` extends `FOInterpretation` with a
+  `domFormula : Tag → L.Formula (Fin dim)`;
+* `Lax799700Proofs.DescriptiveComplexity.RelFOInterpretation.MapRel` is the interpreted structure carried by
+  the subtype `{x : Tag × A^dim // domFormula holds of x}`;
+* `Lax799700Proofs.DescriptiveComplexity.RelOrderedFOReduction` (notation `≤ʳᶠᵒ[≤]`) is the ordered reduction
+  through such an interpretation, carrying the extra obligation
+  `dom_nonempty` – a definable domain can be empty on a nonempty structure, so
+  `Nonempty Tag` does not by itself guarantee a nonempty output;
+* `Lax799700Proofs.DescriptiveComplexity.OrderedFOReduction.toRel` embeds an ordinary ordered reduction as a
+  relativized one with `domFormula := ⊤`, the transparency of the whole-universe
+  case being an isomorphism (`Lax799700Proofs.DescriptiveComplexity.FOInterpretation.toRelLEquiv`) rather than
+  a definitional equality.
+
+This is the hardness-side machinery of relativized reductions; it is what a
+hardness proof for a spanning problem needs. Membership closure under
+relativized reductions lives in `Lax799700Proofs.DescriptiveComplexity.FixedPointStepRel`, and is
+not needed when membership is a direct second-order sentence.
+-/
+
+namespace Lax799700Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L L' : Language.{0, 0}} {Tag : Type} {dim : ℕ}
+
+namespace RelFOInterpretation
+
+variable (I : Lax904597.Relativized.RelFOInterpretation L L' Tag dim) (A : Type) [L.Structure A]
+
+theorem relMap_mapRel [L'.IsRelational] {n : ℕ} (R : L'.Relations n) (xs : Fin n → I.MapRel A) :
+    RelMap R xs ↔ (I.relFormula R fun i => (xs i).1.1).Realize fun p => (xs p.1).1.2 p.2 :=
+  Iff.rfl
+
+end RelFOInterpretation
+
+end Lax799700Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax799700Proofs.DescriptiveComplexity.RelFOInterpretation (relMap_mapRel)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax799700Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L L' : Language.{0, 0}} {Tag : Type} {dim : ℕ}
+
+namespace RelFOInterpretation
+
+variable (I : Lax904597.Relativized.RelFOInterpretation L L' Tag dim) (A : Type) [L.Structure A]
+
+/-- The relativized universe of a finite structure over finite tags is
+finite. -/
+theorem mapRel_finite [Finite Tag] [Finite A] : Finite (I.MapRel A) :=
+  Subtype.finite
+
+end RelFOInterpretation
+
+end Lax799700Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax799700Proofs.DescriptiveComplexity.RelFOInterpretation (mapRel_finite)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax799700Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L L' : Language.{0, 0}} {Tag : Type} {dim : ℕ}
+
+namespace RelFOInterpretation
+
+variable (I : Lax904597.Relativized.RelFOInterpretation L L' Tag dim) (A : Type) [L.Structure A]
+
+end RelFOInterpretation
+
+/-! ### Functoriality on isomorphisms -/
+
+namespace RelFOInterpretation
+
+variable [L'.IsRelational] (I : Lax904597.Relativized.RelFOInterpretation L L' Tag dim)
+  {M N : Type} [L.Structure M] [L.Structure N]
+
+end RelFOInterpretation
+
+/-! ### The whole-universe case is an ordinary interpretation -/
+
+/-! ### Relativized ordered reductions -/
+
+@[inherit_doc]
+scoped notation:50 P:51 " ≤ʳᶠᵒ[≤] " Q:51 => Lax904597.Relativized.RelOrderedFOReduction P Q
+
+namespace RelOrderedFOReduction
+
+variable [L.IsRelational] [L'.IsRelational] {P : Lax904597.Problems.DecisionProblem L} {Q : Lax904597.Problems.DecisionProblem L'}
+
+end RelOrderedFOReduction
+
+end Lax799700Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Mathlib.Data.Fintype.Lattice
+import Lax799700Proofs.DescriptiveComplexity.Complexity
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Second-order definability with bounded alternation
+
+Foundation for *defining* the levels `Σₖ`/`Πₖ` (`k ≥ 1`) of the polynomial
+hierarchy logically, by Fagin's ([Fagin 1974][fagin1974generalized]) and
+Stockmeyer's ([Stockmeyer 1976][stockmeyer1976polynomial]) theorems: `Σₖᵖ`
+consists of
+the problems definable by a second-order sentence with `k` alternating blocks
+of second-order quantifiers starting existentially – on unordered finite
+structures (the first existential block can guess a linear order, so the
+order-free definition is equivalent to the classical ordered one).
+
+No object-level second-order syntax is needed: a second-order quantifier
+block (`Lax799700Proofs.DescriptiveComplexity.SOBlock`) is a finite family of relation variables with
+given arities, its instantiations are Lean-level (`SOBlock.structure` turns
+an assignment of relations into a structure over the block's vocabulary
+`SOBlock.lang`), and only the first-order kernel is object-level – a sentence
+over the base language expanded by all blocks (`Lax799700Proofs.DescriptiveComplexity.soLang`).
+`Lax799700Proofs.DescriptiveComplexity.SORealize` evaluates the alternating quantification, and
+`Lax799700Proofs.DescriptiveComplexity.SigmaSODefinable` / `Lax799700Proofs.DescriptiveComplexity.PiSODefinable` state that a
+decision problem is defined by such a sentence *on nonempty finite
+structures*.
+
+This file proves the two structural facts about these notions that do not
+involve reductions:
+
+* isomorphism-invariance (`Lax799700Proofs.DescriptiveComplexity.sorealize_iso`) – so second-order
+  definable properties are bona fide decision problems;
+* the duality `Πₖ = co-Σₖ` (`Lax799700Proofs.DescriptiveComplexity.piSODefinable_iff_compl`), by
+  negating the kernel and flipping the quantifiers.
+
+The rest of the definitional theory lives in dedicated files: functoriality
+and padding in `Lax799700Proofs.DescriptiveComplexity.SecondOrderLift`, closure under FO reductions in
+`Lax799700Proofs.DescriptiveComplexity.SecondOrderPull`, closure under ordered FO reductions in
+`Lax799700Proofs.DescriptiveComplexity.SecondOrderOrdered`, and the resulting definition of the levels
+`Σₖᵖ`/`Πₖᵖ` for `k ≥ 1` in `Lax799700Proofs.DescriptiveComplexity.Hierarchy`.
+-/
+
+namespace Lax799700Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Second-order quantifier blocks -/
+
+variable {L : Language.{0, 0}}
+
+/-! ### Isomorphism-invariance -/
+
+section Iso
+
+end Iso
+
+/-! ### Duality: `Πₖ` is co-`Σₖ` -/
+
+section Duality
+
+end Duality
+
+/-! ### Atoms in the relation variables of a block
+
+The clausal fragments of existential second-order logic – SO-Horn
+(`Lax799700Proofs.DescriptiveComplexity.SecondOrderHorn`) and SO-Krom
+(`Lax799700Proofs.DescriptiveComplexity.SecondOrderKrom`) – represent their first-order kernel as
+data: a list of clauses built from *atoms* in the quantified relation
+variables, over a shared list of universally quantified first-order variables.
+The atom type and its semantics are common to both fragments, so they live
+here. -/
+
+section Atoms
+
+variable {B : Lax904597.SecondOrder.SOBlock} {k : ℕ}
+
+end Atoms
+
+end Lax799700Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax799700Proofs.DescriptiveComplexity.SecondOrder
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Functoriality of block expansion, and padding with trivial blocks
+
+Infrastructure for the second-order definability layer of
+`Lax799700Proofs.DescriptiveComplexity.SecondOrder`:
+
+* *Functoriality*: a language morphism `Φ : L →ᴸ L'` lifts through the
+  expansion by a list of blocks (`Lax799700Proofs.DescriptiveComplexity.soLangLift`), and alternating
+  second-order satisfaction is invariant when the base structure is expanded
+  along `Φ` (`Lax799700Proofs.DescriptiveComplexity.sorealize_soLangLift`).
+* *Embedded first-order sentences*: a sentence of the base language, embedded
+  into the block expansion (`Lax799700Proofs.DescriptiveComplexity.soLangEmbed`), can be pulled out of
+  the second-order quantification when it appears as a conjunct or as the
+  premise of an implication (`Lax799700Proofs.DescriptiveComplexity.sorealize_inf_embed`,
+  `Lax799700Proofs.DescriptiveComplexity.sorealize_imp_embed`). This is how the auxiliary order of an
+  ordered reduction is eliminated: the order becomes a second-order variable
+  of the first block, guarded by the first-order sentence “it is a linear
+  order”.
+* *Padding*: appending or prepending the trivial (empty) block
+  (`Lax799700Proofs.DescriptiveComplexity.SOBlock.trivial`) does not change alternating second-order
+  satisfaction (`Lax799700Proofs.DescriptiveComplexity.sorealize_append_trivial`), so `Σₖ`- and
+  `Πₖ`-definability satisfy the level inclusions of the polynomial hierarchy:
+  `Σₖ ⊆ Σₖ₊₁ ∩ Πₖ₊₁` and dually (`Lax799700Proofs.DescriptiveComplexity.SigmaSODefinable.succ`,
+  `Lax799700Proofs.DescriptiveComplexity.SigmaSODefinable.piSucc`, `Lax799700Proofs.DescriptiveComplexity.PiSODefinable.succ`,
+  `Lax799700Proofs.DescriptiveComplexity.PiSODefinable.sigmaSucc`).
+
+Languages vary through all the inductions, so the recursive definitions and
+statements take them as explicit arguments.
+-/
+
+namespace Lax799700Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Assignments always exist -/
+
+instance SOBlock.instNonemptyAssignment (B : Lax904597.SecondOrder.SOBlock) (A : Type) :
+    Nonempty (B.Assignment A) :=
+  ⟨fun _ _ => True⟩
+
+end Lax799700Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+
+export Lax799700Proofs.DescriptiveComplexity.SOBlock (instNonemptyAssignment)
+
+end Lax904597.SecondOrder.SOBlock
+
+namespace Lax799700Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Functoriality of block expansion -/
+
+/-! ### Embedding the base language into a block expansion -/
+
+/-! ### The trivial block, and padding -/
+
+/-! ### Level inclusions at the definability level -/
+
+variable {L : Language.{0, 0}} [L.IsRelational] {k : ℕ} {P : Lax904597.Problems.DecisionProblem L}
+
+end Lax799700Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Mathlib.ModelTheory.Syntax
+import Mathlib.ModelTheory.Semantics
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Declaring a vocabulary
+
+A relational vocabulary is always declared the same way: an inductive of
+relation symbols indexed by arity, a `Language` whose function symbols are
+`Empty`, its `IsRelational` instance, one abbreviation naming each symbol at
+its arity, and one predicate reading each symbol off a structure. Only the
+names and the arities differ.
+
+`fo_language` takes those and writes the rest:
+
+```
+/-- The relational language of pattern-and-host graphs. -/
+fo_language twoGraphs with tg where
+  /-- `patV a`: `a` is a vertex of the pattern graph. -/
+  patV : 1
+  /-- `hostV a`: `a` is a vertex of the host graph. -/
+  hostV : 1
+```
+
+declares `twoGraphsRel` (with `DecidableEq`), `Language.twoGraphs` with its
+`IsRelational` instance, and the symbols `tgPatV` and `tgHostV`. The prefix is
+the one the library's convention asks for, `tg` naming the symbols of
+`Language.twoGraphs`. The docstring of the command becomes the docstring of the
+language, and each symbol's becomes that of its constructor and its
+abbreviation.
+
+A vocabulary lives in `namespace FirstOrder.Language`, next to Mathlib's, while
+the predicates reading it off a structure live with the problem, in
+`namespace Lax799700Proofs.DescriptiveComplexity`. So they are two commands, and
+`fo_predicates Language.twoGraphs tg` writes the second half:
+
+```
+def TGPatV {A : Type} [Language.twoGraphs.Structure A] (a₀ : A) : Prop :=
+  RelMap tgPatV ![a₀]
+```
+
+one predicate per symbol, named by the prefix in upper case, as the catalog
+names them throughout. It reads the symbols out of the environment, so it takes
+no list; the vocabulary must have been declared by `fo_language`, or by hand
+following the same convention.
+
+The generated declarations are the hand-written ones, so a vocabulary
+converted to these commands changes nothing that reads it.
+-/
+
+namespace Lax799700Proofs.DescriptiveComplexity
+
+open Lean Elab Command
+
+/-- One symbol of a vocabulary: `patV : 1`. -/
+syntax foSymDecl := (docComment)? ident " : " num
+
+/-- Declare a relational language and its symbols; see the module docstring. -/
+syntax (name := foLanguage) (docComment)?
+  "fo_language " ident " with " ident " where" manyIndent(ppLine foSymDecl) : command
+
+/-- Declare the predicates reading a vocabulary's symbols off a structure; see
+the module docstring. -/
+syntax (name := foPredicates) "fo_predicates " ident ident : command
+
+namespace FOVocabulary
+
+end FOVocabulary
+
+end Lax799700Proofs.DescriptiveComplexity
+
+

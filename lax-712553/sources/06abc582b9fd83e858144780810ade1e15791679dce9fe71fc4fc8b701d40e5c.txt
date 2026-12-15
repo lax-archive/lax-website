@@ -1,0 +1,263 @@
+import Mathlib.Data.Finset.Card
+import Mathlib.Algebra.Group.Even
+
+/-!
+---
+title: A finite set with a fixed-point-free involution has even cardinality
+type: theorem
+---
+Let `S` be a finite set and `f` a map with `f (f x) = x` and `f x ≠ x` for every
+`x ∈ S`, and which sends `S` into itself. Then the elements of `S` come in pairs
+`{x, f x}`, so `S` has an even number of elements. This is the elementary counting
+principle behind parity arguments of the kind "the number of representations is
+even because negating one coordinate is a fixed-point-free involution".
+-/
+
+namespace Lax712553.Involution
+
+/-- A finite set carrying a fixed-point-free involution has even cardinality. -/
+axiom even_card_of_fixedPointFree_involution {α : Type*} [DecidableEq α]
+    (S : Finset α) (f : α → α) (hmaps : ∀ x ∈ S, f x ∈ S) (hinv : ∀ x ∈ S, f (f x) = x)
+    (hfree : ∀ x ∈ S, f x ≠ x) : Even S.card
+
+end Lax712553.Involution
+import Mathlib.NumberTheory.LegendreSymbol.QuadraticChar.Basic
+
+/-!
+---
+title: The congruent number curves are quadratic twists of y² = x³ − x
+type: theorem
+---
+The congruent number curve of $n$ is $E_n : y^2 = x^3 - n^2 x$. For a prime $p$,
+the trace of Frobenius $a_p(E_n) = p + 1 - \#E_n(\mathbb{F}_p)$ is the character
+sum $-\sum_{x \in \mathbb{F}_p} \chi(x^3 - n^2 x)$, where $\chi$ is the quadratic
+character of $\mathbb{F}_p$ with $\chi(0) = 0$: each $x$ contributes $1 + \chi(f(x))$
+points. This concept defines $a_p$ by that sum.
+
+The statement is the quadratic twist formula: for every prime $p$ and every
+integer $n$ not divisible by $p$,
+
+$$a_p(E_n) = \chi(n)\, a_p(E_1),$$
+
+so every $E_n$ is the quadratic twist of $E_1 : y^2 = x^3 - x$ by $n$. The
+identity is exact at the level of character sums; it is the substitution
+$x = n t$, a bijection of $\mathbb{F}_p$ because $n$ is invertible, together with
+$\chi(n^3) = \chi(n)$.
+-/
+
+namespace Lax712553.QuadraticTwist
+
+/-- The trace of Frobenius of `E_n : y² = x³ − n² x` at the prime `p`, as the
+character sum `−∑_x χ(x³ − n² x)`. -/
+noncomputable def a_p (n : ℤ) (p : ℕ) [Fact p.Prime] : ℤ :=
+  -∑ x : ZMod p, quadraticChar (ZMod p) (x ^ 3 - (n : ZMod p) ^ 2 * x)
+
+/-- The quadratic twist formula `a_p(E_n) = χ(n) a_p(E_1)` for `p ∤ n`. -/
+axiom a_p_twist (n : ℤ) (p : ℕ) [Fact p.Prime] (hn : (n : ZMod p) ≠ 0) :
+    a_p n p = quadraticChar (ZMod p) (n : ZMod p) * a_p 1 p
+
+end Lax712553.QuadraticTwist
+import Mathlib.Data.Finset.Prod
+import Mathlib.Data.Int.Interval
+import Mathlib.Algebra.Ring.Parity
+
+/-!
+---
+title: Tunnell's representation counts are even
+type: theorem
+---
+Tunnell's theorem expresses the congruent number property of a squarefree $n$
+through the numbers of integer solutions of
+$2x^2 + y^2 + 32z^2 = n$, $2x^2 + y^2 + 8z^2 = n$ ($n$ odd) and
+$4x^2 + y^2 + 32z^2 = m$, $4x^2 + y^2 + 8z^2 = m$ ($n = 2m$). In all four the
+coefficients of $x^2$ and $z^2$ are even and positive.
+
+This concept defines the solution set of $a x^2 + y^2 + c z^2 = n$ as the finite
+set of integer triples with all coordinates in $[-n, n]$ (for $a, c > 0$ and
+$n \ge 0$ this contains every solution, since each square is at most $n$), and
+states that for even $a$ and $c$ and odd $n$ its cardinality is even. The
+reason is the fixed-point-free involution $(x, y, z) \mapsto (x, -y, z)$: a fixed
+point would have $y = 0$, hence $n = a x^2 + c z^2$ even.
+
+The positivity hypotheses on $a$ and $c$ are not needed for the parity argument;
+they are what makes the bounded set equal to the full solution set, so that the
+statement is about Tunnell's counts and not about a truncation of them.
+-/
+
+namespace Lax712553.TunnellParity
+
+/-- The integer solutions of `a x² + y² + c z² = n` with coordinates in `[-n, n]`. -/
+noncomputable def solutions (a c n : ℤ) : Finset (ℤ × ℤ × ℤ) :=
+  ((Finset.Icc (-n) n) ×ˢ (Finset.Icc (-n) n) ×ˢ (Finset.Icc (-n) n)).filter
+    (fun p => a * p.1 ^ 2 + p.2.1 ^ 2 + c * p.2.2 ^ 2 = n)
+
+/-- For even positive `a`, `c` and odd `n ≥ 0`, the number of solutions is even. -/
+axiom even_card_solutions (a c n : ℤ) (ha : Even a) (hc : Even c) (hn : Odd n)
+    (hn0 : 0 ≤ n) (ha_pos : 0 < a) (hc_pos : 0 < c) :
+    Even (solutions a c n).card
+
+end Lax712553.TunnellParity
+import Mathlib.Tactic
+import Lax712553.Involution
+
+namespace Lax712553Proofs.Involution
+
+/--
+---
+conclusion: Lax712553.Involution.even_card_of_fixedPointFree_involution
+---
+Strong induction on the cardinality, removing a pair `{x, f x}` at each step;
+the restriction of `f` to what remains is again a fixed-point-free involution.
+-/
+theorem even_card_of_fixedPointFree_involution {α : Type*} [DecidableEq α]
+    (S : Finset α) (f : α → α) (hmaps : ∀ x ∈ S, f x ∈ S) (hinv : ∀ x ∈ S, f (f x) = x)
+    (hfree : ∀ x ∈ S, f x ≠ x) : Even S.card := by
+  revert f
+  induction S using Finset.strongInduction with
+  | _ S ih =>
+    intro f hmaps hinv hfree
+    rcases S.eq_empty_or_nonempty with hemp | ⟨x, hx⟩
+    · simp [hemp]
+    · set y := f x with hydef
+      have hy : y ∈ S := hmaps x hx
+      have hxy : x ≠ y := (hfree x hx).symm
+      set S' := (S.erase x).erase y with hS'def
+      have hxS' : x ∉ S' := by simp [hS'def]
+      have hyS' : y ∉ S' := by simp [hS'def]
+      have hss : S' ⊂ S := by
+        apply Finset.ssubset_iff_of_subset (by
+          intro a ha
+          simp only [hS'def, Finset.mem_erase] at ha
+          exact ha.2.2) |>.mpr
+        exact ⟨x, hx, hxS'⟩
+      have hcard : S.card = S'.card + 2 := by
+        have h1 : (S.erase x).card = S.card - 1 := Finset.card_erase_of_mem hx
+        have hyS_erase : y ∈ S.erase x := Finset.mem_erase.mpr ⟨Ne.symm hxy, hy⟩
+        have h2 : S'.card = (S.erase x).card - 1 := Finset.card_erase_of_mem hyS_erase
+        have hSpos : 1 ≤ S.card := Finset.card_pos.mpr ⟨x, hx⟩
+        have hSpos2 : 1 ≤ (S.erase x).card := Finset.card_pos.mpr ⟨y, hyS_erase⟩
+        omega
+      have hfinj : ∀ a ∈ S, ∀ b ∈ S, f a = f b → a = b := by
+        intro a ha b hb hab
+        have := hinv a ha
+        rw [hab, hinv b hb] at this
+        exact this.symm
+      have hmaps' : ∀ z ∈ S', f z ∈ S' := by
+        intro z hz
+        have hzS : z ∈ S := by
+          simp only [hS'def, Finset.mem_erase] at hz
+          exact hz.2.2
+        have hzx : z ≠ x := by
+          simp only [hS'def, Finset.mem_erase] at hz
+          exact hz.2.1
+        have hzy : z ≠ y := by
+          simp only [hS'def, Finset.mem_erase] at hz
+          exact hz.1
+        have hfz : f z ∈ S := hmaps z hzS
+        have hfzx : f z ≠ x := by
+          intro hcon
+          apply hzy
+          have hfyx : f y = x := by rw [hydef]; exact hinv x hx
+          have heq : f z = f y := hcon.trans hfyx.symm
+          exact hfinj z hzS y hy heq
+        have hfzy : f z ≠ y := by
+          intro hcon
+          apply hzx
+          have heq : f z = f x := hcon.trans hydef
+          exact hfinj z hzS x hx heq
+        simp only [hS'def, Finset.mem_erase]
+        exact ⟨hfzy, hfzx, hfz⟩
+      have hinv' : ∀ z ∈ S', f (f z) = z := by
+        intro z hz
+        have hzS : z ∈ S := by
+          simp only [hS'def, Finset.mem_erase] at hz; exact hz.2.2
+        exact hinv z hzS
+      have hfree' : ∀ z ∈ S', f z ≠ z := by
+        intro z hz
+        have hzS : z ∈ S := by
+          simp only [hS'def, Finset.mem_erase] at hz; exact hz.2.2
+        exact hfree z hzS
+      obtain ⟨k, hk⟩ := ih S' hss f hmaps' hinv' hfree'
+      exact ⟨k + 1, by omega⟩
+
+end Lax712553Proofs.Involution
+import Mathlib.Tactic
+import Lax712553.QuadraticTwist
+
+namespace Lax712553Proofs.QuadraticTwist
+
+open Lax712553.QuadraticTwist
+
+/--
+---
+conclusion: Lax712553.QuadraticTwist.a_p_twist
+---
+Substitute `x = n t` in the character sum (a bijection of `ZMod p` since `n` is a
+unit), factor `χ(n³ (t³ − t)) = χ(n)³ χ(t³ − t)`, and use `χ(n)³ = χ(n)`.
+-/
+theorem a_p_twist (n : ℤ) (p : ℕ) [Fact p.Prime] (hn : (n : ZMod p) ≠ 0) :
+    a_p n p = quadraticChar (ZMod p) (n : ZMod p) * a_p 1 p := by
+  have hcube : quadraticChar (ZMod p) ((n : ZMod p) ^ 3) = quadraticChar (ZMod p) (n : ZMod p) := by
+    have h3 : (n : ZMod p) ^ 3 = (n : ZMod p) * (n : ZMod p) * (n : ZMod p) := by ring
+    rw [h3, map_mul, map_mul]
+    rcases quadraticChar_dichotomy hn with h | h <;> rw [h] <;> ring
+  unfold a_p
+  have hbij : ∑ x : ZMod p, quadraticChar (ZMod p) (x ^ 3 - (n : ZMod p) ^ 2 * x)
+      = ∑ t : ZMod p, quadraticChar (ZMod p)
+          (((n : ZMod p) * t) ^ 3 - (n : ZMod p) ^ 2 * ((n : ZMod p) * t)) :=
+    (Equiv.sum_comp (Equiv.mulLeft₀ (n : ZMod p) hn)
+      (fun x => quadraticChar (ZMod p) (x ^ 3 - (n : ZMod p) ^ 2 * x))).symm
+  rw [hbij]
+  have hstep : ∀ t : ZMod p,
+      quadraticChar (ZMod p) (((n : ZMod p) * t) ^ 3 - (n : ZMod p) ^ 2 * ((n : ZMod p) * t))
+        = quadraticChar (ZMod p) (n : ZMod p) * quadraticChar (ZMod p) (t ^ 3 - t) := by
+    intro t
+    have heq : ((n : ZMod p) * t) ^ 3 - (n : ZMod p) ^ 2 * ((n : ZMod p) * t)
+        = (n : ZMod p) ^ 3 * (t ^ 3 - t) := by ring
+    rw [heq, map_mul, hcube]
+  simp_rw [hstep]
+  rw [← Finset.mul_sum]
+  ring
+
+end Lax712553Proofs.QuadraticTwist
+import Mathlib.Tactic
+import Lax712553.TunnellParity
+import Lax712553Proofs.Involution
+
+namespace Lax712553Proofs.TunnellParity
+
+open Lax712553.TunnellParity
+
+/--
+---
+conclusion: Lax712553.TunnellParity.even_card_solutions
+---
+The map `(x, y, z) ↦ (x, −y, z)` preserves the equation and the bounds; a fixed
+point has `y = 0`, so `n = a x² + c z²` would be even.
+-/
+theorem even_card_solutions (a c n : ℤ) (ha : Even a) (hc : Even c) (hn : Odd n)
+    (hn0 : 0 ≤ n) (ha_pos : 0 < a) (hc_pos : 0 < c) :
+    Even (solutions a c n).card := by
+  apply Lax712553Proofs.Involution.even_card_of_fixedPointFree_involution (solutions a c n) (fun p => (p.1, -p.2.1, p.2.2))
+  · intro p hp
+    simp only [solutions, Finset.mem_filter, Finset.mem_product, Finset.mem_Icc] at hp ⊢
+    obtain ⟨⟨⟨hx1, hx2⟩, ⟨hy1, hy2⟩, ⟨hz1, hz2⟩⟩, heq⟩ := hp
+    exact ⟨⟨⟨hx1, hx2⟩, ⟨by omega, by omega⟩, ⟨hz1, hz2⟩⟩, by rw [neg_sq]; exact heq⟩
+  · intro p hp
+    simp
+  · intro p hp hcon
+    simp only [solutions, Finset.mem_filter, Finset.mem_product, Finset.mem_Icc] at hp
+    obtain ⟨_, heq⟩ := hp
+    have hy0 : p.2.1 = 0 := by
+      have heqp : (p.1, -p.2.1, p.2.2) = p := hcon
+      have : -p.2.1 = p.2.1 := congrArg (fun q => q.2.1) heqp
+      omega
+    rw [hy0] at heq
+    have heven : Even (a * p.1 ^ 2 + (0 : ℤ) ^ 2 + c * p.2.2 ^ 2) := by
+      obtain ⟨k, hk⟩ := ha
+      obtain ⟨j, hj⟩ := hc
+      exact ⟨k * p.1 ^ 2 + 0 + j * p.2.2 ^ 2, by rw [hk, hj]; ring⟩
+    rw [heq] at heven
+    exact (Int.not_odd_iff_even.mpr heven) hn
+
+end Lax712553Proofs.TunnellParity

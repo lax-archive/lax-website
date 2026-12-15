@@ -1,0 +1,1711 @@
+/-
+Part D: the ingredients of the scan of the enumeration.
+
+The second phase of the proof that a for-transducer in prenex form computes a polyregular function
+(the right-to-left inclusion of Theorem `thm:for-transducers-are-polyregular`) is a machine that
+scans the enumeration of the tuples of positions -- one annotated copy of the input per tuple --
+and runs the body of the nest of loops on each copy.  This file collects what that machine needs:
+
+* `Transducers.ForProg.exec_congr_view`: a loop-free program only sees the letters under its
+  position variables and the order of those variables, so two inputs that look the same under the
+  variables give the same execution.  This is what lets the machine replace the input string and
+  the tuple by a *canonical* string of bounded length, which fits in its finite memory.
+* `Transducers.virt`: the loop variable of a nest that a position variable of the body refers to,
+  and the fact that the valuation of a tuple is read off the extended tuple through it.
+* `Transducers.PolyEnum.Blk`: the finite information about one annotated copy that the machine
+  keeps -- the letter under each variable and the order of the variables -- together with the
+  canonical string `cword` and the canonical valuation `cpos` built from it.
+-/
+import Lax194892Proofs.Source.PartD.PolyEnumPoly
+open Lax765601Proofs Lax765601Proofs.Transducers
+open Lax132576Proofs Lax132576Proofs.Transducers
+open Lax916827Proofs Lax916827Proofs.Transducers
+
+namespace Lax194892Proofs.Transducers
+
+open scoped Classical
+
+variable {A B : Type}
+
+/-! ## A loop-free program only sees the view of its position variables -/
+
+namespace ForTest
+
+/-- Two valuations that order the position variables of a test in the same way, and put the same
+letters under them, give the test the same truth value. -/
+lemma holds_congr_view (w w' : List A) (t : ForTest A) (pos pos' : ℕ → ℕ) (bv : ℕ → Bool)
+    (hle : ∀ i ∈ t.posVars, ∀ j ∈ t.posVars, (pos i ≤ pos j ↔ pos' i ≤ pos' j))
+    (hlab : ∀ i ∈ t.posVars, w[pos i]? = w'[pos' i]?) :
+    Holds w pos bv t ↔ Holds w' pos' bv t := by
+  induction t with
+  | boolVar i => rfl
+  | eqPos i j =>
+      have h1 := hle i (by simp [posVars]) j (by simp [posVars])
+      have h2 := hle j (by simp [posVars]) i (by simp [posVars])
+      simp only [Holds]
+      omega
+  | lePos i j => simpa only [Holds] using hle i (by simp [posVars]) j (by simp [posVars])
+  | label i a => simp only [Holds, hlab i (by simp [posVars])]
+  | not t ih =>
+      simp only [Holds]
+      rw [ih (fun i hi j hj => hle i (by simpa [posVars] using hi) j (by simpa [posVars] using hj))
+        (fun i hi => hlab i (by simpa [posVars] using hi))]
+  | and t s iht ihs =>
+      simp only [Holds]
+      rw [iht (fun i hi j hj => hle i (by simp [posVars, hi]) j (by simp [posVars, hj]))
+          (fun i hi => hlab i (by simp [posVars, hi])),
+        ihs (fun i hi j hj => hle i (by simp [posVars, hi]) j (by simp [posVars, hj]))
+          (fun i hi => hlab i (by simp [posVars, hi]))]
+  | or t s iht ihs =>
+      simp only [Holds]
+      rw [iht (fun i hi j hj => hle i (by simp [posVars, hi]) j (by simp [posVars, hj]))
+          (fun i hi => hlab i (by simp [posVars, hi])),
+        ihs (fun i hi j hj => hle i (by simp [posVars, hi]) j (by simp [posVars, hj]))
+          (fun i hi => hlab i (by simp [posVars, hi]))]
+
+end ForTest
+
+namespace ForProg
+
+/-- **A loop-free program only sees the view of its position variables.**  Two inputs, with two
+valuations that order the position variables of the program in the same way and put the same
+letters under them, give the same execution. -/
+lemma exec_congr_view (w w' : List A) (P : ForProg A B) (hP : P.LoopFree)
+    (pos pos' : ℕ → ℕ) (bv : ℕ → Bool)
+    (hle : ∀ i ∈ P.posVars, ∀ j ∈ P.posVars, (pos i ≤ pos j ↔ pos' i ≤ pos' j))
+    (hlab : ∀ i ∈ P.posVars, w[pos i]? = w'[pos' i]?) :
+    exec w P pos bv = exec w' P pos' bv := by
+  induction P generalizing bv with
+  | skip => rfl
+  | output b => rfl
+  | assign i v => rfl
+  | seq P Q ihP ihQ =>
+      obtain ⟨h1, h2⟩ := hP
+      have hP' := ihP h1 bv (fun i hi j hj => hle i (by simp [posVars, hi]) j (by simp [posVars, hj]))
+        (fun i hi => hlab i (by simp [posVars, hi]))
+      have hQ' := ihQ h2 (exec w' P pos' bv).1
+        (fun i hi j hj => hle i (by simp [posVars, hi]) j (by simp [posVars, hj]))
+        (fun i hi => hlab i (by simp [posVars, hi]))
+      simp only [exec, hP', hQ']
+  | ite t P Q ihP ihQ =>
+      obtain ⟨h1, h2⟩ := hP
+      have ht : ForTest.Holds w pos bv t ↔ ForTest.Holds w' pos' bv t :=
+        ForTest.holds_congr_view w w' t pos pos' bv
+          (fun i hi j hj => hle i (by simp [posVars, hi]) j (by simp [posVars, hj]))
+          (fun i hi => hlab i (by simp [posVars, hi]))
+      have hP' := ihP h1 bv (fun i hi j hj => hle i (by simp [posVars, hi]) j (by simp [posVars, hj]))
+        (fun i hi => hlab i (by simp [posVars, hi]))
+      have hQ' := ihQ h2 bv
+        (fun i hi j hj => hle i (by simp [posVars, hi]) j (by simp [posVars, hj]))
+        (fun i hi => hlab i (by simp [posVars, hi]))
+      simp only [exec, hP', hQ']
+      exact if_congr ht rfl rfl
+  | loop d x P _ => exact absurd hP (by simp [LoopFree])
+
+end ForProg
+
+/-! ## The loop variable that a position variable refers to -/
+
+/-- The loop of a nest that binds the position variable `i`: the index of the innermost loop whose
+variable is `i`, and `L.length` if no loop of the nest binds `i` (in which case the variable keeps
+its initial value). -/
+def virt : List (Bool × ℕ) → ℕ → ℕ
+  | [], _ => 0
+  | (_, x) :: L, i => if virt L i = L.length ∧ x = i then 0 else virt L i + 1
+
+lemma virt_le (L : List (Bool × ℕ)) (i : ℕ) : virt L i ≤ L.length := by
+  induction L with
+  | nil => simp [virt]
+  | cons a L ih =>
+      obtain ⟨d, x⟩ := a
+      by_cases h : virt L i = L.length ∧ x = i
+      · simp [virt, h]
+      · simp only [virt, if_neg h, List.length_cons]
+        omega
+
+/-- The valuation of the position variables produced by a tuple is read off the extended tuple
+through `Transducers.virt`. -/
+lemma setTuple_virt (L : List (Bool × ℕ)) :
+    ∀ (t : List ℕ), t.length = L.length → ∀ (base : ℕ → ℕ) (i : ℕ),
+      setTuple L t base i
+        = if virt L i < L.length then t.getD (virt L i) 0 else base i := by
+  induction L with
+  | nil => intro t ht base i; simp [virt]
+  | cons a L ih =>
+      obtain ⟨d, x⟩ := a
+      intro t ht base i
+      cases t with
+      | nil => simp at ht
+      | cons p t =>
+          have ht' : t.length = L.length := by simpa using ht
+          rw [setTuple_cons, ih t ht' _ i]
+          by_cases h : virt L i = L.length ∧ x = i
+          · have hx : x = i := h.2
+            subst hx
+            have h1 : virt L x = L.length := h.1
+            have hv : virt ((d, x) :: L) x = 0 := by simp [virt, h1]
+            rw [if_neg (by omega), hv, if_pos (by simp)]
+            simp
+          · simp only [virt, if_neg h, List.length_cons]
+            by_cases hlt : virt L i < L.length
+            · rw [if_pos (by omega), if_pos (by omega)]
+              simp
+            · have hEq : virt L i = L.length := le_antisymm (virt_le L i) (by omega)
+              have hne : x ≠ i := fun hx => h ⟨hEq, hx⟩
+              rw [if_neg (by omega), if_neg (by omega)]
+              exact Function.update_of_ne (Ne.symm hne) _ _
+
+/-- The entries of a tuple visited by a nest of loops are positions of the input string. -/
+lemma mem_tuplesOf_lt : ∀ (L : List (Bool × ℕ)) (n : ℕ) {t : List ℕ},
+    t ∈ tuplesOf L n → ∀ p ∈ t, p < n := by
+  intro L
+  induction L with
+  | nil => intro n t ht; simp only [tuplesOf_nil, List.mem_singleton] at ht; simp [ht]
+  | cons a L ih =>
+      obtain ⟨d, x⟩ := a
+      intro n t ht
+      rw [tuplesOf_cons] at ht
+      simp only [List.mem_flatMap, List.mem_map] at ht
+      obtain ⟨p, hp, t', ht', rfl⟩ := ht
+      intro q hq
+      rcases List.mem_cons.mp hq with rfl | hq'
+      · exact mem_loopRange.mp hp
+      · exact ih n ht' q hq'
+
+/-- The value of the position variable `i` under a tuple, read off the tuple extended by the
+initial value `0`. -/
+lemma setTuple_getD (L : List (Bool × ℕ)) (t : List ℕ) (ht : t.length = L.length) (i : ℕ) :
+    setTuple L t (fun _ => 0) i = (t ++ [0]).getD (virt L i) 0 := by
+  rw [setTuple_virt L t ht]
+  by_cases h : virt L i < L.length
+  · rw [if_pos h, List.getD_append _ _ _ _ (by omega)]
+  · have hEq : virt L i = L.length := le_antisymm (virt_le L i) (by omega)
+    rw [if_neg h, hEq, List.getD_eq_getElem?_getD, List.getElem?_append_right (by omega)]
+    simp [ht]
+
+namespace PolyEnum
+
+/-! ## The information kept about one annotated copy -/
+
+/-- What the scanning machine remembers about the annotated copy it is reading: the letter under
+each of the `k` loop variables and under the constant variable `0` (the index `k`), and the order
+of those variables. -/
+structure Blk (A : Type) (k : ℕ) where
+  /-- The letter at the position of each variable. -/
+  lets : Fin (k + 1) → A
+  /-- Whether the position of the first variable is at most the position of the second. -/
+  le : Fin (k + 1) → Fin (k + 1) → Bool
+
+instance {A : Type} {k : ℕ} [Finite A] : Finite (Blk A k) := by
+  have h : Function.Injective (fun v : Blk A k => (v.lets, v.le)) := by
+    intro v v' h
+    cases v; cases v'
+    simp_all
+  exact Finite.of_injective _ h
+
+variable {k : ℕ}
+
+/-- The canonical position of a variable: the number of variables that lie strictly before it. -/
+def cpos (v : Blk A k) (j : Fin (k + 1)) : Fin (k + 1) :=
+  ⟨{i | v.le i j ∧ ¬ v.le j i}.toFinset.card, by
+    have hsub : ({i | v.le i j ∧ ¬ v.le j i}.toFinset : Finset (Fin (k + 1))) ⊂ Finset.univ := by
+      refine Finset.ssubset_univ_iff.mpr (fun h => ?_)
+      have : j ∈ ({i | v.le i j ∧ ¬ v.le j i}.toFinset : Finset (Fin (k + 1))) := by
+        rw [h]; exact Finset.mem_univ j
+      simp at this
+    have := Finset.card_lt_card hsub
+    simpa using this⟩
+
+/-- The canonical string of the copy: one letter per canonical position. -/
+noncomputable def cword (v : Blk A k) : List A :=
+  List.ofFn (fun q : Fin (k + 1) =>
+    match (List.finRange (k + 1)).find? (fun j => decide (cpos v j = q)) with
+    | some j => v.lets j
+    | none => v.lets (Fin.last k))
+
+/-- The letter under a variable is the letter of the canonical string at its canonical position,
+provided variables with the same canonical position carry the same letter. -/
+lemma cword_getElem (v : Blk A k) (hcons : ∀ i j, cpos v i = cpos v j → v.lets i = v.lets j)
+    (j : Fin (k + 1)) : (cword v)[(cpos v j : ℕ)]? = some (v.lets j) := by
+  have hlt : (cpos v j : ℕ) < k + 1 := (cpos v j).2
+  rw [cword, List.getElem?_ofFn]
+  rw [dif_pos hlt]
+  have hfind : ∃ i, (List.finRange (k + 1)).find? (fun i => decide (cpos v i = cpos v j))
+      = some i := by
+    rcases hf : (List.finRange (k + 1)).find? (fun i => decide (cpos v i = cpos v j)) with _ | i
+    · rw [List.find?_eq_none] at hf
+      exact absurd (hf j (List.mem_finRange j)) (by simp)
+    · exact ⟨i, rfl⟩
+  obtain ⟨i, hi⟩ := hfind
+  have hip : cpos v i = cpos v j := by
+    have := List.find?_some hi
+    simpa using this
+  simp only [Fin.eta, hi]
+  exact congrArg some (hcons i j hip)
+
+/-! ## The canonical positions of a copy of a real input -/
+
+section Concrete
+
+variable (v : Blk A k) (T : Fin (k + 1) → ℕ)
+
+/-- The canonical positions order the variables in the same way as the real positions. -/
+lemma cpos_lt_of_lt (hle : ∀ i j, v.le i j = decide (T i ≤ T j)) {i j : Fin (k + 1)}
+    (h : T i < T j) : (cpos v i : ℕ) < (cpos v j : ℕ) := by
+  have hsub : ({l | v.le l i ∧ ¬ v.le i l}.toFinset : Finset (Fin (k + 1)))
+      ⊂ {l | v.le l j ∧ ¬ v.le j l}.toFinset := by
+    constructor
+    · intro l hl
+      simp only [Set.mem_toFinset, Set.mem_setOf_eq, hle, decide_eq_true_eq] at hl ⊢
+      omega
+    · intro hcon
+      have hi : i ∈ ({l | v.le l j ∧ ¬ v.le j l}.toFinset : Finset (Fin (k + 1))) := by
+        simp only [Set.mem_toFinset, Set.mem_setOf_eq, hle, decide_eq_true_eq]
+        omega
+      have := hcon hi
+      simp only [Set.mem_toFinset, Set.mem_setOf_eq, hle, decide_eq_true_eq] at this
+      omega
+  simpa [cpos] using Finset.card_lt_card hsub
+
+lemma cpos_eq_of_eq (hle : ∀ i j, v.le i j = decide (T i ≤ T j)) {i j : Fin (k + 1)}
+    (h : T i = T j) : cpos v i = cpos v j := by
+  refine Fin.ext ?_
+  simp only [cpos]
+  congr 1
+  refine Finset.ext (fun l => ?_)
+  simp only [Set.mem_toFinset, Set.mem_setOf_eq, hle, h]
+
+lemma cpos_le_iff (hle : ∀ i j, v.le i j = decide (T i ≤ T j)) (i j : Fin (k + 1)) :
+    ((cpos v i : ℕ) ≤ (cpos v j : ℕ)) ↔ T i ≤ T j := by
+  constructor
+  · intro h
+    by_contra hcon
+    have hlt : T j < T i := by omega
+    have := cpos_lt_of_lt v T hle hlt
+    omega
+  · intro h
+    rcases Nat.lt_or_ge (T i) (T j) with hlt | hge
+    · exact le_of_lt (cpos_lt_of_lt v T hle hlt)
+    · have : T i = T j := by omega
+      exact le_of_eq (congrArg Fin.val (cpos_eq_of_eq v T hle this))
+
+lemma cpos_consistent (hle : ∀ i j, v.le i j = decide (T i ≤ T j))
+    (hlets : ∀ i j, T i = T j → v.lets i = v.lets j) (i j : Fin (k + 1))
+    (h : cpos v i = cpos v j) : v.lets i = v.lets j := by
+  refine hlets i j ?_
+  have h1 := (cpos_le_iff v T hle i j).mp (le_of_eq (congrArg Fin.val h))
+  have h2 := (cpos_le_iff v T hle j i).mp (le_of_eq (congrArg Fin.val h.symm))
+  omega
+
+end Concrete
+
+end PolyEnum
+
+end Lax194892Proofs.Transducers
+/-
+Part D: adding one innermost loop to the enumeration of the tuples of positions.
+
+This file contains the streaming string transducer that turns the marked square of the
+enumeration `enum k L w` into the enumeration `enum (k+1) (L ++ [(d, x)]) w`, and the proof that
+it does so.  Together with the fact that marked squaring is a prime polyregular function and that
+a streaming string transducer computes a regular function (Theorem
+`theorem:sst-two-way-equivalence`), this shows that the enumeration of the tuples visited by a
+nest of for-loops is polyregular.
+
+The transducer reads the marked square copy by copy; the copies are separated by the end marker
+`Ann.eos`, which occurs once at the end of every copy.  Inside a copy it keeps exactly one block:
+the one in which the underlining stops.  A block is kept when the letters of the block that are
+underlined form a nonempty proper prefix of it (the state `BS.trans`), or when all the letters of
+the block are underlined but the separator that follows it is not (the state `BS.allL`); the
+second case is the last copy of the group of copies that belong to the same tuple, and it is
+where the group is flushed into the output.
+-/
+import Lax194892Proofs.Source.PartD.PolyEnum
+import Mathlib.Data.Fintype.Sum
+open Lax765601Proofs Lax765601Proofs.Transducers
+open Lax132576Proofs Lax132576Proofs.Transducers
+open Lax916827Proofs Lax916827Proofs.Transducers
+
+namespace Lax194892Proofs.Transducers
+
+namespace PolyEnum
+
+/-! ## The transducer -/
+
+/-- The pattern of underlinings seen in the block that is being read. -/
+inductive BS : Type
+  /-- Nothing read yet. -/
+  | empty : BS
+  /-- Only underlined letters. -/
+  | allL : BS
+  /-- Underlined letters, then letters that are not underlined. -/
+  | trans : BS
+  /-- Only letters that are not underlined. -/
+  | allR : BS
+  deriving DecidableEq
+
+/-- Reading one more letter, underlined or not. -/
+def BS.advance : BS → Bool → BS
+  | BS.empty, true => BS.allL
+  | BS.empty, false => BS.allR
+  | BS.allL, true => BS.allL
+  | BS.allL, false => BS.trans
+  | BS.trans, _ => BS.trans
+  | BS.allR, _ => BS.allR
+
+/-- The registers of the transducer. -/
+inductive Reg : Type
+  /-- The output produced so far. -/
+  | res : Reg
+  /-- The copies of the block currently being expanded, in the order prescribed by the
+  direction of the new loop. -/
+  | grp : Reg
+  /-- The block currently being read. -/
+  | cur : Reg
+  deriving DecidableEq
+
+instance : Fintype Reg := derive_fintype% _
+
+variable {A : Type} {k : ℕ}
+
+/-- A register valuation, written out. -/
+def regs (r g c : List (Ann A (k + 1))) : Reg → List (Ann A (k + 1))
+  | Reg.res => r
+  | Reg.grp => g
+  | Reg.cur => c
+
+@[simp] lemma regs_res (r g c : List (Ann A (k + 1))) : regs r g c Reg.res = r := rfl
+@[simp] lemma regs_grp (r g c : List (Ann A (k + 1))) : regs r g c Reg.grp = g := rfl
+@[simp] lemma regs_cur (r g c : List (Ann A (k + 1))) : regs r g c Reg.cur = c := rfl
+
+/-- The group of copies extended by the block that has just been read, in the order prescribed
+by the direction `d` of the new loop. -/
+def blkPush (d : Bool) : List (Reg ⊕ Ann A (k + 1)) :=
+  if d then [Sum.inl Reg.grp, Sum.inl Reg.cur, Sum.inr Ann.sep]
+  else [Sum.inl Reg.cur, Sum.inr Ann.sep, Sum.inl Reg.grp]
+
+/-- The concatenation `g` with a complete copy `blk` (separator included), in the order
+prescribed by `d`. -/
+def pushBlk (d : Bool) (g blk : List (Ann A (k + 1))) : List (Ann A (k + 1)) :=
+  if d then g ++ blk else blk ++ g
+
+/-- The concatenation `g` with the block `c`, in the order prescribed by `d`. -/
+def pushList (d : Bool) (g c : List (Ann A (k + 1))) : List (Ann A (k + 1)) :=
+  if d then g ++ (c ++ [Ann.sep]) else (c ++ [Ann.sep]) ++ g
+
+lemma pushList_eq (d : Bool) (g c : List (Ann A (k + 1))) :
+    pushList d g c = pushBlk d g (c ++ [Ann.sep]) := rfl
+
+/-- The register update of the transducer on one letter. -/
+def stepUpd (d : Bool) (q : BS) : Ann A k ⊕ Ann A k → Reg → List (Reg ⊕ Ann A (k + 1))
+  | Sum.inl (Ann.letter a m) => fun r =>
+      match r with
+      | Reg.cur => [Sum.inl Reg.cur, Sum.inr (Ann.letter a (Fin.snoc m true))]
+      | Reg.res => [Sum.inl Reg.res]
+      | Reg.grp => [Sum.inl Reg.grp]
+  | Sum.inr (Ann.letter a m) => fun r =>
+      match r with
+      | Reg.cur => [Sum.inl Reg.cur, Sum.inr (Ann.letter a (Fin.snoc m false))]
+      | Reg.res => [Sum.inl Reg.res]
+      | Reg.grp => [Sum.inl Reg.grp]
+  | Sum.inl Ann.sep => fun r =>
+      match r with
+      | Reg.cur => []
+      | Reg.res => [Sum.inl Reg.res]
+      | Reg.grp => [Sum.inl Reg.grp]
+  | Sum.inr Ann.sep =>
+      match q with
+      | BS.trans => fun r =>
+          match r with
+          | Reg.cur => []
+          | Reg.res => [Sum.inl Reg.res]
+          | Reg.grp => blkPush d
+      | BS.allL => fun r =>
+          match r with
+          | Reg.cur => []
+          | Reg.res => Sum.inl Reg.res :: blkPush d
+          | Reg.grp => []
+      | BS.empty => fun r =>
+          match r with
+          | Reg.cur => []
+          | Reg.res => [Sum.inl Reg.res]
+          | Reg.grp => [Sum.inl Reg.grp]
+      | BS.allR => fun r =>
+          match r with
+          | Reg.cur => []
+          | Reg.res => [Sum.inl Reg.res]
+          | Reg.grp => [Sum.inl Reg.grp]
+  | Sum.inl Ann.eos => fun r =>
+      match r with
+      | Reg.cur => []
+      | Reg.res => [Sum.inl Reg.res]
+      | Reg.grp => [Sum.inl Reg.grp]
+  | Sum.inr Ann.eos => fun r =>
+      match r with
+      | Reg.cur => []
+      | Reg.res => [Sum.inl Reg.res]
+      | Reg.grp => [Sum.inl Reg.grp]
+
+/-- The state change of the transducer on one letter. -/
+def stepSt (q : BS) : Ann A k ⊕ Ann A k → BS
+  | Sum.inl (Ann.letter _ _) => q.advance true
+  | Sum.inr (Ann.letter _ _) => q.advance false
+  | Sum.inl Ann.sep => BS.empty
+  | Sum.inr Ann.sep => BS.empty
+  | Sum.inl Ann.eos => BS.empty
+  | Sum.inr Ann.eos => BS.empty
+
+lemma copyless_stepUpd (d : Bool) (q : BS) (z : Ann A k ⊕ Ann A k) :
+    Copyless (stepUpd d q z) := by
+  rw [copyless_iff]
+  constructor
+  · intro x
+    cases d <;> rcases z with z | z <;> cases z <;> cases q <;> cases x <;>
+      simp [stepUpd, blkPush]
+  · intro x x' hne y hy hy'
+    cases d <;> rcases z with z | z <;> cases z <;> cases q <;> cases x <;> cases x' <;>
+      simp_all [stepUpd, blkPush]
+
+/-- The streaming string transducer that turns the marked square of an enumeration into the
+enumeration with one more (innermost) variable, running forwards when `d` is true and backwards
+when it is false. -/
+def stepSST (d : Bool) (A : Type) (k : ℕ) : SST (Ann A k ⊕ Ann A k) (Ann A (k + 1)) BS Reg where
+  init := BS.empty
+  step := fun q z => (stepSt q z, stepUpd d q z)
+  step_copyless := fun q z => copyless_stepUpd d q z
+  final := fun _ => [Sum.inl Reg.res, Sum.inr Ann.eos]
+
+/-- The function computed by the transducer of one step. -/
+def stepFun (d : Bool) (A : Type) (k : ℕ) :
+    List (Ann A k ⊕ Ann A k) → List (Ann A (k + 1)) := (stepSST d A k).eval
+
+/-! ## One letter at a time -/
+
+section Steps
+
+variable (d : Bool)
+
+private lemma step_regs (q : BS) (z : Ann A k ⊕ Ann A k) (r g c : List (Ann A (k + 1))) :
+    (stepSST d A k).stepConfig (q, regs r g c) z
+      = (stepSt q z, fun x => SST.subst (regs r g c) (stepUpd d q z x)) := rfl
+
+@[simp] lemma step_inl_letter (q : BS) (a : A) (m : Fin k → Bool) (r g c : List (Ann A (k + 1))) :
+    (stepSST d A k).stepConfig (q, regs r g c) (Sum.inl (Ann.letter a m))
+      = (q.advance true, regs r g (c ++ [Ann.letter a (Fin.snoc m true)])) := by
+  rw [step_regs]
+  refine Prod.ext rfl ?_
+  funext x
+  cases x <;> simp [stepUpd, SST.subst]
+
+@[simp] lemma step_inr_letter (q : BS) (a : A) (m : Fin k → Bool) (r g c : List (Ann A (k + 1))) :
+    (stepSST d A k).stepConfig (q, regs r g c) (Sum.inr (Ann.letter a m))
+      = (q.advance false, regs r g (c ++ [Ann.letter a (Fin.snoc m false)])) := by
+  rw [step_regs]
+  refine Prod.ext rfl ?_
+  funext x
+  cases x <;> simp [stepUpd, SST.subst]
+
+@[simp] lemma step_inl_sep (q : BS) (r g c : List (Ann A (k + 1))) :
+    (stepSST d A k).stepConfig (q, regs r g c) (Sum.inl (Ann.sep : Ann A k))
+      = (BS.empty, regs r g []) := by
+  rw [step_regs]
+  refine Prod.ext rfl ?_
+  funext x
+  cases x <;> simp [stepUpd, SST.subst]
+
+@[simp] lemma step_inl_eos (q : BS) (r g c : List (Ann A (k + 1))) :
+    (stepSST d A k).stepConfig (q, regs r g c) (Sum.inl (Ann.eos : Ann A k))
+      = (BS.empty, regs r g []) := by
+  rw [step_regs]
+  refine Prod.ext rfl ?_
+  funext x
+  cases x <;> simp [stepUpd, SST.subst]
+
+@[simp] lemma step_inr_eos (q : BS) (r g c : List (Ann A (k + 1))) :
+    (stepSST d A k).stepConfig (q, regs r g c) (Sum.inr (Ann.eos : Ann A k))
+      = (BS.empty, regs r g []) := by
+  rw [step_regs]
+  refine Prod.ext rfl ?_
+  funext x
+  cases x <;> simp [stepUpd, SST.subst]
+
+lemma step_inr_sep_trans (r g c : List (Ann A (k + 1))) :
+    (stepSST d A k).stepConfig (BS.trans, regs r g c) (Sum.inr (Ann.sep : Ann A k))
+      = (BS.empty, regs r (pushList d g c) []) := by
+  rw [step_regs]
+  refine Prod.ext rfl ?_
+  funext x
+  cases x <;> cases d <;> simp [stepUpd, SST.subst, blkPush, pushList]
+
+lemma step_inr_sep_allL (r g c : List (Ann A (k + 1))) :
+    (stepSST d A k).stepConfig (BS.allL, regs r g c) (Sum.inr (Ann.sep : Ann A k))
+      = (BS.empty, regs (r ++ pushList d g c) [] []) := by
+  rw [step_regs]
+  refine Prod.ext rfl ?_
+  funext x
+  cases x <;> cases d <;> simp [stepUpd, SST.subst, blkPush, pushList]
+
+lemma step_inr_sep_empty (r g c : List (Ann A (k + 1))) :
+    (stepSST d A k).stepConfig (BS.empty, regs r g c) (Sum.inr (Ann.sep : Ann A k))
+      = (BS.empty, regs r g []) := by
+  rw [step_regs]
+  refine Prod.ext rfl ?_
+  funext x
+  cases x <;> simp [stepUpd, SST.subst]
+
+lemma step_inr_sep_allR (r g c : List (Ann A (k + 1))) :
+    (stepSST d A k).stepConfig (BS.allR, regs r g c) (Sum.inr (Ann.sep : Ann A k))
+      = (BS.empty, regs r g []) := by
+  rw [step_regs]
+  refine Prod.ext rfl ?_
+  funext x
+  cases x <;> simp [stepUpd, SST.subst]
+
+end Steps
+
+/-! ## Running over a block of letters -/
+
+/-- The letters of a block, with the extra annotation bit `b` for the new variable. -/
+def markBlock (k : ℕ) (t : List ℕ) (b : Bool) : ℕ → List A → List (Ann A (k + 1))
+  | _, [] => []
+  | i, a :: rest => Ann.letter a (Fin.snoc (annOf k t i) b) :: markBlock k t b (i + 1) rest
+
+@[simp] lemma markBlock_nil (t : List ℕ) (b : Bool) (i : ℕ) :
+    markBlock (A := A) k t b i [] = [] := rfl
+
+lemma markBlock_append (t : List ℕ) (b : Bool) : ∀ (i : ℕ) (u v : List A),
+    markBlock k t b i (u ++ v) = markBlock k t b i u ++ markBlock k t b (i + u.length) v := by
+  intro i u
+  induction u generalizing i with
+  | nil => intro v; simp
+  | cons a u ih => intro v; simp [markBlock, ih, Nat.add_right_comm, Nat.add_assoc]
+
+/-- The two halves of a copy of a block make up the block annotated by the extended tuple. -/
+lemma markBlock_split {t : List ℕ} (ht : t.length = k) (pre suf : List A) (hpre : pre ≠ []) :
+    markBlock k t true 0 pre ++ markBlock k t false pre.length suf
+      = blockAt (k + 1) (pre ++ suf) (t ++ [pre.length - 1]) := by
+  have key : ∀ (b : Bool) (v : List A) (i : ℕ),
+      (∀ j, i ≤ j → j < i + v.length → (decide (j ≤ pre.length - 1) = b)) →
+      markBlock k t b i v = blockFrom (k + 1) (t ++ [pre.length - 1]) i v := by
+    intro b v
+    induction v with
+    | nil => intro i _; rfl
+    | cons a v ih =>
+        intro i h
+        have h0 : decide (i ≤ pre.length - 1) = b := h i le_rfl (by simp)
+        simp only [markBlock, blockFrom_cons, annOf_append_singleton ht, h0]
+        rw [ih (i + 1) (fun j hj hj' => h j (by omega) (by simp at hj' ⊢; omega))]
+  have hp : 1 ≤ pre.length := List.length_pos_iff.mpr hpre
+  have hap := blockFrom_append (A := A) (k := k + 1) (t ++ [pre.length - 1]) 0 pre suf
+  simp only [Nat.zero_add] at hap
+  rw [key true pre 0 (fun j _ hj => by simp at hj ⊢; omega),
+    key false suf pre.length (fun j hj _ => by simp; omega), ← hap]
+  rfl
+
+section Run
+
+variable (d : Bool) {t : List ℕ}
+
+/-- Running over a block of underlined letters. -/
+lemma run_inl_block (v : List A) : ∀ (i : ℕ) (q : BS) (r g c : List (Ann A (k + 1))),
+    ((blockFrom k t i v).map Sum.inl).foldl (stepSST d A k).stepConfig (q, regs r g c)
+      = ((v.foldl (fun s _ => s.advance true) q), regs r g (c ++ markBlock k t true i v)) := by
+  induction v with
+  | nil => intro i q r g c; simp
+  | cons a v ih =>
+      intro i q r g c
+      simp only [blockFrom_cons, List.map_cons, List.foldl_cons, step_inl_letter, markBlock]
+      rw [ih]
+      simp
+
+/-- Running over a block of letters that are not underlined. -/
+lemma run_inr_block (v : List A) : ∀ (i : ℕ) (q : BS) (r g c : List (Ann A (k + 1))),
+    ((blockFrom k t i v).map Sum.inr).foldl (stepSST d A k).stepConfig (q, regs r g c)
+      = ((v.foldl (fun s _ => s.advance false) q), regs r g (c ++ markBlock k t false i v)) := by
+  induction v with
+  | nil => intro i q r g c; simp
+  | cons a v ih =>
+      intro i q r g c
+      simp only [blockFrom_cons, List.map_cons, List.foldl_cons, step_inr_letter, markBlock]
+      rw [ih]
+      simp
+
+lemma foldl_advance_true_empty (v : List A) (hv : v ≠ []) :
+    v.foldl (fun s (_ : A) => s.advance true) BS.empty = BS.allL := by
+  cases v with
+  | nil => exact absurd rfl hv
+  | cons a v =>
+      show v.foldl _ (BS.empty.advance true) = _
+      have : ∀ (u : List A), u.foldl (fun s (_ : A) => s.advance true) BS.allL = BS.allL := by
+        intro u; induction u with
+        | nil => rfl
+        | cons b u ih => exact ih
+      exact this v
+
+lemma foldl_advance_false_allL (v : List A) :
+    v.foldl (fun s (_ : A) => s.advance false) BS.allL
+      = if v = [] then BS.allL else BS.trans := by
+  have htr : ∀ (u : List A), u.foldl (fun s (_ : A) => s.advance false) BS.trans = BS.trans := by
+    intro u; induction u with
+    | nil => rfl
+    | cons b u ih => exact ih
+  cases v with
+  | nil => simp
+  | cons a v => simp [show (BS.allL.advance false) = BS.trans from rfl, htr]
+
+lemma foldl_advance_false_empty (v : List A) :
+    v.foldl (fun s (_ : A) => s.advance false) BS.empty
+      = if v = [] then BS.empty else BS.allR := by
+  have hr : ∀ (u : List A), u.foldl (fun s (_ : A) => s.advance false) BS.allR = BS.allR := by
+    intro u; induction u with
+    | nil => rfl
+    | cons b u ih => exact ih
+  cases v with
+  | nil => simp
+  | cons a v => simp [show (BS.empty.advance false) = BS.allR from rfl, hr]
+
+end Run
+
+/-! ## Factors that the transducer throws away -/
+
+section Drops
+
+variable (d : Bool)
+
+/-- A factor which, read entirely underlined from a clean configuration, leaves the
+configuration unchanged. -/
+def DropsL (d : Bool) (s : List (Ann A k)) : Prop :=
+  ∀ r g : List (Ann A (k + 1)),
+    (s.map Sum.inl).foldl (stepSST d A k).stepConfig (BS.empty, regs r g [])
+      = (BS.empty, regs r g [])
+
+/-- A factor which, read entirely not underlined from a clean configuration, leaves the
+configuration unchanged. -/
+def DropsR (d : Bool) (s : List (Ann A k)) : Prop :=
+  ∀ r g : List (Ann A (k + 1)),
+    (s.map Sum.inr).foldl (stepSST d A k).stepConfig (BS.empty, regs r g [])
+      = (BS.empty, regs r g [])
+
+lemma DropsL.append {s₁ s₂ : List (Ann A k)} (h₁ : DropsL d s₁) (h₂ : DropsL d s₂) :
+    DropsL d (s₁ ++ s₂) := by
+  intro r g
+  rw [List.map_append, List.foldl_append, h₁, h₂]
+
+lemma DropsR.append {s₁ s₂ : List (Ann A k)} (h₁ : DropsR d s₁) (h₂ : DropsR d s₂) :
+    DropsR d (s₁ ++ s₂) := by
+  intro r g
+  rw [List.map_append, List.foldl_append, h₁, h₂]
+
+@[simp] lemma DropsL.nil : DropsL (A := A) (k := k) d [] := by intro r g; rfl
+
+@[simp] lemma DropsR.nil : DropsR (A := A) (k := k) d [] := by intro r g; rfl
+
+lemma dropsL_eos : DropsL (A := A) (k := k) d [Ann.eos] := by
+  intro r g; simp
+
+lemma dropsR_eos : DropsR (A := A) (k := k) d [Ann.eos] := by
+  intro r g; simp
+
+lemma dropsL_block (w : List A) (t : List ℕ) :
+    DropsL d (blockAt k w t ++ [Ann.sep]) := by
+  intro r g
+  rw [List.map_append, List.foldl_append]
+  simp only [blockAt, run_inl_block, List.map_cons, List.map_nil, List.foldl_cons,
+    List.foldl_nil, step_inl_sep]
+
+lemma dropsR_block (w : List A) (t : List ℕ) :
+    DropsR d (blockAt k w t ++ [Ann.sep]) := by
+  intro r g
+  rw [List.map_append, List.foldl_append]
+  simp only [blockAt, run_inr_block, List.map_cons, List.map_nil, List.foldl_cons,
+    List.foldl_nil]
+  rw [foldl_advance_false_empty]
+  by_cases hw : w = []
+  · simp [hw, step_inr_sep_empty]
+  · simp [hw, step_inr_sep_allR]
+
+/-- The blocks of an enumeration, without the final end marker. -/
+def blocksOf (k : ℕ) (w : List A) (ts : List (List ℕ)) : List (Ann A k) :=
+  ts.flatMap (fun t => blockAt k w t ++ [Ann.sep])
+
+lemma dropsL_blocksOf (w : List A) (ts : List (List ℕ)) : DropsL d (blocksOf k w ts) := by
+  induction ts with
+  | nil => simp [blocksOf]
+  | cons t ts ih =>
+      have : blocksOf k w (t :: ts) = (blockAt k w t ++ [Ann.sep]) ++ blocksOf k w ts := by
+        simp [blocksOf]
+      rw [this]
+      exact (dropsL_block d w t).append d ih
+
+lemma dropsR_blocksOf (w : List A) (ts : List (List ℕ)) : DropsR d (blocksOf k w ts) := by
+  induction ts with
+  | nil => simp [blocksOf]
+  | cons t ts ih =>
+      have : blocksOf k w (t :: ts) = (blockAt k w t ++ [Ann.sep]) ++ blocksOf k w ts := by
+        simp [blocksOf]
+      rw [this]
+      exact (dropsR_block d w t).append d ih
+
+end Drops
+
+/-! ## One copy, and one group of copies -/
+
+section Group
+
+variable (d : Bool) {t : List ℕ}
+
+/-- The block of the enumeration produced for the tuple `t` extended by the position `p`. -/
+def blkOf (k : ℕ) (w : List A) (t : List ℕ) (p : ℕ) : List (Ann A (k + 1)) :=
+  blockAt (k + 1) w (t ++ [p]) ++ [Ann.sep]
+
+/-- **One copy.**  Running over the copy of the marked square whose underlining stops at the
+last letter of `pre`, inside the block of the tuple `t`. -/
+lemma run_copy (ht : t.length = k) (X : List (Ann A k)) (hX : DropsL d X)
+    (rest : List (Ann A k)) (hrest : DropsR d rest)
+    (pre suf : List A) (hpre : pre ≠ []) (r g : List (Ann A (k + 1))) :
+    (((X ++ blockFrom k t 0 pre).map Sum.inl
+        ++ (blockFrom k t pre.length suf ++ ([Ann.sep] ++ rest)).map Sum.inr)).foldl
+        (stepSST d A k).stepConfig (BS.empty, regs r g [])
+      = if suf = [] then
+          (BS.empty, regs (r ++ pushBlk d g (blkOf k (pre ++ suf) t (pre.length - 1))) [] [])
+        else (BS.empty, regs r (pushBlk d g (blkOf k (pre ++ suf) t (pre.length - 1))) []) := by
+  have hblk : ([] ++ markBlock k t true 0 pre ++ markBlock k t false pre.length suf) ++ [Ann.sep]
+      = blkOf k (pre ++ suf) t (pre.length - 1) := by
+    simp only [List.nil_append]
+    rw [markBlock_split ht pre suf hpre]
+    rfl
+  rw [List.foldl_append, List.map_append, List.map_append, List.map_append, List.foldl_append,
+    List.foldl_append, List.foldl_append, hX, run_inl_block, foldl_advance_true_empty pre hpre,
+    run_inr_block, foldl_advance_false_allL]
+  simp only [List.map_cons, List.map_nil, List.foldl_cons, List.foldl_nil]
+  by_cases hs : suf = []
+  · rw [if_pos hs, if_pos hs, step_inr_sep_allL, hrest, pushList_eq, hblk]
+  · rw [if_neg hs, if_neg hs, step_inr_sep_trans, hrest, pushList_eq, hblk]
+
+/-- The list of the positions of a group of copies, in the order in which they are produced. -/
+def grpRange (a m : ℕ) : List ℕ := (List.range m).map (a + ·)
+
+@[simp] lemma grpRange_zero (a : ℕ) : grpRange a 0 = [] := rfl
+
+lemma grpRange_succ (a m : ℕ) : grpRange a (m + 1) = a :: grpRange (a + 1) m := by
+  simp only [grpRange, List.range_succ_eq_map, List.map_cons, List.map_map, Nat.add_zero]
+  refine congrArg (fun l => a :: l) (List.map_congr_left ?_)
+  intro i _
+  simp only [Function.comp_def]
+  omega
+
+/-- **One group of copies.**  Running over the copies of the marked square whose underlining
+stops inside the block of the tuple `t`, at a position of `suf`. -/
+lemma run_group (ht : t.length = k) (w : List A) :
+    ∀ (pre suf : List A) (_ : pre ++ suf = w) (_ : suf ≠ [])
+      (X : List (Ann A k)) (_ : DropsL d X)
+      (rest : List (Ann A k)) (_ : DropsR d rest) (r g : List (Ann A (k + 1))),
+      (msSeg (X ++ blockFrom k t 0 pre) (blockFrom k t pre.length suf)
+          ([Ann.sep] ++ rest)).foldl (stepSST d A k).stepConfig (BS.empty, regs r g [])
+        = (BS.empty,
+            regs (r ++ (if d then g ++ (grpRange pre.length suf.length).flatMap (blkOf k w t)
+              else ((grpRange pre.length suf.length).reverse).flatMap (blkOf k w t) ++ g)) [] []) :=
+  by
+  intro pre suf
+  induction suf generalizing pre with
+  | nil => intro _ hsuf; exact absurd rfl hsuf
+  | cons a suf ih =>
+      intro hw _ X hX rest hrest r g
+      have hsplit : blockFrom k t pre.length (a :: suf)
+          = [Ann.letter a (annOf k t pre.length)] ++ blockFrom k t (pre.length + 1) suf := rfl
+      have hpre1 : (X ++ blockFrom k t 0 pre) ++ [Ann.letter a (annOf k t pre.length)]
+          = X ++ blockFrom k t 0 (pre ++ [a]) := by
+        rw [blockFrom_append]
+        simp
+      have hlen : (pre ++ [a]).length = pre.length + 1 := by simp
+      have hww : pre ++ [a] ++ suf = w := by rw [List.append_assoc]; exact hw
+      have hcopy := run_copy d ht X hX rest hrest (pre ++ [a]) suf (by simp) r g
+      rw [hlen, hww] at hcopy
+      simp only [Nat.add_sub_cancel] at hcopy
+      rw [hsplit, msSeg_append, List.foldl_append, msSeg_singleton, hpre1, hcopy]
+      cases suf with
+      | nil =>
+          rw [if_pos rfl, blockFrom_nil, msSeg_nil, List.foldl_nil]
+          simp only [List.length_cons, List.length_nil, Nat.zero_add, grpRange_succ,
+            grpRange_zero, List.flatMap_cons, List.flatMap_nil, List.reverse_cons,
+            List.reverse_nil, List.nil_append, List.append_nil]
+          cases d <;> simp [pushBlk]
+      | cons b suf =>
+          rw [if_neg (List.cons_ne_nil b suf)]
+          have hih := ih (pre ++ [a]) hww (List.cons_ne_nil b suf) X hX rest hrest r
+            (pushBlk d g (blkOf k w t pre.length))
+          rw [hlen] at hih
+          rw [hih]
+          congr 2
+          simp only [List.length_cons]
+          cases d <;>
+            simp [pushBlk, grpRange_succ, List.flatMap_cons, List.reverse_cons,
+              List.append_assoc]
+
+end Group
+
+end PolyEnum
+
+end Lax194892Proofs.Transducers
+/-
+Part D: the correctness of the transducer of one step, and the polyregularity of the enumeration.
+
+`RequestProject/PartD/PolyStep.lean` runs the streaming string transducer `stepSST` over one copy
+and over one group of copies of a marked square.  This file assembles those runs into the
+correctness statement of the whole transducer,
+
+  `stepFun d A k (markedSquare (enum k L w)) = enum (k+1) (L ++ [(d, x)]) w`,
+
+and deduces, by induction on the list of loops, that the enumeration `enum` of the tuples of
+positions visited by a nest of loops is a polyregular function of the input string: marked squaring
+is a prime polyregular function and a streaming string transducer computes a regular function
+(Theorem `theorem:sst-two-way-equivalence`).
+-/
+import Lax194892Proofs.Source.PartD.PolyStep
+import Lax194892Proofs.Source.PartD.ForPrenex
+open Lax765601Proofs Lax765601Proofs.Transducers
+open Lax132576Proofs Lax132576Proofs.Transducers
+open Lax916827Proofs Lax916827Proofs.Transducers
+
+namespace Lax194892Proofs.Transducers
+
+namespace PolyEnum
+
+variable {A : Type} {k : ℕ}
+
+/-! ## The group of copies produced for one tuple -/
+
+/-- The copies of the block of the tuple `t` in which the new variable points at each position of
+the input, in the order prescribed by the direction `d` of the new loop. -/
+def grpOf (d : Bool) (k : ℕ) (w : List A) (t : List ℕ) : List (Ann A (k + 1)) :=
+  (loopRange d w.length).flatMap (blkOf k w t)
+
+lemma grpRange_zero_eq (m : ℕ) : grpRange 0 m = List.range m := by
+  simp [grpRange]
+
+@[simp] lemma grpOf_nil (d : Bool) (t : List ℕ) : grpOf d k ([] : List A) t = [] := by
+  cases d <;> simp [grpOf]
+
+/-! ## Running over one block of the enumeration -/
+
+/-- **One block.**  Running over the copies of the marked square whose underlining ends inside the
+block of the tuple `t` appends to the output register the whole group of copies of that block. -/
+lemma run_block (d : Bool) {t : List ℕ} (ht : t.length = k) (w : List A)
+    (X : List (Ann A k)) (hX : DropsL d X) (rest : List (Ann A k)) (hrest : DropsR d rest)
+    (r : List (Ann A (k + 1))) :
+    (msSeg X (blockAt k w t ++ [Ann.sep]) rest).foldl (stepSST d A k).stepConfig
+        (BS.empty, regs r [] [])
+      = (BS.empty, regs (r ++ grpOf d k w t) [] []) := by
+  rw [msSeg_append, List.foldl_append]
+  have hfirst : (msSeg X (blockAt k w t) ([Ann.sep] ++ rest)).foldl (stepSST d A k).stepConfig
+      (BS.empty, regs r [] []) = (BS.empty, regs (r ++ grpOf d k w t) [] []) := by
+    by_cases hw : w = []
+    · subst hw
+      simp [blockAt]
+    · have h := run_group d ht w [] w (by simp) hw X hX rest hrest r []
+      simp only [List.length_nil, List.append_nil, blockAt] at h ⊢
+      rw [show X ++ blockFrom k t 0 ([] : List A) = X from by simp] at h
+      rw [h]
+      congr 2
+      cases d <;>
+        simp [grpOf, grpRange_zero_eq, loopRange]
+  have hsplit : (X ++ blockAt k w t) ++ [Ann.sep] = X ++ (blockAt k w t ++ [Ann.sep]) :=
+    List.append_assoc _ _ _
+  have hXfull : DropsL d (X ++ (blockAt k w t ++ [Ann.sep])) := hX.append d (dropsL_block d w t)
+  rw [hfirst, msSeg_singleton, hsplit, List.foldl_append, hXfull, hrest]
+
+/-! ## Running over all the blocks -/
+
+/-- **All the blocks.**  Running over the copies of the marked square whose underlining ends inside
+one of the blocks of the tuples `ts`. -/
+lemma run_blocks (d : Bool) (w : List A) :
+    ∀ (ts : List (List ℕ)), (∀ t ∈ ts, t.length = k) →
+      ∀ (X : List (Ann A k)), DropsL d X → ∀ (rest : List (Ann A k)), DropsR d rest →
+        ∀ r : List (Ann A (k + 1)),
+          (msSeg X (blocksOf k w ts) rest).foldl (stepSST d A k).stepConfig
+              (BS.empty, regs r [] [])
+            = (BS.empty, regs (r ++ ts.flatMap (grpOf d k w)) [] []) := by
+  intro ts
+  induction ts with
+  | nil => intro _ X _ rest _ r; simp [blocksOf]
+  | cons t ts ih =>
+      intro hlen X hX rest hrest r
+      have hb : blocksOf k w (t :: ts) = (blockAt k w t ++ [Ann.sep]) ++ blocksOf k w ts := by
+        simp [blocksOf]
+      rw [hb, msSeg_append, List.foldl_append,
+        run_block d (hlen t (by simp)) w X hX (blocksOf k w ts ++ rest)
+          ((dropsR_blocksOf d w ts).append d hrest) r,
+        ih (fun s hs => hlen s (by simp [hs]))
+          (X ++ (blockAt k w t ++ [Ann.sep])) (hX.append d (dropsL_block d w t)) rest hrest _]
+      simp [List.flatMap_cons, List.append_assoc]
+
+/-! ## The correctness of one step -/
+
+lemma subst_final (r g c : List (Ann A (k + 1))) :
+    SST.subst (regs r g c) [Sum.inl Reg.res, Sum.inr (Ann.eos : Ann A (k + 1))]
+      = r ++ [Ann.eos] := by
+  simp [SST.subst]
+
+lemma regs_empty : (fun _ => ([] : List (Ann A (k + 1)))) = regs [] [] [] := by
+  funext x; cases x <;> rfl
+
+/-- Running the transducer of one step over the marked square of an enumeration. -/
+lemma stepFun_blocks (d : Bool) (w : List A) (ts : List (List ℕ))
+    (hlen : ∀ t ∈ ts, t.length = k) :
+    stepFun d A k (markedSquare (Ann A k) (blocksOf k w ts ++ [Ann.eos]))
+      = ts.flatMap (grpOf d k w) ++ [Ann.eos] := by
+  have hms : markedSquare (Ann A k) (blocksOf k w ts ++ [Ann.eos])
+      = msSeg [] (blocksOf k w ts) [Ann.eos]
+        ++ msSeg (blocksOf k w ts) [Ann.eos] [] := by
+    rw [markedSquare_eq_msSeg, msSeg_append]; simp
+  simp only [stepFun, SST.eval, SST.runConfig, hms, List.foldl_append, regs_empty,
+    show (stepSST d A k).init = BS.empty from rfl]
+  rw [run_blocks d w ts hlen [] (DropsL.nil d) [Ann.eos] (dropsR_eos d) []]
+  rw [msSeg_singleton]
+  have hL : DropsL d (blocksOf k w ts ++ [Ann.eos]) :=
+    (dropsL_blocksOf d w ts).append d (dropsL_eos d)
+  rw [List.foldl_append, hL]
+  simp only [List.map_nil, List.foldl_nil]
+  rw [show ((stepSST d A k).final BS.empty)
+      = [Sum.inl Reg.res, Sum.inr (Ann.eos : Ann A (k + 1))] from rfl]
+  rw [subst_final]
+  simp
+
+/-! ## The tuples of an extended nest -/
+
+lemma tuplesOf_append_singleton (d : Bool) (x n : ℕ) :
+    ∀ L : List (Bool × ℕ),
+      tuplesOf (L ++ [(d, x)]) n
+        = (tuplesOf L n).flatMap (fun t => (loopRange d n).map (fun p => t ++ [p])) := by
+  intro L
+  induction L with
+  | nil =>
+      simp only [List.nil_append, tuplesOf_cons, tuplesOf_nil, List.flatMap_cons,
+        List.flatMap_nil, List.map_cons, List.map_nil, List.nil_append]
+      induction (loopRange d n) with
+      | nil => rfl
+      | cons a l ih => simp [ih]
+  | cons a L ih =>
+      obtain ⟨e, y⟩ := a
+      rw [List.cons_append, tuplesOf_cons, tuplesOf_cons, List.flatMap_assoc]
+      refine List.flatMap_congr (fun p _ => ?_)
+      rw [ih, List.map_flatMap, List.flatMap_map]
+      refine List.flatMap_congr (fun t _ => ?_)
+      simp [List.map_map, Function.comp_def]
+
+/-- **One step of the enumeration.**  The transducer of one step turns the marked square of the
+enumeration of a nest of loops into the enumeration of the nest with one more innermost loop. -/
+theorem stepFun_enum (d : Bool) (x : ℕ) (L : List (Bool × ℕ)) (w : List A) :
+    stepFun d A L.length (markedSquare (Ann A L.length) (enum L.length L w))
+      = enum (L.length + 1) (L ++ [(d, x)]) w := by
+  have hlen : ∀ t ∈ tuplesOf L w.length, t.length = L.length :=
+    fun t ht => length_of_mem_tuplesOf L w.length ht
+  have henum : enum L.length L w = blocksOf L.length w (tuplesOf L w.length) ++ [Ann.eos] := rfl
+  rw [henum, stepFun_blocks d w (tuplesOf L w.length) hlen]
+  have hts : tuplesOf (L ++ [(d, x)]) w.length
+      = (tuplesOf L w.length).flatMap
+          (fun t => (loopRange d w.length).map (fun p => t ++ [p])) :=
+    tuplesOf_append_singleton d x w.length L
+  have hlen' : (L ++ [(d, x)]).length = L.length + 1 := by simp
+  have : enum (L.length + 1) (L ++ [(d, x)]) w
+      = blocksOf (L.length + 1) w (tuplesOf (L ++ [(d, x)]) w.length) ++ [Ann.eos] := rfl
+  rw [this, hts]
+  congr 1
+  simp only [blocksOf, List.flatMap_assoc, List.flatMap_map]
+  refine List.flatMap_congr (fun t _ => ?_)
+  simp only [grpOf]
+  rfl
+
+end PolyEnum
+
+end Lax194892Proofs.Transducers
+/-
+The padded marked square of a string, and its index structure.
+
+This file prepares the reduction of a `(k+1)`-pebble transducer to a `k`-pebble transducer used
+in the proof of Theorem `thm:pebble-are-for` (the hard inclusion: a pebble transducer is simulated
+by a for-transducer).  The reduction runs the simulating machine on the marked square of the
+*padded* input
+
+  `pad w = none :: w.map some ++ [none]`,
+
+a string over `Option A` whose first and last letters are fresh.  The marked square of a string
+`u` of length `N` is the concatenation of the `N` blocks
+
+  `blk u i = (u.take (i+1)).map Sum.inl ++ (u.drop (i+1)).map Sum.inr`,
+
+each of length `N`, so a gap of the marked square is a pair `(i, j)` of a block and an offset,
+written `i * N + j`.  The padding makes every gap of `w` correspond to an offset `1 ≤ j ≤ N - 1`,
+that is, to a gap strictly inside a block, which is what makes the block structure visible to the
+simulating machine.
+
+What is proved here: the padding is a rational (hence regular, hence polyregular) function, and
+the letters of the marked square are given by `markedSquare_getElem?`.
+-/
+import Lax194892Proofs.Source.PartD.PolyDef
+import Lax916827Proofs.Source.PartC.RatTools
+open Lax765601Proofs Lax765601Proofs.Transducers
+open Lax132576Proofs Lax132576Proofs.Transducers
+open Lax916827Proofs Lax916827Proofs.Transducers
+
+namespace Lax194892Proofs.Transducers
+
+namespace PebSq
+
+variable {A : Type}
+
+/-! ## The padding -/
+
+/-- The padded input: a fresh letter is added at both ends. -/
+def pad (w : List A) : List (Option A) := none :: (w.map some ++ [none])
+
+@[simp] lemma pad_length (w : List A) : (pad w).length = w.length + 2 := by
+  simp [pad]
+
+/-- The letter of the padded input at the index `i`, as an element of `Option A`. -/
+def padLet (w : List A) (i : ℕ) : Option A := if i = 0 then none else w[i - 1]?
+
+lemma pad_getElem? {w : List A} {i : ℕ} (hi : i < w.length + 2) :
+    (pad w)[i]? = some (padLet w i) := by
+  cases i with
+  | zero => simp [pad, padLet]
+  | succ i =>
+      have h1 : (pad w)[i + 1]? = (w.map some ++ [none])[i]? := by
+        simp [pad]
+      rw [h1]
+      by_cases hlt : i < w.length
+      · rw [List.getElem?_append_left (by simpa using hlt)]
+        simp [padLet, List.getElem?_map, List.getElem?_eq_getElem hlt]
+      · have hi' : i = w.length := by simp at hi; omega
+        subst hi'
+        rw [List.getElem?_append_right (by simp)]
+        simp [padLet]
+
+/-- The padding is a rational function. -/
+theorem isRationalFun_pad [Finite A] : IsRationalFun (pad : List A → List (Option A)) := by
+  classical
+  set ψ : Unit → Option A → Option A → List (Option A) := fun _ prev next =>
+    (match prev with | none => [none] | some _ => []) ++
+      (match next with | none => [none] | some a => [some a]) with hψ
+  have htail : ∀ (w : List A) (x : A), ctxAux (ψ ()) (some x) w = w.map some ++ [none] := by
+    intro w
+    induction w with
+    | nil => intro x; simp [hψ]
+    | cons b w ih => intro x; simpa [hψ] using ih b
+  have h : ∀ w : List A, ctxEval (fun (_ : Unit) (_ : A) => ()) () ψ w = pad w := by
+    intro w
+    rw [ctxEval]
+    cases w with
+    | nil => simp [hψ, pad]
+    | cons a w =>
+        rw [ctxAux_cons, htail w a]
+        simp [hψ, pad]
+  have hr := isRationalFun_ctxEval (fun (_ : Unit) (_ : A) => ()) () ψ
+  have hfun : ctxEval (fun (_ : Unit) (_ : A) => ()) () ψ = pad := funext h
+  rwa [hfun] at hr
+
+/-- The padding is a regular function. -/
+theorem isRegularFun_pad [Finite A] : IsRegularFun (pad : List A → List (Option A)) :=
+  IsRegularFun.of_rational isRationalFun_pad
+
+/-- The padding is a polyregular function. -/
+theorem isPolyregular_pad [Finite A] : IsPolyregular (pad : List A → List (Option A)) :=
+  IsPolyregular.of_regular isRegularFun_pad
+
+/-! ## The index structure of the marked square -/
+
+/-- The `i`-th block of the marked square of `u`. -/
+def blk (u : List A) (i : ℕ) : List (A ⊕ A) :=
+  (u.take (i + 1)).map Sum.inl ++ (u.drop (i + 1)).map Sum.inr
+
+lemma blk_length {u : List A} {i : ℕ} (hi : i < u.length) : (blk u i).length = u.length := by
+  simp [blk]
+  omega
+
+lemma markedSquare_eq_blocks (u : List A) :
+    markedSquare A u = ((List.range u.length).map (blk u)).flatten := rfl
+
+/-- Indexing the flattening of a list of lists that all have the same length. -/
+lemma getElem?_flatten_const {α : Type} {N : ℕ} :
+    ∀ (L : List (List α)), (∀ l ∈ L, l.length = N) → ∀ (i j : ℕ), j < N →
+      L.flatten[i * N + j]? = (L[i]?).bind (fun l => l[j]?)
+  | [], _, i, j, _ => by simp
+  | l :: L, hL, i, j, hj => by
+      have hl : l.length = N := hL l (by simp)
+      cases i with
+      | zero =>
+          simp only [Nat.zero_mul, Nat.zero_add, List.flatten_cons]
+          rw [List.getElem?_append_left (by omega)]
+          simp
+      | succ i =>
+          have hidx : (i + 1) * N + j = l.length + (i * N + j) := by
+            rw [hl]; ring
+          simp only [List.flatten_cons, hidx]
+          rw [List.getElem?_append_right (by omega)]
+          simp only [Nat.add_sub_cancel_left]
+          rw [getElem?_flatten_const L (fun l' hl' => hL l' (by simp [hl'])) i j hj]
+          simp
+
+/-- The letters of the marked square: in the block `i`, the letters up to the position `i` are
+tagged `Sum.inl` and the later ones are tagged `Sum.inr`. -/
+lemma markedSquare_getElem? {u : List A} {i j : ℕ} (hi : i < u.length) (hj : j < u.length) :
+    (markedSquare A u)[i * u.length + j]? =
+      some (if j ≤ i then Sum.inl u[j] else Sum.inr u[j]) := by
+  rw [markedSquare_eq_blocks]
+  rw [getElem?_flatten_const _ ?hlen i j hj]
+  case hlen =>
+    intro l hl
+    simp only [List.mem_map, List.mem_range] at hl
+    obtain ⟨i', hi', rfl⟩ := hl
+    exact blk_length hi'
+  have hb : ((List.range u.length).map (blk u))[i]? = some (blk u i) := by
+    rw [List.getElem?_map, List.getElem?_eq_getElem (by simpa using hi)]
+    simp
+  rw [hb, Option.bind_some]
+  have hlen1 : ((u.take (i + 1)).map (Sum.inl : A → A ⊕ A)).length = min (i + 1) u.length := by
+    simp
+  by_cases hji : j ≤ i
+  · rw [if_pos hji, blk, List.getElem?_append_left (by rw [hlen1]; omega),
+      List.getElem?_map, List.getElem?_take, if_pos (by omega)]
+    simp [List.getElem?_eq_getElem hj]
+  · rw [if_neg hji, blk, List.getElem?_append_right (by rw [hlen1]; omega), hlen1,
+      show min (i + 1) u.length = i + 1 by omega, List.getElem?_map, List.getElem?_drop,
+      show i + 1 + (j - (i + 1)) = j by omega]
+    simp [List.getElem?_eq_getElem hj]
+
+@[simp] lemma markedSquare_length (u : List A) :
+    (markedSquare A u).length = u.length * u.length := by
+  rw [markedSquare_eq_blocks, List.length_flatten]
+  have h : ((List.range u.length).map (blk u)).map List.length
+      = (List.range u.length).map (fun _ => u.length) := by
+    rw [List.map_map]
+    refine List.map_congr_left ?_
+    intro i hi
+    exact blk_length (by simpa using hi)
+  rw [h]
+  simp
+
+end PebSq
+
+end Lax194892Proofs.Transducers
+/-
+Part D: Polyregular functions
+  from *Transducers* (M. Bojańczyk, June 25, 2026).
+
+This file contains the definitions of Part D and the statements of its
+theorems and lemmas.  All of them are proved: Theorem
+`thm:polyregular-functions-are-continuous`, Theorem `thm:for-transducers-are-polyregular`, Lemma
+`lemma:prenex-normal-form`, Lemma `lem:for-closed-under-composition`, Theorem
+`thm:pebble-are-continuous` and Theorem `thm:pebble-are-for`.
+
+The five results of Section *Pebble transducers* that speak about the string representation of
+configurations and of child configuration graphs -- Lemma `lem:reachability-pebble-automaton` and
+Claim `claim:reachability-basic-run` (`RequestProject/PartD/PebReach.lean`), Claim
+`claim:from-child-configuration-graph-to-children` (`RequestProject/PartD/ChildGraphFor.lean`), and
+Claim `claim:from-configuration-to-child-configuration-graph` together with Lemma
+`lem:children-of-configuration-in-pebble-run` (`RequestProject/PartD/CGFor.lean`) -- are proved as
+well, but in files that come *after* this one, because two of them are obtained from Theorem
+`thm:pebble-are-for` and Theorem `thm:for-transducers-are-polyregular`, which are stated here.
+The two headline theorems are therefore not proved through those five results: Theorem
+`thm:pebble-are-continuous` is proved from the regularity of the languages of pebble automata
+(`RequestProject/PartD/PebbleLev1.lean`), of which Lemma `lem:reachability-pebble-automaton` is
+another consequence, and the step of Theorem `thm:pebble-are-for` for which the book uses Lemma
+`lem:children-of-configuration-in-pebble-run` -- that a pebble transducer computes a polyregular
+function -- is proved by the induction on the number of pebbles of
+`RequestProject/PartD/PebblePoly.lean`. -/
+import Lax314295Proofs.Source.PartC.MSO
+import Lax194892Proofs.Source.PartD.PolyDef
+import Lax194892Proofs.Source.PartD.ForCompTop
+import Lax194892Proofs.Source.PartD.PolyFor
+import Lax194892Proofs.Source.PartD.PebbleReg
+import Lax194892Proofs.Source.PartD.PebblePoly
+import Lax194892Proofs.Source.PartD.PebbleForTop
+open Lax765601Proofs Lax765601Proofs.Transducers
+open Lax132576Proofs Lax132576Proofs.Transducers
+open Lax916827Proofs Lax916827Proofs.Transducers
+open Lax314295Proofs Lax314295Proofs.Transducers
+
+namespace Lax194892Proofs.Transducers
+
+/-! ## Polyregular functions (Definition `def:polyregular-functions`) -/
+
+/-! **Example 33 (Marked squaring)** (`markedSquare`) is defined in
+`RequestProject/PartD/MarkedSquare.lean`, together with the proof that it is continuous, which is
+the main step in the proof of Theorem `thm:polyregular-functions-are-continuous` below. -/
+
+/-! The family of prime polyregular functions (`Transducers.PolyregularFam`) and Definition
+`def:polyregular-functions` itself (`Transducers.IsPolyregular`) are defined, unchanged, in
+`RequestProject/PartD/PolyDef.lean`, so that the constructions proving Theorem
+`thm:for-transducers-are-polyregular` can be developed before the statements below. -/
+
+/-- **Theorem `thm:polyregular-functions-are-continuous`.**  Polyregular functions are continuous. -/
+theorem polyregular_continuous {A B : Type} [Finite A] [Finite B] {f : List A → List B}
+    (hf : IsPolyregular f) : Continuous f := by
+  induction hf with
+  | base h =>
+      rcases h with hreg | ⟨A₀, e, e', hfe⟩
+      · exact continuous_of_isRegularFun hreg
+      · exact Lax916827Proofs.Transducers.Continuous.congr
+          (Lax916827Proofs.Transducers.Continuous.comp (continuous_map (e'.symm : A₀ ⊕ A₀ → _))
+            (Lax916827Proofs.Transducers.Continuous.comp (continuous_markedSquare A₀) (continuous_map (e : _ → A₀))))
+          (fun w => (hfe w).symm)
+  | id A => exact continuous_id
+  | comp _ _ ihf ihg => exact Lax916827Proofs.Transducers.Continuous.comp ihg ihf
+
+/-! ## For-transducers
+
+The syntax and the semantics of the for-transducers -- `Transducers.ForTest`,
+`Transducers.ForProg`, `Transducers.ForTest.Holds`, `Transducers.forLoopRun`,
+`Transducers.ForProg.exec`, `Transducers.ForProg.eval`, `Transducers.ForProg.LoopFree`,
+`Transducers.ForProg.nestLoops`, `Transducers.ForProg.OutputsAtMostOne`, Definition
+`def:prenex-normal-form-for-transducers` (`Transducers.ForProg.PrenexForm`) and
+`Transducers.IsForTransducer` -- are defined, unchanged, in
+`RequestProject/PartD/ForDef.lean`, so that the constructions proving Lemma
+`lemma:prenex-normal-form` and Lemma `lem:for-closed-under-composition` can be developed before
+the statements below. -/
+
+/-! ### Equivalence with polyregular functions -/
+
+/-- **Theorem `thm:for-transducers-are-polyregular`.**  A string-to-string function is polyregular
+if and only if it is computed by a for-transducer. -/
+theorem polyregular_iff_forTransducer {A B : Type} [Finite A] [Finite B]
+    (f : List A → List B) : IsPolyregular f ↔ IsForTransducer f :=
+  ⟨fun hf => isForTransducer_of_isPolyregular hf ‹Finite A› ‹Finite B›,
+    PolyEnum.isPolyregular_of_isForTransducer⟩
+
+/-- **Lemma `lemma:prenex-normal-form`.**  Every for-transducer is equivalent to one in prenex
+form. -/
+theorem forTransducer_prenex {A B : Type} (P : ForProg A B) :
+    ∃ P' : ForProg A B, P'.PrenexForm ∧ ∀ w, P'.eval w = P.eval w :=
+  forTransducer_prenex_aux P
+
+/-- **Lemma `lem:for-closed-under-composition`.**  String-to-string functions computed by
+for-transducers are closed under composition. -/
+theorem forTransducer_comp {A B C : Type} {f : List A → List B} {g : List B → List C}
+    (hf : IsForTransducer f) (hg : IsForTransducer g) : IsForTransducer (g ∘ f) :=
+  forTransducer_comp_aux hf hg
+
+/-! ## Pebble transducers
+
+The syntax and the semantics of the pebble transducers -- `Transducers.PebbleView`,
+`Transducers.viewOf`, `Transducers.PebbleAction`, `Transducers.Pebble`,
+`Transducers.PebbleCfg`, `Transducers.Pebble.stepCfg`, `Transducers.Pebble.Reaches`,
+`Transducers.Pebble.Computes` and `Transducers.IsPebbleTransducer` -- are defined, unchanged, in
+`RequestProject/PartD/PebbleDef.lean`, so that the constructions proving Theorem
+`thm:pebble-are-continuous` can be developed before the statements below. -/
+
+/-! ### Continuity -/
+
+/-- **Theorem `thm:pebble-are-continuous`.**  Pebble transducers compute continuous functions. -/
+theorem pebble_continuous {A B : Type} [Finite A] [Finite B] {f : List A → List B}
+    (hf : IsPebbleTransducer f) : Continuous f :=
+  continuous_of_isPebbleTransducer hf
+
+/-! ### Equivalence with for-transducers -/
+
+/-- **Theorem `thm:pebble-are-for`.**  Pebble transducers and for-transducers compute the same
+string-to-string functions. -/
+theorem pebble_iff_forTransducer {A B : Type} [Finite A] [Finite B] (f : List A → List B) :
+    IsPebbleTransducer f ↔ IsForTransducer f :=
+  ⟨fun h => (polyregular_iff_forTransducer f).mp (isPolyregular_of_isPebbleTransducer h),
+    PebFor.isPebbleTransducer_of_isForTransducer⟩
+
+end Lax194892Proofs.Transducers
+/-
+The halting completion of a two-way transducer.
+
+`Transducers.IsTwoWay` -- like `Transducers.IsRegularFun`, `Transducers.IsSST` and
+`Transducers.IsPebbleTransducer` -- speaks about *total* functions: the transducer must halt on
+every input.  A two-way transducer that is built to simulate something else usually halts only on
+the inputs of the expected shape, and on the other ones it may loop for ever; the set of those
+inputs is in general not regular, so it cannot simply be tested first.
+
+This file shows that this is not an obstacle: for every two-way transducer `M` there is a *total*
+function `F` which is a regular function and which agrees with `M` wherever `M` halts
+(`Transducers.TwoWay.exists_regularFun_of_twoWay`).  The point is that the set of inputs on which
+`M` halts *is* regular -- it is the language of the two-way automaton underlying `M`, so
+Shepherdson's Theorem (`Transducers.TwoDFA.accepts_isRegular`) applies -- and that a two-way
+transducer can test a regular language by one left-to-right pass, rewind, and then run `M`, which
+by the choice of the test is guaranteed to halt.
+-/
+import Lax916827Proofs
+import Lax314295Proofs
+open Lax765601Proofs Lax765601Proofs.Transducers
+open Lax132576Proofs Lax132576Proofs.Transducers
+open Lax916827Proofs Lax916827Proofs.Transducers
+open Lax314295Proofs Lax314295Proofs.Transducers
+
+namespace Lax194892Proofs.Transducers
+
+namespace TwoWay
+open Lax916827Proofs.Transducers.TwoWay
+
+variable {A B Q : Type}
+
+/-! ## The inputs on which a two-way transducer halts -/
+
+/-- The automaton that accepts every string. -/
+def trivDFA (B : Type) : DFA B Unit where
+  step := fun _ _ => ()
+  start := ()
+  accept := Set.univ
+
+@[simp] lemma trivDFA_mem (s : Unit) : s ∈ (trivDFA B).accept := Set.mem_univ s
+
+section Halt
+
+variable (M : TwoWay A B Q) {σ : Type} (D : DFA B σ)
+
+open scoped Classical in
+/-- A configuration with no outgoing step is a configuration from which the two-way automaton
+`outAut D` dies. -/
+lemma next_cfgPos_none {w u v : List A} {q : Q} (d : σ) (huv : u ++ v = w)
+    (hstep : M.stepCfg (Cfg.conf u q v) = none) :
+    (M.outAut D).next w (cfgPos D (Cfg.conf u q v) d) = Sum.inr false := by
+  have hleft : (if u.length = 0 then none else w[u.length - 1]?) = u.getLast? := by
+    by_cases hu : u = []
+    · simp [hu]
+    · have hpos : 0 < u.length := List.length_pos_iff.mpr hu
+      rw [if_neg (by omega), ← huv, List.getElem?_append_left (by omega),
+        List.getLast?_eq_getElem?]
+  have hright : w[u.length]? = v.head? := by
+    rw [← huv, List.getElem?_append_right (le_refl _), Nat.sub_self, ← List.head?_eq_getElem?]
+  have hlen : w.length = u.length + v.length := by rw [← huv]; simp
+  rcases hM : M.step u.getLast? q v.head? with o' | ⟨q', o', dir⟩
+  · rw [stepCfg_halt_eq M hM] at hstep; exact absurd hstep (by simp)
+  · cases dir with
+    | true =>
+        cases v with
+        | nil =>
+            have hnot : ¬ u.length < w.length := by simp at hlen; omega
+            simp only [cfgPos, TwoDFA.next, hleft, hright, outAut, hM, if_neg hnot]
+        | cons a v' =>
+            rw [stepCfg_right_cons M hM] at hstep; exact absurd hstep (by simp)
+    | false =>
+        rcases hu : u.getLast? with _ | a
+        · have hu0 : u = [] := by
+            cases u with
+            | nil => rfl
+            | cons b u' => simp at hu
+          subst hu0
+          simp only [cfgPos, TwoDFA.next, hleft, hright, outAut, hM]
+          simp
+        · rw [stepCfg_left_some M hu hM] at hstep; exact absurd hstep (by simp)
+
+open scoped Classical in
+/-- An accepting run of `outAut D` comes from a halting run of `M`. -/
+lemma exists_reaches_of_iterate {w : List A} :
+    ∀ (n : ℕ) (c : Cfg A Q) (d : σ),
+      (∀ u q v, c = Cfg.conf u q v → u ++ v = w) →
+      ((M.outAut D).next w)^[n] (cfgPos D c d) = Sum.inr true →
+      ∃ out, M.Reaches c out Cfg.halt := by
+  intro n
+  induction n with
+  | zero =>
+      intro c d _ hc
+      cases c with
+      | halt => exact ⟨[], Reaches.refl _⟩
+      | conf u q v => simp [cfgPos] at hc
+  | succ n ih =>
+      intro c d hw hc
+      cases c with
+      | halt => exact ⟨[], Reaches.refl _⟩
+      | conf u q v =>
+          have huv := hw u q v rfl
+          rcases hstep : M.stepCfg (Cfg.conf u q v) with _ | ⟨o, c'⟩
+          · rw [Function.iterate_succ_apply, next_cfgPos_none M D d huv hstep] at hc
+            simp at hc
+          · rw [Function.iterate_succ_apply, next_cfgPos M D d huv hstep] at hc
+            have hw' : ∀ u' q' v', c' = Cfg.conf u' q' v' → u' ++ v' = w :=
+              fun u' q' v' hc' => stepCfg_append M huv hstep hc'
+            obtain ⟨out, hout⟩ := ih c' _ hw' hc
+            exact ⟨o ++ out, Reaches.step hstep hout⟩
+
+open scoped Classical in
+/-- The two-way automaton `outAut (trivDFA B)` accepts exactly the inputs on which `M` halts. -/
+lemma outAut_triv_accepts_iff (w : List A) :
+    (M.outAut (trivDFA B)).Accepts w ↔ ∃ v, M.Computes w v := by
+  constructor
+  · rintro ⟨n, hn⟩
+    have hstart : cfgPos (trivDFA B) (Cfg.conf [] M.init w) ()
+        = Sum.inl (0, (M.outAut (trivDFA B)).init) := by
+      simp [cfgPos, outAut]
+    rw [← hstart] at hn
+    exact exists_reaches_of_iterate M (trivDFA B) n _ () (by intro u q v hc; cases hc; simp) hn
+  · rintro ⟨v, hv⟩
+    obtain ⟨n, hn⟩ := reaches_outAut (w := w) M (trivDFA B) hv rfl
+      (by intro u q v hc; cases hc; simp) ()
+    refine ⟨n, ?_⟩
+    have hstart : cfgPos (trivDFA B) (Cfg.conf [] M.init w) ()
+        = Sum.inl (0, (M.outAut (trivDFA B)).init) := by
+      simp [cfgPos, outAut]
+    rw [hstart] at hn
+    simpa using hn
+
+/-- The set of inputs on which a two-way transducer halts is a regular language. -/
+theorem isRegular_halting [Finite A] [Finite Q] :
+    Language.IsRegular ({w : List A | ∃ v, M.Computes w v} : Language A) := by
+  classical
+  have h := TwoDFA.accepts_isRegular (M.outAut (trivDFA B))
+  refine RegAut.isRegular_of_eq (L₂ := {w : List A | ∃ v, M.Computes w v}) h ?_
+  intro u
+  exact (outAut_triv_accepts_iff M u).symm
+
+end Halt
+
+/-! ## The completed transducer -/
+
+/-- The states of the completed transducer: testing the regular language of the inputs on which
+`M` halts by a left-to-right pass, rewinding, and running `M`. -/
+inductive TotSt (σ Q : Type) : Type
+  /-- The left-to-right pass, carrying the state of the automaton. -/
+  | scan : σ → TotSt σ Q
+  /-- The rewinding pass. -/
+  | rew : TotSt σ Q
+  /-- Running `M`. -/
+  | run : Q → TotSt σ Q
+
+instance {σ Q : Type} [Finite σ] [Finite Q] : Finite (TotSt σ Q) := by
+  have h : Function.Injective
+      (fun z : TotSt σ Q => match z with
+        | TotSt.scan s => (Sum.inl s : σ ⊕ Option Q)
+        | TotSt.rew => Sum.inr none
+        | TotSt.run q => Sum.inr (some q)) := by
+    intro z z' h
+    cases z <;> cases z' <;> simp_all
+  exact Finite.of_injective _ h
+
+section Total
+
+variable (M : TwoWay A B Q) {σ : Type} (D : DFA B σ)
+
+/-- The rewinding step: move left, or, at the left end, perform the first step of `M`. -/
+def rewStep (l : Option A) (r : Option A) : List B ⊕ (TotSt σ Q × List B × Bool) :=
+  match l with
+  | none =>
+      match M.step none M.init r with
+      | Sum.inl o => Sum.inl o
+      | Sum.inr (q', o, dir) => Sum.inr (TotSt.run q', o, dir)
+  | some _ => Sum.inr (TotSt.rew, [], false)
+
+open scoped Classical in
+/-- The completed transducer: it tests, by a left-to-right pass, whether the input is accepted by
+the automaton `C`; if it is not, it halts with the empty output, and if it is, it rewinds and runs
+`M`. -/
+noncomputable def total (C : DFA A σ) : TwoWay A B (TotSt σ Q) where
+  init := TotSt.scan C.start
+  step := fun l s r =>
+    match s with
+    | TotSt.scan d =>
+        match r with
+        | some a => Sum.inr (TotSt.scan (C.step d a), [], true)
+        | none => if d ∈ C.accept then rewStep M l r else Sum.inl []
+    | TotSt.rew => rewStep M l r
+    | TotSt.run q =>
+        match M.step l q r with
+        | Sum.inl o => Sum.inl o
+        | Sum.inr (q', o, dir) => Sum.inr (TotSt.run q', o, dir)
+
+variable (C : DFA A σ)
+
+open scoped Classical in
+/-- The left-to-right pass reaches the right end of the input in the state that the automaton
+reaches. -/
+lemma reaches_scan : ∀ (v u : List A) (d : σ),
+    (total M C).Reaches (Cfg.conf u (TotSt.scan d) v) []
+      (Cfg.conf (u ++ v) (TotSt.scan (C.evalFrom d v)) []) := by
+  intro v
+  induction v with
+  | nil => intro u d; simpa using Reaches.refl _
+  | cons a v ih =>
+      intro u d
+      have hstep : (total M C).stepCfg (Cfg.conf u (TotSt.scan d) (a :: v))
+          = some ([], Cfg.conf (u ++ [a]) (TotSt.scan (C.step d a)) v) := by
+        apply stepCfg_right_cons
+        simp [total]
+      have := ih (u ++ [a]) (C.step d a)
+      have h2 : (total M C).Reaches (Cfg.conf u (TotSt.scan d) (a :: v)) ([] ++ [])
+          (Cfg.conf (u ++ [a] ++ v) (TotSt.scan (C.evalFrom (C.step d a) v)) []) :=
+        Reaches.step hstep this
+      simpa [DFA.evalFrom, List.append_assoc] using h2
+
+open scoped Classical in
+/-- The rewinding pass reaches the left end of the input. -/
+lemma reaches_rew : ∀ (u v : List A),
+    (total M C).Reaches (Cfg.conf u TotSt.rew v) [] (Cfg.conf [] TotSt.rew (u ++ v)) := by
+  intro u
+  induction u using List.reverseRecOn with
+  | nil => intro v; simpa using Reaches.refl _
+  | append_singleton u a ih =>
+      intro v
+      have hlast : (u ++ [a]).getLast? = some a := by simp
+      have hstep : (total M C).stepCfg (Cfg.conf (u ++ [a]) TotSt.rew v)
+          = some ([], Cfg.conf u TotSt.rew (a :: v)) := by
+        have h := stepCfg_left_some (M := total M C) (u := u ++ [a]) (v := v)
+          (q := TotSt.rew) (q' := TotSt.rew) (o := []) (a := a) hlast (by simp [total, rewStep, hlast])
+        simpa using h
+      have h2 := Reaches.step hstep (ih (a :: v))
+      simpa using h2
+
+open scoped Classical in
+/-- Once `M` is being run, the completed transducer mirrors it step by step. -/
+lemma reaches_run {c t : Cfg A Q} {out : List B} (h : M.Reaches c out t) :
+    t = Cfg.halt → ∀ u q v, c = Cfg.conf u q v →
+      (total M C).Reaches (Cfg.conf u (TotSt.run q) v) out Cfg.halt := by
+  induction h with
+  | refl c => rintro rfl u q v hc; exact absurd hc (by simp)
+  | @step c c' c'' o o' hstep hrest ih =>
+      rintro rfl u q v hc
+      subst hc
+      rcases hM : M.step u.getLast? q v.head? with o₀ | ⟨q₀, o₀, dir⟩
+      · rw [stepCfg_halt_eq M hM] at hstep
+        have hpair := Option.some_injective _ hstep
+        have h1 : o₀ = o := congrArg Prod.fst hpair
+        have h2 : Cfg.halt = c' := congrArg Prod.snd hpair
+        subst h1
+        have hstep' : (total M C).stepCfg (Cfg.conf u (TotSt.run q) v) = some (o₀, Cfg.halt) := by
+          apply stepCfg_halt_eq; simp [total, hM]
+        have ho' : o' = [] := by
+          rw [← h2] at hrest
+          cases hrest with
+          | refl _ => rfl
+          | step hs _ => simp [stepCfg] at hs
+        rw [ho']
+        simpa using Reaches.step hstep' (Reaches.refl (M := total M C) Cfg.halt)
+      · cases dir with
+        | true =>
+            cases v with
+            | nil => rw [stepCfg_right_nil M hM] at hstep; exact absurd hstep (by simp)
+            | cons a v' =>
+                rw [stepCfg_right_cons M hM] at hstep
+                have hpair := Option.some_injective _ hstep
+                have h1 : o₀ = o := congrArg Prod.fst hpair
+                have h2 : Cfg.conf (u ++ [a]) q₀ v' = c' := congrArg Prod.snd hpair
+                subst h1
+                have hstep' : (total M C).stepCfg (Cfg.conf u (TotSt.run q) (a :: v'))
+                    = some (o₀, Cfg.conf (u ++ [a]) (TotSt.run q₀) v') := by
+                  apply stepCfg_right_cons; simp only [total, hM]
+                exact Reaches.step hstep' (ih rfl (u ++ [a]) q₀ v' h2.symm)
+        | false =>
+            rcases hu : u.getLast? with _ | a
+            · rw [stepCfg_left_none M hu hM] at hstep; exact absurd hstep (by simp)
+            · rw [stepCfg_left_some M hu hM] at hstep
+              have hpair := Option.some_injective _ hstep
+              have h1 : o₀ = o := congrArg Prod.fst hpair
+              have h2 : Cfg.conf u.dropLast q₀ (a :: v) = c' := congrArg Prod.snd hpair
+              subst h1
+              have hstep' : (total M C).stepCfg (Cfg.conf u (TotSt.run q) v)
+                  = some (o₀, Cfg.conf u.dropLast (TotSt.run q₀) (a :: v)) := by
+                refine stepCfg_left_some (total M C) hu ?_
+                simp only [total, hM]
+              exact Reaches.step hstep' (ih rfl u.dropLast q₀ (a :: v) h2.symm)
+
+open scoped Classical in
+/-- From the left end in the rewinding state, the completed transducer runs `M`. -/
+lemma reaches_rew_start {c t : Cfg A Q} {out : List B} (h : M.Reaches c out t) :
+    t = Cfg.halt → ∀ w, c = Cfg.conf [] M.init w →
+      (total M C).Reaches (Cfg.conf [] TotSt.rew w) out Cfg.halt := by
+  induction h with
+  | refl c => rintro rfl w hc; exact absurd hc (by simp)
+  | @step c c' c'' o o' hstep hrest _ =>
+      rintro rfl w hc
+      subst hc
+      rcases hM : M.step (([] : List A).getLast?) M.init w.head? with o₀ | ⟨q₀, o₀, dir⟩
+      · have hMn : M.step (none : Option A) M.init w.head? = Sum.inl o₀ := by simpa using hM
+        rw [stepCfg_halt_eq M hM] at hstep
+        have hpair := Option.some_injective _ hstep
+        have h1 : o₀ = o := congrArg Prod.fst hpair
+        have h2 : Cfg.halt = c' := congrArg Prod.snd hpair
+        subst h1
+        have hstep' : (total M C).stepCfg (Cfg.conf [] TotSt.rew w) = some (o₀, Cfg.halt) := by
+          apply stepCfg_halt_eq
+          simp only [total, rewStep, List.getLast?_nil, hMn]
+        have ho' : o' = [] := by
+          rw [← h2] at hrest
+          cases hrest with
+          | refl _ => rfl
+          | step hs _ => simp [stepCfg] at hs
+        rw [ho']
+        simpa using Reaches.step hstep' (Reaches.refl (M := total M C) Cfg.halt)
+      · have hMn : M.step (none : Option A) M.init w.head? = Sum.inr (q₀, o₀, dir) := by
+          simpa using hM
+        cases dir with
+        | true =>
+            cases w with
+            | nil =>
+                rw [stepCfg_right_nil M hM] at hstep
+                exact absurd hstep (by simp)
+            | cons a v' =>
+                rw [stepCfg_right_cons M hM] at hstep
+                have hpair := Option.some_injective _ hstep
+                have h1 : o₀ = o := congrArg Prod.fst hpair
+                have h2 : Cfg.conf ([] ++ [a]) q₀ v' = c' := congrArg Prod.snd hpair
+                subst h1
+                have hstep' : (total M C).stepCfg (Cfg.conf [] TotSt.rew (a :: v'))
+                    = some (o₀, Cfg.conf ([] ++ [a]) (TotSt.run q₀) v') := by
+                  apply stepCfg_right_cons
+                  simp only [total, rewStep, List.getLast?_nil, hMn]
+                exact Reaches.step hstep' (reaches_run M C hrest rfl ([] ++ [a]) q₀ v' h2.symm)
+        | false =>
+            rw [stepCfg_left_none M (by simp) hM] at hstep
+            exact absurd hstep (by simp)
+
+end Total
+
+open scoped Classical in
+/-- **The halting completion of a two-way transducer.**  For every two-way transducer `M` there is
+a total function `F`, computed by a two-way transducer -- hence a regular function -- which
+agrees with `M` on every input on which `M` halts. -/
+theorem exists_regularFun_of_twoWay [Finite A] [Finite B] [Finite Q] (M : TwoWay A B Q) :
+    ∃ F : List A → List B, IsRegularFun F ∧ ∀ u v, M.Computes u v → F u = v := by
+  classical
+  obtain ⟨σ, hσ, C, hC⟩ := isRegular_halting M
+  haveI := hσ
+  set F : List A → List B := fun u =>
+    if h : ∃ v, M.Computes u v then h.choose else [] with hF
+  have hFspec : ∀ u v, M.Computes u v → F u = v := by
+    intro u v hv
+    have hex : ∃ v, M.Computes u v := ⟨v, hv⟩
+    rw [hF]
+    simp only [dif_pos hex]
+    exact computes_unique hex.choose_spec hv
+  refine ⟨F, ?_, hFspec⟩
+  refine isRegularFun_of_isTwoWay ⟨TotSt σ Q, inferInstance, total M C, ?_⟩
+  intro u
+  have h1 : (total M C).Reaches (Cfg.conf [] (TotSt.scan C.start) u) []
+      (Cfg.conf u (TotSt.scan (C.evalFrom C.start u)) []) := by
+    simpa using reaches_scan M C u [] C.start
+  by_cases hu : ∃ v, M.Computes u v
+  · obtain ⟨v, hv⟩ := hu
+    have hmem : u ∈ C.accepts := by rw [hC]; exact ⟨v, hv⟩
+    have hacc : C.evalFrom C.start u ∈ C.accept := hmem
+    have h2 : (total M C).stepCfg (Cfg.conf u (TotSt.scan (C.evalFrom C.start u)) [])
+        = (total M C).stepCfg (Cfg.conf u TotSt.rew []) := by
+      simp [stepCfg, total, hacc]
+    have h3 : (total M C).Reaches (Cfg.conf u TotSt.rew []) v Cfg.halt := by
+      have hr := reaches_rew M C u []
+      rw [List.append_nil] at hr
+      simpa using hr.trans (reaches_rew_start M C hv rfl u rfl)
+    have h4 : (total M C).Reaches (Cfg.conf u (TotSt.scan (C.evalFrom C.start u)) []) v
+        Cfg.halt := by
+      cases h3 with
+      | step hs hrest => exact Reaches.step (h2.trans hs) hrest
+    have : (total M C).Computes u ([] ++ v) := h1.trans h4
+    rw [hFspec u v hv]
+    simpa using this
+  · have hacc : C.evalFrom C.start u ∉ C.accept := by
+      intro hmem
+      exact hu (by have : u ∈ C.accepts := hmem; rw [hC] at this; exact this)
+    have h2 : (total M C).stepCfg (Cfg.conf u (TotSt.scan (C.evalFrom C.start u)) [])
+        = some ([], Cfg.halt) := by
+      apply stepCfg_halt_eq
+      simp [total, hacc]
+    have hF : F u = [] := by rw [hF]; simp only [dif_neg hu]
+    rw [hF]
+    have : (total M C).Computes u ([] ++ ([] ++ [])) :=
+      h1.trans (Reaches.step h2 (Reaches.refl _))
+    simpa using this
+
+end TwoWay
+
+end Lax194892Proofs.Transducers

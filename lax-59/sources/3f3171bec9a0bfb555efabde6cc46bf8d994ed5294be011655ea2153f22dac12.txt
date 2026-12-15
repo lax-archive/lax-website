@@ -1,0 +1,3276 @@
+import Mathlib
+
+/-!
+---
+title: Classification of Interesting Numbers
+type: theorem
+---
+Let $n$ be interesting when there are distinct primes $p$ and $q$ such that
+$n=pq$, and when replacing $p$ by its next prime and $q$ by its previous prime
+gives a factorization of $n+1$. Then $n$ is interesting exactly when
+$n=14$ or $n=21$.
+
+The two factors are existentially labelled. This is equivalent to the
+opposite labelling used in mathlib4 issue #6091 because multiplication is
+commutative.
+-/
+
+namespace Lax59.InterestingNumbers
+
+/-- The number called `pNext` is the first prime strictly after `p`. -/
+def NextPrime (p pNext : ℕ) : Prop :=
+  pNext.Prime ∧ p < pNext ∧ ∀ r, r.Prime → p < r → pNext ≤ r
+
+/-- The number called `qPrev` is the last prime strictly before `q`. -/
+def PrevPrime (qPrev q : ℕ) : Prop :=
+  qPrev.Prime ∧ qPrev < q ∧ ∀ r, r.Prime → r < q → r ≤ qPrev
+
+/-- The neighboring-prime factorization property from issue #6091. -/
+def Interesting (n : ℕ) : Prop :=
+  ∃ p q pNext qPrev : ℕ,
+    p.Prime ∧ q.Prime ∧ p ≠ q ∧
+    NextPrime p pNext ∧ PrevPrime qPrev q ∧
+    n = p * q ∧ n + 1 = pNext * qPrev
+
+/-- Exactly 14 and 21 satisfy the interesting-number property. -/
+axiom interesting_iff (n : ℕ) : Interesting n ↔ n = 14 ∨ n = 21
+
+end Lax59.InterestingNumbers
+import Mathlib
+
+/-!
+---
+title: Nagura's Prime Interval Theorem
+type: theorem
+---
+For every natural number $x \ge 25$, there is a prime natural number $r$
+strictly between $x$ and $6x/5$. The inequality is encoded without division as
+$5r < 6x$.
+-/
+
+namespace Lax59.Nagura
+
+/-- The natural-number form of Nagura's prime-interval property. -/
+def NaguraBound : Prop :=
+  ∀ x : ℕ, 25 ≤ x → ∃ r : ℕ, r.Prime ∧ x < r ∧ 5 * r < 6 * x
+
+/-- Nagura's theorem in the natural-number form used by this submission. -/
+axiom nagura_bound : NaguraBound
+
+end Lax59.Nagura
+import Lax59Proofs.Verified
+import Lax59Proofs.NaguraComplete
+
+namespace Lax59Proofs
+
+/-!
+# Complete classification of interesting numbers
+
+The conditional arithmetic reduction in `Verified` is discharged with the
+formalized Nagura theorem. Thus `14` and `21` are the only interesting natural
+numbers under the definition used by this project.
+-/
+
+namespace InterestingNumbers
+
+/--
+---
+conclusion: Lax59.InterestingNumbers.interesting_iff
+---
+A natural number is interesting exactly when it is `14` or `21`.
+-/
+theorem interesting_iff (n : Nat) : Interesting n ↔ n = 14 ∨ n = 21 :=
+  interesting_iff_of_nagura nagura_bound n
+
+end InterestingNumbers
+
+end Lax59Proofs
+import Lax59Proofs.InterestingNumbersComplete
+
+namespace Lax59Proofs
+
+/-!
+Compatibility entry point. The unconditional checked classification is
+`InterestingNumbers.interesting_iff`; its analytic input is the formalization
+of Nagura's 1952 prime-interval theorem in `NaguraComplete.lean`.
+-/
+
+end Lax59Proofs
+import Lax59.Nagura
+
+namespace Lax59Proofs
+
+/-!
+# Nagura's Theorem (1952)
+
+Jitsuro Nagura, "On the Interval Containing at Least One Prime Number",
+Proc. Japan Acad. 28 (1952), no. 4, pp. 177-181.
+DOI: https://doi.org/10.3792/pja/1195570997
+J-STAGE article: https://www.jstage.jst.go.jp/article/pjab1945/28/4/28_4_177/_article
+J-STAGE PDF: https://www.jstage.jst.go.jp/article/pjab1945/28/4/28_4_177/_pdf
+
+The theorem: For every real number x ≥ 25, there exists a prime p such that
+x < p < (6/5)x.
+
+In the natural numbers formulation used in the "interesting numbers" classification:
+For every natural number x with 25 ≤ x, there exists a prime r such that
+x < r and 5*r < 6*x (equivalently: x < r < 6x/5).
+
+This theorem is a strengthening of Bertrand's postulate (which gives x < p < 2x).
+Its proof requires Chebyshev-type estimates on the prime-counting function
+(theta function θ(x) = Σ_{p≤x} log p). The archive's pinned Mathlib provides the general
+prime-counting and Chebyshev infrastructure but not Nagura's sharper explicit
+estimates; the subsequent modules formalize those estimates and prove this
+bound.
+
+## Formal statement
+-/
+
+open Nat
+
+/-- **Nagura's bound (1952)**: For every natural number x ≥ 25, there exists a prime r
+such that x < r < 6x/5. Equivalently, 5*r < 6*x. -/
+abbrev NaguraBound : Prop := Lax59.Nagura.NaguraBound
+
+end Lax59Proofs
+import Mathlib
+import Lax59Proofs.NaguraEgyptianArithmetic
+
+namespace Lax59Proofs
+
+open Finset
+open Nat
+
+/-- Real-valued divisibility indicator for the Nagura coefficient.
+    Returns 1 when `d` does NOT divide `k`, and 0 when `d` divides `k`.
+    The five moduli are the chain: 2, 3, 7, 43, 1806 = 2*3*7*43. -/
+noncomputable def naguraCoefficient (k : Nat) : Real :=
+  (1 : Real) - (if 2 ∣ k then (1 : Real) else (0 : Real)) -
+      (if 3 ∣ k then (1 : Real) else (0 : Real)) -
+      (if 7 ∣ k then (1 : Real) else (0 : Real)) -
+      (if 43 ∣ k then (1 : Real) else (0 : Real)) -
+      (if 1806 ∣ k then (1 : Real) else (0 : Real))
+
+lemma sum_dvdIndicator_Ioc (N d : Nat) :
+    (∑ k ∈ Finset.Ioc 0 N, (if d ∣ k then (1 : Real) else (0 : Real))) = ((N / d : Nat) : Real) := by
+  rw [Finset.sum_boole, Nat.Ioc_filter_dvd_card_eq_div]
+
+/-- Prefix-sum formula for the Nagura coefficient through positive integers 1,...,N.
+    Sum_{k=1..N} naguraCoefficient(k) = N - floor(N/2) - floor(N/3) - floor(N/7)
+    - floor(N/43) - floor(N/1806). -/
+theorem sum_naguraCoefficient_Ioc (N : Nat) :
+    (∑ k ∈ Finset.Ioc 0 N, naguraCoefficient k) =
+      (N : Real) - ((N / 2 : Nat) : Real) - ((N / 3 : Nat) : Real) -
+        ((N / 7 : Nat) : Real) - ((N / 43 : Nat) : Real) -
+        ((N / 1806 : Nat) : Real) := by
+  simp only [naguraCoefficient]
+  simp only [Finset.sum_sub_distrib]
+  simp only [sum_dvdIndicator_Ioc]
+  simp
+
+/-- The Nagura coefficient prefix sum is nonnegative for all N. -/
+theorem sum_naguraCoefficient_Ioc_nonneg (N : Nat) :
+    0 ≤ ∑ k ∈ Finset.Ioc 0 N, naguraCoefficient k := by
+  rw [sum_naguraCoefficient_Ioc]
+  have h := naguraFloorSum_le N
+  have h' : (naguraFloorSum N : Real) ≤ (N : Real) := by exact_mod_cast h
+  have hsum : (naguraFloorSum N : Real) = ((N / 2 : Nat) : Real) + ((N / 3 : Nat) : Real) +
+      ((N / 7 : Nat) : Real) + ((N / 43 : Nat) : Real) + ((N / 1806 : Nat) : Real) := by
+    simp [naguraFloorSum]
+  linarith
+
+/-- When N is not a multiple of 1806, the prefix sum is at least 1. -/
+theorem one_le_sum_naguraCoefficient_Ioc_of_mod_ne_zero
+    (N : Nat) (hN : N % 1806 ≠ 0) :
+    1 ≤ ∑ k ∈ Finset.Ioc 0 N, naguraCoefficient k := by
+  rw [sum_naguraCoefficient_Ioc]
+  have h := naguraFloorSum_lt_of_mod_ne_zero N hN
+  have hnat : naguraFloorSum N + 1 ≤ N := by omega
+  have h' : (naguraFloorSum N : Real) + 1 ≤ (N : Real) := by exact_mod_cast hnat
+  have hsum : (naguraFloorSum N : Real) = ((N / 2 : Nat) : Real) + ((N / 3 : Nat) : Real) +
+      ((N / 7 : Nat) : Real) + ((N / 43 : Nat) : Real) + ((N / 1806 : Nat) : Real) := by
+    simp [naguraFloorSum]
+  linarith
+
+/-- When N is a multiple of 1806, the prefix sum is exactly 0. -/
+theorem sum_naguraCoefficient_Ioc_eq_zero_of_mod_eq_zero
+    (N : Nat) (hN : N % 1806 = 0) :
+    (∑ k ∈ Finset.Ioc 0 N, naguraCoefficient k) = 0 := by
+  rw [sum_naguraCoefficient_Ioc]
+  have h := naguraFloorSum_eq_of_mod_eq_zero N hN
+  have h' : (naguraFloorSum N : Real) = (N : Real) := by exact_mod_cast h
+  have hsum : (naguraFloorSum N : Real) = ((N / 2 : Nat) : Real) + ((N / 3 : Nat) : Real) +
+      ((N / 7 : Nat) : Real) + ((N / 43 : Nat) : Real) + ((N / 1806 : Nat) : Real) := by
+    simp [naguraFloorSum]
+  linarith
+
+end Lax59Proofs
+import Lax59Proofs.Nagura
+import Lax59Proofs.NaguraFinite
+import Lax59Proofs.NaguraFiniteMid
+import Lax59Proofs.NaguraFiniteHigh
+import Lax59Proofs.NaguraThetaGap
+import Lax59Proofs.NaguraIntervalBridge
+
+namespace Lax59Proofs
+
+/-!
+# Nagura's prime-interval theorem
+
+The three finite certificates cover `25 ≤ x < 5,000,000`. Above that point,
+the proved theta gap supplies a prime before `6x/5`.
+-/
+
+/--
+---
+conclusion: Lax59.Nagura.nagura_bound
+---
+The complete natural-number form of Nagura's 1952 theorem.
+-/
+theorem nagura_bound : NaguraBound := by
+  intro x hx
+  by_cases h2103 : x < 2103
+  · exact nagura_finite hx h2103
+  · by_cases h109961 : x < 109961
+    · exact nagura_finite_mid (by omega) h109961
+    · by_cases h5000000 : x < 5000000
+      · exact nagura_finite_high (by omega) h5000000
+      · exact exists_prime_lt_six_fifths_of_theta_gap x
+          (nagura_theta_gap (by omega))
+
+end Lax59Proofs
+import Mathlib
+
+namespace Lax59Proofs
+
+/-- The natural floor sum for Nagura's Egyptian-fraction denominator chain.
+Here `1806 = 2 * 3 * 7 * 43`. -/
+def naguraFloorSum (k : Nat) : Nat :=
+  k / 2 + k / 3 + k / 7 + k / 43 + k / 1806
+
+theorem naguraFloorSum_le (k : Nat) : naguraFloorSum k ≤ k := by
+  simp only [naguraFloorSum]
+  omega
+
+theorem naguraFloorSum_eq_of_mod_eq_zero (k : Nat) (hk : k % 1806 = 0) :
+    naguraFloorSum k = k := by
+  simp only [naguraFloorSum]
+  omega
+
+theorem naguraFloorSum_lt_of_mod_ne_zero (k : Nat) (hk : k % 1806 ≠ 0) :
+    naguraFloorSum k < k := by
+  simp only [naguraFloorSum]
+  omega
+
+end Lax59Proofs
+import Mathlib
+
+namespace Lax59Proofs
+
+open Nat
+
+/--
+Finite certificate for Nagura's theorem for the range 25 ≤ x < 2103.
+
+For every natural number x with 25 ≤ x < 2103, there exists a prime r
+such that x < r and 5 * r < 6 * x.
+
+The proof uses a chain of 29 explicit prime witnesses. For each adjacent pair
+of primes p < q in the chain, we have 5*q < 6*p. The first branch
+covers x ∈ [25, 28] using 29 (since 5*29 < 6*25). The last branch
+covers x ∈ [2029, 2102] using 2423 (since the previous prime is 2029 and
+5*2423 < 6*2029). Each intermediate branch covers the interval
+between consecutive primes.
+-/
+theorem nagura_finite {x : ℕ} (h25 : 25 ≤ x) (h2103 : x < 2103) : ∃ r : ℕ, r.Prime ∧ x < r ∧ 5 * r < 6 * x := by
+  have h29p : Nat.Prime 29 := by norm_num
+  have h31p : Nat.Prime 31 := by norm_num
+  have h37p : Nat.Prime 37 := by norm_num
+  have h43p : Nat.Prime 43 := by norm_num
+  have h47p : Nat.Prime 47 := by norm_num
+  have h53p : Nat.Prime 53 := by norm_num
+  have h61p : Nat.Prime 61 := by norm_num
+  have h73p : Nat.Prime 73 := by norm_num
+  have h83p : Nat.Prime 83 := by norm_num
+  have h97p : Nat.Prime 97 := by norm_num
+  have h113p : Nat.Prime 113 := by norm_num
+  have h131p : Nat.Prime 131 := by norm_num
+  have h157p : Nat.Prime 157 := by norm_num
+  have h181p : Nat.Prime 181 := by norm_num
+  have h211p : Nat.Prime 211 := by norm_num
+  have h251p : Nat.Prime 251 := by norm_num
+  have h293p : Nat.Prime 293 := by norm_num
+  have h349p : Nat.Prime 349 := by norm_num
+  have h409p : Nat.Prime 409 := by norm_num
+  have h487p : Nat.Prime 487 := by norm_num
+  have h577p : Nat.Prime 577 := by norm_num
+  have h691p : Nat.Prime 691 := by norm_num
+  have h829p : Nat.Prime 829 := by norm_num
+  have h991p : Nat.Prime 991 := by norm_num
+  have h1187p : Nat.Prime 1187 := by norm_num
+  have h1423p : Nat.Prime 1423 := by norm_num
+  have h1699p : Nat.Prime 1699 := by norm_num
+  have h2029p : Nat.Prime 2029 := by norm_num
+  have h2423p : Nat.Prime 2423 := by norm_num
+  have h5_29_25 : 5 * 29 < 6 * 25 := by norm_num
+  have h5_31_29 : 5 * 31 < 6 * 29 := by norm_num
+  have h5_37_31 : 5 * 37 < 6 * 31 := by norm_num
+  have h5_43_37 : 5 * 43 < 6 * 37 := by norm_num
+  have h5_47_43 : 5 * 47 < 6 * 43 := by norm_num
+  have h5_53_47 : 5 * 53 < 6 * 47 := by norm_num
+  have h5_61_53 : 5 * 61 < 6 * 53 := by norm_num
+  have h5_73_61 : 5 * 73 < 6 * 61 := by norm_num
+  have h5_83_73 : 5 * 83 < 6 * 73 := by norm_num
+  have h5_97_83 : 5 * 97 < 6 * 83 := by norm_num
+  have h5_113_97 : 5 * 113 < 6 * 97 := by norm_num
+  have h5_131_113 : 5 * 131 < 6 * 113 := by norm_num
+  have h5_157_131 : 5 * 157 < 6 * 131 := by norm_num
+  have h5_181_157 : 5 * 181 < 6 * 157 := by norm_num
+  have h5_211_181 : 5 * 211 < 6 * 181 := by norm_num
+  have h5_251_211 : 5 * 251 < 6 * 211 := by norm_num
+  have h5_293_251 : 5 * 293 < 6 * 251 := by norm_num
+  have h5_349_293 : 5 * 349 < 6 * 293 := by norm_num
+  have h5_409_349 : 5 * 409 < 6 * 349 := by norm_num
+  have h5_487_409 : 5 * 487 < 6 * 409 := by norm_num
+  have h5_577_487 : 5 * 577 < 6 * 487 := by norm_num
+  have h5_691_577 : 5 * 691 < 6 * 577 := by norm_num
+  have h5_829_691 : 5 * 829 < 6 * 691 := by norm_num
+  have h5_991_829 : 5 * 991 < 6 * 829 := by norm_num
+  have h5_1187_991 : 5 * 1187 < 6 * 991 := by norm_num
+  have h5_1423_1187 : 5 * 1423 < 6 * 1187 := by norm_num
+  have h5_1699_1423 : 5 * 1699 < 6 * 1423 := by norm_num
+  have h5_2029_1699 : 5 * 2029 < 6 * 1699 := by norm_num
+  have h5_2423_2029 : 5 * 2423 < 6 * 2029 := by norm_num
+  by_cases hx : x < 29
+  · refine ⟨29, h29p, hx, ?_⟩
+    omega
+  · by_cases hx : x < 31
+    · refine ⟨31, h31p, hx, ?_⟩
+      omega
+    · by_cases hx : x < 37
+      · refine ⟨37, h37p, hx, ?_⟩
+        omega
+      · by_cases hx : x < 43
+        · refine ⟨43, h43p, hx, ?_⟩
+          omega
+        · by_cases hx : x < 47
+          · refine ⟨47, h47p, hx, ?_⟩
+            omega
+          · by_cases hx : x < 53
+            · refine ⟨53, h53p, hx, ?_⟩
+              omega
+            · by_cases hx : x < 61
+              · refine ⟨61, h61p, hx, ?_⟩
+                omega
+              · by_cases hx : x < 73
+                · refine ⟨73, h73p, hx, ?_⟩
+                  omega
+                · by_cases hx : x < 83
+                  · refine ⟨83, h83p, hx, ?_⟩
+                    omega
+                  · by_cases hx : x < 97
+                    · refine ⟨97, h97p, hx, ?_⟩
+                      omega
+                    · by_cases hx : x < 113
+                      · refine ⟨113, h113p, hx, ?_⟩
+                        omega
+                      · by_cases hx : x < 131
+                        · refine ⟨131, h131p, hx, ?_⟩
+                          omega
+                        · by_cases hx : x < 157
+                          · refine ⟨157, h157p, hx, ?_⟩
+                            omega
+                          · by_cases hx : x < 181
+                            · refine ⟨181, h181p, hx, ?_⟩
+                              omega
+                            · by_cases hx : x < 211
+                              · refine ⟨211, h211p, hx, ?_⟩
+                                omega
+                              · by_cases hx : x < 251
+                                · refine ⟨251, h251p, hx, ?_⟩
+                                  omega
+                                · by_cases hx : x < 293
+                                  · refine ⟨293, h293p, hx, ?_⟩
+                                    omega
+                                  · by_cases hx : x < 349
+                                    · refine ⟨349, h349p, hx, ?_⟩
+                                      omega
+                                    · by_cases hx : x < 409
+                                      · refine ⟨409, h409p, hx, ?_⟩
+                                        omega
+                                      · by_cases hx : x < 487
+                                        · refine ⟨487, h487p, hx, ?_⟩
+                                          omega
+                                        · by_cases hx : x < 577
+                                          · refine ⟨577, h577p, hx, ?_⟩
+                                            omega
+                                          · by_cases hx : x < 691
+                                            · refine ⟨691, h691p, hx, ?_⟩
+                                              omega
+                                            · by_cases hx : x < 829
+                                              · refine ⟨829, h829p, hx, ?_⟩
+                                                omega
+                                              · by_cases hx : x < 991
+                                                · refine ⟨991, h991p, hx, ?_⟩
+                                                  omega
+                                                · by_cases hx : x < 1187
+                                                  · refine ⟨1187, h1187p, hx, ?_⟩
+                                                    omega
+                                                  · by_cases hx : x < 1423
+                                                    · refine ⟨1423, h1423p, hx, ?_⟩
+                                                      omega
+                                                    · by_cases hx : x < 1699
+                                                      · refine ⟨1699, h1699p, hx, ?_⟩
+                                                        omega
+                                                      · by_cases hx : x < 2029
+                                                        · refine ⟨2029, h2029p, hx, ?_⟩
+                                                          omega
+                                                        · refine ⟨2423, h2423p, ?_, ?_⟩
+                                                          · omega
+                                                          · omega
+
+end Lax59Proofs
+import Mathlib
+import Lax59Proofs.NaguraCoefficientPrefix
+
+namespace Lax59Proofs
+
+open Finset
+open Nat
+
+/-- Short prefix abbreviation for the Nagura coefficient prefix sum. -/
+noncomputable def naguraCoefficientPrefix (N : Nat) : Real :=
+  ∑ k ∈ Finset.Ioc 0 N, naguraCoefficient k
+
+/-- Finite Abel / summation-by-parts identity for the Nagura coefficient.
+    ∑_{k=1..N} c_k * a_k = ∑_{k=1..N} S_k * (a_k - a_{k+1}) + S_N * a_{N+1}
+    where S_k = naguraCoefficientPrefix k and c_k = naguraCoefficient k. -/
+theorem nagura_finite_summation_by_parts (a : Nat → Real) (N : Nat) :
+    (∑ k ∈ Finset.Ioc 0 N, naguraCoefficient k * a k) =
+      (∑ k ∈ Finset.Ioc 0 N,
+        naguraCoefficientPrefix k * (a k - a (k + 1))) +
+      naguraCoefficientPrefix N * a (N + 1) := by
+  induction' N with m ih
+  · -- N = 0
+    simp [naguraCoefficientPrefix, naguraCoefficient]
+  · -- N = m+1
+    have hS_succ : naguraCoefficientPrefix (m + 1) =
+        naguraCoefficientPrefix m + naguraCoefficient (m + 1) := by
+      unfold naguraCoefficientPrefix
+      rw [Finset.sum_Ioc_succ_top (Nat.zero_le m)]
+    rw [Finset.sum_Ioc_succ_top (Nat.zero_le m)]
+    rw [Finset.sum_Ioc_succ_top (Nat.zero_le m)]
+    rw [ih, hS_succ]
+    ring
+
+/-- Lower bound for the weighted Nagura sum: when `a` is antitone, nonnegative, and
+    the terminal value `a(N+1) = 0`, the weighted sum is at least the sum of drops
+    over all indices NOT divisible by 1806. -/
+theorem nagura_weighted_sum_ge_nonmultiple_decreases
+    (a : Nat → Real) (N : Nat)
+    (ha : Antitone a)
+    (hterminal : a (N + 1) = 0) :
+    (∑ k ∈ Finset.Ioc 0 N, naguraCoefficient k * a k) ≥
+      ∑ k ∈ (Finset.Ioc 0 N).filter (fun k => k % 1806 ≠ 0),
+        (a k - a (k + 1)) := by
+  rw [nagura_finite_summation_by_parts a N]
+  rw [hterminal, mul_zero, add_zero]
+  -- RHS: sum over filtered set of (a k - a (k+1))
+  -- LHS: sum over all k of S_k * (a k - a (k+1))
+  -- Write filtered sum as unfiltered sum with an indicator
+  have h_filter_sum : (∑ k ∈ (Finset.Ioc 0 N).filter (fun k => k % 1806 ≠ 0),
+      (a k - a (k + 1))) =
+      (∑ k ∈ Finset.Ioc 0 N, (if k % 1806 ≠ 0 then (a k - a (k + 1)) else 0)) := by
+    rw [Finset.sum_filter]
+  rw [h_filter_sum]
+  refine Finset.sum_le_sum (fun k hk => ?_)
+  have hk_pos : 0 ≤ a k - a (k + 1) := by
+    have : a (k + 1) ≤ a k := ha (Nat.le_succ k)
+    linarith
+  by_cases hmod : k % 1806 ≠ 0
+  · -- When k not divisible by 1806, S_k ≥ 1
+    simp [hmod]
+    have hSk_ge_one : 1 ≤ naguraCoefficientPrefix k := by
+      rw [naguraCoefficientPrefix]
+      exact one_le_sum_naguraCoefficient_Ioc_of_mod_ne_zero k hmod
+    nlinarith
+  · -- When k divisible by 1806, the RHS term is 0 and LHS term is nonnegative
+    simp [hmod]
+    have hSk_nonneg : 0 ≤ naguraCoefficientPrefix k := by
+      rw [naguraCoefficientPrefix]
+      exact sum_naguraCoefficient_Ioc_nonneg k
+    nlinarith
+
+end Lax59Proofs
+import Mathlib
+
+namespace Lax59Proofs
+
+open Nat
+
+set_option maxHeartbeats 4000000
+
+/-!
+# Upper finite certificate for Nagura's theorem
+
+An explicit chain of prime witnesses covers the natural interval from 109961
+(inclusive) to 5000000 (exclusive). Every primality and arithmetic claim is
+checked by Lean's kernel; no native evaluation is used.
+-/
+
+/-- Explicit finite certificate on the stated interval. -/
+theorem nagura_finite_high {x : Nat} (hlo : 109961 ≤ x) (hhi : x < 5000000) :
+    ∃ r : Nat, r.Prime ∧ x < r ∧ 5 * r < 6 * x := by
+  have h131947p : Nat.Prime 131947 := by norm_num
+  have h158329p : Nat.Prime 158329 := by norm_num
+  have h189989p : Nat.Prime 189989 := by norm_num
+  have h227977p : Nat.Prime 227977 := by norm_num
+  have h273569p : Nat.Prime 273569 := by norm_num
+  have h328277p : Nat.Prime 328277 := by norm_num
+  have h393931p : Nat.Prime 393931 := by norm_num
+  have h472711p : Nat.Prime 472711 := by norm_num
+  have h567209p : Nat.Prime 567209 := by norm_num
+  have h680633p : Nat.Prime 680633 := by norm_num
+  have h816743p : Nat.Prime 816743 := by norm_num
+  have h980081p : Nat.Prime 980081 := by norm_num
+  have h1176089p : Nat.Prime 1176089 := by norm_num
+  have h1411297p : Nat.Prime 1411297 := by norm_num
+  have h1693553p : Nat.Prime 1693553 := by norm_num
+  have h2032253p : Nat.Prime 2032253 := by norm_num
+  have h2438693p : Nat.Prime 2438693 := by norm_num
+  have h2926421p : Nat.Prime 2926421 := by norm_num
+  have h3511693p : Nat.Prime 3511693 := by norm_num
+  have h4214009p : Nat.Prime 4214009 := by norm_num
+  have h5056781p : Nat.Prime 5056781 := by norm_num
+  by_cases hx : x < 131947
+  · refine ⟨131947, h131947p, hx, ?_⟩
+    omega
+  · by_cases hx : x < 158329
+    · refine ⟨158329, h158329p, hx, ?_⟩
+      omega
+    · by_cases hx : x < 189989
+      · refine ⟨189989, h189989p, hx, ?_⟩
+        omega
+      · by_cases hx : x < 227977
+        · refine ⟨227977, h227977p, hx, ?_⟩
+          omega
+        · by_cases hx : x < 273569
+          · refine ⟨273569, h273569p, hx, ?_⟩
+            omega
+          · by_cases hx : x < 328277
+            · refine ⟨328277, h328277p, hx, ?_⟩
+              omega
+            · by_cases hx : x < 393931
+              · refine ⟨393931, h393931p, hx, ?_⟩
+                omega
+              · by_cases hx : x < 472711
+                · refine ⟨472711, h472711p, hx, ?_⟩
+                  omega
+                · by_cases hx : x < 567209
+                  · refine ⟨567209, h567209p, hx, ?_⟩
+                    omega
+                  · by_cases hx : x < 680633
+                    · refine ⟨680633, h680633p, hx, ?_⟩
+                      omega
+                    · by_cases hx : x < 816743
+                      · refine ⟨816743, h816743p, hx, ?_⟩
+                        omega
+                      · by_cases hx : x < 980081
+                        · refine ⟨980081, h980081p, hx, ?_⟩
+                          omega
+                        · by_cases hx : x < 1176089
+                          · refine ⟨1176089, h1176089p, hx, ?_⟩
+                            omega
+                          · by_cases hx : x < 1411297
+                            · refine ⟨1411297, h1411297p, hx, ?_⟩
+                              omega
+                            · by_cases hx : x < 1693553
+                              · refine ⟨1693553, h1693553p, hx, ?_⟩
+                                omega
+                              · by_cases hx : x < 2032253
+                                · refine ⟨2032253, h2032253p, hx, ?_⟩
+                                  omega
+                                · by_cases hx : x < 2438693
+                                  · refine ⟨2438693, h2438693p, hx, ?_⟩
+                                    omega
+                                  · by_cases hx : x < 2926421
+                                    · refine ⟨2926421, h2926421p, hx, ?_⟩
+                                      omega
+                                    · by_cases hx : x < 3511693
+                                      · refine ⟨3511693, h3511693p, hx, ?_⟩
+                                        omega
+                                      · by_cases hx : x < 4214009
+                                        · refine ⟨4214009, h4214009p, hx, ?_⟩
+                                          omega
+                                        · refine ⟨5056781, h5056781p, ?_, ?_⟩
+                                          · omega
+                                          · omega
+
+end Lax59Proofs
+import Mathlib
+
+namespace Lax59Proofs
+
+open Nat
+
+set_option maxHeartbeats 4000000
+
+/-!
+# Middle finite certificate for Nagura's theorem
+
+An explicit chain of prime witnesses covers the natural interval from 2103
+(inclusive) to 109961 (exclusive). Every primality and arithmetic claim is
+checked by Lean's kernel; no native evaluation is used.
+-/
+
+/-- Explicit finite certificate on the stated interval. -/
+theorem nagura_finite_mid {x : Nat} (hlo : 2103 ≤ x) (hhi : x < 109961) :
+    ∃ r : Nat, r.Prime ∧ x < r ∧ 5 * r < 6 * x := by
+  have h2423p : Nat.Prime 2423 := by norm_num
+  have h2903p : Nat.Prime 2903 := by norm_num
+  have h3469p : Nat.Prime 3469 := by norm_num
+  have h4159p : Nat.Prime 4159 := by norm_num
+  have h4987p : Nat.Prime 4987 := by norm_num
+  have h5981p : Nat.Prime 5981 := by norm_num
+  have h7177p : Nat.Prime 7177 := by norm_num
+  have h8609p : Nat.Prime 8609 := by norm_num
+  have h10321p : Nat.Prime 10321 := by norm_num
+  have h12379p : Nat.Prime 12379 := by norm_num
+  have h14851p : Nat.Prime 14851 := by norm_num
+  have h17807p : Nat.Prime 17807 := by norm_num
+  have h21347p : Nat.Prime 21347 := by norm_num
+  have h25609p : Nat.Prime 25609 := by norm_num
+  have h30727p : Nat.Prime 30727 := by norm_num
+  have h36871p : Nat.Prime 36871 := by norm_num
+  have h44221p : Nat.Prime 44221 := by norm_num
+  have h53051p : Nat.Prime 53051 := by norm_num
+  have h63659p : Nat.Prime 63659 := by norm_num
+  have h76387p : Nat.Prime 76387 := by norm_num
+  have h91639p : Nat.Prime 91639 := by norm_num
+  have h109961p : Nat.Prime 109961 := by norm_num
+  by_cases hx : x < 2423
+  · refine ⟨2423, h2423p, hx, ?_⟩
+    omega
+  · by_cases hx : x < 2903
+    · refine ⟨2903, h2903p, hx, ?_⟩
+      omega
+    · by_cases hx : x < 3469
+      · refine ⟨3469, h3469p, hx, ?_⟩
+        omega
+      · by_cases hx : x < 4159
+        · refine ⟨4159, h4159p, hx, ?_⟩
+          omega
+        · by_cases hx : x < 4987
+          · refine ⟨4987, h4987p, hx, ?_⟩
+            omega
+          · by_cases hx : x < 5981
+            · refine ⟨5981, h5981p, hx, ?_⟩
+              omega
+            · by_cases hx : x < 7177
+              · refine ⟨7177, h7177p, hx, ?_⟩
+                omega
+              · by_cases hx : x < 8609
+                · refine ⟨8609, h8609p, hx, ?_⟩
+                  omega
+                · by_cases hx : x < 10321
+                  · refine ⟨10321, h10321p, hx, ?_⟩
+                    omega
+                  · by_cases hx : x < 12379
+                    · refine ⟨12379, h12379p, hx, ?_⟩
+                      omega
+                    · by_cases hx : x < 14851
+                      · refine ⟨14851, h14851p, hx, ?_⟩
+                        omega
+                      · by_cases hx : x < 17807
+                        · refine ⟨17807, h17807p, hx, ?_⟩
+                          omega
+                        · by_cases hx : x < 21347
+                          · refine ⟨21347, h21347p, hx, ?_⟩
+                            omega
+                          · by_cases hx : x < 25609
+                            · refine ⟨25609, h25609p, hx, ?_⟩
+                              omega
+                            · by_cases hx : x < 30727
+                              · refine ⟨30727, h30727p, hx, ?_⟩
+                                omega
+                              · by_cases hx : x < 36871
+                                · refine ⟨36871, h36871p, hx, ?_⟩
+                                  omega
+                                · by_cases hx : x < 44221
+                                  · refine ⟨44221, h44221p, hx, ?_⟩
+                                    omega
+                                  · by_cases hx : x < 53051
+                                    · refine ⟨53051, h53051p, hx, ?_⟩
+                                      omega
+                                    · by_cases hx : x < 63659
+                                      · refine ⟨63659, h63659p, hx, ?_⟩
+                                        omega
+                                      · by_cases hx : x < 76387
+                                        · refine ⟨76387, h76387p, hx, ?_⟩
+                                          omega
+                                        · by_cases hx : x < 91639
+                                          · refine ⟨91639, h91639p, hx, ?_⟩
+                                            omega
+                                          · refine ⟨109961, h109961p, hhi, ?_⟩
+                                            omega
+
+end Lax59Proofs
+import Lax59Proofs.NaguraLogAlgebra
+
+namespace Lax59Proofs
+
+/-- The natural quotient is the lower integer bracket for the real quotient. -/
+theorem natDiv_cast_le (n d : Nat) :
+    ((n / d : Nat) : Real) ≤ (n : Real) / (d : Real) :=
+  Nat.cast_div_le
+
+/-- The real quotient lies strictly below one more than its natural quotient. -/
+theorem natCast_div_lt_natDiv_add_one (n d : Nat) :
+    (n : Real) / (d : Real) < ((n / d : Nat) : Real) + 1 := by
+  rw [← Nat.floor_div_eq_div (K := Real)]
+  exact Nat.lt_floor_add_one _
+
+/-- A positive divisor no larger than the dividend has positive natural quotient. -/
+theorem one_le_nat_div {n d : Nat} (hd : 0 < d) (hdn : d ≤ n) :
+    1 ≤ n / d := by
+  rw [Nat.le_div_iff_mul_le hd]
+  simpa using hdn
+
+/-- For n ≥ 2000, all five quotients used in Nagura's upper estimate are positive. -/
+theorem nagura_denominator_quotients_pos {n : Nat} (hn : 2000 ≤ n) :
+    1 ≤ n / 2 ∧ 1 ≤ n / 3 ∧ 1 ≤ n / 7 ∧ 1 ≤ n / 43 ∧ 1 ≤ n / 1806 := by
+  constructor
+  · apply one_le_nat_div <;> omega
+  constructor
+  · apply one_le_nat_div <;> omega
+  constructor
+  · apply one_le_nat_div <;> omega
+  constructor <;> apply one_le_nat_div <;> omega
+
+end Lax59Proofs
+import Lax59Proofs.NaguraFloorBrackets
+
+namespace Lax59Proofs
+
+open Real
+
+set_option maxRecDepth 100000
+
+/-!
+# Floor gap bounds for Nagura's upper Stirling estimate
+
+This module provides three focused inequalities:
+
+1. `mul_log_sub_floor_main_le` — the analytic one-step bound
+   `x log x - q log q + q - x ≤ (x - q) log x` for `0 < q ≤ x`.
+
+2. `natCast_div_sub_natDiv_le` — the sharp natural-division gap
+   `n/d - ⌊n/d⌋ ≤ 1 - 1/d` for `0 < d`.
+
+3. `natDiv_mul_log_floor_gap_le` — specialization of the above two to
+   `x = n/d`, `q = ⌊n/d⌋`, giving the combined bound used in the
+   floor-error analysis.
+-/
+
+/-- Analytic one-step bound: for `0 < q ≤ x`,
+`x log x - q log q + q - x ≤ (x - q) log x`.
+
+The proof applies `Real.log_le_sub_one_of_pos` to `x/q`, rewrites
+`log(x/q) = log x - log q`, multiplies by `q ≥ 0`, and rearranges with `nlinarith`. -/
+theorem mul_log_sub_floor_main_le {x q : Real}
+    (hq : 0 < q) (hqx : q ≤ x) :
+    x * Real.log x - q * Real.log q + q - x
+      ≤ (x - q) * Real.log x := by
+  have hx : 0 < x := by linarith
+  have hx_div_q_pos : 0 < x / q := div_pos hx hq
+  have h := Real.log_le_sub_one_of_pos hx_div_q_pos
+  -- h : log (x / q) ≤ (x / q) - 1
+  have hlog_eq : Real.log (x / q) = Real.log x - Real.log q :=
+    Real.log_div (ne_of_gt hx) (ne_of_gt hq)
+  rw [hlog_eq] at h
+  -- h : log x - log q ≤ x/q - 1
+  have hq_nonneg : 0 ≤ q := hq.le
+  have h_mul : q * (Real.log x - Real.log q) ≤ q * ((x / q) - 1) := by
+    nlinarith
+  have hcalc : q * ((x / q) - 1) = x - q := by
+    field_simp [hq.ne.symm]
+  have hineq : q * (Real.log x - Real.log q) ≤ x - q := by
+    linarith
+  nlinarith
+
+/-- Sharp natural-division gap: for `0 < d`,
+`(n:ℝ)/d - ((n/d : ℕ) : ℝ) ≤ 1 - 1/d`.
+
+The left side equals `(n%d)/d`.  Since `n%d < d`, we have
+`(n%d)/d ≤ (d-1)/d = 1 - 1/d`. -/
+theorem natCast_div_sub_natDiv_le (n d : Nat) (hd : 0 < d) :
+    (n : Real) / (d : Real) - ((n / d : Nat) : Real)
+      ≤ 1 - 1 / (d : Real) := by
+  have hdpos' : (0 : Real) < (d : Real) := by exact_mod_cast hd
+  have hd_nonneg : (0 : Real) ≤ (d : Real) := hdpos'.le
+  have hmod_lt : n % d < d := Nat.mod_lt n hd
+  have hmod_le_sub_one : ((n % d : Nat) : Real) ≤ (d : Real) - 1 := by
+    have h_int : (n % d : Nat) + 1 ≤ d := by omega
+    have h_real : ((n % d : Nat) : Real) + 1 ≤ (d : Real) := by exact_mod_cast h_int
+    linarith
+  have hn_eq : (n : Real) = (d : Real) * ((n / d : Nat) : Real) + ((n % d : Nat) : Real) := by
+    have h_eq_nat : d * (n / d) + n % d = n := Nat.div_add_mod n d
+    have h_eq_real : (d : Real) * ((n / d : Nat) : Real) + ((n % d : Nat) : Real) = (n : Real) := by
+      exact_mod_cast h_eq_nat
+    linarith
+  have hleft : (n : Real) / (d : Real) - ((n / d : Nat) : Real) = ((n % d : Nat) : Real) / (d : Real) := by
+    rw [hn_eq]
+    field_simp [hdpos'.ne.symm]
+    ring
+  rw [hleft]
+  calc
+    ((n % d : Nat) : Real) / (d : Real) ≤ ((d : Real) - 1) / (d : Real) := by
+      refine div_le_div_of_nonneg_right hmod_le_sub_one hd_nonneg
+    _ = 1 - 1 / (d : Real) := by
+      field_simp [hdpos'.ne.symm]
+
+/-- Specialize the two lemmas above to `x = n/d`, `q = ⌊n/d⌋`.
+Given `0 < d ≤ n`, we have `1 ≤ ⌊n/d⌋` and `⌊n/d⌋ ≤ n/d`, so
+`log x ≥ 0`.  Chaining `mul_log_sub_floor_main_le` with
+`natCast_div_sub_natDiv_le` multiplied by `log x` yields the combined bound. -/
+theorem natDiv_mul_log_floor_gap_le {n d : Nat}
+    (hd : 0 < d) (hdn : d ≤ n) :
+  let x : Real := (n : Real)/(d : Real)
+  let q : Real := ((n/d : Nat) : Real)
+  x * Real.log x - q * Real.log q + q - x
+    ≤ (1 - 1/(d : Real)) * Real.log x := by
+  intro x q
+  have h_one_le_n_div_d : 1 ≤ n / d := one_le_nat_div hd hdn
+  have hqpos : 0 < q := by
+    have hq_ge_one : (1 : Real) ≤ ((n / d : Nat) : Real) := by exact_mod_cast h_one_le_n_div_d
+    dsimp [q]
+    linarith
+  have hqx : q ≤ x := natDiv_cast_le n d
+  have hq_ge_one : (1 : Real) ≤ q := by
+    dsimp [q]
+    exact_mod_cast h_one_le_n_div_d
+  have hxpos : 0 ≤ Real.log x := by
+    have hx_ge_one : 1 ≤ x := by
+      linarith
+    have hlog_one : Real.log 1 = 0 := Real.log_one
+    have hlog_nonneg : Real.log 1 ≤ Real.log x :=
+      Real.log_le_log (by norm_num) hx_ge_one
+    rw [hlog_one] at hlog_nonneg
+    exact hlog_nonneg
+  have h1 := mul_log_sub_floor_main_le hqpos hqx
+  -- h1 : x * Real.log x - q * Real.log q + q - x ≤ (x - q) * Real.log x
+  have h2 : (x - q) * Real.log x ≤ (1 - 1 / (d : Real)) * Real.log x := by
+    have hgap : x - q ≤ 1 - 1 / (d : Real) := by
+      dsimp [x, q]
+      simpa using natCast_div_sub_natDiv_le n d hd
+    exact mul_le_mul_of_nonneg_right hgap hxpos
+  linarith
+
+end Lax59Proofs
+import Lax59Proofs.NaguraTheta
+
+namespace Lax59Proofs
+
+/-- The natural-endpoint bridge used for Nagura's interval theorem.
+Source: J. Nagura (1952), https://www.jstage.jst.go.jp/article/pjab1945/28/4/28_4_177/_pdf -/
+theorem exists_prime_lt_six_fifths_of_theta_gap (x : Nat)
+    (h : Chebyshev.theta (x : Real) <
+      Chebyshev.theta (((6 * x - 1) / 5 : Nat) : Real)) :
+    ∃ r : Nat, r.Prime ∧ x < r ∧ 5 * r < 6 * x := by
+  obtain ⟨r, hrp, hxr, hr⟩ := exists_prime_between_of_theta_lt h
+  refine ⟨r, hrp, hxr, ?_⟩
+  omega
+
+end Lax59Proofs
+import Mathlib
+import Lax59Proofs.NaguraIntervalBridge
+
+namespace Lax59Proofs
+
+/-!
+# Nagura's fundamental summation identity (natural-endpoint form)
+
+Source: J. Nagura (1952), "On The Interval Containing At Least One Prime Number",
+Proc. Japan Acad. 28 (1952), 177–181, DOI 10.3792/pja/1195570997,
+PDF https://www.jstage.jst.go.jp/article/pjab1945/28/4/28_4_177/_pdf
+
+On p.177 Nagura introduces the fundamental formula
+  T(x) = Σ_{m≥1} ψ(x/m) = log Γ(⌊x⌋+1).
+For a natural endpoint `n`, terms for `m>n` vanish and Γ(n+1)=n!, so the exact discrete
+claim is
+  Σ_{m=1}^n ψ(⌊n/m⌋) = log(n!).
+
+This file formalizes this identity before the subsequent estimates of Lemma 1.
+-/
+
+open scoped BigOperators
+open Finset
+open Real
+
+/-- Nagura's T-function: the double sum Σ_{m=1}^n ψ(⌊n/m⌋).
+This is the natural-endpoint form of T(x) = Σ_{m≥1} ψ(x/m). -/
+noncomputable def naguraT (n : Nat) : Real :=
+  ∑ m ∈ Icc 1 n, Chebyshev.psi ((n / m : Nat) : Real)
+
+/-- For n=0, the sum is empty and log(0!) = log(1) = 0. -/
+@[simp]
+lemma naguraT_zero : naguraT 0 = 0 := by
+  simp [naguraT]
+
+/-- Helper: Icc 0 k and Icc 1 k give the same sum for von Mangoldt since Λ 0 = 0. -/
+lemma sum_Icc_zero_one_vonMangoldt (k : ℕ) :
+    (∑ d ∈ Icc (0 : ℕ) k, ArithmeticFunction.vonMangoldt d) =
+    (∑ d ∈ Icc 1 k, ArithmeticFunction.vonMangoldt d) := by
+  rcases eq_or_ne k 0 with (rfl | hk)
+  · simp
+  · have h0 : (0 : ℕ) ∉ Icc 1 k := by simp
+    have h_insert : Icc 0 k = insert 0 (Icc 1 k) := by
+      ext x; simp; omega
+    rw [h_insert, sum_insert h0]
+    simp
+
+/-- Expand naguraT as a double sum over von Mangoldt coefficients. -/
+lemma naguraT_eq_double_sum (n : Nat) : naguraT n =
+    ∑ m ∈ Icc 1 n, ∑ d ∈ Icc 1 (n / m), ArithmeticFunction.vonMangoldt (d : ℕ) := by
+  simp_rw [naguraT, Chebyshev.psi_eq_sum_Icc]
+  refine Finset.sum_congr rfl fun m hm => ?_
+  have hfloor : ⌊((n / m : Nat) : Real)⌋₊ = n / m := by simp
+  simp [hfloor, sum_Icc_zero_one_vonMangoldt]
+
+/-- The key reindexing: pairs (m,d) with 1≤m≤n, 1≤d≤n/m correspond bijectively to
+pairs (j,d) with 1≤j≤n, d|j via (m,d) ↦ (m*d, d). -/
+lemma double_sum_eq_sum_divisors (n : Nat) :
+    (∑ m ∈ Icc 1 n, ∑ d ∈ Icc 1 (n / m), ArithmeticFunction.vonMangoldt (d : ℕ)) =
+    ∑ j ∈ Icc 1 n, ∑ d ∈ Nat.divisors j, ArithmeticFunction.vonMangoldt (d : ℕ) := by
+  -- Convert both sides to sums over sigma types
+  let f (p : Σ _m : ℕ, ℕ) : ℝ := ArithmeticFunction.vonMangoldt (p.2 : ℕ)
+  -- Left side: sum over sigma type
+  have h_left : (∑ m ∈ Icc 1 n, ∑ d ∈ Icc 1 (n / m), ArithmeticFunction.vonMangoldt (d : ℕ)) =
+      ∑ p ∈ (Icc 1 n).sigma (fun m => Icc 1 (n / m)), f p := by
+    simp [Finset.sum_sigma, f]
+  -- Right side: sum over sigma type
+  have h_right : (∑ j ∈ Icc 1 n, ∑ d ∈ Nat.divisors j, ArithmeticFunction.vonMangoldt (d : ℕ)) =
+      ∑ q ∈ (Icc 1 n).sigma (fun j => Nat.divisors j), f q := by
+    simp [Finset.sum_sigma, f]
+  rw [h_left, h_right]
+  -- Now reindex the sigma set using sum_bij
+  -- The source sigma set
+  let S := (Icc 1 n).sigma (fun m => Icc 1 (n / m))
+  -- The target sigma set
+  let T := (Icc 1 n).sigma (fun j => Nat.divisors j)
+  -- Define the bijection φ: S → T, φ(m,d) = (m*d, d)
+  -- Finset.sum_bij expects: f : ∀ a, a ∈ S → T
+  -- Then: h₁: ∀ a ha, f a ha ∈ T
+  -- h₂: ∀ a ha, g a = h (f a ha)
+  -- h₃: ∀ a₁ ha₁ a₂ ha₂, f a₁ ha₁ = f a₂ ha₂ → a₁ = a₂
+  -- h₄: ∀ b hb, ∃ a ha, f a ha = b
+  -- h₅: ∀ b hb, g b = h b  (wait, this is the same as h₂)
+  -- Actually the signature is: sum_bij f h₁ h₂ h₃ h₄
+  -- where: f : ∀ a, a ∈ s → β
+  -- h₁: ∀ a ha, f a ha ∈ t
+  -- h₂: ∀ a ha, g a = h (f a ha)
+  -- h₃: ∀ a₁ ha₁ a₂ ha₂, f a₁ ha₁ = f a₂ ha₂ → a₁ = a₂
+  -- h₄: ∀ b hb, ∃ a ha, f a ha = b
+  refine Finset.sum_bij
+    (s := (Icc 1 n).sigma (fun m => Icc 1 (n / m)))
+    (t := (Icc 1 n).sigma (fun j => Nat.divisors j))
+    (f := f) (g := f)
+    (fun p _ => ⟨p.1 * p.2, p.2⟩) ?_ ?_ ?_ ?_
+  · -- well-defined: the map lands in the target sigma finset
+    rintro ⟨m, d⟩ hp
+    have hm_mem : m ∈ Icc 1 n := (Finset.mem_sigma.mp hp).1
+    have hd_mem : d ∈ Icc 1 (n / m) := (Finset.mem_sigma.mp hp).2
+    rcases Finset.mem_Icc.mp hm_mem with ⟨hm1, hm2⟩
+    rcases Finset.mem_Icc.mp hd_mem with ⟨hd1, hd2⟩
+    have hprod_le_n : m * d ≤ n := by
+      calc
+        m * d ≤ m * (n / m) := Nat.mul_le_mul_left m hd2
+        _ ≤ n := Nat.mul_div_le _ _
+    have hpos : 1 ≤ m * d := one_le_mul hm1 hd1
+    have hmem_Icc : m * d ∈ Icc 1 n := Finset.mem_Icc.mpr ⟨hpos, hprod_le_n⟩
+    have hmem_div : d ∈ Nat.divisors (m * d) := by
+      rw [Nat.mem_divisors]
+      refine ⟨Nat.dvd_mul_left d m, ?_⟩
+      have hpos_prod : m * d ≠ 0 := by
+        intro hzero
+        have : m = 0 ∨ d = 0 := by omega
+        rcases this with (hm0 | hd0)
+        · omega
+        · omega
+      exact hpos_prod
+    exact Finset.mem_sigma.mpr ⟨hmem_Icc, hmem_div⟩
+  · -- injectivity
+    rintro ⟨m1, d1⟩ hp1 ⟨m2, d2⟩ hp2 h_eq
+    have hd₁_mem : d1 ∈ Icc 1 (n / m1) := (Finset.mem_sigma.mp hp1).2
+    rcases Finset.mem_Icc.mp hd₁_mem with ⟨hd₁1, hd₁2⟩
+    have hdpos : 0 < d1 := by omega
+    have h_second : d1 = d2 := by
+      have := congrArg Sigma.snd h_eq
+      simpa using this
+    have h_first : m1 * d1 = m2 * d2 := by
+      have := congrArg Sigma.fst h_eq
+      simpa using this
+    have hm : m1 = m2 := by
+      apply Nat.eq_of_mul_eq_mul_right hdpos
+      simpa [h_second] using h_first
+    cases hm; cases h_second; rfl
+  · -- surjectivity
+    rintro ⟨j, d⟩ hq
+    rcases Finset.mem_sigma.mp hq with ⟨hj_mem, hd_mem⟩
+    rcases Finset.mem_Icc.mp hj_mem with ⟨hj1, hj2⟩
+    have hd_div_j : d ∣ j := by
+      rw [Nat.mem_divisors] at hd_mem
+      exact hd_mem.1
+    have hj_pos : 0 < j := Nat.lt_of_lt_of_le (by norm_num) hj1
+    have hd_pos : 0 < d := by
+      have hmem : d ∈ Nat.divisors j := hd_mem
+      exact Nat.pos_of_mem_divisors hmem
+    set m := j / d with hm_def
+    have hd_le_j : d ≤ j := Nat.le_of_dvd hj_pos hd_div_j
+    have hm_pos : 1 ≤ m := by
+      have hdiv_pos : 0 < j / d := Nat.div_pos hd_le_j hd_pos
+      omega
+    have hm_le_n : m ≤ n := by
+      calc
+        m = j / d := rfl
+        _ ≤ j := Nat.div_le_self _ _
+        _ ≤ n := hj2
+    have hprod_eq : m * d = j := by
+      calc
+        m * d = d * m := Nat.mul_comm _ _
+        _ = d * (j / d) := by rfl
+        _ = j := Nat.mul_div_cancel' hd_div_j
+    have hd_le_div : d ≤ n / m := by
+      rw [Nat.le_div_iff_mul_le hm_pos]
+      calc
+        d * m = m * d := Nat.mul_comm _ _
+        _ = j := hprod_eq
+        _ ≤ n := hj2
+    have hm_mem_Icc : m ∈ Icc 1 n := Finset.mem_Icc.mpr ⟨hm_pos, hm_le_n⟩
+    have hd_mem_Icc : d ∈ Icc 1 (n / m) := Finset.mem_Icc.mpr ⟨by omega, hd_le_div⟩
+    have hmem_sigma : (⟨m, d⟩ : Σ _m : ℕ, ℕ) ∈
+        (Icc 1 n).sigma (fun k => Icc 1 (n / k)) :=
+      Finset.mem_sigma.mpr ⟨hm_mem_Icc, hd_mem_Icc⟩
+    refine ⟨⟨m, d⟩, hmem_sigma, ?_⟩
+    simp [hprod_eq]
+  · -- summand values are preserved
+    rintro ⟨m, d⟩ hp
+    simp [f]
+
+/-- Sum of logs over Icc 1 n equals log of factorial. -/
+lemma sum_log_Icc_eq_log_factorial (n : Nat) :
+    ∑ j ∈ Icc 1 n, Real.log (j : Real) = Real.log (n.factorial : Real) := by
+  calc
+    ∑ j ∈ Icc 1 n, Real.log (j : Real) = Real.log (∏ j ∈ Icc 1 n, (j : Real)) := by
+      rw [Real.log_prod]
+      intro j hj
+      rcases Finset.mem_Icc.mp hj with ⟨hj1, hj2⟩
+      have hjpos : (j : Real) ≠ 0 := by
+        norm_cast
+        omega
+      exact hjpos
+    _ = Real.log (n.factorial : Real) := by
+      have h_prod : (∏ j ∈ Icc 1 n, (j : ℕ)) = n.factorial := by
+        have h_eq_set : Icc 1 n = Ico 1 (n + 1) := by
+          ext x; constructor <;> intro h
+          · rcases Finset.mem_Icc.mp h with ⟨hx1, hx2⟩
+            apply Finset.mem_Ico.mpr
+            exact ⟨hx1, Nat.lt_succ_of_le hx2⟩
+          · rcases Finset.mem_Ico.mp h with ⟨hx1, hx2⟩
+            apply Finset.mem_Icc.mpr
+            exact ⟨hx1, by omega⟩
+        rw [h_eq_set, Finset.prod_Ico_id_eq_factorial]
+      congr 1
+      rw [← Nat.cast_prod]
+      rw [h_prod]
+
+/-- Natural-endpoint form of Nagura's fundamental formula T(x)=log Γ(⌊x⌋+1).
+For any natural n, Σ_{m=1}^n ψ(⌊n/m⌋) = log(n!). -/
+theorem naguraT_eq_log_factorial (n : Nat) : naguraT n = Real.log (n.factorial : Real) := by
+  rw [naguraT_eq_double_sum n]
+  rw [double_sum_eq_sum_divisors n]
+  -- Now we have Σ_{j∈Icc 1 n} Σ_{d∈divisors j} Λ(d)
+  -- The inner sum equals log j by vonMangoldt_sum
+  have h_inner : ∀ j : ℕ, ∑ d ∈ Nat.divisors j, ArithmeticFunction.vonMangoldt (d : ℕ) = Real.log (j : Real) := by
+    intro j
+    simpa [Nat.cast_sum] using congrArg (fun x : ℝ => x) (ArithmeticFunction.vonMangoldt_sum (n := j))
+  simp_rw [h_inner]
+  exact sum_log_Icc_eq_log_factorial n
+
+end Lax59Proofs
+import Mathlib
+
+namespace Lax59Proofs
+
+open Real
+
+/-- Egyptian reciprocal identity: 1/2 + 1/3 + 1/7 + 1/43 + 1/1806 = 1 -/
+theorem nagura_reciprocal_identity :
+    (1 / 2 + 1 / 3 + 1 / 7 + 1 / 43 + 1 / 1806 : Real) = 1 := by
+  norm_num
+
+/-- Positive quotient logarithm: log(x / d) = log x - log d for positive x, d -/
+theorem log_div_of_pos {x d : Real} (hx : 0 < x) (hd : 0 < d) :
+    Real.log (x / d) = Real.log x - Real.log d := by
+  rw [Real.log_div (ne_of_gt hx) (ne_of_gt hd)]
+
+/-- Exact main-term identity for Nagura's log-algebraic identity -/
+theorem nagura_log_main_term_identity {x : Real} (hx : 0 < x) :
+    x * Real.log x
+      - (x / 2) * Real.log (x / 2)
+      - (x / 3) * Real.log (x / 3)
+      - (x / 7) * Real.log (x / 7)
+      - (x / 43) * Real.log (x / 43)
+      - (x / 1806) * Real.log (x / 1806)
+      = x * (Real.log 2 / 2 + Real.log 3 / 3 + Real.log 7 / 7
+          + Real.log 43 / 43 + Real.log 1806 / 1806) := by
+  have hrec : (1 / 2 + 1 / 3 + 1 / 7 + 1 / 43 + 1 / 1806 : Real) = 1 := by
+    norm_num
+  rw [Real.log_div (ne_of_gt hx) (by norm_num : (2 : Real) ≠ 0),
+      Real.log_div (ne_of_gt hx) (by norm_num : (3 : Real) ≠ 0),
+      Real.log_div (ne_of_gt hx) (by norm_num : (7 : Real) ≠ 0),
+      Real.log_div (ne_of_gt hx) (by norm_num : (43 : Real) ≠ 0),
+      Real.log_div (ne_of_gt hx) (by norm_num : (1806 : Real) ≠ 0)]
+  ring_nf at hrec ⊢
+
+end Lax59Proofs
+import Lax59Proofs.NaguraLowerCoefficient
+
+namespace Lax59Proofs
+
+open scoped BigOperators
+open Finset
+
+/-!
+# Finite summation by parts for Nagura's lower coefficient
+
+This module isolates the order argument: a decreasing sequence weighted by
+Nagura's lower coefficient is bounded above by its first value.
+-/
+
+/-- Prefix sum of Nagura's lower coefficient. -/
+noncomputable def naguraLowerCoefficientPrefix (N : Nat) : Real :=
+  ∑ k ∈ Finset.Ioc 0 N, naguraLowerCoefficient k
+
+/-- Every lower-coefficient prefix is at most one. -/
+theorem naguraLowerCoefficientPrefix_le_one (N : Nat) :
+    naguraLowerCoefficientPrefix N ≤ 1 := by
+  exact sum_naguraLowerCoefficient_Ioc_zero_le_one N
+
+/-- Finite Abel identity for Nagura's lower coefficient. -/
+theorem nagura_lower_finite_summation_by_parts (a : Nat → Real) (N : Nat) :
+    (∑ k ∈ Finset.Ioc 0 N, naguraLowerCoefficient k * a k) =
+      (∑ k ∈ Finset.Ioc 0 N,
+        naguraLowerCoefficientPrefix k * (a k - a (k + 1))) +
+      naguraLowerCoefficientPrefix N * a (N + 1) := by
+  induction' N with m ih
+  · simp [naguraLowerCoefficientPrefix, naguraLowerCoefficient]
+  · have hS_succ : naguraLowerCoefficientPrefix (m + 1) =
+        naguraLowerCoefficientPrefix m + naguraLowerCoefficient (m + 1) := by
+      unfold naguraLowerCoefficientPrefix
+      rw [Finset.sum_Ioc_succ_top (Nat.zero_le m)]
+    rw [Finset.sum_Ioc_succ_top (Nat.zero_le m)]
+    rw [Finset.sum_Ioc_succ_top (Nat.zero_le m)]
+    rw [ih, hS_succ]
+    ring
+
+/-- The consecutive drops over `1, ..., N` telescope. -/
+theorem nagura_sum_Ioc_drops (a : Nat → Real) (N : Nat) :
+    (∑ k ∈ Finset.Ioc 0 N, (a k - a (k + 1))) =
+      a 1 - a (N + 1) := by
+  induction' N with m ih
+  · simp
+  · rw [Finset.sum_Ioc_succ_top (Nat.zero_le m), ih]
+    ring
+
+/-- A decreasing sequence terminating at zero has lower-coefficient weighted
+sum at most its first value. -/
+theorem nagura_lower_weighted_sum_le_first
+    (a : Nat → Real) (N : Nat)
+    (ha : Antitone a)
+    (hterminal : a (N + 1) = 0) :
+    (∑ k ∈ Finset.Ioc 0 N, naguraLowerCoefficient k * a k) ≤ a 1 := by
+  rw [nagura_lower_finite_summation_by_parts a N,
+    hterminal, mul_zero, add_zero]
+  calc
+    (∑ k ∈ Finset.Ioc 0 N,
+        naguraLowerCoefficientPrefix k * (a k - a (k + 1))) ≤
+        ∑ k ∈ Finset.Ioc 0 N, (a k - a (k + 1)) := by
+      refine Finset.sum_le_sum (fun k hk ↦ ?_)
+      have hdrop : 0 ≤ a k - a (k + 1) := by
+        linarith [ha (Nat.le_succ k)]
+      have hpref := naguraLowerCoefficientPrefix_le_one k
+      nlinarith
+    _ = a 1 := by
+      rw [nagura_sum_Ioc_drops, hterminal, sub_zero]
+
+end Lax59Proofs
+import Mathlib
+import Lax59Proofs.NaguraCoefficientPrefix
+
+namespace Lax59Proofs
+
+open scoped BigOperators
+open Finset
+
+/-!
+# Nagura's lower-combination coefficient
+
+For the lower estimate on p.178–180 of Nagura (1952), expand
+
+`T(n) - T(n/2) - T(n/3) - T(n/5) + T(n/30)`.
+
+The coefficient of `ψ(⌊n/k⌋)` is the inclusion-exclusion coefficient below.
+After the coefficient at `k = 1`, all prefix sums are nonpositive. This is
+the arithmetic input for the finite summation-by-parts argument.
+-/
+
+/-- Inclusion-exclusion coefficient for Nagura's lower `T`-combination. -/
+noncomputable def naguraLowerCoefficient (k : Nat) : Real :=
+  (1 : Real) - (if 2 ∣ k then 1 else 0) -
+    (if 3 ∣ k then 1 else 0) -
+    (if 5 ∣ k then 1 else 0) +
+    (if 30 ∣ k then 1 else 0)
+
+/-- Exact prefix formula through the positive integers `1, ..., N`. -/
+theorem sum_naguraLowerCoefficient_Ioc_zero (N : Nat) :
+    (∑ k ∈ Finset.Ioc 0 N, naguraLowerCoefficient k) =
+      (N : Real) - ((N / 2 : Nat) : Real) - ((N / 3 : Nat) : Real) -
+        ((N / 5 : Nat) : Real) + ((N / 30 : Nat) : Real) := by
+  simp only [naguraLowerCoefficient, Finset.sum_add_distrib, Finset.sum_sub_distrib]
+  simp only [sum_dvdIndicator_Ioc]
+  simp
+
+/-- Once the coefficient at `k = 1` is removed, every prefix sum is nonpositive. -/
+theorem sum_naguraLowerCoefficient_Ioc_one_nonpos (N : Nat) :
+    (∑ k ∈ Finset.Ioc 1 N, naguraLowerCoefficient k) ≤ 0 := by
+  by_cases hN : N = 0
+  · simp [hN]
+  have h1N : 1 ≤ N := Nat.one_le_iff_ne_zero.mpr hN
+  have hsets : Finset.Ioc 0 N = insert 1 (Finset.Ioc 1 N) := by
+    ext k
+    simp only [Finset.mem_Ioc, Finset.mem_insert]
+    omega
+  have h1not : 1 ∉ Finset.Ioc 1 N := by simp
+  have hsplit :
+      (∑ k ∈ Finset.Ioc 0 N, naguraLowerCoefficient k) =
+        naguraLowerCoefficient 1 +
+          ∑ k ∈ Finset.Ioc 1 N, naguraLowerCoefficient k := by
+    rw [hsets, Finset.sum_insert h1not]
+  rw [sum_naguraLowerCoefficient_Ioc_zero] at hsplit
+  have hcoeff1 : naguraLowerCoefficient 1 = 1 := by
+    norm_num [naguraLowerCoefficient]
+  have hnat : N + N / 30 ≤ N / 2 + N / 3 + N / 5 + 1 := by omega
+  have hreal :
+      (N : Real) + ((N / 30 : Nat) : Real) ≤
+        ((N / 2 : Nat) : Real) + ((N / 3 : Nat) : Real) +
+          ((N / 5 : Nat) : Real) + 1 := by
+    exact_mod_cast hnat
+  rw [hcoeff1] at hsplit
+  linarith
+
+/-- Every full prefix, including `k = 1`, is at most one. -/
+theorem sum_naguraLowerCoefficient_Ioc_zero_le_one (N : Nat) :
+    (∑ k ∈ Finset.Ioc 0 N, naguraLowerCoefficient k) ≤ 1 := by
+  rw [sum_naguraLowerCoefficient_Ioc_zero]
+  have hnat : N + N / 30 ≤ N / 2 + N / 3 + N / 5 + 1 := by omega
+  have hreal :
+      (N : Real) + ((N / 30 : Nat) : Real) ≤
+        ((N / 2 : Nat) : Real) + ((N / 3 : Nat) : Real) +
+          ((N / 5 : Nat) : Real) + 1 := by
+    exact_mod_cast hnat
+  linarith
+
+end Lax59Proofs
+import Lax59Proofs.NaguraLowerStirling
+
+namespace Lax59Proofs
+
+open Real
+
+/-!
+# Floor control for Nagura's lower Stirling expression
+
+Natural quotients are replaced by their real counterparts. The three
+subtracted terms move upward, while the positive `n/30` term is bounded from
+below at `n/30 - 1`. The remaining loss is isolated explicitly for the
+numerical package.
+-/
+
+/-- The logarithmic Stirling core without its constant. -/
+noncomputable def naguraLowerCore (x : Real) : Real :=
+  x * Real.log x - x + Real.log x / 2
+
+/-- The Stirling core is monotone from `3` onward. -/
+theorem naguraLowerCore_mono {x y : Real} (hx : 3 ≤ x) (hxy : x ≤ y) :
+    naguraLowerCore x ≤ naguraLowerCore y := by
+  have hxpos : 0 < x := by linarith
+  have hypos : 0 < y := by linarith
+  have hlog : Real.log x ≤ Real.log y := Real.log_le_log hxpos hxy
+  have hexp : Real.exp 1 ≤ y := by linarith [Real.exp_one_lt_three]
+  have hlogy : 1 ≤ Real.log y :=
+    (Real.le_log_iff_exp_le hypos).2 hexp
+  have hfirst : x * (Real.log x - 1) ≤ x * (Real.log y - 1) := by
+    exact mul_le_mul_of_nonneg_left (by linarith) hxpos.le
+  have hsecond : x * (Real.log y - 1) ≤ y * (Real.log y - 1) := by
+    exact mul_le_mul_of_nonneg_right hxy (by linarith)
+  dsimp [naguraLowerCore]
+  nlinarith
+
+/-- Continuous coefficient of the lower `T`-combination. -/
+noncomputable def naguraLowerCoefficientReal : Real :=
+  Real.log 2 / 2 + Real.log 3 / 3 + Real.log 5 / 5 - Real.log 30 / 30
+
+/-- Exact continuous logarithmic identity for denominators `2,3,5,30`. -/
+theorem naguraLowerCore_continuous_identity {x : Real} (hx : 0 < x) :
+    naguraLowerCore x - naguraLowerCore (x / 2) - naguraLowerCore (x / 3) -
+        naguraLowerCore (x / 5) + naguraLowerCore (x / 30) =
+      x * naguraLowerCoefficientReal - Real.log x / 2 := by
+  have hxne : x ≠ 0 := hx.ne'
+  have hlog30 : Real.log 30 = Real.log 2 + Real.log 3 + Real.log 5 := by
+    rw [show (30 : Real) = 2 * 3 * 5 by norm_num]
+    simp [Real.log_mul]
+  dsimp [naguraLowerCore, naguraLowerCoefficientReal]
+  rw [show Real.log (x / 2) = Real.log x - Real.log 2 by
+        exact Real.log_div hxne (by norm_num),
+      show Real.log (x / 3) = Real.log x - Real.log 3 by
+        exact Real.log_div hxne (by norm_num),
+      show Real.log (x / 5) = Real.log x - Real.log 5 by
+        exact Real.log_div hxne (by norm_num),
+      show Real.log (x / 30) = Real.log x - Real.log 30 by
+        exact Real.log_div hxne (by norm_num),
+      hlog30]
+  ring
+
+/-- Continuous lower bound obtained after replacing the natural quotients. -/
+noncomputable def naguraLowerContinuousExpr (n : Nat) : Real :=
+  naguraLowerCore (n : Real) + Real.log (2 * Real.pi) / 2
+    - (naguraLowerCore ((n : Real) / 2) + 1)
+    - (naguraLowerCore ((n : Real) / 3) + 1)
+    - (naguraLowerCore ((n : Real) / 5) + 1)
+    + (naguraLowerCore ((n : Real) / 30 - 1) + Real.log (2 * Real.pi) / 2)
+
+/-- Loss from replacing the positive `n/30` quotient by `n/30 - 1`. -/
+noncomputable def naguraLowerFloorLoss (n : Nat) : Real :=
+  naguraLowerCore ((n : Real) / 30) -
+    naguraLowerCore ((n : Real) / 30 - 1)
+
+/-- The continuous expression is a lower bound for the exact natural-quotient
+Stirling expression. -/
+theorem naguraLowerContinuousExpr_le_stirling
+    {n : Nat} (hn : 2000 ≤ n) :
+    naguraLowerContinuousExpr n ≤ naguraLowerStirlingCombinationExpr n := by
+  have hq2 : (3 : Real) ≤ ((n / 2 : Nat) : Real) := by
+    exact_mod_cast (show 3 ≤ n / 2 by omega)
+  have hq3 : (3 : Real) ≤ ((n / 3 : Nat) : Real) := by
+    exact_mod_cast (show 3 ≤ n / 3 by omega)
+  have hq5 : (3 : Real) ≤ ((n / 5 : Nat) : Real) := by
+    exact_mod_cast (show 3 ≤ n / 5 by omega)
+  have hq2x : ((n / 2 : Nat) : Real) ≤ (n : Real) / 2 := natDiv_cast_le n 2
+  have hq3x : ((n / 3 : Nat) : Real) ≤ (n : Real) / 3 := natDiv_cast_le n 3
+  have hq5x : ((n / 5 : Nat) : Real) ≤ (n : Real) / 5 := natDiv_cast_le n 5
+  have hcore2 := naguraLowerCore_mono hq2 hq2x
+  have hcore3 := naguraLowerCore_mono hq3 hq3x
+  have hcore5 := naguraLowerCore_mono hq5 hq5x
+  have hx30m : (3 : Real) ≤ (n : Real) / 30 - 1 := by
+    have hnreal : (2000 : Real) ≤ n := by exact_mod_cast hn
+    calc
+      (3 : Real) ≤ 2000 / 30 - 1 := by norm_num
+      _ ≤ (n : Real) / 30 - 1 := by gcongr
+  have hx30q : (n : Real) / 30 - 1 ≤ ((n / 30 : Nat) : Real) := by
+    have h := natCast_div_lt_natDiv_add_one n 30
+    norm_num at h ⊢
+    linarith
+  have hcore30 := naguraLowerCore_mono hx30m hx30q
+  dsimp [naguraLowerContinuousExpr, naguraLowerStirlingCombinationExpr,
+    naguraStirlingUpperExpr, naguraStirlingLowerExpr, naguraLowerCore] at *
+  nlinarith
+
+/-- Decompose the continuous expression into its linear coefficient, logarithmic
+term, constants, and the single floor loss. -/
+theorem naguraLowerContinuousExpr_eq {n : Nat} (hn : 0 < n) :
+    naguraLowerContinuousExpr n =
+      (n : Real) * naguraLowerCoefficientReal - Real.log (n : Real) / 2 +
+        Real.log (2 * Real.pi) - 3 - naguraLowerFloorLoss n := by
+  have hcore := naguraLowerCore_continuous_identity
+    (x := (n : Real)) (by exact_mod_cast hn)
+  dsimp [naguraLowerContinuousExpr, naguraLowerFloorLoss]
+  nlinarith
+
+end Lax59Proofs
+import Lax59Proofs.NaguraLowerFloorControl
+import Lax59Proofs.NaguraUpperNumerics
+
+namespace Lax59Proofs
+
+open Real
+
+set_option maxHeartbeats 4000000
+set_option maxRecDepth 100000
+set_option exponentiation.threshold 3000
+
+/-!
+# Numerical lower bound in Nagura's argument
+
+This module finishes the numerical part of Nagura's lower estimate. All
+decimal constants are represented as exact rational numbers. The only finite
+calculations are kernel-checked natural-number comparisons.
+-/
+
+/-- Replacing `n / 30` by `n / 30 - 1` costs at most
+`log (n / 30) + 0.03` once `n ≥ 2000`. -/
+theorem naguraLowerFloorLoss_le {n : Nat} (hn : 2000 ≤ n) :
+    naguraLowerFloorLoss n ≤ Real.log ((n : Real) / 30) + 3 / 100 := by
+  let x : Real := (n : Real) / 30
+  let u : Real := x - 1
+  have hnreal : (2000 : Real) ≤ n := by exact_mod_cast hn
+  have hu65 : (65 : Real) ≤ u := by
+    dsimp [u, x]
+    calc
+      (65 : Real) ≤ 2000 / 30 - 1 := by norm_num
+      _ ≤ (n : Real) / 30 - 1 := by gcongr
+  have hupos : 0 < u := by linarith
+  have hxpos : 0 < x := by dsimp [u] at hu65; linarith
+  have hux : u ≤ x := by dsimp [u]; linarith
+  have hlogux : Real.log u ≤ Real.log x := Real.log_le_log hupos hux
+  have hdivpos : 0 < x / u := div_pos hxpos hupos
+  have hlogdiv : Real.log x - Real.log u = Real.log (x / u) := by
+    rw [Real.log_div hxpos.ne' hupos.ne']
+  have hlog_le : Real.log x - Real.log u ≤ x / u - 1 := by
+    rw [hlogdiv]
+    exact Real.log_le_sub_one_of_pos hdivpos
+  have hfactor : 0 ≤ x + 1 / 2 := by linarith
+  have hmul :
+      (x + 1 / 2) * (Real.log x - Real.log u) ≤ 103 / 100 := by
+    have hstep := mul_le_mul_of_nonneg_left hlog_le hfactor
+    have hratio : (x + 1 / 2) * (x / u - 1) ≤ 103 / 100 := by
+      have hxu : x - u = 1 := by dsimp [u]; ring
+      have hratio_eq : x / u - 1 = 1 / u := by
+        rw [div_sub_one hupos.ne', hxu]
+      have hinv : 1 / u ≤ 1 / 65 :=
+        one_div_le_one_div_of_le (by norm_num) hu65
+      rw [hratio_eq]
+      have hsplit : (x + 1 / 2) * (1 / u) = 1 + (3 / 2) * (1 / u) := by
+        field_simp [hupos.ne']
+        nlinarith
+      rw [hsplit]
+      calc
+        1 + (3 / 2) * (1 / u) ≤ 1 + (3 / 2) * (1 / 65) := by
+          gcongr
+        _ ≤ 103 / 100 := by norm_num
+    exact hstep.trans hratio
+  have hloss : naguraLowerFloorLoss n =
+      Real.log u + (x + 1 / 2) * (Real.log x - Real.log u) - 1 := by
+    dsimp [naguraLowerFloorLoss, naguraLowerCore, x, u]
+    ring
+  rw [hloss]
+  dsimp [x]
+  dsimp [x] at hlogux
+  dsimp [x] at hmul
+  linarith
+
+/-- Exact certified lower bound for the leading coefficient in Nagura's
+five-term lower combination. -/
+theorem naguraLowerCoefficient_gt :
+    (92123 / 100000 : Real) < naguraLowerCoefficientReal := by
+  have hlog30 : Real.log 30 = Real.log 2 + Real.log 3 + Real.log 5 := by
+    rw [show (30 : Real) = 2 * 3 * 5 by norm_num]
+    simp [Real.log_mul]
+  have hlog2 : (6931471803 / 10000000000 : Real) < Real.log 2 := by
+    have h := Real.log_two_gt_d9
+    norm_num at h ⊢
+    exact h
+  have hlog3 : (10986122885 / 10000000000 : Real) < Real.log 3 := by
+    have h := Real.log_three_gt_d9
+    norm_num at h ⊢
+    exact h
+  have hlog5 : (65 / 28 : Real) * Real.log 2 < Real.log 5 := by
+    have hn : (2 : Nat)^65 < (5 : Nat)^28 := by decide
+    have hr : (2 : Real)^65 < (5 : Real)^28 := by exact_mod_cast hn
+    have h := Real.log_lt_log (by positivity : 0 < (2 : Real)^65) hr
+    rw [Real.log_pow, Real.log_pow] at h
+    norm_num at h ⊢
+    nlinarith
+  dsimp [naguraLowerCoefficientReal]
+  rw [hlog30]
+  nlinarith
+
+/-- Nagura's continuous lower expression exceeds `0.916 n` for `n ≥ 2000`. -/
+theorem naguraLowerContinuousExpr_gt {n : Nat} (hn : 2000 ≤ n) :
+    (916 / 1000 : Real) * (n : Real) < naguraLowerContinuousExpr n := by
+  have hnpos : 0 < n := by omega
+  have hnreal : (2000 : Real) ≤ n := by exact_mod_cast hn
+  have hnrealpos : (0 : Real) < n := by positivity
+  have hdecomp := naguraLowerContinuousExpr_eq (n := n) hnpos
+  have hloss := naguraLowerFloorLoss_le (n := n) hn
+  have hlog30 : Real.log 30 = Real.log 2 + Real.log 3 + Real.log 5 := by
+    rw [show (30 : Real) = 2 * 3 * 5 by norm_num]
+    simp [Real.log_mul]
+  have hlogdiv : Real.log ((n : Real) / 30) =
+      Real.log (n : Real) - Real.log 30 := by
+    exact Real.log_div (by positivity) (by norm_num)
+  have hrough :
+      (n : Real) * naguraLowerCoefficientReal
+          - (3 / 2 : Real) * Real.log (n : Real)
+          + Real.log 30 + Real.log (2 * Real.pi) - 303 / 100
+        ≤ naguraLowerContinuousExpr n := by
+    nlinarith
+  have hlog_tangent : Real.log (n : Real) ≤
+      Real.log (2000 : Real) + ((n : Real) - 2000) / 2000 := by
+    calc
+      Real.log (n : Real) =
+          Real.log ((2000 : Real) * ((n : Real) / 2000)) := by
+            congr 1
+            field_simp
+      _ = Real.log (2000 : Real) + Real.log ((n : Real) / 2000) := by
+        rw [Real.log_mul (by norm_num) (by positivity)]
+      _ ≤ Real.log (2000 : Real) + ((n : Real) / 2000 - 1) := by
+        have h := Real.log_le_sub_one_of_pos
+          (show 0 < (n : Real) / 2000 by positivity)
+        linarith
+      _ = Real.log (2000 : Real) + ((n : Real) - 2000) / 2000 := by ring
+  have hlinear :
+      (n : Real) * naguraLowerCoefficientReal
+          - (3 / 2 : Real) *
+              (Real.log (2000 : Real) + ((n : Real) - 2000) / 2000)
+          + Real.log 30 + Real.log (2 * Real.pi) - 303 / 100
+        ≤ naguraLowerContinuousExpr n := by
+    nlinarith
+  have hcoeffn :
+      (n : Real) * (92123 / 100000 : Real) <
+        (n : Real) * naguraLowerCoefficientReal :=
+    mul_lt_mul_of_pos_left naguraLowerCoefficient_gt hnrealpos
+  have hlog2000_eq :
+      Real.log (2000 : Real) = 4 * Real.log 2 + 3 * Real.log 5 := by
+    rw [show (2000 : Real) = 2^4 * 5^3 by norm_num]
+    simp [Real.log_mul, Real.log_pow]
+  have hlog2_lt : Real.log 2 < (6931471808 / 10000000000 : Real) := by
+    have h := Real.log_two_lt_d9
+    norm_num at h ⊢
+    exact h
+  have hlog5_lt : Real.log 5 < (161 / 100 : Real) :=
+    log_five_lt_161_100
+  have hlog2000_lt :
+      Real.log (2000 : Real) <
+        4 * (6931471808 / 10000000000 : Real) + 3 * (161 / 100) := by
+    rw [hlog2000_eq]
+    nlinarith
+  have hlog2_gt : (6931471803 / 10000000000 : Real) < Real.log 2 := by
+    have h := Real.log_two_gt_d9
+    norm_num at h ⊢
+    exact h
+  have hlog3_gt : (10986122885 / 10000000000 : Real) < Real.log 3 := by
+    have h := Real.log_three_gt_d9
+    norm_num at h ⊢
+    exact h
+  have hlog5_gt : (65 / 28 : Real) * Real.log 2 < Real.log 5 := by
+    have hp : (2 : Nat)^65 < (5 : Nat)^28 := by decide
+    have hp' : (2 : Real)^65 < (5 : Real)^28 := by exact_mod_cast hp
+    have h := Real.log_lt_log (by positivity : 0 < (2 : Real)^65) hp'
+    rw [Real.log_pow, Real.log_pow] at h
+    norm_num at h ⊢
+    nlinarith
+  have hlog30_gt :
+      (6931471803 / 10000000000 : Real) +
+          (10986122885 / 10000000000 : Real) +
+          (65 / 28 : Real) * (6931471803 / 10000000000 : Real)
+        < Real.log 30 := by
+    rw [hlog30]
+    nlinarith
+  have hlog2pi_gt :
+      (6931471803 / 10000000000 : Real) +
+          (10986122885 / 10000000000 : Real)
+        < Real.log (2 * Real.pi) := by
+    have h6 : (6 : Real) < 2 * Real.pi := by
+      nlinarith [Real.pi_gt_three]
+    have h := Real.log_lt_log (by norm_num : (0 : Real) < 6) h6
+    rw [show (6 : Real) = 2 * 3 by norm_num,
+      Real.log_mul (by norm_num) (by norm_num)] at h
+    nlinarith
+  nlinarith
+
+end Lax59Proofs
+import Lax59Proofs.NaguraPsiLowerCombinatorial
+import Lax59Proofs.NaguraStirlingCombination
+
+namespace Lax59Proofs
+
+/-!
+# Stirling reduction for Nagura's lower `T`-combination
+
+This module applies Mathlib's lower Stirling bound to the two positive terms
+and the proved upper Stirling bound to the three subtracted terms.
+-/
+
+/-- The upper Stirling expression used for each subtracted factorial. -/
+noncomputable def naguraStirlingUpperExpr (q : Nat) : Real :=
+  (q : Real) * Real.log (q : Real) - (q : Real)
+    + Real.log (q : Real) / 2 + 1
+
+/-- Exact symbolic lower expression for Nagura's five-term combination. -/
+noncomputable def naguraLowerStirlingCombinationExpr (n : Nat) : Real :=
+  naguraStirlingLowerExpr n
+    - naguraStirlingUpperExpr (n / 2)
+    - naguraStirlingUpperExpr (n / 3)
+    - naguraStirlingUpperExpr (n / 5)
+    + naguraStirlingLowerExpr (n / 30)
+
+/-- The exact five-term `T`-combination is at least its symbolic Stirling
+lower expression. -/
+theorem nagura_lower_stirlingExpr_le_T_combination
+    {n : Nat} (hn : 2000 ≤ n) :
+    naguraLowerStirlingCombinationExpr n ≤
+      naguraT n - naguraT (n / 2) - naguraT (n / 3) -
+        naguraT (n / 5) + naguraT (n / 30) := by
+  rw [naguraT_eq_log_factorial n,
+      naguraT_eq_log_factorial (n / 2),
+      naguraT_eq_log_factorial (n / 3),
+      naguraT_eq_log_factorial (n / 5),
+      naguraT_eq_log_factorial (n / 30)]
+  have hn_ne : n ≠ 0 := by omega
+  have hq2 : 1 ≤ n / 2 := by omega
+  have hq3 : 1 ≤ n / 3 := by omega
+  have hq5 : 1 ≤ n / 5 := by omega
+  have hq30_ne : n / 30 ≠ 0 := by omega
+  have hn_lower := Stirling.le_log_factorial_stirling hn_ne
+  have hq2_upper := log_factorial_le_stirling_upper hq2
+  have hq3_upper := log_factorial_le_stirling_upper hq3
+  have hq5_upper := log_factorial_le_stirling_upper hq5
+  have hq30_lower := Stirling.le_log_factorial_stirling hq30_ne
+  dsimp [naguraLowerStirlingCombinationExpr, naguraStirlingUpperExpr,
+    naguraStirlingLowerExpr]
+  nlinarith
+
+end Lax59Proofs
+import Lax59Proofs.NaguraLowerNumerics
+import Lax59Proofs.NaguraPsiLowerCombinatorial
+
+namespace Lax59Proofs
+
+/-!
+# Lower bound for ψ(n) — Nagura's method
+
+Source: J. Nagura (1952), "On The Interval Containing At Least One Prime Number",
+Proc. Japan Acad. 28 (1952), 177–181, DOI 10.3792/pja/1195570997,
+PDF https://www.jstage.jst.go.jp/article/pjab1945/28/4/28_4_177/_pdf
+
+This module exposes both Mathlib's classical Chebyshev lower bound and the
+sharper estimate obtained from Nagura's five-term factorial combination:
+
+  ψ(n) > 0.916 n                       (n ≥ 2000).
+
+The sharp estimate is equation (2) of Nagura's paper. Here it follows from the
+proved coefficient summation, Stirling bounds, floor control, and exact
+rational numerical estimates in the preceding modules.
+-/
+
+open Real
+
+/-- **Chebyshev lower bound for ψ, real-valued restatement.**
+
+For all real x ≥ 0,
+  (x − 1)·log 2 − log(x + 2) ≤ ψ(x).
+
+This is exactly `Chebyshev.psi_ge'` from Mathlib (which requires `0 ≤ x`). -/
+theorem nagura_psi_lower_real {x : ℝ} (hx : 0 ≤ x) :
+    (x - 1) * Real.log 2 - Real.log (x + 2) ≤ Chebyshev.psi x :=
+  Chebyshev.psi_ge' hx
+
+/-- **Chebyshev lower bound for ψ, natural-number version.**
+
+For all natural numbers n,
+  n·log 2 − log(n + 1) ≤ ψ(n).
+
+This is exactly `Chebyshev.psi_ge` from Mathlib. -/
+theorem nagura_psi_lower (n : ℕ) :
+    (n : ℝ) * Real.log 2 - Real.log ((n : ℝ) + 1) ≤ Chebyshev.psi (n : ℝ) :=
+  Chebyshev.psi_ge n
+
+/-- **Nagura's sharp lower bound for ψ at natural endpoints.**
+
+For every `n ≥ 2000`, `0.916 n < ψ(n)`. -/
+theorem nagura_psi_lower_sharp {n : Nat} (hn : 2000 ≤ n) :
+    (916 / 1000 : Real) * (n : Real) < Chebyshev.psi (n : Real) := by
+  exact lt_of_lt_of_le (naguraLowerContinuousExpr_gt hn)
+    ((naguraLowerContinuousExpr_le_stirling hn).trans
+      ((nagura_lower_stirlingExpr_le_T_combination hn).trans
+        (nagura_lower_T_combination_le_psi n)))
+
+end Lax59Proofs
+import Lax59Proofs.NaguraLowerAbel
+import Lax59Proofs.NaguraPsiUpperCombinatorial
+
+namespace Lax59Proofs
+
+open scoped BigOperators
+open Finset
+
+/-!
+# Combinatorial half of Nagura's sharp lower psi estimate
+
+The lower `T`-combination is at most `ψ(n)`. This is the discrete
+inclusion-exclusion step preceding Nagura's analytic estimate (2).
+-/
+
+/-- Identify the lower-coefficient weighted sum with Nagura's five-term
+`T`-combination. -/
+theorem nagura_lower_weighted_sum_eq_T_combination (n : Nat) :
+    (∑ k ∈ Finset.Ioc 0 n, naguraLowerCoefficient k * naguraPsiStep n k) =
+      naguraT n - naguraT (n / 2) - naguraT (n / 3) -
+        naguraT (n / 5) + naguraT (n / 30) := by
+  have h_expand : ∀ k, naguraLowerCoefficient k * naguraPsiStep n k =
+      naguraPsiStep n k - (if 2 ∣ k then (1 : Real) else 0) * naguraPsiStep n k -
+        (if 3 ∣ k then (1 : Real) else 0) * naguraPsiStep n k -
+        (if 5 ∣ k then (1 : Real) else 0) * naguraPsiStep n k +
+        (if 30 ∣ k then (1 : Real) else 0) * naguraPsiStep n k := by
+    intro k
+    unfold naguraLowerCoefficient
+    ring
+  simp_rw [h_expand]
+  repeat' rw [Finset.sum_add_distrib]
+  repeat' rw [Finset.sum_sub_distrib]
+  have h_indicator (d : Nat) (hd : 0 < d) :
+      (∑ k ∈ Finset.Ioc 0 n,
+        (if d ∣ k then (1 : Real) else 0) * naguraPsiStep n k) = naguraT (n / d) := by
+    calc
+      _ = ∑ k ∈ (Finset.Ioc 0 n).filter (fun k ↦ d ∣ k),
+          (1 : Real) * naguraPsiStep n k := by simp [Finset.sum_filter]
+      _ = ∑ k ∈ (Finset.Ioc 0 n).filter (fun k ↦ d ∣ k), naguraPsiStep n k := by simp
+      _ = naguraT (n / d) := sum_multiples_eq_naguraT_div n d hd
+  have h_sum_a : (∑ k ∈ Finset.Ioc 0 n, naguraPsiStep n k) = naguraT n := by
+    have h_Ioc_eq_Icc : (Finset.Ioc 0 n : Finset ℕ) = Finset.Icc 1 n := by
+      ext x
+      simp
+      omega
+    rw [h_Ioc_eq_Icc]
+    have h_max : ∀ k, k ∈ Finset.Icc 1 n → max k 1 = k := by
+      intro k hk
+      rcases Finset.mem_Icc.mp hk with ⟨hk1, hk2⟩
+      omega
+    rw [Finset.sum_congr rfl (fun k hk ↦ by rw [naguraPsiStep, h_max k hk])]
+    simp [naguraT]
+  rw [h_sum_a, h_indicator 2 (by norm_num), h_indicator 3 (by norm_num),
+    h_indicator 5 (by norm_num), h_indicator 30 (by norm_num)]
+
+/-- Nagura's lower `T`-combination is bounded above by `ψ(n)`. -/
+theorem nagura_lower_T_combination_le_psi (n : Nat) :
+    naguraT n - naguraT (n / 2) - naguraT (n / 3) -
+        naguraT (n / 5) + naguraT (n / 30)
+      ≤ Chebyshev.psi (n : Real) := by
+  rw [← nagura_lower_weighted_sum_eq_T_combination]
+  have h := nagura_lower_weighted_sum_le_first
+    (naguraPsiStep n) n (naguraPsiStep_antitone n) (naguraPsiStep_succ_n n)
+  simpa [naguraPsiStep_one] using h
+
+end Lax59Proofs
+import Lax59Proofs.NaguraPsiLower
+import Lax59Proofs.NaguraPsiUpper
+
+namespace Lax59Proofs
+
+open Real
+open Finset
+open ArithmeticFunction hiding log id
+open Chebyshev
+open scoped Chebyshev Nat.Prime
+
+/-!
+# Converting psi estimates to theta estimates
+
+Mathlib's Costa-Pereira inequality bounds the prime-power correction
+`ψ(x) - θ(x)` by three smaller `ψ` values. This module turns it into the
+simple explicit bound `18√x`, using only Mathlib's global Chebyshev estimate.
+-/
+
+/-!
+The Costa-Pereira helper used by the original proof entered Mathlib after the
+archive's pinned revision. The following local version is adapted from
+`Mathlib.NumberTheory.Chebyshev` at Mathlib v4.33.1 (Apache 2.0). Only the
+upper inequality needed below is retained.
+-/
+
+private theorem nagura_sum_primePow_eq_sum_sum_up_to
+    {R : Type*} [AddCommMonoid R] (f : ℕ → R) {x : ℝ} (hx : 0 ≤ x)
+    {N : ℕ} (hN : ⌊log x / log 2⌋₊ ≤ N) :
+    ∑ n ∈ Ioc 0 ⌊x⌋₊ with IsPrimePow n, f n =
+      ∑ k ∈ Icc 1 N,
+        ∑ p ∈ Ioc 0 ⌊x ^ ((1 : ℝ) / k)⌋₊ with p.Prime, f (p ^ k) := by
+  trans ∑ ⟨k, p⟩ ∈ Icc 1 N ×ˢ (Ioc 0 ⌊x⌋₊).filter Nat.Prime
+    with p ≤ ⌊x ^ (k : ℝ)⁻¹⌋₊, f (p ^ k)
+  · refine (sum_bij (i := fun ⟨k, p⟩ _ ↦ p ^ k) ?_ ?_ ?_ ?_).symm
+    · simp +contextual [hx, rpow_nonneg, Nat.le_floor_iff, ← pos_iff_ne_zero,
+        Nat.Prime.isPrimePow, Nat.one_le_iff_ne_zero, le_rpow_inv_iff_of_pos,
+        isPrimePow_pow_iff, Nat.prime_iff]
+    · simp +contextual only [hx, rpow_nonneg, Nat.le_floor_iff, mem_filter,
+        mem_product, mem_Icc, Nat.one_le_iff_ne_zero, pos_iff_ne_zero, mem_Ioc,
+        and_imp, Prod.forall, Prod.mk.injEq]
+      intro k₁ p₁ hk₁ _ _ _ hp₁ _ k₂ p₂ hk₂ _ _ _ hp₂ _ h
+      exact (hp₁.pow_inj' hp₂ hk₁ hk₂ h).symm
+    · simp +contextual only [mem_filter, mem_Ioc, hx, Nat.le_floor_iff, and_assoc,
+        rpow_nonneg, mem_product, mem_Icc, Nat.succ_le_iff, exists_prop,
+        Prod.exists, exists_and_left, and_imp]
+      rintro b _ hbx ⟨p, k, hp, hk₀, rfl⟩
+      rw [Nat.cast_pow] at hbx
+      refine ⟨k, hk₀, (Nat.le_floor ?_).trans hN, p, hp.nat_prime.pos, ?_,
+        hp.nat_prime, ?_, rfl⟩
+      · rw [le_div_iff₀ (log_pos (by norm_num)), ← Real.log_pow]
+        gcongr
+        apply (LE.le.trans ?_ hbx)
+        exact pow_le_pow_left₀ (by norm_num) (mod_cast hp.nat_prime.two_le) _
+      · exact (le_self_pow₀ (mod_cast hp.nat_prime.one_le) hk₀.ne').trans hbx
+      · simp_all [le_rpow_inv_iff_of_pos]
+    · simp
+  · rw [sum_filter, sum_product]
+    refine sum_congr rfl fun k _ ↦ ?_
+    simp only [sum_ite, not_le, sum_const_zero, add_zero]
+    congr 1
+    ext p
+    simp only [mem_filter, mem_Ioc]
+    refine ⟨fun _ ↦ (by simp_all), fun h ↦ ?_⟩
+    simp_all only [mem_Icc, one_div, true_and, and_true]
+    grw [h.1.2, Nat.floor_le_floor]
+    apply rpow_le_self_of_one_le _ (by bound)
+    have hpcast : (1 : ℝ) ≤ (p : ℝ) := by exact_mod_cast h.2.one_le
+    have hpy : (p : ℝ) ≤ x ^ (k : ℝ)⁻¹ :=
+      (Nat.le_floor_iff (rpow_nonneg hx _)).mp h.1.2
+    have hpone := hpcast.trans hpy
+    contrapose! hpone
+    apply rpow_lt_one hx hpone (by bound)
+
+private theorem nagura_psi_eq_sum_theta_up_to
+    {x : ℝ} (hx : 0 ≤ x) {N : ℕ} (hN : ⌊log x / log 2⌋₊ ≤ N) :
+    ψ x = ∑ n ∈ Icc 1 N, θ (x ^ ((1 : ℝ) / n)) := by
+  simp_rw [psi, vonMangoldt_apply, ← sum_filter,
+    nagura_sum_primePow_eq_sum_sum_up_to _ hx hN]
+  apply sum_congr rfl fun _ hk ↦ sum_congr rfl fun _ _ ↦ ?_
+  rw [Nat.Prime.pow_minFac _ (by linarith [mem_Icc.mp hk])]
+  simp_all
+
+private noncomputable def naguraCostaB (x : ℝ) (n : ℕ) : ℝ :=
+  θ (x ^ (n : ℝ)⁻¹)
+
+private noncomputable def naguraCostaC (x : ℝ) (n : ℕ) : ℝ :=
+  naguraCostaB x (6 * n - 1) - naguraCostaB x (6 * n) +
+    naguraCostaB x (6 * n + 1)
+
+private theorem naguraCostaB_antitone (x : ℝ) (hx : 0 ≤ x) :
+    AntitoneOn (naguraCostaB x) (.Ici 1) := by
+  intro n hn m hm hnm
+  unfold naguraCostaB
+  simp only [Set.mem_Ici] at hn hm
+  rcases le_or_gt x 1 with h | h
+  · have hnzero : θ (x ^ (n : ℝ)⁻¹) = 0 :=
+      theta_eq_zero_of_lt_two
+        ((rpow_le_one hx h (by positivity)).trans_lt (by norm_num))
+    have hmzero : θ (x ^ (m : ℝ)⁻¹) = 0 :=
+      theta_eq_zero_of_lt_two
+        ((rpow_le_one hx h (by positivity)).trans_lt (by norm_num))
+    rw [hnzero, hmzero]
+  apply theta_mono (monotone_rpow_of_base_ge_one h.le _)
+  field_simp
+  norm_num [hnm]
+
+private theorem nagura_psi_pow_eq_sum_b (x : ℝ) (n : ℕ) (hx : 0 ≤ x) :
+    ∃ M, ∀ N ≥ M,
+      ψ (x ^ (n : ℝ)⁻¹) =
+        ∑ k ∈ Icc 1 N, naguraCostaB x (n * k) := by
+  have hpow : 0 ≤ x ^ ((n : ℝ)⁻¹) := by positivity
+  use ⌊log (x ^ (n : ℝ)⁻¹) / log 2⌋₊
+  intro N hN
+  simp_rw [nagura_psi_eq_sum_theta_up_to hpow hN, one_div,
+    naguraCostaB, Nat.cast_mul, mul_inv_rev, mul_comm,
+    ← rpow_mul (by positivity)]
+
+private theorem nagura_sum_b_eq_b_add_sum_add_sum_add_sum
+    (x : ℝ) (N : ℕ) :
+    ∑ n ∈ Icc 1 (1 + 6 * N), naguraCostaB x n =
+      naguraCostaB x 1 +
+      ∑ n ∈ Icc 1 (3 * N), naguraCostaB x (2 * n) +
+      ∑ n ∈ Icc 1 (2 * N), naguraCostaB x (3 * n) +
+      ∑ n ∈ Icc 1 N, naguraCostaC x n := by
+  induction N with
+  | zero => simp
+  | succ N ih =>
+    rw [show 1 + 6 * (N + 1) = (1 + 6 * N) + 1 + 1 + 1 + 1 + 1 + 1 by ring,
+      show 3 * (N + 1) = 3 * N + 1 + 1 + 1 by ring,
+      show 2 * (N + 1) = 2 * N + 1 + 1 by ring]
+    simp only [le_add_iff_nonneg_left, _root_.zero_le, sum_Icc_succ_top, ih,
+      naguraCostaC]
+    rw [show 6 * (N + 1) - 1 = 6 * N + 5 by lia]
+    ring_nf
+
+private theorem nagura_psi_sub_theta_upper {x : ℝ} (hx : 0 ≤ x) :
+    ψ x - θ x ≤
+      ψ (x ^ (2 : ℝ)⁻¹) +
+      ψ (x ^ (3 : ℝ)⁻¹) +
+      ψ (x ^ (5 : ℝ)⁻¹) := by
+  obtain ⟨N₁, h1⟩ := nagura_psi_pow_eq_sum_b x 1 hx
+  obtain ⟨N₂, h2⟩ := nagura_psi_pow_eq_sum_b x 2 hx
+  obtain ⟨N₃, h3⟩ := nagura_psi_pow_eq_sum_b x 3 hx
+  obtain ⟨N₅, h5⟩ := nagura_psi_pow_eq_sum_b x 5 hx
+  let N := N₁ + N₂ + N₃ + N₅
+  specialize h1 (1 + 6 * N) (by lia)
+  specialize h2 (3 * N) (by lia)
+  specialize h3 (2 * N) (by lia)
+  specialize h5 N (by lia)
+  have hc :
+      ∑ n ∈ Icc 1 N, naguraCostaC x n ≤
+        ∑ n ∈ Icc 1 N, naguraCostaB x (5 * n) := by
+    apply sum_le_sum
+    intro n hn
+    unfold naguraCostaC
+    linarith [
+      (naguraCostaB_antitone x hx (by grind) (by grind) (by lia) :
+        naguraCostaB x (6 * n + 1) ≤ naguraCostaB x (6 * n)),
+      (naguraCostaB_antitone x hx (by grind) (by grind) (by lia) :
+        naguraCostaB x (6 * n - 1) ≤ naguraCostaB x (5 * n))]
+  have hb1 : naguraCostaB x 1 = θ x := by simp [naguraCostaB]
+  simp only [Nat.cast_one, one_mul, nagura_sum_b_eq_b_add_sum_add_sum_add_sum,
+    inv_one, rpow_one] at h1
+  grind
+
+private theorem nagura_psi_sub_theta_le_psi_add_psi_add_psi (x : ℝ) :
+    ψ x - θ x ≤
+      ψ (x ^ (2 : ℝ)⁻¹) +
+      ψ (x ^ (3 : ℝ)⁻¹) +
+      ψ (x ^ (5 : ℝ)⁻¹) := by
+  rcases le_total x 0 with hx | hx
+  · have hlt : x < 2 := lt_of_le_of_lt hx (by norm_num)
+    have hleft : ψ x - θ x = 0 := by
+      rw [psi_eq_zero_of_lt_two hlt, theta_eq_zero_of_lt_two hlt]
+      norm_num
+    rw [hleft]
+    exact add_nonneg (add_nonneg (psi_nonneg _) (psi_nonneg _)) (psi_nonneg _)
+  · exact nagura_psi_sub_theta_upper hx
+
+/-- A convenient rational form of Mathlib's global Chebyshev upper bound. -/
+theorem nagura_psi_le_six_mul {x : Real} (hx : 0 ≤ x) :
+    Chebyshev.psi x ≤ 6 * x := by
+  have hlog2 : Real.log 2 < (6931471808 / 10000000000 : Real) := by
+    have h := Real.log_two_lt_d9
+    norm_num at h ⊢
+    exact h
+  have hlog4 : Real.log 4 = 2 * Real.log 2 := by
+    rw [show (4 : Real) = 2^2 by norm_num, Real.log_pow]
+    norm_num
+  have hc : Real.log 4 + 4 ≤ (6 : Real) := by
+    rw [hlog4]
+    linarith
+  exact (Chebyshev.psi_le_const_mul_self hx).trans
+    (mul_le_mul_of_nonneg_right hc hx)
+
+/-- Every reciprocal natural power with exponent denominator at least two is
+bounded by the square root when the base is at least one. -/
+theorem nagura_rpow_inv_nat_le_sqrt {x : Real} (hx : 1 ≤ x)
+    {m : Nat} (hm : 2 ≤ m) :
+    x ^ ((m : Real)⁻¹) ≤ Real.sqrt x := by
+  rw [Real.sqrt_eq_rpow]
+  apply Real.rpow_le_rpow_of_exponent_le hx
+  have hmreal : (2 : Real) ≤ (m : Real) := by exact_mod_cast hm
+  simpa [one_div] using
+    (one_div_le_one_div_of_le (show (0 : Real) < 2 by norm_num) hmreal)
+
+/-- Explicit prime-power correction used in the final theta gap. -/
+theorem nagura_psi_sub_theta_le_eighteen_sqrt {x : Real} (hx : 1 ≤ x) :
+    Chebyshev.psi x - Chebyshev.theta x ≤ 18 * Real.sqrt x := by
+  have h2 := nagura_psi_le_six_mul
+    (show 0 ≤ x ^ ((2 : Real)⁻¹) by positivity)
+  have h3 := nagura_psi_le_six_mul
+    (show 0 ≤ x ^ ((3 : Real)⁻¹) by positivity)
+  have h5 := nagura_psi_le_six_mul
+    (show 0 ≤ x ^ ((5 : Real)⁻¹) by positivity)
+  have hp2 := nagura_rpow_inv_nat_le_sqrt hx (show 2 ≤ 2 by norm_num)
+  have hp3 := nagura_rpow_inv_nat_le_sqrt hx (show 2 ≤ 3 by norm_num)
+  have hp5 := nagura_rpow_inv_nat_le_sqrt hx (show 2 ≤ 5 by norm_num)
+  linarith [nagura_psi_sub_theta_le_psi_add_psi_add_psi x]
+
+end Lax59Proofs
+import Lax59Proofs.NaguraPsiUpperCombinatorial
+import Lax59Proofs.NaguraTCombinationUpper
+
+namespace Lax59Proofs
+
+/-!
+# Upper bound for ψ(n) - ψ(n/1806) via Nagura's method
+
+Source: J. Nagura (1952), "On The Interval Containing At Least One Prime Number",
+Proc. Japan Acad. 28 (1952), 177–181, DOI 10.3792/pja/1195570997,
+PDF https://www.jstage.jst.go.jp/article/pjab1945/28/4/28_4_177/_pdf
+
+Combining the combinatorial bound
+  ψ(n) - ψ(n/1806) ≤ naguraT n - naguraT(n/2) - naguraT(n/3) - naguraT(n/7)
+                   - naguraT(n/43) - naguraT(n/1806)
+(from `nagura_psi_sub_psi_div_le_T_combination`)
+with the analytic bound
+  naguraT n - naguraT(n/2) - naguraT(n/3) - naguraT(n/7)
+           - naguraT(n/43) - naguraT(n/1806) < (10851/10000)*n
+(for n ≥ 2000, from `nagura_T_combination_lt`)
+gives the final result.
+-/
+
+open Real
+
+/-- For n ≥ 2000, the six-term Chebyshev psi difference is bounded by 1.0851*n.
+
+This combines the combinatorial inequality
+  ψ(n) - ψ(n/1806) ≤ naguraT n - naguraT(n/2) - naguraT(n/3) - naguraT(n/7)
+                   - naguraT(n/43) - naguraT(n/1806)
+with the analytic bound
+  naguraT n - naguraT(n/2) - naguraT(n/3) - naguraT(n/7)
+           - naguraT(n/43) - naguraT(n/1806) < (10851/10000)*n.
+-/
+theorem nagura_psi_sub_psi_div_lt {n : Nat} (hn : 2000 ≤ n) :
+    Chebyshev.psi (n : Real) - Chebyshev.psi ((n / 1806 : Nat) : Real)
+      < (10851 / 10000 : Real) * n := by
+  exact lt_of_le_of_lt (nagura_psi_sub_psi_div_le_T_combination n)
+    (nagura_T_combination_lt hn)
+
+end Lax59Proofs
+import Mathlib
+import Lax59Proofs.NaguraFiniteAbel
+import Lax59Proofs.NaguraLemmaOne
+
+namespace Lax59Proofs
+
+open Finset
+open Real
+open Nat
+
+/-!
+# Upper bound for ψ(n) - ψ(n/1806) via Nagura's combinatorial coefficient method
+
+Source: J. Nagura (1952), "On The Interval Containing At Least One Prime Number",
+Proc. Japan Acad. 28 (1952), 177–181, DOI 10.3792/pja/1195570997,
+PDF https://www.jstage.jst.go.jp/article/pjab1945/28/4/28_4_177/_pdf
+
+Nagura p.179–180 proves:
+  ψ(x) - ψ(x/1806) ≤
+    T(x)-T(x/2)-T(x/3)-T(x/7)-T(x/43)-T(x/1806).
+-/
+
+/-- The coefficient `naguraPsiStep n k = ψ(⌊n/k⌋)` used in the finite Abel summation.
+    For `k = 0`, we define `naguraPsiStep n 0 = ψ(n)` so that `naguraPsiStep n` is antitone on all `ℕ`. -/
+noncomputable def naguraPsiStep (n k : Nat) : Real :=
+  Chebyshev.psi (((n / max k 1 : Nat) : Real))
+
+lemma naguraPsiStep_zero (n : Nat) : naguraPsiStep n 0 = Chebyshev.psi (n : Real) := by
+  simp [naguraPsiStep]
+
+lemma naguraPsiStep_one (n : Nat) : naguraPsiStep n 1 = Chebyshev.psi (n : Real) := by
+  simp [naguraPsiStep]
+
+lemma naguraPsiStep_succ_n (n : Nat) : naguraPsiStep n (n + 1) = 0 := by
+  unfold naguraPsiStep
+  have hmax : max (n + 1) 1 = n + 1 := by omega
+  rw [hmax]
+  have hdiv : n / (n + 1) = 0 := Nat.div_eq_of_lt (by omega)
+  simp [hdiv, Chebyshev.psi_zero]
+
+lemma naguraPsiStep_antitone (n : Nat) : Antitone (naguraPsiStep n) := by
+  intro i j hij
+  unfold naguraPsiStep
+  apply Chebyshev.psi_mono
+  have h_div : (n / max j 1 : Nat) ≤ (n / max i 1 : Nat) := by
+    have h_max : max i 1 ≤ max j 1 :=
+      max_le_max hij (le_refl 1)
+    have hpos : 0 < max i 1 := by
+      have : 0 < 1 := by norm_num
+      exact lt_of_lt_of_le this (le_max_right i 1)
+    exact Nat.div_le_div_left h_max hpos
+  exact mod_cast h_div
+
+lemma naguraPsiStep_nonneg (n k : Nat) : 0 ≤ naguraPsiStep n k :=
+  Chebyshev.psi_nonneg _
+
+/-- Telescoping sum: Σ_{k=1}^n (f k - f (k+1)) = f 1 - f (n+1). -/
+lemma sum_telescope_Icc (f : ℕ → ℝ) (n : ℕ) :
+    (∑ k ∈ Icc 1 n, (f k - f (k + 1))) = f 1 - f (n + 1) := by
+  induction' n with m ih
+  · simp
+  · have h_insert : Icc 1 (m + 1) = insert (m + 1) (Icc 1 m) := by
+      ext x; simp; omega
+    rw [h_insert, Finset.sum_insert (by simp)]
+    rw [ih]
+    ring
+
+/-- For a positive divisor `d`, the sum over multiples of `d` in `Ioc 0 n` of `naguraPsiStep n k`
+    equals `naguraT (n / d)`. -/
+lemma sum_multiples_eq_naguraT_div (n d : Nat) (hd : 0 < d) :
+    (∑ k ∈ (Ioc 0 n).filter (fun k => d ∣ k), naguraPsiStep n k) = naguraT (n / d) := by
+  -- The multiples of d in Ioc 0 n are exactly d*m for m ∈ Ioc 0 (n/d)
+  have h_image_eq : (Ioc 0 n).filter (fun k => d ∣ k) =
+      (Ioc 0 (n / d)).image (fun m => d * m) := by
+    apply Finset.Subset.antisymm
+    · intro k hk
+      rcases Finset.mem_filter.mp hk with ⟨hk_mem, hk_div⟩
+      rcases Finset.mem_Ioc.mp hk_mem with ⟨hk1, hk2⟩
+      rcases hk_div with ⟨m, hm⟩
+      have hm_pos : 1 ≤ m := by
+        by_contra hnot
+        have hm0 : m = 0 := by omega
+        subst m
+        simp at hm
+        omega
+      have hm_le : m ≤ n / d := by
+        rw [hm] at hk2
+        exact ((Nat.le_div_iff_mul_le hd).mpr (by rw [mul_comm]; exact hk2))
+      apply Finset.mem_image.mpr
+      exact ⟨m, Finset.mem_Ioc.mpr ⟨hm_pos, hm_le⟩, by omega⟩
+    · intro k hk
+      rcases Finset.mem_image.mp hk with ⟨m, hm, rfl⟩
+      rcases Finset.mem_Ioc.mp hm with ⟨hm1, hm2⟩
+      have hpos : 1 ≤ d * m :=
+        calc
+          1 = 1 * 1 := by simp
+          _ ≤ d * m := Nat.mul_le_mul (Nat.one_le_of_lt hd) hm1
+      have hle : d * m ≤ n := by
+        calc
+          d * m ≤ d * (n / d) := Nat.mul_le_mul_left d hm2
+          _ ≤ n := Nat.mul_div_le _ _
+      have hdvd : d ∣ d * m := ⟨m, by ring⟩
+      exact Finset.mem_filter.mpr ⟨Finset.mem_Ioc.mpr ⟨hpos, hle⟩, hdvd⟩
+  rw [h_image_eq]
+  -- Use sum_image with Set.InjOn
+  have hinj : Set.InjOn (fun (m : ℕ) => d * m) ((Ioc 0 (n / d)) : Set ℕ) := by
+    intro x hx y hy h
+    apply Nat.eq_of_mul_eq_mul_left hd h
+  rw [Finset.sum_image hinj]
+  -- For m ∈ Ioc 0 (n/d), d*m ≥ 2 > 1, so max(d*m, 1) = d*m
+  have h_max_eq : ∀ m, m ∈ Ioc 0 (n / d) → max (d * m) 1 = d * m := by
+    intro m hm
+    rcases Finset.mem_Ioc.mp hm with ⟨hm1, hm2⟩
+    have hpos : 1 ≤ d * m :=
+      calc
+        1 = 1 * 1 := by simp
+        _ ≤ d * m := Nat.mul_le_mul (by omega) hm1
+    omega
+  -- Convert Ioc to Icc
+  have h_Ioc_eq_Icc : (Ioc 0 (n / d) : Finset ℕ) = Icc 1 (n / d) := by
+    ext x; simp; omega
+  calc
+    (∑ m ∈ Ioc 0 (n / d), naguraPsiStep n (d * m))
+        = (∑ m ∈ Ioc 0 (n / d), Chebyshev.psi (((n / (d * m) : Nat) : Real))) := by
+      refine Finset.sum_congr rfl (fun m hm => ?_)
+      rw [naguraPsiStep, h_max_eq m hm]
+    _ = (∑ m ∈ Ioc 0 (n / d), Chebyshev.psi ((((n / d) / m : Nat) : Real))) := by
+      refine Finset.sum_congr rfl (fun m hm => ?_)
+      rw [Nat.div_div_eq_div_mul]
+    _ = (∑ m ∈ Icc 1 (n / d), Chebyshev.psi ((((n / d) / m : Nat) : Real))) := by
+      rw [h_Ioc_eq_Icc]
+    _ = naguraT (n / d) := by
+      simp [naguraT]
+
+/-- The weighted-sum identification:
+    Σ_{k∈Ioc 0 n} naguraCoefficient k * naguraPsiStep n k
+    = naguraT n - naguraT(n/2) - naguraT(n/3) - naguraT(n/7) - naguraT(n/43) - naguraT(n/1806).
+-/
+lemma weighted_sum_eq_naguraT_combination (n : Nat) :
+    (∑ k ∈ Ioc 0 n, naguraCoefficient k * naguraPsiStep n k) =
+      naguraT n - naguraT (n / 2) - naguraT (n / 3) - naguraT (n / 7) -
+        naguraT (n / 43) - naguraT (n / 1806) := by
+  -- Expand naguraCoefficient
+  have h_expand : ∀ k, naguraCoefficient k = (1 : Real) -
+      ((if 2 ∣ k then (1 : Real) else 0) +
+       (if 3 ∣ k then (1 : Real) else 0) +
+       (if 7 ∣ k then (1 : Real) else 0) +
+       (if 43 ∣ k then (1 : Real) else 0) +
+       (if 1806 ∣ k then (1 : Real) else 0)) := by
+    intro k; simp [naguraCoefficient]; ring
+  simp_rw [h_expand]
+  simp_rw [sub_mul]
+  rw [Finset.sum_sub_distrib]
+  have h_distrib : (∑ k ∈ Ioc 0 n,
+      ((if 2 ∣ k then (1 : Real) else 0) +
+       (if 3 ∣ k then (1 : Real) else 0) +
+       (if 7 ∣ k then (1 : Real) else 0) +
+       (if 43 ∣ k then (1 : Real) else 0) +
+       (if 1806 ∣ k then (1 : Real) else 0)) * naguraPsiStep n k) =
+      (∑ k ∈ Ioc 0 n, ((if 2 ∣ k then (1 : Real) else 0) * naguraPsiStep n k +
+       (if 3 ∣ k then (1 : Real) else 0) * naguraPsiStep n k +
+       (if 7 ∣ k then (1 : Real) else 0) * naguraPsiStep n k +
+       (if 43 ∣ k then (1 : Real) else 0) * naguraPsiStep n k +
+       (if 1806 ∣ k then (1 : Real) else 0) * naguraPsiStep n k)) := by
+    refine Finset.sum_congr rfl (fun k hk => ?_)
+    ring
+  rw [h_distrib]
+  rw [Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_add_distrib]
+  -- Five separate sums
+  have h2 : (∑ k ∈ Ioc 0 n, (if 2 ∣ k then (1 : Real) else 0) * naguraPsiStep n k) = naguraT (n / 2) := by
+    calc
+      _ = (∑ k ∈ (Ioc 0 n).filter (fun k => 2 ∣ k), (1 : Real) * naguraPsiStep n k) := by
+        simp [Finset.sum_filter]
+      _ = (∑ k ∈ (Ioc 0 n).filter (fun k => 2 ∣ k), naguraPsiStep n k) := by simp
+      _ = naguraT (n / 2) := sum_multiples_eq_naguraT_div n 2 (by norm_num)
+  have h3 : (∑ k ∈ Ioc 0 n, (if 3 ∣ k then (1 : Real) else 0) * naguraPsiStep n k) = naguraT (n / 3) := by
+    calc
+      _ = (∑ k ∈ (Ioc 0 n).filter (fun k => 3 ∣ k), (1 : Real) * naguraPsiStep n k) := by
+        simp [Finset.sum_filter]
+      _ = (∑ k ∈ (Ioc 0 n).filter (fun k => 3 ∣ k), naguraPsiStep n k) := by simp
+      _ = naguraT (n / 3) := sum_multiples_eq_naguraT_div n 3 (by norm_num)
+  have h7 : (∑ k ∈ Ioc 0 n, (if 7 ∣ k then (1 : Real) else 0) * naguraPsiStep n k) = naguraT (n / 7) := by
+    calc
+      _ = (∑ k ∈ (Ioc 0 n).filter (fun k => 7 ∣ k), (1 : Real) * naguraPsiStep n k) := by
+        simp [Finset.sum_filter]
+      _ = (∑ k ∈ (Ioc 0 n).filter (fun k => 7 ∣ k), naguraPsiStep n k) := by simp
+      _ = naguraT (n / 7) := sum_multiples_eq_naguraT_div n 7 (by norm_num)
+  have h43 : (∑ k ∈ Ioc 0 n, (if 43 ∣ k then (1 : Real) else 0) * naguraPsiStep n k) = naguraT (n / 43) := by
+    calc
+      _ = (∑ k ∈ (Ioc 0 n).filter (fun k => 43 ∣ k), (1 : Real) * naguraPsiStep n k) := by
+        simp [Finset.sum_filter]
+      _ = (∑ k ∈ (Ioc 0 n).filter (fun k => 43 ∣ k), naguraPsiStep n k) := by simp
+      _ = naguraT (n / 43) := sum_multiples_eq_naguraT_div n 43 (by norm_num)
+  have h1806 : (∑ k ∈ Ioc 0 n, (if 1806 ∣ k then (1 : Real) else 0) * naguraPsiStep n k) = naguraT (n / 1806) := by
+    calc
+      _ = (∑ k ∈ (Ioc 0 n).filter (fun k => 1806 ∣ k), (1 : Real) * naguraPsiStep n k) := by
+        simp [Finset.sum_filter]
+      _ = (∑ k ∈ (Ioc 0 n).filter (fun k => 1806 ∣ k), naguraPsiStep n k) := by simp
+      _ = naguraT (n / 1806) := sum_multiples_eq_naguraT_div n 1806 (by norm_num)
+  rw [h2, h3, h7, h43, h1806]
+  -- Σ naguraPsiStep n k = naguraT n
+  have h_sum_a : (∑ k ∈ Ioc 0 n, naguraPsiStep n k) = naguraT n := by
+    have h_Ioc_eq_Icc : (Ioc 0 n : Finset ℕ) = Icc 1 n := by
+      ext x; simp; omega
+    rw [h_Ioc_eq_Icc]
+    -- For k ∈ Icc 1 n, k ≥ 1, so max k 1 = k
+    have h_max : ∀ k, k ∈ Icc 1 n → max k 1 = k := by
+      intro k hk; rcases Finset.mem_Icc.mp hk with ⟨hk1, hk2⟩; omega
+    rw [Finset.sum_congr rfl (fun k hk => by rw [naguraPsiStep, h_max k hk])]
+    simp [naguraT]
+  simp_rw [one_mul]
+  rw [h_sum_a]
+  ring
+
+/-- Telescoping bound for nonmultiples of 1806.
+    The sum of drops `naguraPsiStep k - naguraPsiStep(k+1)` over indices NOT divisible by 1806
+    is at least `naguraPsiStep 1 - naguraPsiStep 1806`. -/
+lemma nonmultiple_telescope_bound (n : Nat) :
+    naguraPsiStep n 1 - naguraPsiStep n 1806 ≤
+      ∑ k ∈ (Ioc 0 n).filter (fun k => k % 1806 ≠ 0), (naguraPsiStep n k - naguraPsiStep n (k + 1)) := by
+  have ha_anti : Antitone (naguraPsiStep n) := naguraPsiStep_antitone n
+  have ha_nonneg : ∀ k, 0 ≤ naguraPsiStep n k := naguraPsiStep_nonneg n
+  have ha_zero : naguraPsiStep n (n + 1) = 0 := naguraPsiStep_succ_n n
+  -- Total sum of drops over Ioc 0 n telescopes to naguraPsiStep n 1
+  have h_total : (∑ k ∈ Ioc 0 n, (naguraPsiStep n k - naguraPsiStep n (k + 1))) = naguraPsiStep n 1 := by
+    have h_Ioc_eq_Icc : (Ioc 0 n : Finset ℕ) = Icc 1 n := by
+      ext x; simp; omega
+    rw [h_Ioc_eq_Icc]
+    rw [sum_telescope_Icc (naguraPsiStep n) n]
+    rw [ha_zero, sub_zero]
+  let f := fun k : ℕ => naguraPsiStep n k - naguraPsiStep n (k + 1)
+  -- Split into multiples and nonmultiples
+  have h_split : (∑ k ∈ Ioc 0 n, f k) =
+      (∑ k ∈ (Ioc 0 n).filter (fun k => k % 1806 = 0), f k) +
+      (∑ k ∈ (Ioc 0 n).filter (fun k => k % 1806 ≠ 0), f k) := by
+    calc
+      (∑ k ∈ Ioc 0 n, f k) = (∑ k ∈ Ioc 0 n, ((if k % 1806 = 0 then f k else 0) +
+                                            (if k % 1806 ≠ 0 then f k else 0))) := by
+        refine Finset.sum_congr rfl (fun k hk => ?_)
+        by_cases h : k % 1806 = 0
+        · simp [h]
+        · simp [h]
+      _ = (∑ k ∈ Ioc 0 n, (if k % 1806 = 0 then f k else 0)) +
+          (∑ k ∈ Ioc 0 n, (if k % 1806 ≠ 0 then f k else 0)) := by
+        rw [Finset.sum_add_distrib]
+      _ = (∑ k ∈ (Ioc 0 n).filter (fun k => k % 1806 = 0), f k) +
+          (∑ k ∈ (Ioc 0 n).filter (fun k => k % 1806 ≠ 0), f k) := by
+        simp [Finset.sum_filter]
+  rw [h_total] at h_split
+  -- h_split: naguraPsiStep n 1 = sum_multiples + sum_nonmultiples
+  -- Need: naguraPsiStep n 1 - naguraPsiStep n 1806 ≤ sum_nonmultiples  ↔  sum_multiples ≤ naguraPsiStep n 1806
+  by_cases hn : n < 1806
+  · -- n < 1806: no multiples of 1806 in Ioc 0 n
+    have h_empty : (Ioc 0 n).filter (fun k => k % 1806 = 0) = ∅ := by
+      rw [Finset.filter_eq_empty_iff]
+      intro k hk
+      rcases Finset.mem_Ioc.mp hk with ⟨hk1, hk2⟩
+      have hk_lt : k < 1806 := by
+        exact lt_of_le_of_lt hk2 hn
+      have h_mod_eq : k % 1806 = k := Nat.mod_eq_of_lt hk_lt
+      rw [h_mod_eq]
+      exact Nat.ne_of_gt hk1
+    have h_sum_multiples : (∑ k ∈ (Ioc 0 n).filter (fun k => k % 1806 = 0), f k) = 0 := by
+      simp [h_empty]
+    rw [h_sum_multiples] at h_split
+    -- h_split: naguraPsiStep n 1 = 0 + sum_nonmultiples → naguraPsiStep n 1 = sum_nonmultiples
+    simp at h_split
+    -- Now: naguraPsiStep n 1 - naguraPsiStep n 1806 ≤ naguraPsiStep n 1
+    have h_nonneg : 0 ≤ naguraPsiStep n 1806 := ha_nonneg 1806
+    linarith
+  · -- n ≥ 1806
+    have h_sum_multiples_le : (∑ k ∈ (Ioc 0 n).filter (fun k => k % 1806 = 0), f k) ≤ naguraPsiStep n 1806 := by
+      -- Parameterize multiples as 1806*m for m=1,...,n/1806
+      have h_multiples_eq : (Ioc 0 n).filter (fun k => k % 1806 = 0) =
+          (Icc 1 (n / 1806)).image (fun m => 1806 * m) := by
+        apply Finset.Subset.antisymm
+        · intro k hk
+          rcases Finset.mem_filter.mp hk with ⟨hk_mem, hk_mod⟩
+          rcases Finset.mem_Ioc.mp hk_mem with ⟨hk1, hk2⟩
+          have hdiv : 1806 ∣ k := Nat.dvd_of_mod_eq_zero hk_mod
+          rcases hdiv with ⟨m, hm⟩
+          have hm_pos : 1 ≤ m := by
+            have : 1 ≤ k := hk1
+            omega
+          have hm_le : m ≤ n / 1806 := by
+            rw [hm] at hk2
+            exact ((Nat.le_div_iff_mul_le (by norm_num : 0 < 1806)).mpr (by rw [mul_comm]; exact hk2))
+          apply Finset.mem_image.mpr
+          exact ⟨m, Finset.mem_Icc.mpr ⟨hm_pos, hm_le⟩, by omega⟩
+        · intro k hk
+          rcases Finset.mem_image.mp hk with ⟨m, hm, rfl⟩
+          rcases Finset.mem_Icc.mp hm with ⟨hm1, hm2⟩
+          have hpos : 1 ≤ 1806 * m :=
+            calc
+              1 = 1 * 1 := by simp
+              _ ≤ 1806 * m := Nat.mul_le_mul (by norm_num) hm1
+          have hle : 1806 * m ≤ n := by
+            calc
+              1806 * m ≤ 1806 * (n / 1806) := Nat.mul_le_mul_left 1806 hm2
+              _ ≤ n := Nat.mul_div_le _ _
+          have hmod : (1806 * m) % 1806 = 0 := by simp
+          exact Finset.mem_filter.mpr ⟨Finset.mem_Ioc.mpr ⟨hpos, hle⟩, hmod⟩
+      rw [h_multiples_eq]
+      have hinj : Set.InjOn (fun (m : ℕ) => 1806 * m) ((Icc 1 (n / 1806)) : Set ℕ) := by
+        intro x hx y hy h
+        apply Nat.eq_of_mul_eq_mul_left (by norm_num : 0 < 1806) h
+      rw [Finset.sum_image hinj]
+      -- Sum over m ∈ Icc 1 (n/1806) of (naguraPsiStep n (1806*m) - naguraPsiStep n (1806*m+1))
+      have h_drop_bound : ∀ m, naguraPsiStep n (1806 * m) - naguraPsiStep n (1806 * m + 1) ≤ naguraPsiStep n (1806 * m) - naguraPsiStep n (1806 * (m + 1)) := by
+        intro m
+        have h_le : 1806 * m + 1 ≤ 1806 * (m + 1) := by omega
+        have h_anti := ha_anti h_le
+        linarith
+      calc
+        (∑ m ∈ Icc 1 (n / 1806), (naguraPsiStep n (1806 * m) - naguraPsiStep n (1806 * m + 1)))
+            ≤ (∑ m ∈ Icc 1 (n / 1806), (naguraPsiStep n (1806 * m) - naguraPsiStep n (1806 * (m + 1)))) := by
+          apply Finset.sum_le_sum
+          intro m hm
+          exact h_drop_bound m
+        _ = naguraPsiStep n 1806 - naguraPsiStep n (1806 * ((n / 1806) + 1)) := by
+          rw [sum_telescope_Icc (fun k => naguraPsiStep n (1806 * k)) (n / 1806)]
+        _ ≤ naguraPsiStep n 1806 := by
+          have h_nonneg := ha_nonneg (1806 * ((n / 1806) + 1))
+          linarith
+    -- h_split: naguraPsiStep n 1 = sum_multiples + sum_nonmultiples
+    -- h_sum_multiples_le: sum_multiples ≤ naguraPsiStep n 1806
+    linarith
+
+/--
+The corrected primary-paper inequality from Nagura (1952), p.179:
+
+  ψ(n) - ψ(n/1806) ≤
+    naguraT n - naguraT (n/2) - naguraT (n/3) - naguraT (n/7) -
+      naguraT (n/43) - naguraT (n/1806).
+-/
+theorem nagura_psi_sub_psi_div_le_T_combination (n : Nat) :
+    Chebyshev.psi (n : Real) -
+        Chebyshev.psi ((n / 1806 : Nat) : Real) ≤
+      naguraT n - naguraT (n / 2) - naguraT (n / 3) - naguraT (n / 7) -
+        naguraT (n / 43) - naguraT (n / 1806) := by
+  set S := ∑ k ∈ Ioc 0 n, naguraCoefficient k * naguraPsiStep n k with hS
+  have hS_eq : S = naguraT n - naguraT (n / 2) - naguraT (n / 3) - naguraT (n / 7) -
+      naguraT (n / 43) - naguraT (n / 1806) := by
+    rw [hS, weighted_sum_eq_naguraT_combination n]
+  have hS_ge : S ≥ ∑ k ∈ (Ioc 0 n).filter (fun k => k % 1806 ≠ 0), (naguraPsiStep n k - naguraPsiStep n (k + 1)) := by
+    rw [hS]
+    exact nagura_weighted_sum_ge_nonmultiple_decreases (naguraPsiStep n) n (naguraPsiStep_antitone n) (naguraPsiStep_succ_n n)
+  have h_telescope : naguraPsiStep n 1 - naguraPsiStep n 1806 ≤
+      ∑ k ∈ (Ioc 0 n).filter (fun k => k % 1806 ≠ 0), (naguraPsiStep n k - naguraPsiStep n (k + 1)) :=
+    nonmultiple_telescope_bound n
+  have ha1 : naguraPsiStep n 1 = Chebyshev.psi (n : Real) := naguraPsiStep_one n
+  have ha1806 : naguraPsiStep n 1806 = Chebyshev.psi ((n / 1806 : Nat) : Real) := by
+    simp [naguraPsiStep]
+  have h_combined : naguraPsiStep n 1 - naguraPsiStep n 1806 ≤ S := by
+    linarith
+  rw [ha1, ha1806, hS_eq] at h_combined
+  exact h_combined
+
+end Lax59Proofs
+import Lax59Proofs.NaguraFloorBrackets
+import Lax59Proofs.NaguraStirlingUpper
+
+namespace Lax59Proofs
+
+/-- The lower Stirling main expression used for each natural quotient. -/
+noncomputable def naguraStirlingLowerExpr (q : Nat) : Real :=
+  (q : Real) * Real.log (q : Real) - (q : Real)
+    + Real.log (q : Real) / 2 + Real.log (2 * Real.pi) / 2
+
+/-- The exact symbolic expression obtained by applying the upper Stirling bound
+at n and the lower Stirling bound at the five Nagura quotients. -/
+noncomputable def naguraStirlingCombinationExpr (n : Nat) : Real :=
+  ((n : Real) * Real.log (n : Real) - (n : Real)
+      + Real.log (n : Real) / 2 + 1)
+    - naguraStirlingLowerExpr (n / 2)
+    - naguraStirlingLowerExpr (n / 3)
+    - naguraStirlingLowerExpr (n / 7)
+    - naguraStirlingLowerExpr (n / 43)
+    - naguraStirlingLowerExpr (n / 1806)
+
+/-- The six-term T combination is at most its exact symbolic Stirling expression. -/
+theorem naguraT_combination_le_stirlingExpr {n : Nat} (hn : 2000 ≤ n) :
+    naguraT n - naguraT (n / 2) - naguraT (n / 3) - naguraT (n / 7)
+      - naguraT (n / 43) - naguraT (n / 1806)
+      ≤ naguraStirlingCombinationExpr n := by
+  rw [naguraT_eq_log_factorial n,
+      naguraT_eq_log_factorial (n / 2),
+      naguraT_eq_log_factorial (n / 3),
+      naguraT_eq_log_factorial (n / 7),
+      naguraT_eq_log_factorial (n / 43),
+      naguraT_eq_log_factorial (n / 1806)]
+  have hn1 : 1 ≤ n := by omega
+  have hu := log_factorial_le_stirling_upper hn1
+  rcases nagura_denominator_quotients_pos hn with ⟨hq2, hq3, hq7, hq43, hq1806⟩
+  have h2ne : n / 2 ≠ 0 := by omega
+  have h3ne : n / 3 ≠ 0 := by omega
+  have h7ne : n / 7 ≠ 0 := by omega
+  have h43ne : n / 43 ≠ 0 := by omega
+  have h1806ne : n / 1806 ≠ 0 := by omega
+  have hl2 := Stirling.le_log_factorial_stirling h2ne
+  have hl3 := Stirling.le_log_factorial_stirling h3ne
+  have hl7 := Stirling.le_log_factorial_stirling h7ne
+  have hl43 := Stirling.le_log_factorial_stirling h43ne
+  have hl1806 := Stirling.le_log_factorial_stirling h1806ne
+  dsimp [naguraStirlingCombinationExpr, naguraStirlingLowerExpr]
+  nlinarith
+
+end Lax59Proofs
+import Mathlib
+import Lax59Proofs.NaguraLemmaOne
+
+namespace Lax59Proofs
+
+/-!
+# Upper bound for log(n!) from Mathlib's Stirling sequence
+
+Source: J. Nagura (1952), "On The Interval Containing At Least One Prime Number",
+Proc. Japan Acad. 28 (1952), 177–181, DOI 10.3792/pja/1195570997.
+
+This module derives a global upper bound for `Real.log (n!)` using Mathlib's
+`Stirling.stirlingSeq` and the antitonicity of `log ∘ stirlingSeq ∘ succ`.
+
+Nagura (p.178) applies Stirling's formula in the form
+  log Γ(x) = (x - 1/2) log x - x + log √(2π) + θ/(12x)  (0 < θ < 1)
+to obtain his estimate (1). The present package provides a Mathlib-derived
+replacement for the Stirling estimate used in that derivation, using the
+installed Mathlib `Stirling` API. This is *not* a formalization of the exact
+real-Gamma remainder; it is a rigorous upper bound obtained from the
+antitonicity of the Stirling sequence via the `log_stirlingSeq_formula`.
+
+## Derivation
+
+From `Stirling.log_stirlingSeq_formula`:
+  log (stirlingSeq n) = log (n !) - (1/2) * log (2 * n) - n * log (n / exp 1)
+
+From `Stirling.log_stirlingSeq'_antitone`:
+  log (stirlingSeq n) ≤ log (stirlingSeq 1)   for all n ≥ 1
+
+Evaluating `stirlingSeq 1`:
+  stirlingSeq 1 = exp 1 / √2
+  log (stirlingSeq 1) = 1 - (log 2) / 2
+
+Substituting and simplifying `log(2*n) = log 2 + log n`, `log(n/exp 1) = log n - 1`
+yields the clean bound:
+
+  Real.log (n.factorial : Real) ≤ (n : Real) * Real.log n - n + Real.log n / 2 + 1
+-/
+
+open Real
+open Stirling
+
+/-- Rigorous global upper bound for log(n!) derived from Mathlib's Stirling sequence.
+
+For all n ≥ 1, we have the inequality
+  log(n!) ≤ n*log n - n + (log n)/2 + 1.
+
+This follows from the antitonicity of `log ∘ stirlingSeq ∘ succ` (Robbins' sharp
+bound) together with the explicit formula for `log_stirlingSeq_formula`. The
+derivation is exact; the only approximation is the use of the installed Mathlib
+Stirling sequence rather than the full real Gamma remainder.
+
+We also record the intermediate bound involving `log(stirlingSeq 1)` for reference. -/
+theorem log_factorial_le_stirling_upper {n : Nat} (hn : 1 ≤ n) :
+    Real.log (n.factorial : Real) ≤
+      (n : Real) * Real.log n - n + Real.log n / 2 + 1 := by
+  -- Write n = k+1 with k : ℕ
+  rcases Nat.exists_eq_add_of_le hn with ⟨k, hk⟩
+  have hk' : n = k + 1 := by omega
+  subst hk'
+  -- From antitonicity: log(stirlingSeq (k+1)) ≤ log(stirlingSeq 1)
+  have h_anti : Real.log (stirlingSeq (k + 1)) ≤ Real.log (stirlingSeq 1) := by
+    have := log_stirlingSeq'_antitone (show 0 ≤ k from Nat.zero_le _)
+    simpa [Function.comp] using this
+  -- Compute log(stirlingSeq 1) = 1 - (log 2) / 2
+  have h_log_s1 : Real.log (stirlingSeq 1) = 1 - Real.log 2 / 2 := by
+    rw [stirlingSeq_one]
+    have hpos_exp : Real.exp 1 > 0 := Real.exp_pos 1
+    have hpos_sqrt2 : Real.sqrt 2 > 0 := by positivity
+    calc
+      Real.log (Real.exp 1 / Real.sqrt 2)
+          = Real.log (Real.exp 1) - Real.log (Real.sqrt 2) := by
+        rw [log_div hpos_exp.ne' hpos_sqrt2.ne']
+      _ = 1 - Real.log (Real.sqrt 2) := by rw [log_exp]
+      _ = 1 - (Real.log 2) / 2 := by rw [log_sqrt (by norm_num : 0 ≤ (2 : ℝ))]
+      _ = 1 - Real.log 2 / 2 := rfl
+  rw [h_log_s1] at h_anti
+  -- Now use the formula for log_stirlingSeq
+  rw [log_stirlingSeq_formula (k + 1)] at h_anti
+  -- h_anti: log(↑((k+1)!)) - 1/2 * log(2*↑(k+1)) - ↑(k+1) * log(↑(k+1)/exp 1) ≤ 1 - log 2 / 2
+  -- Simplify the casts: ↑(k+1) = (k:ℝ)+1
+  simp [Nat.cast_add, Nat.cast_one] at h_anti
+  -- Positivity: (k:ℝ)+1 > 0, hence nonzero
+  have hpos_k : (k : ℝ) + 1 > 0 := by
+    have : 0 ≤ (k : ℝ) := by exact mod_cast Nat.zero_le k
+    linarith
+  have hpos_k_ne : (k : ℝ) + 1 ≠ 0 := by linarith
+  -- Expand log(2*((k:ℝ)+1)) = log 2 + log((k:ℝ)+1)
+  have h_log_2n : Real.log (2 * ((k : ℝ) + 1)) = Real.log 2 + Real.log ((k : ℝ) + 1) :=
+    log_mul (by norm_num : (2 : ℝ) ≠ 0) hpos_k_ne
+  -- Expand log(((k:ℝ)+1)/exp 1) = log((k:ℝ)+1) - 1
+  have h_log_n_exp : Real.log (((k : ℝ) + 1) / Real.exp 1) = Real.log ((k : ℝ) + 1) - 1 := by
+    rw [log_div hpos_k_ne (Real.exp_pos 1).ne', log_exp]
+  -- Rewrite in h_anti
+  rw [h_log_2n, h_log_n_exp] at h_anti
+  -- h_anti: log(↑((k+1)!)) - 1/2*(log 2 + log(k+1)) - (k+1)*(log(k+1) - 1) ≤ 1 - log 2 / 2
+  -- Expand and rearrange:
+  -- LHS = log(↑((k+1)!)) - (log 2)/2 - log(k+1)/2 - (k+1)*log(k+1) + (k+1)
+  -- RHS = 1 - log 2 / 2
+  -- Cancel -(log 2)/2 on both sides:
+  -- log(↑((k+1)!)) - log(k+1)/2 - (k+1)*log(k+1) + (k+1) ≤ 1
+  -- Rearranged:
+  -- log(↑((k+1)!)) ≤ (k+1)*log(k+1) - (k+1) + log(k+1)/2 + 1
+  -- Use linarith on h_anti (treating each log term as a separate variable)
+  have h_simplified : Real.log ((Nat.factorial (k + 1) : ℝ)) - Real.log ((k : ℝ) + 1) / 2 -
+      ((k : ℝ) + 1) * Real.log ((k : ℝ) + 1) + ((k : ℝ) + 1) ≤ 1 := by
+    linarith
+  -- Rearrange to get the desired form
+  have h_target : Real.log ((Nat.factorial (k + 1) : ℝ)) ≤
+      ((k : ℝ) + 1) * Real.log ((k : ℝ) + 1) - ((k : ℝ) + 1) + Real.log ((k : ℝ) + 1) / 2 + 1 := by
+    linarith
+  -- Now convert back to n (which is k+1)
+  simpa [Nat.cast_add, Nat.cast_one] using h_target
+
+end Lax59Proofs
+import Lax59Proofs.NaguraUpperNumerics
+
+namespace Lax59Proofs
+
+/-!
+# Upper bound for the six-term T combination
+
+Nagura (1952), p.178–180, equation (1): For real x ≥ 2000,
+T(x) - T(x/2) - T(x/3) - T(x/7) - T(x/43) - T(x/1806) < 1.0851*x.
+
+At natural endpoints, we prove the same inequality for integers n ≥ 2000.
+-/
+
+open Real
+open Nat
+
+set_option maxHeartbeats 4000000
+set_option maxRecDepth 100000
+set_option exponentiation.threshold 3000
+
+theorem nagura_T_combination_lt {n : Nat} (hn : 2000 ≤ n) :
+    naguraT n - naguraT (n/2) - naguraT (n/3) - naguraT (n/7)
+      - naguraT (n/43) - naguraT (n/1806)
+    < (10851 / 10000 : Real) * n := by
+  have hnpos : 0 < n := by omega
+  -- Step 1: bound T combination by the Stirling expression
+  have hT_le : naguraT n - naguraT (n/2) - naguraT (n/3) - naguraT (n/7)
+      - naguraT (n/43) - naguraT (n/1806)
+      ≤ naguraStirlingCombinationExpr n :=
+    naguraT_combination_le_stirlingExpr hn
+  -- Step 2: decompose the Stirling expression into coefficient * n + floor error
+  have h_decomp : naguraStirlingCombinationExpr n =
+      (n : Real) * (Real.log 2/2 + Real.log 3/3 + Real.log 7/7
+        + Real.log 43/43 + Real.log 1806/1806)
+      + naguraUpperFloorError n :=
+    naguraStirlingCombinationExpr_eq_main_add_floorError hnpos
+  rw [h_decomp] at hT_le
+  -- Step 3: apply the coefficient strict bound
+  have h_coeff : Real.log 2/2 + Real.log 3/3 + Real.log 7/7
+      + Real.log 43/43 + Real.log 1806/1806 < (10824 / 10000 : Real) :=
+    nagura_upper_coefficient_lt
+  have hn_nonneg : 0 ≤ (n : Real) := by exact_mod_cast Nat.zero_le n
+  have h_main_lt : (n : Real) * (Real.log 2/2 + Real.log 3/3 + Real.log 7/7
+      + Real.log 43/43 + Real.log 1806/1806) < (n : Real) * (10824 / 10000 : Real) :=
+    mul_lt_mul_of_pos_left h_coeff (by exact_mod_cast hnpos)
+  -- Step 4: apply the floor error strict bound
+  have h_floor : naguraUpperFloorError n < (27 / 10000 : Real) * (n : Real) :=
+    naguraUpperFloorError_lt hn
+  -- Step 5: chain the inequalities and compute 10824+27 = 10851
+  have h_total : (n : Real) * (Real.log 2/2 + Real.log 3/3 + Real.log 7/7
+      + Real.log 43/43 + Real.log 1806/1806) + naguraUpperFloorError n
+      < (n : Real) * (10824 / 10000 : Real) + (27 / 10000 : Real) * (n : Real) := by
+    nlinarith
+  have h_right : (n : Real) * (10824 / 10000 : Real) + (27 / 10000 : Real) * (n : Real)
+      = (10851 / 10000 : Real) * (n : Real) := by
+    ring
+  rw [h_right] at h_total
+  -- Step 6: combine with the T ≤ expr bound
+  linarith
+
+end Lax59Proofs
+import Mathlib
+
+namespace Lax59Proofs
+
+/-- A strict increase of Chebyshev's theta function between natural endpoints
+witnesses a prime in the corresponding half-open interval. -/
+theorem exists_prime_between_of_theta_lt {a b : Nat}
+    (h : Chebyshev.theta a < Chebyshev.theta b) :
+    ∃ p : Nat, p.Prime ∧ a < p ∧ p ≤ b := by
+  have hab : a ≤ b := by
+    by_contra hnab
+    have hba : b ≤ a := Nat.le_of_not_ge hnab
+    have hmono : Chebyshev.theta (b : ℝ) ≤ Chebyshev.theta (a : ℝ) :=
+      Chebyshev.theta_mono (by exact_mod_cast hba)
+    exact (not_lt_of_ge hmono) h
+  by_contra hex
+  have hprimes : Nat.primesLE a = Nat.primesLE b := by
+    ext p
+    constructor
+    · intro hp
+      rw [Nat.mem_primesLE] at hp ⊢
+      exact ⟨hp.1.trans hab, hp.2⟩
+    · intro hp
+      rw [Nat.mem_primesLE] at hp ⊢
+      refine ⟨?_, hp.2⟩
+      by_contra hpa
+      have hap : a < p := Nat.lt_of_not_ge hpa
+      exact hex ⟨p, hp.2, hap, hp.1⟩
+  rw [Chebyshev.theta_eq_sum_primesLE_log a,
+      Chebyshev.theta_eq_sum_primesLE_log b, hprimes] at h
+  exact (lt_irrefl _) h
+
+end Lax59Proofs
+import Lax59Proofs.NaguraPsiThetaCorrection
+
+namespace Lax59Proofs
+
+open Real
+
+/-!
+# The analytic theta gap
+
+This is the final analytic package in the Nagura development. It combines the
+sharp lower `ψ` estimate, the upper `ψ`-difference estimate, and the explicit
+prime-power correction. The deliberately conservative threshold is
+`5,000,000`; the remaining finite interval is handled separately.
+-/
+
+/-- Largest natural endpoint that is strictly below `6x/5`. -/
+def naguraUpperEndpoint (x : Nat) : Nat := (6 * x - 1) / 5
+
+/-- Elementary bounds for the rounded upper endpoint. -/
+theorem naguraUpperEndpoint_bounds {x : Nat} (hx : 1 ≤ x) :
+    6 * x - 5 ≤ 5 * naguraUpperEndpoint x ∧
+      5 * naguraUpperEndpoint x ≤ 6 * x - 1 := by
+  dsimp [naguraUpperEndpoint]
+  constructor <;> omega
+
+/-- Above five million, `θ` strictly increases before `6x/5`. -/
+theorem nagura_theta_gap {x : Nat} (hx : 5000000 ≤ x) :
+    Chebyshev.theta (x : Real) <
+      Chebyshev.theta (naguraUpperEndpoint x : Real) := by
+  let y : Nat := naguraUpperEndpoint x
+  have hxone : 1 ≤ x := by omega
+  have hy_lower_nat : 6 * x ≤ 5 * y + 5 := by
+    have h := (naguraUpperEndpoint_bounds hxone).1
+    dsimp [y]
+    omega
+  have hy_upper_nat : 5 * y ≤ 6 * x := by
+    have h := (naguraUpperEndpoint_bounds hxone).2
+    dsimp [y]
+    omega
+  have hy_lower : (6 : Real) * x ≤ 5 * y + 5 := by
+    exact_mod_cast hy_lower_nat
+  have hy_upper : (5 : Real) * y ≤ 6 * x := by
+    exact_mod_cast hy_upper_nat
+  have hybig : 5760000 ≤ y := by omega
+  have hy2000 : 2000 ≤ y := by omega
+  have hyone : (1 : Real) ≤ y := by exact_mod_cast (show 1 ≤ y by omega)
+  have hysqrt : Real.sqrt (y : Real) ≤ (y : Real) / 2400 := by
+    rw [Real.sqrt_le_iff]
+    constructor
+    · positivity
+    · have hybig' : (5760000 : Real) ≤ y := by exact_mod_cast hybig
+      have hynonneg : (0 : Real) ≤ y := by positivity
+      have hmul := mul_le_mul_of_nonneg_right hybig' hynonneg
+      nlinarith
+  have hx2000 : 2000 ≤ x := by omega
+  have hpsixdiff := nagura_psi_sub_psi_div_lt (n := x) hx2000
+  have hpsidiv := nagura_psi_le_six_mul
+    (x := ((x / 1806 : Nat) : Real)) (by positivity)
+  have hdivcast : ((x / 1806 : Nat) : Real) ≤ (x : Real) / 1806 :=
+    natDiv_cast_le x 1806
+  have hpsidiv' :
+      Chebyshev.psi ((x / 1806 : Nat) : Real) ≤
+        6 * ((x : Real) / 1806) := by
+    exact hpsidiv.trans (mul_le_mul_of_nonneg_left hdivcast (by norm_num))
+  have hpsix :
+      Chebyshev.psi (x : Real) <
+        (10851 / 10000 : Real) * x + 6 * ((x : Real) / 1806) := by
+    linarith
+  have hthetax :
+      Chebyshev.theta (x : Real) <
+        (10851 / 10000 : Real) * x + 6 * ((x : Real) / 1806) :=
+    lt_of_le_of_lt (Chebyshev.theta_le_psi (x : Real)) hpsix
+  have hpsiy := nagura_psi_lower_sharp (n := y) hy2000
+  have hcorr := nagura_psi_sub_theta_le_eighteen_sqrt hyone
+  have hcorr' :
+      Chebyshev.psi (y : Real) - Chebyshev.theta (y : Real) ≤
+        (9 / 1000 : Real) * x := by
+    calc
+      Chebyshev.psi (y : Real) - Chebyshev.theta (y : Real)
+          ≤ 18 * Real.sqrt (y : Real) := hcorr
+      _ ≤ 18 * ((y : Real) / 2400) := by gcongr
+      _ ≤ (9 / 1000 : Real) * x := by nlinarith
+  have hthetay :
+      (916 / 1000 : Real) * y - (9 / 1000 : Real) * x <
+        Chebyshev.theta (y : Real) := by
+    linarith
+  have hnumeric :
+      (10851 / 10000 : Real) * x + 6 * ((x : Real) / 1806) <
+        (916 / 1000 : Real) * y - (9 / 1000 : Real) * x := by
+    have hxreal : (5000000 : Real) ≤ x := by exact_mod_cast hx
+    nlinarith
+  exact hthetax.trans (hnumeric.trans hthetay)
+
+end Lax59Proofs
+import Lax59Proofs.NaguraStirlingCombination
+
+namespace Lax59Proofs
+
+set_option exponentiation.threshold 3000
+set_option maxRecDepth 100000
+
+/-- A sharp rational upper comparison for log 7, certified by 7^462 < 2^1297. -/
+theorem nagura_log7_lt :
+    Real.log 7 < ((1297 : Real) / 462) * Real.log 2 := by
+  have hn : (7 : Nat)^462 < 2^1297 := by decide
+  have hr : (7 : Real)^462 < 2^1297 := by exact_mod_cast hn
+  have h := Real.log_lt_log (by positivity : 0 < (7 : Real)^462) hr
+  rw [Real.log_pow, Real.log_pow] at h
+  calc
+    Real.log 7 < ((1297 : Real) * Real.log 2) / 462 :=
+      (lt_div_iff₀ (by norm_num : (0 : Real) < 462)).2
+        (by simpa [mul_comm] using h)
+    _ = ((1297 : Real) / 462) * Real.log 2 := by ring
+
+/-- A sharp rational upper comparison for log 43, certified by 43^434 < 2^2355. -/
+theorem nagura_log43_lt :
+    Real.log 43 < ((2355 : Real) / 434) * Real.log 2 := by
+  have hn : (43 : Nat)^434 < 2^2355 := by decide
+  have hr : (43 : Real)^434 < 2^2355 := by exact_mod_cast hn
+  have h := Real.log_lt_log (by positivity : 0 < (43 : Real)^434) hr
+  rw [Real.log_pow, Real.log_pow] at h
+  calc
+    Real.log 43 < ((2355 : Real) * Real.log 2) / 434 :=
+      (lt_div_iff₀ (by norm_num : (0 : Real) < 434)).2
+        (by simpa [mul_comm] using h)
+    _ = ((2355 : Real) / 434) * Real.log 2 := by ring
+
+/-- The logarithmic coefficient in Nagura's five-denominator combination is below 1.0824. -/
+theorem nagura_upper_coefficient_lt :
+    Real.log 2 / 2 + Real.log 3 / 3 + Real.log 7 / 7
+      + Real.log 43 / 43 + Real.log 1806 / 1806
+      < (10824 / 10000 : Real) := by
+  have h1806 : Real.log 1806 =
+      Real.log 2 + Real.log 3 + Real.log 7 + Real.log 43 := by
+    rw [show (1806 : Real) = 2 * 3 * 7 * 43 by norm_num]
+    rw [Real.log_mul (by norm_num) (by norm_num),
+        Real.log_mul (by norm_num) (by norm_num),
+        Real.log_mul (by norm_num) (by norm_num)]
+  rw [h1806]
+  nlinarith [Real.log_two_lt_d9, Real.log_three_lt_d9,
+    nagura_log7_lt, nagura_log43_lt]
+
+end Lax59Proofs
+import Lax59Proofs.NaguraUpperCoefficient
+
+namespace Lax59Proofs
+
+set_option exponentiation.threshold 3000
+set_option maxRecDepth 100000
+
+/-!
+# Floor error for Nagura's upper Stirling bound
+
+This module defines the exact algebraic remainder `naguraUpperFloorError n` that
+arises when subtracting the continuous logarithmic coefficient
+`(n : Real) * (Real.log 2/2 + Real.log 3/3 + Real.log 7/7 + Real.log 43/43 + Real.log 1806/1806)`
+from `naguraStirlingCombinationExpr n`.
+
+The decomposition theorem `naguraStirlingCombinationExpr_eq_main_add_floorError`
+expresses the combination expression as the continuous main term plus the floor error.
+The auxiliary inequality `nagura_quotient_sum_le` bounds the sum of natural quotients.
+-/
+
+open Real
+
+/-- The exact explicit remainder after subtracting the continuous logarithmic
+coefficient from `naguraStirlingCombinationExpr n`.
+
+The five denominators are the Egyptian-fraction chain: 2, 3, 7, 43, 1806 = 2*3*7*43.
+Each bracketed difference isolates the gap between the real-valued quotient
+`(n : ℝ) / d` and its natural-floor cast `((n / d : Nat) : ℝ)`. -/
+noncomputable def naguraUpperFloorError (n : Nat) : Real :=
+  (((n : Real) / 2) * Real.log ((n : Real) / 2)
+      - ((n / 2 : Nat) : Real) * Real.log ((n / 2 : Nat) : Real))
+  + (((n : Real) / 3) * Real.log ((n : Real) / 3)
+      - ((n / 3 : Nat) : Real) * Real.log ((n / 3 : Nat) : Real))
+  + (((n : Real) / 7) * Real.log ((n : Real) / 7)
+      - ((n / 7 : Nat) : Real) * Real.log ((n / 7 : Nat) : Real))
+  + (((n : Real) / 43) * Real.log ((n : Real) / 43)
+      - ((n / 43 : Nat) : Real) * Real.log ((n / 43 : Nat) : Real))
+  + (((n : Real) / 1806) * Real.log ((n : Real) / 1806)
+      - ((n / 1806 : Nat) : Real) * Real.log ((n / 1806 : Nat) : Real))
+  + ((((n / 2 : Nat) : Real) + ((n / 3 : Nat) : Real)
+      + ((n / 7 : Nat) : Real) + ((n / 43 : Nat) : Real)
+      + ((n / 1806 : Nat) : Real)) - (n : Real))
+  + (Real.log (n : Real)
+      - Real.log ((n / 2 : Nat) : Real)
+      - Real.log ((n / 3 : Nat) : Real)
+      - Real.log ((n / 7 : Nat) : Real)
+      - Real.log ((n / 43 : Nat) : Real)
+      - Real.log ((n / 1806 : Nat) : Real)) / 2
+  + 1 - 5 * Real.log (2 * Real.pi) / 2
+
+/-- The sum of the five natural quotients is at most `n`. -/
+theorem nagura_quotient_sum_le (n : Nat) :
+    ((n / 2 : Nat) : Real) + ((n / 3 : Nat) : Real) + ((n / 7 : Nat) : Real)
+      + ((n / 43 : Nat) : Real) + ((n / 1806 : Nat) : Real) ≤ (n : Real) := by
+  have h2 : ((n / 2 : Nat) : Real) ≤ (n : Real) / 2 := natDiv_cast_le n 2
+  have h3 : ((n / 3 : Nat) : Real) ≤ (n : Real) / 3 := natDiv_cast_le n 3
+  have h7 : ((n / 7 : Nat) : Real) ≤ (n : Real) / 7 := natDiv_cast_le n 7
+  have h43 : ((n / 43 : Nat) : Real) ≤ (n : Real) / 43 := natDiv_cast_le n 43
+  have h1806 : ((n / 1806 : Nat) : Real) ≤ (n : Real) / 1806 := natDiv_cast_le n 1806
+  have hsum : (1 / 2 + 1 / 3 + 1 / 7 + 1 / 43 + 1 / 1806 : Real) = 1 := by norm_num
+  nlinarith
+
+/-- Exact decomposition of `naguraStirlingCombinationExpr` into the continuous
+logarithmic main term plus the floor error.
+
+For positive `n`, the six-term Stirling combination equals the continuous main term
+`(n : Real) * (log 2/2 + log 3/3 + log 7/7 + log 43/43 + log 1806/1806)` plus
+the floor error `naguraUpperFloorError n`. -/
+theorem naguraStirlingCombinationExpr_eq_main_add_floorError
+    {n : Nat} (hn : 0 < n) :
+  naguraStirlingCombinationExpr n =
+    (n : Real) * (Real.log 2/2 + Real.log 3/3 + Real.log 7/7
+      + Real.log 43/43 + Real.log 1806/1806)
+    + naguraUpperFloorError n := by
+  have hmain := nagura_log_main_term_identity (x := (n : Real)) (by exact_mod_cast hn)
+  dsimp [naguraStirlingCombinationExpr, naguraStirlingLowerExpr,
+    naguraUpperFloorError]
+  ring_nf at hmain ⊢
+  linarith
+
+end Lax59Proofs
+import Lax59Proofs.NaguraUpperFloorError
+import Lax59Proofs.NaguraFloorGapBounds
+
+namespace Lax59Proofs
+
+open Real
+open Nat
+
+lemma log_five_lt_161_100 : Real.log 5 < (161/100 : ℝ) := by
+  have hs := Real.sum_le_exp_of_nonneg (show (0:ℝ) ≤ 161/100 by norm_num) 8
+  have hp : (5:ℝ) < ∑ i ∈ Finset.range 8,
+      (161/100 : ℝ)^i / (i.factorial : ℝ) := by
+    norm_num [Finset.sum_range_succ, Nat.factorial]
+  have he : (5:ℝ) < Real.exp (161/100 : ℝ) := lt_of_lt_of_le hp hs
+  exact (Real.log_lt_iff_lt_exp (by norm_num)).2 he
+
+set_option maxHeartbeats 4000000
+set_option maxRecDepth 100000
+set_option exponentiation.threshold 3000
+
+/-!
+# Upper bound for the floor error in Nagura's six-term Stirling combination
+-/
+
+/-- The floor error bound for n ≥ 2000. -/
+theorem naguraUpperFloorError_lt {n : Nat} (hn : 2000 ≤ n) :
+    naguraUpperFloorError n < (27 / 10000 : Real) * (n : Real) := by
+  have hnpos : 0 < n := by omega
+  have h2le : 2 ≤ n := by omega
+  have h3le : 3 ≤ n := by omega
+  have h7le : 7 ≤ n := by omega
+  have h43le : 43 ≤ n := by omega
+  have h1806le : 1806 ≤ n := by omega
+
+  have hgap2 := natDiv_mul_log_floor_gap_le (by norm_num : 0 < 2) h2le
+  have hgap3 := natDiv_mul_log_floor_gap_le (by norm_num : 0 < 3) h3le
+  have hgap7 := natDiv_mul_log_floor_gap_le (by norm_num : 0 < 7) h7le
+  have hgap43 := natDiv_mul_log_floor_gap_le (by norm_num : 0 < 43) h43le
+  have hgap1806 := natDiv_mul_log_floor_gap_le (by norm_num : 0 < 1806) h1806le
+
+  have h_decomp : naguraUpperFloorError n =
+      ((n : Real)/2) * Real.log ((n : Real)/2) - ((n/2 : Nat) : Real) * Real.log ((n/2 : Nat) : Real) + ((n/2 : Nat) : Real) - ((n : Real)/2) +
+      ((n : Real)/3) * Real.log ((n : Real)/3) - ((n/3 : Nat) : Real) * Real.log ((n/3 : Nat) : Real) + ((n/3 : Nat) : Real) - ((n : Real)/3) +
+      ((n : Real)/7) * Real.log ((n : Real)/7) - ((n/7 : Nat) : Real) * Real.log ((n/7 : Nat) : Real) + ((n/7 : Nat) : Real) - ((n : Real)/7) +
+      ((n : Real)/43) * Real.log ((n : Real)/43) - ((n/43 : Nat) : Real) * Real.log ((n/43 : Nat) : Real) + ((n/43 : Nat) : Real) - ((n : Real)/43) +
+      ((n : Real)/1806) * Real.log ((n : Real)/1806) - ((n/1806 : Nat) : Real) * Real.log ((n/1806 : Nat) : Real) + ((n/1806 : Nat) : Real) - ((n : Real)/1806) +
+      ((Real.log (n : Real) - Real.log ((n/2 : Nat) : Real) - Real.log ((n/3 : Nat) : Real) - Real.log ((n/7 : Nat) : Real) - Real.log ((n/43 : Nat) : Real) - Real.log ((n/1806 : Nat) : Real)) / 2) +
+      1 - 5 * Real.log (2 * Real.pi) / 2 := by
+    dsimp [naguraUpperFloorError]
+    ring
+
+  have h_bound_gaps :
+      (((n : Real)/2) * Real.log ((n : Real)/2) - ((n/2 : Nat) : Real) * Real.log ((n/2 : Nat) : Real) + ((n/2 : Nat) : Real) - ((n : Real)/2)) +
+      (((n : Real)/3) * Real.log ((n : Real)/3) - ((n/3 : Nat) : Real) * Real.log ((n/3 : Nat) : Real) + ((n/3 : Nat) : Real) - ((n : Real)/3)) +
+      (((n : Real)/7) * Real.log ((n : Real)/7) - ((n/7 : Nat) : Real) * Real.log ((n/7 : Nat) : Real) + ((n/7 : Nat) : Real) - ((n : Real)/7)) +
+      (((n : Real)/43) * Real.log ((n : Real)/43) - ((n/43 : Nat) : Real) * Real.log ((n/43 : Nat) : Real) + ((n/43 : Nat) : Real) - ((n : Real)/43)) +
+      (((n : Real)/1806) * Real.log ((n : Real)/1806) - ((n/1806 : Nat) : Real) * Real.log ((n/1806 : Nat) : Real) + ((n/1806 : Nat) : Real) - ((n : Real)/1806))
+      ≤ (4 : Real) * Real.log (n : Real) -
+        ((1/2)*Real.log 2 + (2/3)*Real.log 3 + (6/7)*Real.log 7 + (42/43)*Real.log 43 + (1805/1806)*Real.log 1806) := by
+    have hsum_simp : ((1 - 1/(2 : Real)) * Real.log ((n : Real)/2)) +
+        ((1 - 1/(3 : Real)) * Real.log ((n : Real)/3)) +
+        ((1 - 1/(7 : Real)) * Real.log ((n : Real)/7)) +
+        ((1 - 1/(43 : Real)) * Real.log ((n : Real)/43)) +
+        ((1 - 1/(1806 : Real)) * Real.log ((n : Real)/1806))
+        = (4 : Real) * Real.log (n : Real) -
+          ((1/2)*Real.log 2 + (2/3)*Real.log 3 + (6/7)*Real.log 7 + (42/43)*Real.log 43 + (1805/1806)*Real.log 1806) := by
+      have hnpos' : (n : Real) ≠ 0 := by exact_mod_cast hnpos.ne.symm
+      simp [Real.log_div hnpos' (by norm_num : (2 : Real) ≠ 0),
+        Real.log_div hnpos' (by norm_num : (3 : Real) ≠ 0),
+        Real.log_div hnpos' (by norm_num : (7 : Real) ≠ 0),
+        Real.log_div hnpos' (by norm_num : (43 : Real) ≠ 0),
+        Real.log_div hnpos' (by norm_num : (1806 : Real) ≠ 0)]
+      ring
+    have hgap_simp2 : ((n : Real)/2) * Real.log ((n : Real)/2) - ((n/2 : Nat) : Real) * Real.log ((n/2 : Nat) : Real) + ((n/2 : Nat) : Real) - ((n : Real)/2)
+        ≤ (1 - 1/(2 : Real)) * Real.log ((n : Real)/2) := by
+      simpa using hgap2
+    have hgap_simp3 : ((n : Real)/3) * Real.log ((n : Real)/3) - ((n/3 : Nat) : Real) * Real.log ((n/3 : Nat) : Real) + ((n/3 : Nat) : Real) - ((n : Real)/3)
+        ≤ (1 - 1/(3 : Real)) * Real.log ((n : Real)/3) := by
+      simpa using hgap3
+    have hgap_simp7 : ((n : Real)/7) * Real.log ((n : Real)/7) - ((n/7 : Nat) : Real) * Real.log ((n/7 : Nat) : Real) + ((n/7 : Nat) : Real) - ((n : Real)/7)
+        ≤ (1 - 1/(7 : Real)) * Real.log ((n : Real)/7) := by
+      simpa using hgap7
+    have hgap_simp43 : ((n : Real)/43) * Real.log ((n : Real)/43) - ((n/43 : Nat) : Real) * Real.log ((n/43 : Nat) : Real) + ((n/43 : Nat) : Real) - ((n : Real)/43)
+        ≤ (1 - 1/(43 : Real)) * Real.log ((n : Real)/43) := by
+      simpa using hgap43
+    have hgap_simp1806 : ((n : Real)/1806) * Real.log ((n : Real)/1806) - ((n/1806 : Nat) : Real) * Real.log ((n/1806 : Nat) : Real) + ((n/1806 : Nat) : Real) - ((n : Real)/1806)
+        ≤ (1 - 1/(1806 : Real)) * Real.log ((n : Real)/1806) := by
+      simpa using hgap1806
+    nlinarith
+
+  have h_total : naguraUpperFloorError n ≤
+      (4 : Real) * Real.log (n : Real) -
+      ((1/2)*Real.log 2 + (2/3)*Real.log 3 + (6/7)*Real.log 7 + (42/43)*Real.log 43 + (1805/1806)*Real.log 1806) +
+      ((Real.log (n : Real) - Real.log ((n/2 : Nat) : Real) - Real.log ((n/3 : Nat) : Real) - Real.log ((n/7 : Nat) : Real) - Real.log ((n/43 : Nat) : Real) - Real.log ((n/1806 : Nat) : Real)) / 2) +
+      1 - 5 * Real.log (2 * Real.pi) / 2 := by
+    linarith
+
+  have h_rearranged : naguraUpperFloorError n ≤
+      (9/2 : Real) * Real.log (n : Real) +
+      (-((1/2)*Real.log 2 + (2/3)*Real.log 3 + (6/7)*Real.log 7 + (42/43)*Real.log 43 + (1805/1806)*Real.log 1806) -
+       (Real.log ((n/2 : Nat) : Real) + Real.log ((n/3 : Nat) : Real) + Real.log ((n/7 : Nat) : Real) + Real.log ((n/43 : Nat) : Real) + Real.log ((n/1806 : Nat) : Real)) / 2 +
+       1 - 5 * Real.log (2 * Real.pi) / 2) := by
+    linarith
+
+  have hq2_ge : (1000 : Real) ≤ ((n/2 : Nat) : Real) := by
+    have h : 1000 ≤ n/2 := by omega
+    exact_mod_cast h
+  have hq3_ge : (666 : Real) ≤ ((n/3 : Nat) : Real) := by
+    have h : 666 ≤ n/3 := by omega
+    exact_mod_cast h
+  have hq7_ge : (285 : Real) ≤ ((n/7 : Nat) : Real) := by
+    have h : 285 ≤ n/7 := by omega
+    exact_mod_cast h
+  have hq43_ge : (46 : Real) ≤ ((n/43 : Nat) : Real) := by
+    have h : 46 ≤ n/43 := by omega
+    exact_mod_cast h
+  have hq1806_ge : (1 : Real) ≤ ((n/1806 : Nat) : Real) := by
+    have h : 1 ≤ n/1806 := by omega
+    exact_mod_cast h
+
+  have hlog_q2_ge : Real.log (1000 : Real) ≤ Real.log ((n/2 : Nat) : Real) :=
+    Real.log_le_log (by norm_num) hq2_ge
+  have hlog_q3_ge : Real.log (666 : Real) ≤ Real.log ((n/3 : Nat) : Real) :=
+    Real.log_le_log (by norm_num) hq3_ge
+  have hlog_q7_ge : Real.log (285 : Real) ≤ Real.log ((n/7 : Nat) : Real) :=
+    Real.log_le_log (by norm_num) hq7_ge
+  have hlog_q43_ge : Real.log (46 : Real) ≤ Real.log ((n/43 : Nat) : Real) :=
+    Real.log_le_log (by norm_num) hq43_ge
+  have hlog_q1806_ge : Real.log (1 : Real) ≤ Real.log ((n/1806 : Nat) : Real) :=
+    Real.log_le_log (by norm_num) hq1806_ge
+
+  have h_sum_log_q_ge : Real.log (1000 : Real) + Real.log (666 : Real) + Real.log (285 : Real) + Real.log (46 : Real) + Real.log (1 : Real) ≤
+      Real.log ((n/2 : Nat) : Real) + Real.log ((n/3 : Nat) : Real) + Real.log ((n/7 : Nat) : Real) + Real.log ((n/43 : Nat) : Real) + Real.log ((n/1806 : Nat) : Real) := by
+    nlinarith
+
+  rw [Real.log_one] at h_sum_log_q_ge
+
+  have h_bound_max : naguraUpperFloorError n ≤
+      (9/2 : Real) * Real.log (n : Real) +
+      (-((1/2)*Real.log 2 + (2/3)*Real.log 3 + (6/7)*Real.log 7 + (42/43)*Real.log 43 + (1805/1806)*Real.log 1806) -
+       (Real.log (1000 : Real) + Real.log (666 : Real) + Real.log (285 : Real) + Real.log (46 : Real)) / 2 +
+       1 - 5 * Real.log (2 * Real.pi) / 2) := by
+    linarith
+
+  have h_log_n_bound : Real.log (n : Real) ≤ Real.log (2000 : Real) + ((n : Real) - 2000) / 2000 := by
+    have hpos_n : (0 : Real) ≤ (n : Real) := by exact_mod_cast Nat.zero_le n
+    calc
+      Real.log (n : Real) = Real.log ((2000 : Real) * ((n : Real) / 2000)) := by
+        field_simp [show (2000 : Real) ≠ 0 from by norm_num]
+      _ = Real.log (2000 : Real) + Real.log ((n : Real) / 2000) := by
+        rw [Real.log_mul (by norm_num) (div_ne_zero (by exact_mod_cast hnpos.ne.symm) (by norm_num))]
+      _ ≤ Real.log (2000 : Real) + (((n : Real) / 2000) - 1) := by
+        have hdivpos : 0 < (n : Real) / 2000 := div_pos (by exact_mod_cast hnpos) (by norm_num)
+        have h := Real.log_le_sub_one_of_pos hdivpos
+        nlinarith
+      _ = Real.log (2000 : Real) + ((n : Real) - 2000) / 2000 := by ring
+
+  have h_main_bound : naguraUpperFloorError n ≤
+      ((9/2 : Real) * Real.log (2000 : Real) +
+       (-((1/2)*Real.log 2 + (2/3)*Real.log 3 + (6/7)*Real.log 7 + (42/43)*Real.log 43 + (1805/1806)*Real.log 1806) -
+        (Real.log (1000 : Real) + Real.log (666 : Real) + Real.log (285 : Real) + Real.log (46 : Real)) / 2 +
+        1 - 5 * Real.log (2 * Real.pi) / 2)) +
+      (9/4000 : Real) * ((n : Real) - 2000) := by
+    nlinarith
+
+  have h_base_case : ((9/2 : Real) * Real.log (2000 : Real) +
+       (-((1/2)*Real.log 2 + (2/3)*Real.log 3 + (6/7)*Real.log 7 + (42/43)*Real.log 43 + (1805/1806)*Real.log 1806) -
+        (Real.log (1000 : Real) + Real.log (666 : Real) + Real.log (285 : Real) + Real.log (46 : Real)) / 2 +
+        1 - 5 * Real.log (2 * Real.pi) / 2)) < (27/10000 : Real) * (2000 : Real) := by
+    have h_log2000_eq : Real.log (2000 : Real) = 4 * Real.log 2 + 3 * Real.log 5 := by
+      rw [show (2000 : ℝ) = (2^4 * 5^3 : ℝ) by norm_num]
+      simp [Real.log_mul, Real.log_pow]
+    have h_log1000_eq : Real.log (1000 : Real) = 3*(Real.log 2 + Real.log 5) := by
+      rw [show (1000 : ℝ) = (10^3 : ℝ) by norm_num, Real.log_pow]
+      rw [show (10 : ℝ) = 2*5 by norm_num, Real.log_mul (by norm_num) (by norm_num)]
+      ring
+    have h_log1806_eq : Real.log (1806 : Real) = Real.log 2 + Real.log 3 + Real.log 7 + Real.log 43 := by
+      rw [show (1806 : ℝ) = 2 * 3 * 7 * 43 by norm_num]
+      simp [Real.log_mul]
+    have h_log666_eq : Real.log (666 : Real) = Real.log 2 + 2*Real.log 3 + Real.log 37 := by
+      rw [show (666 : ℝ) = 2*3^2*37 by norm_num]
+      simp [Real.log_mul, Real.log_pow]
+    have h_log285_eq : Real.log (285 : Real) = Real.log 3 + Real.log 5 + Real.log 19 := by
+      rw [show (285 : ℝ) = 3*5*19 by norm_num]
+      simp [Real.log_mul]
+    have h_log46_eq : Real.log (46 : Real) = Real.log 2 + Real.log 23 := by
+      rw [show (46 : ℝ) = 2*23 by norm_num,
+          Real.log_mul (by norm_num) (by norm_num)]
+    -- Expand all log identities
+    rw [h_log2000_eq, h_log1000_eq, h_log1806_eq, h_log666_eq, h_log285_eq, h_log46_eq]
+    -- Derive a single rational upper bound for the entire base expression
+    have h_bound : ((9/2 : Real) * (4 * Real.log 2 + 3 * Real.log 5) +
+      (-((1/2)*Real.log 2 + (2/3)*Real.log 3 + (6/7)*Real.log 7 + (42/43)*Real.log 43 + (1805/1806)*(Real.log 2 + Real.log 3 + Real.log 7 + Real.log 43)) -
+       ((3*(Real.log 2 + Real.log 5)) + (Real.log 2 + 2*Real.log 3 + Real.log 37) + (Real.log 3 + Real.log 5 + Real.log 19) + (Real.log 2 + Real.log 23)) / 2 +
+       1 - 5 * Real.log (2 * Real.pi) / 2)) < (27/10000 : Real) * (2000 : Real) := by
+      have hlog2_lt : Real.log 2 < (6931471808/10000000000 : ℝ) := by
+        have h := Real.log_two_lt_d9
+        norm_num at h ⊢
+        exact h
+      have hlog2_gt : (6931471803/10000000000 : ℝ) < Real.log 2 := by
+        have h := Real.log_two_gt_d9
+        norm_num at h ⊢
+        exact h
+      have hlog3_gt : (10986122885/10000000000 : ℝ) < Real.log 3 := by
+        have h := Real.log_three_gt_d9
+        norm_num at h ⊢
+        exact h
+      have hlog5_gt : (65/28 : ℝ) * Real.log 2 < Real.log 5 := by
+        have hn : (2 : Nat)^65 < (5 : Nat)^28 := by decide
+        have hr : (2 : Real)^65 < (5 : Real)^28 := by exact_mod_cast hn
+        have h := Real.log_lt_log (by positivity : 0 < (2 : Real)^65) hr
+        rw [Real.log_pow, Real.log_pow] at h
+        norm_num at h ⊢
+        nlinarith
+      have hlog5_lt : Real.log 5 < (161/100 : ℝ) :=
+        log_five_lt_161_100
+      have hlog7_gt : (87/31 : ℝ) * Real.log 2 < Real.log 7 := by
+        have hn : (2 : Nat)^87 < (7 : Nat)^31 := by decide
+        have hr : (2 : Real)^87 < (7 : Real)^31 := by exact_mod_cast hn
+        have h := Real.log_lt_log (by positivity : 0 < (2 : Real)^87) hr
+        rw [Real.log_pow, Real.log_pow] at h
+        norm_num at h ⊢
+        nlinarith
+      have hlog19_gt : (106/25 : ℝ) * Real.log 2 < Real.log 19 := by
+        have hn : (2 : Nat)^106 < (19 : Nat)^25 := by decide
+        have hr : (2 : Real)^106 < (19 : Real)^25 := by exact_mod_cast hn
+        have h := Real.log_lt_log (by positivity : 0 < (2 : Real)^106) hr
+        rw [Real.log_pow, Real.log_pow] at h
+        norm_num at h ⊢
+        nlinarith
+      have hlog23_gt : (113/25 : ℝ) * Real.log 2 < Real.log 23 := by
+        have hn : (2 : Nat)^113 < (23 : Nat)^25 := by decide
+        have hr : (2 : Real)^113 < (23 : Real)^25 := by exact_mod_cast hn
+        have h := Real.log_lt_log (by positivity : 0 < (2 : Real)^113) hr
+        rw [Real.log_pow, Real.log_pow] at h
+        norm_num at h ⊢
+        nlinarith
+      have hlog37_gt : (125/24 : ℝ) * Real.log 2 < Real.log 37 := by
+        have hn : (2 : Nat)^125 < (37 : Nat)^24 := by decide
+        have hr : (2 : Real)^125 < (37 : Real)^24 := by exact_mod_cast hn
+        have h := Real.log_lt_log (by positivity : 0 < (2 : Real)^125) hr
+        rw [Real.log_pow, Real.log_pow] at h
+        norm_num at h ⊢
+        nlinarith
+      have hlog43_gt : (271/50 : ℝ) * Real.log 2 < Real.log 43 := by
+        have hn : (2 : Nat)^271 < (43 : Nat)^50 := by decide
+        have hr : (2 : Real)^271 < (43 : Real)^50 := by exact_mod_cast hn
+        have h := Real.log_lt_log (by positivity : 0 < (2 : Real)^271) hr
+        rw [Real.log_pow, Real.log_pow] at h
+        norm_num at h ⊢
+        nlinarith
+      have hlog2pi_gt : Real.log 2 + Real.log 3 < Real.log (2 * Real.pi) := by
+        have h6 : (6:ℝ) < 2 * Real.pi := by nlinarith [Real.pi_gt_three]
+        have hl := Real.log_lt_log (by norm_num : (0:ℝ)<6) h6
+        rw [show (6:ℝ)=2*3 by norm_num,
+            Real.log_mul (by norm_num) (by norm_num)] at hl
+        exact hl
+      nlinarith [hlog5_lt, hlog5_gt, hlog7_gt, hlog19_gt, hlog23_gt, hlog37_gt, hlog43_gt, hlog2pi_gt, hlog2_lt, hlog2_gt, hlog3_gt]
+    exact h_bound
+
+  have h_final : naguraUpperFloorError n < (27/10000 : Real) * (n : Real) := by
+    have hn_real : (2000 : ℝ) ≤ (n : ℝ) := by exact_mod_cast hn
+    have h_slope_le : (9/4000 : ℝ) ≤ (27/10000 : ℝ) := by norm_num
+    have h_n_minus_2000 : 0 ≤ (n : ℝ) - 2000 := by nlinarith
+    have h_slope_part : (9/4000 : ℝ) * ((n : ℝ) - 2000) ≤ (27/10000 : ℝ) * ((n : ℝ) - 2000) :=
+      mul_le_mul_of_nonneg_right h_slope_le h_n_minus_2000
+    have h_step : naguraUpperFloorError n < (27/10000 : Real) * (2000 : Real) + (27/10000 : ℝ) * ((n : ℝ) - 2000) := by
+      linarith
+    have h_right : (27/10000 : ℝ) * (2000 : Real) + (27/10000 : ℝ) * ((n : ℝ) - 2000) = (27/10000 : Real) * (n : Real) := by ring
+    rw [h_right] at h_step
+    exact h_step
+
+  exact h_final
+
+end Lax59Proofs
+import Mathlib
+import Lax59.InterestingNumbers
+import Lax59Proofs.Nagura
+
+namespace Lax59Proofs
+
+/-!
+# Interesting numbers, conditional reduction
+
+Source for the missing analytic input:
+J. Nagura, “On The Interval Containing At Least One Prime Number” (1952),
+https://doi.org/10.3792/pja/1195570997
+J-STAGE PDF: https://www.jstage.jst.go.jp/article/pjab1945/28/4/28_4_177/_pdf
+
+The archive's pinned Mathlib has Bertrand's postulate but no theorem with Nagura's `6/5`
+bound. This file isolates the arithmetic reduction by exposing `NaguraBound`
+as a hypothesis. `InterestingNumbersComplete.lean` later discharges it with
+the formalized analytic and finite proof.
+-/
+namespace InterestingNumbers
+
+abbrev NextPrime := Lax59.InterestingNumbers.NextPrime
+abbrev PrevPrime := Lax59.InterestingNumbers.PrevPrime
+abbrev Interesting := Lax59.InterestingNumbers.Interesting
+
+lemma nextPrime_two_three : NextPrime 2 3 := by
+  refine ⟨by norm_num, by norm_num, ?_⟩
+  intro r hr h2r; omega
+lemma prevPrime_five_seven : PrevPrime 5 7 := by
+  refine ⟨by norm_num, by norm_num, ?_⟩
+  intro r hr hr7
+  by_contra h
+  have hrle : r ≤ 6 := by omega
+  interval_cases r; norm_num at hr
+lemma nextPrime_seven_eleven : NextPrime 7 11 := by
+  refine ⟨by norm_num, by norm_num, ?_⟩
+  intro r hr h7r
+  by_contra h
+  have hrle : r ≤ 10 := by omega
+  interval_cases r <;> norm_num at hr
+lemma prevPrime_two_three : PrevPrime 2 3 := by
+  refine ⟨by norm_num, by norm_num, ?_⟩
+  intro r hr hr3; omega
+lemma interesting_fourteen : Interesting 14 := by
+  refine ⟨2, 7, 3, 5, by norm_num, by norm_num, by norm_num, nextPrime_two_three, prevPrime_five_seven, by norm_num, by norm_num⟩
+lemma interesting_twenty_one : Interesting 21 := by
+  refine ⟨7, 3, 11, 2, by norm_num, by norm_num, by norm_num, nextPrime_seven_eleven, prevPrime_two_three, by norm_num, by norm_num⟩
+
+lemma parity_reduction {p q pNext qPrev : ℕ} (hp : p.Prime) (hq : q.Prime) (hnext : NextPrime p pNext) (hprev : PrevPrime qPrev q) (heq : p*q+1=pNext*qPrev) : p=2 ∨ qPrev=2 := by
+  rcases hnext with ⟨hpN, hppN, hmin⟩
+  rcases hprev with ⟨hqp, hqpq, hmax⟩
+  rcases hp.eq_two_or_odd with rfl | hpmod
+  · exact Or.inl rfl
+  right
+  have hqne : q ≠ 2 := by intro h; subst q; exact (not_lt_of_ge hqp.two_le) hqpq
+  have hqmod : q % 2 = 1 := hq.eq_two_or_odd.resolve_left hqne
+  have hpNextNe : pNext ≠ 2 := by intro h; subst pNext; exact (not_lt_of_ge hp.two_le) hppN
+  have hpNextMod : pNext % 2 = 1 := hpN.eq_two_or_odd.resolve_left hpNextNe
+  have hmod := congrArg (fun z : ℕ => z % 2) heq
+  have hqPrevEven : qPrev % 2 = 0 := by
+    have hz : 0 = qPrev % 2 := by simpa [Nat.add_mod, Nat.mul_mod, hpmod, hqmod, hpNextMod] using hmod
+    exact hz.symm
+  exact hqp.even_iff.mp (Nat.even_iff.mpr hqPrevEven)
+
+lemma p_two_branch (nagura : NaguraBound) {q pNext qPrev : ℕ} (hq:q.Prime) (hn:NextPrime 2 pNext) (hv:PrevPrime qPrev q) (heq:2*q+1=pNext*qPrev) : q=7 ∧ pNext=3 ∧ qPrev=5 := by
+  rcases hn with ⟨hpN, h2pN, hmin⟩
+  rcases hv with ⟨hqp, hqpq, hmax⟩
+  have hpNle : pNext ≤ 3 := hmin 3 (by norm_num) (by norm_num)
+  have hpNeq : pNext = 3 := by omega
+  subst pNext
+  have hsmall : qPrev < 25 := by
+    by_contra h
+    obtain ⟨r, hrp, hqpr, hrbd⟩ := nagura qPrev (by omega)
+    have hrq : r < q := by omega
+    have hx := hmax r hrp hrq
+    omega
+  have hqsmall : q < 38 := by omega
+  interval_cases q
+  all_goals norm_num at hq
+  all_goals interval_cases qPrev
+  all_goals norm_num at hqp
+  all_goals norm_num at heq
+  all_goals norm_num
+  all_goals have hx := hmax 17 (by norm_num) (by norm_num); omega
+
+lemma qPrev_two_branch (nagura : NaguraBound) {p q pNext : ℕ} (hp:p.Prime) (hq:q.Prime) (hn:NextPrime p pNext) (hv:PrevPrime 2 q) (heq:p*q+1=pNext*2) : (p=3 ∧ q=3 ∧ pNext=5) ∨ (p=7 ∧ q=3 ∧ pNext=11) := by
+  rcases hn with ⟨hpN, hppN, hmin⟩
+  rcases hv with ⟨h2p, h2q, hmax⟩
+  have hqle : q ≤ 3 := by
+    by_contra h
+    have hx := hmax 3 (by norm_num) (by omega)
+    omega
+  have hqeq : q = 3 := by omega
+  subst q
+  have hsmall : p < 25 := by
+    by_contra h
+    obtain ⟨r, hrp, hpr, hrbd⟩ := nagura p (by omega)
+    have hpNr : pNext ≤ r := hmin r hrp hpr
+    omega
+  have hpNsmall : pNext < 38 := by omega
+  interval_cases p
+  all_goals norm_num at hp
+  all_goals interval_cases pNext
+  all_goals norm_num at hpN
+  all_goals norm_num at heq
+  all_goals norm_num
+  all_goals solve
+    | (have hx : 17 ≤ 13 := hmin 13 (by norm_num) (by norm_num); norm_num at hx)
+    | (have hx : 29 ≤ 23 := hmin 23 (by norm_num) (by norm_num); norm_num at hx)
+
+/-- Complete classification conditional on the exact missing Nagura bound. -/
+theorem interesting_iff_of_nagura (nagura : NaguraBound) (n : ℕ) : Interesting n ↔ n=14 ∨ n=21 := by
+  constructor
+  · rintro ⟨p,q,pNext,qPrev,hp,hq,hpq,hn,hv,hnprod,hsucc⟩
+    have heq : p*q+1=pNext*qPrev := by omega
+    rcases parity_reduction hp hq hn hv heq with hp2 | hqp2
+    · subst p
+      obtain ⟨rfl,rfl,rfl⟩ := p_two_branch nagura hq hn hv heq
+      left; omega
+    · subst qPrev
+      rcases qPrev_two_branch nagura hp hq hn hv heq with hbad | hgood
+      · rcases hbad with ⟨rfl,rfl,rfl⟩
+        exact (hpq rfl).elim
+      · rcases hgood with ⟨rfl,rfl,rfl⟩
+        right; omega
+  · rintro (rfl | rfl)
+    · exact interesting_fourteen
+    · exact interesting_twenty_one
+end InterestingNumbers
+
+end Lax59Proofs

@@ -1,0 +1,78 @@
+import Mathlib.Analysis.SpecialFunctions.Exp
+
+/-!
+---
+title: Finite-time C19 evolution error envelope
+type: theorem
+---
+The upstream stencil estimate gives the force Lipschitz bound 457. This extract bounds the resulting finite-step error envelope at a fixed horizon.
+-/
+
+namespace Lax853056.FiniteTime
+
+noncomputable section
+
+def forceLipschitz : ℝ := 457
+
+def growthFactor (dt : ℝ) : ℝ := 1 + (forceLipschitz + 1) * dt
+
+def iterationError (dt E0 R : ℝ) (n : ℕ) : ℝ :=
+  growthFactor dt ^ n * (E0 + (n : ℝ) * dt * R)
+
+axiom iterationError_finite_time_bound (dt E0 R T : ℝ) (n : ℕ)
+    (hdt : 0 ≤ dt) (hE0 : 0 ≤ E0) (hR : 0 ≤ R)
+    (horizon : (n : ℝ) * dt ≤ T) :
+    iterationError dt E0 R n ≤
+      Real.exp ((forceLipschitz + 1) * T) * (E0 + T * R)
+
+end
+end Lax853056.FiniteTime
+import Lax853056.FiniteTime
+import Mathlib.Tactic
+
+namespace Lax853056Proofs.FiniteTime
+
+open Lax853056.FiniteTime
+
+theorem growth_power_exp_bound (dt T : ℝ) (n : ℕ)
+    (hdt : 0 ≤ dt) (horizon : (n : ℝ) * dt ≤ T) :
+    growthFactor dt ^ n ≤ Real.exp ((forceLipschitz + 1) * T) := by
+  have hL : 0 ≤ forceLipschitz := by norm_num [forceLipschitz]
+  let C := forceLipschitz + 1
+  have hC : 0 ≤ C := add_nonneg hL zero_le_one
+  have hbase : growthFactor dt ≤ Real.exp (C * dt) := by
+    unfold growthFactor C
+    simpa [add_comm] using Real.add_one_le_exp ((forceLipschitz + 1) * dt)
+  have hbase0 : 0 ≤ growthFactor dt := by
+    unfold growthFactor
+    positivity
+  have hp := pow_le_pow_left₀ hbase0 hbase n
+  rw [← Real.exp_nat_mul] at hp
+  calc
+    growthFactor dt ^ n ≤ Real.exp ((n : ℝ) * (C * dt)) := hp
+    _ ≤ Real.exp (C * T) := by
+      apply Real.exp_monotone
+      nlinarith
+    _ = Real.exp ((forceLipschitz + 1) * T) := rfl
+
+/--
+---
+conclusion: Lax853056.FiniteTime.iterationError_finite_time_bound
+---
+Exponential domination of the amplification factor and the finite time horizon bound the accumulated residual.
+-/
+theorem iterationError_finite_time_bound_proof (dt E0 R T : ℝ) (n : ℕ)
+    (hdt : 0 ≤ dt) (hE0 : 0 ≤ E0) (hR : 0 ≤ R)
+    (horizon : (n : ℝ) * dt ≤ T) :
+    iterationError dt E0 R n ≤
+      Real.exp ((forceLipschitz + 1) * T) * (E0 + T * R) := by
+  have hpow := growth_power_exp_bound dt T n hdt horizon
+  have hinside : E0 + (n : ℝ) * dt * R ≤ E0 + T * R := by
+    have hscaled := mul_le_mul_of_nonneg_right horizon hR
+    linarith
+  unfold iterationError
+  exact mul_le_mul hpow hinside
+    (add_nonneg hE0 (mul_nonneg (mul_nonneg (by positivity) hdt) hR))
+    (Real.exp_nonneg _)
+
+end Lax853056Proofs.FiniteTime

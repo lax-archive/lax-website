@@ -23,7 +23,9 @@
   proofDownload.textContent = "Download complete proof";
   proofLive.setAttribute("role", "menuitem");
   proofLive.textContent = "Open complete proof in live-lean";
-  proofLive.target = "_blank"; proofLive.rel = "noopener noreferrer";
+  for (const link of [proofDownload, proofLive]) {
+    link.target = "_blank"; link.rel = "noopener noreferrer";
+  }
   menu.append(warning, download, live, separator, proofDownload, proofLive); document.body.append(menu);
   const items = () => [download, live, proofDownload, proofLive].filter(item => !item.hidden);
   const liveUrl = source => {
@@ -66,9 +68,12 @@
     for (const element of [separator, proofDownload, proofLive]) element.hidden = !proof;
     proofDownload.removeAttribute("href"); proofLive.removeAttribute("href");
     if (proof) {
-      proofDownload.href = new URL(proof, document.baseURI).href;
-      proofDownload.download = node.download.replace(/\.lean$/, ".proof.lean");
-      proofLive.href = liveUrl(proofDownload.href);
+      const launcher = new URL(proof, document.baseURI);
+      const statement = node.dataset.leanDeclaration;
+      launcher.hash = new URLSearchParams({ statement, action: "download" });
+      proofDownload.href = launcher.href;
+      launcher.hash = new URLSearchParams({ statement, action: "live" });
+      proofLive.href = launcher.href;
     }
     node.setAttribute("aria-expanded", "true"); node.setAttribute("aria-controls", menu.id);
     menu.hidden = false; place();

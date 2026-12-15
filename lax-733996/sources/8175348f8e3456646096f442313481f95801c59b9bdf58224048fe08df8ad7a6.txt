@@ -1,0 +1,439 @@
+import Lax733996Proofs.StackMicrocode
+
+/-! The stack compiler preserves finite computation trees and accepting paths. -/
+
+namespace Lax733996Proofs.NondeterministicStack
+
+open Lax434930.PolynomialTime Lax434930.SpaceMachines
+open Lax733996Proofs.ConfigurationProofs Lax733996Proofs.ConfigurationProofs.MachinePaths
+open scoped Classical
+
+noncomputable section
+
+variable {K Γ Q : Type}
+
+def Program.initial (P : Program K Γ Q) : StackMachine.Config K Γ Q :=
+  ⟨P.start, 0, fun _ => []⟩
+
+def Program.Step (P : Program K Γ Q) (w : Word)
+    (c d : StackMachine.Config K Γ Q) : Prop :=
+  ∃ b, (P.resolve b).step w c = some d
+
+inductive Tree (P : Program K Γ Q) (w : Word) (bound : ℕ)
+    (post : StackMachine.Config K Γ Q → Prop) : StackMachine.Config K Γ Q → Prop
+  | leaf {c} : StackMachine.Good w bound c → post c → Tree P w bound post c
+  | branch {c} (next : Bool → StackMachine.Config K Γ Q) : StackMachine.Good w bound c →
+      (∀ b, (P.resolve b).step w c = some (next b)) →
+      (∀ b, Tree P w bound post (next b)) →
+      Tree P w bound post c
+
+lemma Tree.good {P : Program K Γ Q} {w : Word} {bound : ℕ}
+    {post : StackMachine.Config K Γ Q → Prop} {c : StackMachine.Config K Γ Q}
+    (h : Tree P w bound post c) : StackMachine.Good w bound c := by
+  cases h <;> assumption
+
+lemma Tree.bind {P : Program K Γ Q} {w : Word} {bound : ℕ}
+    {post next : StackMachine.Config K Γ Q → Prop} {c : StackMachine.Config K Γ Q}
+    (h : Tree P w bound post c)
+    (hn : ∀ d, post d → Tree P w bound next d) : Tree P w bound next c := by
+  induction h with
+  | leaf _ hp => exact hn _ hp
+  | branch next hg hs _ ih => exact Tree.branch next hg hs ih
+
+lemma Tree.mono {P : Program K Γ Q} {w : Word} {bound : ℕ}
+    {post next : StackMachine.Config K Γ Q → Prop} {c : StackMachine.Config K Γ Q}
+    (h : Tree P w bound post c) (hn : ∀ d, post d → next d) : Tree P w bound next c := by
+  induction h with
+  | leaf hg hp => exact .leaf hg (hn _ hp)
+  | branch succ hg hs _ ih => exact .branch succ hg hs ih
+
+lemma Tree.change_program {A B : Program K Γ Q} (hc : A.code = B.code)
+    {w : Word} {bound : ℕ} {post : StackMachine.Config K Γ Q → Prop}
+    {c : StackMachine.Config K Γ Q} (h : Tree A w bound post c) : Tree B w bound post c := by
+  induction h with
+  | leaf hg hp => exact .leaf hg hp
+  | branch next hg hs _ ih =>
+    apply Tree.branch next hg ?_ ih
+    intro b
+    simpa only [StackMachine.Program.step, Program.resolve, ← hc] using hs b
+
+variable [Fintype K] [Fintype Γ] [Fintype Q]
+variable (P : Program K Γ Q) (w : Word) (bound : ℕ)
+
+lemma instruction_tree (post : (compile P).Config → Prop)
+    (c : StackMachine.Config K Γ Q) (hb : 0 < bound) (hc : StackMachine.Good w bound c)
+    (ht : ∀ b, ∃ d, (P.resolve b).step w c = some d ∧
+      ExecutionTree (compile P) w bound post (encode P d)) :
+    ExecutionTree (compile P) w bound post (encode P c) := by
+  rcases c with ⟨q, inputHead, store⟩
+  rcases hc with ⟨hi, hs⟩
+  cases he : P.code q (readInput w inputHead) with
+  | halt =>
+    obtain ⟨d, hd, _⟩ := ht false
+    simp [StackMachine.Program.step, Program.resolve, Instruction.resolve, he] at hd
+  | move direction next =>
+    obtain ⟨d, hd, htd⟩ := ht false
+    simp only [StackMachine.Program.step, Program.resolve, Instruction.resolve, he,
+      Option.some.injEq] at hd
+    subst d
+    exact move_tree P w bound post q next direction inputHead store hb he htd
+  | push k g next =>
+    obtain ⟨d, hd, htd⟩ := ht false
+    simp only [StackMachine.Program.step, Program.resolve, Instruction.resolve, he,
+      Option.some.injEq] at hd
+    subst d
+    exact push_tree P w bound post q next inputHead store k g hi (hs k) he htd
+  | pop k next =>
+    obtain ⟨d, hd, htd⟩ := ht false
+    simp only [StackMachine.Program.step, Program.resolve, Instruction.resolve, he,
+      Option.some.injEq] at hd
+    subst d
+    exact pop_tree P w bound post q next inputHead store k hi (hs k) he htd
+  | choose next =>
+    apply choose_tree P w bound post q next inputHead store hi hb he
+    intro b
+    obtain ⟨d, hd, htd⟩ := ht b
+    simp only [StackMachine.Program.step, Program.resolve, Instruction.resolve, he,
+      Option.some.injEq, Move.apply, Nat.min_eq_left hi] at hd
+    subst d
+    exact htd
+
+lemma compile_tree {post : StackMachine.Config K Γ Q → Prop}
+    {c : StackMachine.Config K Γ Q} (hb : 0 < bound) (h : Tree P w bound post c) :
+    ExecutionTree (compile P) w bound (fun d => ∃ e, post e ∧ encode P e = d) (encode P c) := by
+  induction h with
+  | leaf hg hp => exact .leaf hb ⟨_, hp, rfl⟩
+  | branch next hg hs _ ih =>
+    apply instruction_tree P w bound _ _ hb hg
+    intro b
+    exact ⟨next b, hs b, ih b⟩
+
+lemma init_tree (post : (compile P).Config → Prop) (hb : 0 < bound)
+    (ht : ExecutionTree (compile P) w bound post (encode P P.initial)) :
+    ExecutionTree (compile P) w bound post (compile P).initial := by
+  apply local_next P w bound post _
+    ⟨.dispatch P.start, (true, fun _ => none), .stay, .stay⟩ hb (by intro b; rfl)
+  convert ht using 1
+  simp only [encode, Program.initial, located, StackMachine.located, Machine.execute,
+    Machine.initial, compile, Move.apply, Nat.min_eq_left (by omega : 0 ≤ w.length + 1)]
+  congr 1
+  funext i
+  by_cases hi : i = 0 <;> simp [StackMachine.tape, Function.update_apply, hi]
+
+def SafeStep (c d : StackMachine.Config K Γ Q) : Prop :=
+  P.Step w c d ∧ StackMachine.Good w bound c ∧ StackMachine.Good w bound d
+
+lemma step_trace {c d : StackMachine.Config K Γ Q} (hb : 0 < bound)
+    (hg : StackMachine.Good w bound c) (h : P.Step w c d) :
+    Trace (compile P) w bound (encode P c) (encode P d) := by
+  obtain ⟨b, hb'⟩ := h
+  exact resolved_trace P b w bound (StackMachine.step_trace (P.resolve b) w bound hb hg hb')
+
+lemma path_trace {n : ℕ} {c d : StackMachine.Config K Γ Q} (hb : 0 < bound)
+    (h : Path (SafeStep P w bound) n c d) :
+    Trace (compile P) w bound (encode P c) (encode P d) := by
+  induction h with
+  | nil => exact Trace.refl hb
+  | cons he _ ih => exact (step_trace P w bound hb he.2.1 he.1).trans ih
+
+lemma compile_halting {post : StackMachine.Config K Γ Q → Prop} (hb : 0 < bound)
+    (h : Tree P w bound post P.initial)
+    (ht : ∀ c, post c → P.code c.state (readInput w c.inputHead) = .halt) :
+    (compile P).HaltsOn w ∧ (compile P).UsesSpace w bound ∧
+      ((compile P).Accepts w → ∃ c, post c ∧ P.accept c.state = true) := by
+  have hh := (init_tree P w bound _ hb (compile_tree P w bound hb h)).halts (by
+    rintro d ⟨c, hc, rfl⟩
+    exact terminal P w c (ht c hc))
+  refine ⟨hh.1, hh.2.1, ?_⟩
+  rintro ⟨n, d, hr, hd, ha⟩
+  obtain ⟨c, hc, rfl⟩ := hh.2.2 n d hr hd
+  exact ⟨c, hc, ha⟩
+
+lemma compile_accepting {n : ℕ} {c : StackMachine.Config K Γ Q} (hb : 0 < bound)
+    (h : Path (SafeStep P w bound) n P.initial c)
+    (ht : P.code c.state (readInput w c.inputHead) = .halt)
+    (ha : P.accept c.state = true) : (compile P).Accepts w := by
+  have hi := resolved_step P false w (StackMachine.init_step (P.resolve false) w)
+  have hh := (Trace.single hi hb hb).trans (path_trace P w bound hb h)
+  obtain ⟨_, t, hr⟩ := hh
+  refine ⟨t, encode P c, ?_, terminal P w c ht, ha⟩
+  simpa using (hr.map (fun _ _ he => he.1)).run (Machine.Run.zero (M := compile P) (w := w))
+
+end
+
+end Lax733996Proofs.NondeterministicStack
+import Lax733996Proofs.NondeterministicStack
+
+set_option backward.isDefEq.respectTransparency false
+
+namespace Lax733996Proofs.NondeterministicStack
+
+open Lax434930.PolynomialTime Lax434930.SpaceMachines
+open Lax733996Proofs.ConfigurationProofs Lax733996Proofs.ConfigurationProofs.MachinePaths
+open scoped Classical
+
+noncomputable section
+
+variable {K Γ Q : Type} [Fintype K] [Fintype Γ] [Fintype Q]
+variable (P : Program K Γ Q) (w : Word) (bound : ℕ) (post : (compile P).Config → Prop)
+
+lemma return_tree (q : Q) (inputHead pos : ℕ) (store : K → List Γ)
+    (hi : inputHead ≤ w.length + 1) (hb : pos < bound)
+    (ht : ExecutionTree (compile P) w bound post (located P (.dispatch q) inputHead 0 store)) :
+    ExecutionTree (compile P) w bound post (located P (.back q) inputHead pos store) := by
+  induction pos with
+  | zero =>
+    apply local_next P w bound post _
+      ⟨.dispatch q, StackMachine.tape store 0, .stay, .stay⟩ hb
+      (by intro b; simp [located, StackMachine.located, StackMachine.tape, StackMachine.action])
+    simpa [located, StackMachine.located, Machine.execute, Move.apply, Nat.min_eq_left hi] using! ht
+  | succ pos ih =>
+    have hh := ih (by omega)
+    apply local_next P w bound post _
+      ⟨.back q, StackMachine.tape store (pos + 1), .stay, .left⟩ hb
+      (by intro b; simp [located, StackMachine.located, StackMachine.tape, StackMachine.action])
+    simpa [located, StackMachine.located, Machine.execute, Move.apply, Nat.min_eq_left hi] using! hh
+
+lemma scan_tree (q : StackMachine.Control K Γ Q) (inputHead start stop : ℕ) (store : K → List Γ)
+    (hi : inputHead ≤ w.length + 1) (hs : start ≤ stop) (hb : stop < bound)
+    (ha : ∀ i < stop, ∀ b, StackMachine.action (P.resolve b) q (readInput w inputHead) (StackMachine.tape store i) =
+      some ⟨q, StackMachine.tape store i, .stay, .right⟩)
+    (ht : ExecutionTree (compile P) w bound post (located P q inputHead stop store)) :
+    ExecutionTree (compile P) w bound post (located P q inputHead start store) := by
+  induction stop generalizing start with
+  | zero =>
+    have : start = 0 := by omega
+    subst start
+    exact ht
+  | succ stop ih =>
+    by_cases he : start = stop + 1
+    · subst start; exact ht
+    · have hh : ExecutionTree (compile P) w bound post (located P q inputHead stop store) := by
+        apply local_next P w bound post _
+          ⟨q, StackMachine.tape store stop, .stay, .right⟩ (by change stop < bound; omega)
+          (ha stop (by omega))
+        simpa [located, StackMachine.located, Machine.execute, Move.apply, Nat.min_eq_left hi] using! ht
+      exact ih start (by omega) (by omega) (fun i hi b => ha i (by omega) b) hh
+
+lemma move_tree (q next : Q) (direction : Move) (inputHead : ℕ) (store : K → List Γ)
+    (hb : 0 < bound) (hc : P.code q (readInput w inputHead) = .move direction next)
+    (ht : ExecutionTree (compile P) w bound post
+      (located P (.dispatch next) (min (direction.apply inputHead) (w.length + 1)) 0 store)) :
+    ExecutionTree (compile P) w bound post (located P (.dispatch q) inputHead 0 store) := by
+  apply local_next P w bound post _ ⟨.dispatch next, StackMachine.tape store 0, direction, .stay⟩ hb
+    (by intro b; simp [located, StackMachine.located, StackMachine.action, Program.resolve, hc, Instruction.resolve])
+  simpa [located, StackMachine.located, Machine.execute, Move.apply] using! ht
+
+lemma push_tree (q next : Q) (inputHead : ℕ) (store : K → List Γ) (k : K) (g : Γ)
+    (hi : inputHead ≤ w.length + 1) (hb : (store k).length < bound)
+    (hc : P.code q (readInput w inputHead) = .push k g next)
+    (ht : ExecutionTree (compile P) w bound post
+      (located P (.dispatch next) inputHead 0 (Function.update store k (g :: store k)))) :
+    ExecutionTree (compile P) w bound post (located P (.dispatch q) inputHead 0 store) := by
+  have hback := return_tree P w bound post next inputHead ((store k).length - 1)
+    (Function.update store k (g :: store k)) hi (by omega) ht
+  have hwrite : ExecutionTree (compile P) w bound post
+      (located P (.push k g next) inputHead (store k).length store) := by
+    apply local_next P w bound post _
+      ⟨.back next, ((StackMachine.tape store (store k).length).1,
+        Function.update (StackMachine.tape store (store k).length).2 k (some g)), .stay, .left⟩ hb
+      (by intro b; simp [located, StackMachine.located, StackMachine.action, StackMachine.tape])
+    convert! hback using 1
+    simp only [located, StackMachine.located, Machine.execute, Move.apply, Nat.min_eq_left hi]
+    congr 1
+    exact StackMachine.tape_push store k g
+  have hscan := scan_tree P w bound post (.push k g next) inputHead 0 (store k).length store hi
+    (Nat.zero_le _) hb (by
+      intro i hi b
+      have hir : i < (store k).reverse.length := by simpa using! hi
+      simp [StackMachine.action, StackMachine.tape, List.getElem?_eq_getElem hir]) hwrite
+  apply local_next P w bound post _
+    ⟨.push k g next, StackMachine.tape store 0, .stay, .stay⟩ (by change 0 < bound; omega)
+    (by intro b; simp [located, StackMachine.located, StackMachine.action, Program.resolve, hc, Instruction.resolve])
+  simpa [located, StackMachine.located, Machine.execute, Move.apply, Nat.min_eq_left hi] using! hscan
+
+lemma pop_tree (q : Q) (next : Option Γ → Q) (inputHead : ℕ)
+    (store : K → List Γ) (k : K) (hi : inputHead ≤ w.length + 1)
+    (hb : (store k).length < bound)
+    (hc : P.code q (readInput w inputHead) = .pop k next)
+    (ht : ExecutionTree (compile P) w bound post
+      (located P (.dispatch (next (store k).head?)) inputHead 0
+        (Function.update store k (store k).tail))) :
+    ExecutionTree (compile P) w bound post (located P (.dispatch q) inputHead 0 store) := by
+  have hzero : 0 < bound := by omega
+  have hpop : ExecutionTree (compile P) w bound post
+      (located P (.pop k next) inputHead 0 store) := by
+    cases hk : store k with
+    | nil =>
+      have hu : Function.update store k [] = store := by
+        rw [← hk, Function.update_eq_self]
+      apply local_next P w bound post _
+        ⟨.dispatch (next none), StackMachine.tape store 0, .stay, .stay⟩ hzero
+        (by intro b; simp [located, StackMachine.located, StackMachine.action, StackMachine.tape, hk])
+      simpa [located, StackMachine.located, Machine.execute, Move.apply, Nat.min_eq_left hi, hk, hu] using! ht
+    | cons g xs =>
+      have hlen : xs.length < bound := by simp only [hk, List.length_cons] at hb; omega
+      have hback := return_tree P w bound post (next (some g)) inputHead (xs.length - 1)
+        (Function.update store k xs) hi (by omega) (by simpa only [hk, List.head?_cons, List.tail_cons] using! ht)
+      have htake : ExecutionTree (compile P) w bound post
+          (located P (.take k next) inputHead xs.length store) := by
+        apply local_next P w bound post _
+          ⟨.back (next (some g)), ((StackMachine.tape store xs.length).1,
+            Function.update (StackMachine.tape store xs.length).2 k none), .stay, .left⟩ hlen
+          (by intro b; simp [located, StackMachine.located, StackMachine.action, StackMachine.tape, hk])
+        convert! hback using 1
+        simp only [located, StackMachine.located, Machine.execute, Move.apply, Nat.min_eq_left hi]
+        congr 1
+        exact StackMachine.tape_pop store k g xs hk
+      have hleft : ExecutionTree (compile P) w bound post
+          (located P (.pop k next) inputHead (store k).length store) := by
+        apply local_next P w bound post _
+          ⟨.take k next, StackMachine.tape store (store k).length, .stay, .left⟩ hb
+          (by intro b; simp [located, StackMachine.located, StackMachine.action, StackMachine.tape, hk])
+        simpa [located, StackMachine.located, Machine.execute, Move.apply, Nat.min_eq_left hi, hk] using! htake
+      exact scan_tree P w bound post (.pop k next) inputHead 0 (store k).length store hi
+        (Nat.zero_le _) hb (by
+          intro i hi b
+          have hir : i < (store k).reverse.length := by simpa using! hi
+          simp [StackMachine.action, StackMachine.tape, List.getElem?_eq_getElem hir]) hleft
+  apply local_next P w bound post _
+    ⟨.pop k next, StackMachine.tape store 0, .stay, .stay⟩ hzero
+    (by intro b; simp [located, StackMachine.located, StackMachine.action, Program.resolve, hc, Instruction.resolve])
+  simpa [located, StackMachine.located, Machine.execute, Move.apply, Nat.min_eq_left hi] using! hpop
+
+lemma choose_tree (q : Q) (next : Bool → Q) (inputHead : ℕ) (store : K → List Γ)
+    (hi : inputHead ≤ w.length + 1) (hb : 0 < bound)
+    (hc : P.code q (readInput w inputHead) = .choose next)
+    (ht : ∀ b, ExecutionTree (compile P) w bound post (located P (.dispatch (next b)) inputHead 0 store)) :
+    ExecutionTree (compile P) w bound post (located P (.dispatch q) inputHead 0 store) := by
+  let c := located P (.dispatch q) inputHead 0 store
+  let a (b : Bool) : Action (StackMachine.Alphabet K Γ) (StackMachine.Control K Γ Q) :=
+    ⟨.dispatch (next b), StackMachine.tape store 0, .stay, .stay⟩
+  have ha (b : Bool) : StackMachine.action (P.resolve b) c.state (readInput w c.inputHead) (c.tape c.workHead) = some (a b) := by
+    simp [c, a, located, StackMachine.located, StackMachine.action, Program.resolve, hc, Instruction.resolve]
+  have he (b : Bool) : ExecutionTree (compile P) w bound post ((compile P).execute w c (a b)) := by
+    simpa [c, a, located, StackMachine.located, Machine.execute, Move.apply, Nat.min_eq_left hi] using! ht b
+  apply ExecutionTree.branch hb ⟨a false, (mem_transition P _ _ _ _).mpr (Or.inl (ha false))⟩
+  intro x hx
+  rcases (mem_transition P _ _ _ _).mp hx with h | h
+  · have hh : x = a false := Option.some.inj (h.symm.trans (ha false))
+    exact hh ▸ he false
+  · have hh : x = a true := Option.some.inj (h.symm.trans (ha true))
+    exact hh ▸ he true
+
+end
+
+end Lax733996Proofs.NondeterministicStack
+import Lax733996Proofs.Counting
+
+/-! The invariant for an ordered census needs only a running count and
+a Boolean recording whether a predecessor has been found. -/
+
+namespace Lax733996Proofs.StreamingCensus
+
+open Lax733996.Reachability Lax733996.Counting
+open scoped Classical
+
+noncomputable section
+
+def visited (N i : ℕ) : Finset (Fin N) := Finset.univ.filter (fun v => v.val < i)
+
+def Invariant {N : ℕ} (G : Graph N) (a v : Fin N) (k i c : ℕ) (found : Bool) : Prop :=
+  ∃ S : Finset (Fin N), S ⊆ visited N i ∧ Census G a k c S ∧
+    (found = true ↔ v = a ∨ ∃ u ∈ S, G u v = true)
+
+lemma count_le {N : ℕ} (G : Graph N) (a v : Fin N) (k i c : ℕ) (found : Bool)
+    (h : Invariant G a v k i c found) : c ≤ i := by
+  obtain ⟨S, hs, hc, _⟩ := h
+  let f : {u // u ∈ S} → Fin i := fun u => ⟨u.val.val, by simpa [visited] using hs u.property⟩
+  have hf : Function.Injective f := by
+    intro u v huv
+    apply Subtype.ext
+    apply Fin.ext
+    exact congrArg (fun z : Fin i => z.val) huv
+  simpa [hc.1] using Fintype.card_le_of_injective f hf
+
+lemma initial {N : ℕ} (G : Graph N) (a v : Fin N) (k : ℕ) :
+    Invariant G a v k 0 0 (decide (v = a)) := by
+  refine ⟨∅, Finset.empty_subset _, ⟨rfl, ?_⟩, ?_⟩ <;> simp
+
+lemma skip {N : ℕ} (G : Graph N) (a v : Fin N) (k i c : ℕ) (found : Bool)
+    (h : Invariant G a v k i c found) : Invariant G a v k (i + 1) c found := by
+  obtain ⟨S, hp, hc, hf⟩ := h
+  refine ⟨S, ?_, hc, hf⟩
+  intro u hu
+  have hh := hp hu
+  simp only [visited, Finset.mem_filter, Finset.mem_univ, true_and] at hh ⊢
+  omega
+
+lemma take {N : ℕ} (G : Graph N) (a v : Fin N) (k i c : ℕ) (found : Bool)
+    (h : Invariant G a v k i c found) (hi : i < N)
+    (hr : Within (fun u v => G u v = true) k a ⟨i, hi⟩) :
+    Invariant G a v k (i + 1) (c + 1) (found || G ⟨i, hi⟩ v) := by
+  obtain ⟨S, hp, hc, hf⟩ := h
+  have hnot : (⟨i, hi⟩ : Fin N) ∉ S := by
+    intro hs
+    have hh := hp hs
+    simpa [visited] using hh
+  refine ⟨insert ⟨i, hi⟩ S, ?_, ⟨?_, ?_⟩, ?_⟩
+  · intro u hu
+    rcases Finset.mem_insert.mp hu with rfl | hu
+    · simp [visited]
+    · have hh := hp hu
+      simp only [visited, Finset.mem_filter, Finset.mem_univ, true_and] at hh ⊢
+      omega
+  · rw [Finset.card_insert_of_notMem hnot, hc.1]
+  · intro u hu
+    rcases Finset.mem_insert.mp hu with rfl | hu
+    · exact hr
+    · exact hc.2 u hu
+  · simp only [Bool.or_eq_true, hf, Finset.mem_insert, exists_eq_or_imp]
+    simp only [or_assoc, or_left_comm, or_comm]
+
+lemma complete {N : ℕ} (G : Graph N) (a v : Fin N) (k : ℕ) (found : Bool)
+    (h : Invariant G a v k N (layer G a k).card found) :
+    found = true ↔ v ∈ layer G a (k + 1) := by
+  obtain ⟨S, _, hc, hf⟩ := h
+  have hS := exact_census G a k S hc
+  rw [hS] at hf
+  exact hf.trans (successor_layer G a v k).symm
+
+lemma canonical {N : ℕ} (G : Graph N) (a v : Fin N) (k i : ℕ) :
+    Invariant G a v k i ((layer G a k ∩ visited N i).card)
+      (decide (v = a ∨ ∃ u ∈ layer G a k ∩ visited N i, G u v = true)) := by
+  refine ⟨layer G a k ∩ visited N i, Finset.inter_subset_right,
+    ⟨rfl, ?_⟩, by simp⟩
+  intro u hu
+  exact (mem_layer G a u k).mp (Finset.mem_inter.mp hu).1
+
+lemma canonical_zero {N : ℕ} (G : Graph N) (a : Fin N) (k : ℕ) :
+    layer G a k ∩ visited N 0 = ∅ := by simp [visited]
+
+lemma canonical_next {N : ℕ} (G : Graph N) (a : Fin N) (k i : ℕ) (hi : i < N) :
+    layer G a k ∩ visited N (i + 1) =
+      if (⟨i, hi⟩ : Fin N) ∈ layer G a k then insert ⟨i, hi⟩ (layer G a k ∩ visited N i)
+      else layer G a k ∩ visited N i := by
+  ext u
+  by_cases hu : u = ⟨i, hi⟩
+  · subst u
+    by_cases hm : (⟨i, hi⟩ : Fin N) ∈ layer G a k <;> simp [hm, visited]
+  · have hval : u.val ≠ i := by intro h; exact hu (Fin.ext h)
+    have hlt : u.val < i + 1 ↔ u.val < i := by omega
+    split <;> simp only [Finset.mem_inter, visited, Finset.mem_filter, Finset.mem_univ,
+      true_and, Finset.mem_insert, hu, false_or, hlt]
+
+lemma canonical_final {N : ℕ} (G : Graph N) (a : Fin N) (k : ℕ) :
+    layer G a k ∩ visited N N = layer G a k := by
+  ext u
+  simp [visited, u.isLt]
+
+lemma canonical_card_next {N : ℕ} (G : Graph N) (a : Fin N) (k i : ℕ) (hi : i < N) :
+    (layer G a k ∩ visited N (i + 1)).card =
+      (layer G a k ∩ visited N i).card + if (⟨i, hi⟩ : Fin N) ∈ layer G a k then 1 else 0 := by
+  rw [canonical_next G a k i hi]
+  have hn : (⟨i, hi⟩ : Fin N) ∉ layer G a k ∩ visited N i := by simp [visited]
+  by_cases hh : (⟨i, hi⟩ : Fin N) ∈ layer G a k <;> simp [hh, hn]
+
+end
+
+end Lax733996Proofs.StreamingCensus

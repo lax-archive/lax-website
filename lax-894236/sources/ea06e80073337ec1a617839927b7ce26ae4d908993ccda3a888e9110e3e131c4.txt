@@ -1,0 +1,489 @@
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+import Mathlib.Data.Nat.Choose.Basic
+import Mathlib.Data.Rat.Defs
+
+/-!
+---
+title: The Euler characteristic of a smooth hypersurface as a binomial tail
+type: theorem
+---
+For a smooth hypersurface $X_d^n \subset \mathbb{P}^{n+1}$ of degree $d$ and
+dimension $n$, the topological Euler characteristic is the polynomial in $d$
+
+$$\chi(X_d^n) = \frac{(1-d)^{n+2} - 1}{d} + (n+2),$$
+
+a consequence of the Hirzebruch–Riemann–Roch computation of the Chern classes of a
+hypersurface. That geometric input is taken from the literature; this concept is
+about the polynomial itself. Multiplying by $d$ removes the division:
+`chiPoly n d = (1 - d)^(n+2) - 1 + (n+2) d`.
+
+The statement is that this polynomial equals the tail of the binomial expansion
+of $(1-d)^{n+2}$ from the quadratic term on,
+$\sum_{k=0}^{n} \binom{n+2}{k+2} (-d)^{k+2}$: the constant and linear terms of
+the binomial cancel against $-1$ and $(n+2)d$, which is why $\chi$ is a genuine
+polynomial with no constant or linear term. The familiar cases are
+$d^3 - 4d^2 + 6d$ for surfaces and $10d - 10d^2 + 5d^3 - d^4$ for threefolds.
+-/
+
+namespace Lax894236.EulerCharacteristic
+
+open Finset
+
+/-- `d` times the Euler characteristic of a smooth degree-`d` hypersurface of
+dimension `n`: the polynomial `(1 - d)^(n+2) - 1 + (n+2) d`. -/
+def chiPoly (n : ℕ) (d : ℚ) : ℚ := (1 - d) ^ (n + 2) - 1 + ((n : ℚ) + 2) * d
+
+/-- The polynomial equals the binomial tail
+`∑_{k=0}^{n} C(n+2, k+2) (-d)^(k+2)`. -/
+axiom chiPoly_eq_binomial_tail (n : ℕ) (d : ℚ) :
+    chiPoly n d = ∑ k ∈ range (n + 1), ((n + 2).choose (k + 2) : ℚ) * (-d) ^ (k + 2)
+
+end Lax894236.EulerCharacteristic
+import Mathlib.Data.Nat.Choose.Basic
+
+/-!
+---
+title: The Kodaira trichotomy of a hypersurface as a statement about binomial coefficients
+type: theorem
+---
+By Griffiths' description of the Hodge numbers of hypersurfaces, the geometric
+genus of a smooth hypersurface of degree $d$ and dimension $n$ is
+$h^{n,0}(X_d^n) = \binom{d-1}{n+1}$. Writing $m = d - 1$, this concept defines
+`pg m n = C(m, n+1)` and states the classification by the sign of the canonical
+bundle as facts about binomial coefficients:
+
+- Fano: $h^{n,0} = 0$ if and only if $d \le n+1$;
+- Calabi–Yau: $h^{n,0} = 1$ if and only if $d = n+2$;
+- general type: $d \ge n+3$ implies $h^{n,0} \ge 2$.
+
+For plane curves ($n = 1$) the same formula is the genus–degree formula
+$g = \binom{d-1}{2} = \tfrac{(d-1)(d-2)}{2}$, which is the last statement.
+-/
+
+namespace Lax894236.GeometricGenus
+
+/-- The geometric genus `h^{n,0}` of a smooth hypersurface of degree `m + 1` and
+dimension `n`, by Griffiths' formula: `C(m, n+1)`. -/
+def pg (m n : ℕ) : ℕ := m.choose (n + 1)
+
+/-- Fano: the geometric genus vanishes if and only if `d ≤ n + 1`. -/
+axiom pg_eq_zero_iff (m n : ℕ) : pg m n = 0 ↔ m < n + 1
+
+/-- Calabi–Yau: the geometric genus is `1` if and only if `d = n + 2`. -/
+axiom pg_eq_one_iff (m n : ℕ) : pg m n = 1 ↔ m = n + 1
+
+/-- General type: for `d ≥ n + 3` the geometric genus is at least `2`. -/
+axiom two_le_pg (m n : ℕ) (h : n + 2 ≤ m) : 2 ≤ pg m n
+
+/-- The genus–degree formula for smooth plane curves of degree `m + 1`. -/
+axiom genus_degree (m : ℕ) : pg m 1 = m * (m - 1) / 2
+
+end Lax894236.GeometricGenus
+import Mathlib.Data.Rat.Defs
+import Mathlib.Data.Int.Basic
+
+/-!
+---
+title: The arithmetic obstruction to a linear subspace class being a multiple of the hyperplane power
+type: theorem
+---
+Let $X \subset \mathbb{P}^{2m+1}$ be a smooth hypersurface of degree $d$ and even
+dimension $2m$ containing a linear subspace $L \cong \mathbb{P}^m$, and let $h$
+be the hyperplane class. Two intersection numbers are standard: $L \cdot h^m = 1$
+and $h^m \cdot h^m = d$. If the class of $L$ were a rational multiple
+$c\,h^m$, then $c\,d = 1$ and $L \cdot L = c^2 d$ would be an integer, since
+intersection numbers of algebraic cycles are integers.
+
+This concept isolates the arithmetic step: for every integer $d \ge 2$ there is
+no rational $c$ with $c\,d = 1$ and $c^2 d$ an integer. Hence $[L]$ is not a
+rational multiple of $h^m$ for any $d \ge 2$, in every even dimension.
+-/
+
+namespace Lax894236.LinearSubspaceClass
+
+/-- For `d ≥ 2` there is no rational `c` with `c d = 1` and `c² d` an integer. -/
+axiom no_rational_multiple (d : ℤ) (hd : 2 ≤ d) :
+    ¬ ∃ c : ℚ, c * (d : ℚ) = 1 ∧ ∃ n : ℤ, c ^ 2 * (d : ℚ) = (n : ℚ)
+
+end Lax894236.LinearSubspaceClass
+import Lax894236.GeometricGenus
+
+/-!
+---
+title: The Noether–Lefschetz window of a surface in ℙ³ and the sequence A005581
+type: theorem
+---
+For a smooth surface of degree $d \ge 3$ in $\mathbb{P}^3$, every component of the
+Noether–Lefschetz locus has codimension at least $d - 3$ (Green, Voisin) and at
+most $p_g = \binom{d-1}{3}$. The geometry behind the lower bound is taken from
+the literature; this concept compares the two bounds as functions of $d$, with
+$m = d - 1$ as in `GeometricGenus`.
+
+The first two statements are the inequality $d - 3 \le p_g$ for all $d \ge 3$
+and its strictness for $d \ge 5$; the third is the exact case of equality: the
+lower bound meets $p_g$ precisely for $d = 3$ and $d = 4$. The last statement
+identifies the gap $p_g - (d - 3)$, the "window" between the two bounds, with the
+OEIS sequence A005581 evaluated at $d - 3$: as a polynomial identity without
+division, $(d-1)(d-2)(d-3) - 6(d-3) = (d-4)(d-3)(d+1)$, where the right-hand side
+is six times $A005581(d-3) = \tfrac{(d-4)(d-3)(d+1)}{6}$. It was first observed
+numerically for $d \le 200$ and holds for every integer $d$.
+-/
+
+namespace Lax894236.NoetherLefschetzWindow
+
+open Lax894236.GeometricGenus
+
+/-- The lower bound `d - 3` never exceeds `p_g` for `d ≥ 3`. -/
+axiom bound_le_pg (m : ℕ) (hm : 2 ≤ m) : m - 2 ≤ pg m 2
+
+/-- For `d ≥ 5` the inequality is strict. -/
+axiom bound_lt_pg (m : ℕ) (hm : 4 ≤ m) : m - 2 < pg m 2
+
+/-- The lower bound equals `p_g` exactly for `d = 3` and `d = 4`. -/
+axiom bound_eq_pg_iff (m : ℕ) (hm : 2 ≤ m) : m - 2 = pg m 2 ↔ m = 2 ∨ m = 3
+
+/-- Six times the window `p_g − (d − 3)` is `(d−4)(d−3)(d+1)`, six times
+`A005581(d−3)`, for every integer `d`. -/
+axiom window_eq_A005581 (d : ℤ) :
+    (d - 1) * (d - 2) * (d - 3) - 6 * (d - 3) = (d - 4) * (d - 3) * (d + 1)
+
+end Lax894236.NoetherLefschetzWindow
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+import Mathlib.Algebra.Group.Even
+import Mathlib.Algebra.Ring.Parity
+import Mathlib.Data.Nat.Choose.Basic
+import Mathlib.Order.Interval.Finset.Nat
+
+/-!
+---
+title: Parity of the Euler characteristic in odd dimension, and integrality for surfaces
+type: theorem
+---
+Write the Euler characteristic of the smooth hypersurface $X_d^n$ in its binomial
+form, $\chi_n(d) = \sum_{j=1}^{n+1} (-1)^{j+1}\binom{n+2}{j+1} d^j$ (the polynomial
+of `EulerCharacteristic` divided by $d$). Its coefficients are not all even, so
+evenness of $\chi_n(d)$ is not a polynomial identity; it is a parity fact.
+
+The first statement: for every odd dimension $n$ and every integer $d$,
+$\chi_n(d)$ is even. For threefolds this is what makes the mirror-symmetry
+formula $h^{2,1} = b_3/2 - h^{3,0}$ with $b_3 = 4 - \chi$ an integer for every
+degree; the second statement is that instance.
+
+The remaining two statements concern surfaces in $\mathbb{P}^3$, where the
+literature gives $\chi = d^3 - 4d^2 + 6d$, $h^{2,0} = \binom{d-1}{3}$ and
+$h^{1,1} = \tfrac{2d^3}{3} - 2d^2 + \tfrac{7d}{3}$. The third statement is that
+$h^{1,1}$ is an integer for every $d$, i.e. $3 \mid 2d^3 - 6d^2 + 7d$; the fourth
+is that the three formulas satisfy the Betti relation of a simply connected
+surface, $\chi = 2 + 2h^{2,0} + h^{1,1}$, as a polynomial identity in $d$
+(multiplied by $3$ and with $6\binom{d-1}{3} = (d-1)(d-2)(d-3)$).
+-/
+
+namespace Lax894236.Parity
+
+open Finset
+
+/-- The Euler characteristic of `X_d^n` in binomial form,
+`∑_{j=1}^{n+1} (-1)^(j+1) C(n+2, j+1) d^j`, as an integer polynomial in `d`. -/
+def chiBinom (n : ℕ) (d : ℤ) : ℤ :=
+  ∑ j ∈ Icc 1 (n + 1), (-1 : ℤ) ^ (j + 1) * ((n + 2).choose (j + 1) : ℤ) * d ^ j
+
+/-- Three times `h^{1,1}` of a smooth surface of degree `d` in `ℙ³`:
+`2 d³ - 6 d² + 7 d`. -/
+def h11Num (d : ℤ) : ℤ := 2 * d ^ 3 - 6 * d ^ 2 + 7 * d
+
+/-- In every odd dimension the Euler characteristic is even, for every degree. -/
+axiom two_dvd_chiBinom_of_odd (n : ℕ) (hn : Odd n) (d : ℤ) : (2 : ℤ) ∣ chiBinom n d
+
+/-- For threefolds, `b₃ = 4 - χ` is even for every degree. -/
+axiom two_dvd_b3 (d : ℤ) : (2 : ℤ) ∣ (4 - chiBinom 3 d)
+
+/-- `h^{1,1}` of a smooth surface in `ℙ³` is an integer for every degree. -/
+axiom three_dvd_h11Num (d : ℤ) : (3 : ℤ) ∣ h11Num d
+
+/-- The Betti relation `χ = 2 + 2 h^{2,0} + h^{1,1}` holds for every degree, as
+the polynomial identity `3 χ = 6 + (d-1)(d-2)(d-3) + 3 h^{1,1}`. -/
+axiom betti_relation (d : ℤ) :
+    3 * (d ^ 3 - 4 * d ^ 2 + 6 * d) = 6 + (d - 1) * (d - 2) * (d - 3) + h11Num d
+
+end Lax894236.Parity
+import Mathlib.Tactic
+import Lax894236.EulerCharacteristic
+
+namespace Lax894236Proofs.EulerCharacteristic
+
+open Finset Lax894236.EulerCharacteristic
+
+/--
+---
+conclusion: Lax894236.EulerCharacteristic.chiPoly_eq_binomial_tail
+---
+Expand `(1 - d)^(n+2)` by the binomial theorem and peel off the two lowest
+terms, `1` and `-(n+2) d`, which cancel against the rest of `chiPoly`.
+-/
+theorem chiPoly_eq_binomial_tail (n : ℕ) (d : ℚ) :
+    chiPoly n d = ∑ k ∈ range (n + 1), ((n + 2).choose (k + 2) : ℚ) * (-d) ^ (k + 2) := by
+  have key : (1 - d) ^ (n + 2)
+      = ∑ k ∈ range (n + 3), ((n + 2).choose k : ℚ) * (-d) ^ k := by
+    rw [sub_eq_add_neg, add_comm, add_pow]
+    apply sum_congr rfl
+    intro k _
+    rw [one_pow, mul_one]
+    ring
+  unfold chiPoly
+  rw [key, sum_range_succ', sum_range_succ']
+  simp [Nat.choose_one_right]
+
+end Lax894236Proofs.EulerCharacteristic
+import Mathlib.Tactic
+import Lax894236.GeometricGenus
+
+namespace Lax894236Proofs.GeometricGenus
+
+open Lax894236.GeometricGenus
+
+/--
+---
+conclusion: Lax894236.GeometricGenus.pg_eq_zero_iff
+---
+-/
+theorem pg_eq_zero_iff (m n : ℕ) : pg m n = 0 ↔ m < n + 1 := by
+  unfold pg; exact Nat.choose_eq_zero_iff
+
+/--
+---
+conclusion: Lax894236.GeometricGenus.pg_eq_one_iff
+---
+-/
+theorem pg_eq_one_iff (m n : ℕ) : pg m n = 1 ↔ m = n + 1 := by
+  unfold pg
+  constructor
+  · intro h; rcases Nat.choose_eq_one_iff.mp h with h0 | h1 <;> omega
+  · intro h; subst h; simp [Nat.choose_self]
+
+/--
+---
+conclusion: Lax894236.GeometricGenus.two_le_pg
+---
+`C(n+2, n+1) = n + 2 ≥ 2`, and `C(·, n+1)` is monotone.
+-/
+theorem two_le_pg (m n : ℕ) (h : n + 2 ≤ m) : 2 ≤ pg m n := by
+  unfold pg
+  have hval : (n + 2).choose (n + 1) = n + 2 := by
+    have hs := (Nat.choose_symm (show n + 1 ≤ n + 2 by omega)).symm
+    rw [show (n + 2) - (n + 1) = 1 by omega, Nat.choose_one_right] at hs
+    exact hs
+  have hmono := Nat.choose_le_choose (n + 1) h
+  omega
+
+/--
+---
+conclusion: Lax894236.GeometricGenus.genus_degree
+---
+-/
+theorem genus_degree (m : ℕ) : pg m 1 = m * (m - 1) / 2 := by
+  unfold pg; exact Nat.choose_two_right m
+
+end Lax894236Proofs.GeometricGenus
+import Mathlib.Tactic
+import Lax894236.LinearSubspaceClass
+
+namespace Lax894236Proofs.LinearSubspaceClass
+
+/--
+---
+conclusion: Lax894236.LinearSubspaceClass.no_rational_multiple
+---
+From `c d = 1`, `c = 1/d`; then `c² d = 1/d`, and `n d = 1` in `ℤ` forces
+`d ∣ 1`, impossible for `d ≥ 2`.
+-/
+theorem no_rational_multiple (d : ℤ) (hd : 2 ≤ d) :
+    ¬ ∃ c : ℚ, c * (d : ℚ) = 1 ∧ ∃ n : ℤ, c ^ 2 * (d : ℚ) = (n : ℚ) := by
+  rintro ⟨c, hcd, n, hn⟩
+  have hd0 : (d : ℚ) ≠ 0 := by
+    have : (0 : ℤ) < d := by omega
+    exact_mod_cast this.ne'
+  have hc : c = 1 / d := by
+    field_simp
+    linarith [hcd]
+  rw [hc] at hn
+  have hn' : (n : ℚ) * d = 1 := by
+    field_simp at hn
+    linarith [hn]
+  have hnd : n * d = 1 := by exact_mod_cast hn'
+  have hddvd : d ∣ 1 := ⟨n, by linarith [hnd, mul_comm n d]⟩
+  have := Int.le_of_dvd (by norm_num) hddvd
+  omega
+
+end Lax894236Proofs.LinearSubspaceClass
+import Mathlib.Tactic
+import Lax894236.NoetherLefschetzWindow
+
+namespace Lax894236Proofs.NoetherLefschetzWindow
+
+open Lax894236.GeometricGenus Lax894236.NoetherLefschetzWindow
+
+/--
+---
+conclusion: Lax894236.NoetherLefschetzWindow.bound_le_pg
+---
+Induction on `m ≥ 2` with Pascal's rule.
+-/
+theorem bound_le_pg (m : ℕ) (hm : 2 ≤ m) : m - 2 ≤ pg m 2 := by
+  induction m, hm using Nat.le_induction with
+  | base => decide
+  | succ n hn ih =>
+    unfold pg at ih ⊢
+    rw [Nat.choose_succ_succ' n 2]
+    have h2 : 1 ≤ n.choose 2 := Nat.choose_pos hn
+    omega
+
+/--
+---
+conclusion: Lax894236.NoetherLefschetzWindow.bound_lt_pg
+---
+The same induction, started at `m = 4`.
+-/
+theorem bound_lt_pg (m : ℕ) (hm : 4 ≤ m) : m - 2 < pg m 2 := by
+  induction m, hm using Nat.le_induction with
+  | base => decide
+  | succ n hn ih =>
+    unfold pg at ih ⊢
+    rw [Nat.choose_succ_succ' n 2]
+    have h2 : 1 ≤ n.choose 2 := Nat.choose_pos (by omega)
+    omega
+
+/--
+---
+conclusion: Lax894236.NoetherLefschetzWindow.bound_eq_pg_iff
+---
+-/
+theorem bound_eq_pg_iff (m : ℕ) (hm : 2 ≤ m) : m - 2 = pg m 2 ↔ m = 2 ∨ m = 3 := by
+  constructor
+  · intro heq
+    rcases Nat.lt_or_ge m 4 with h4 | h4
+    · omega
+    · exact absurd heq (by have := bound_lt_pg m h4; omega)
+  · rintro (rfl | rfl) <;> decide
+
+/--
+---
+conclusion: Lax894236.NoetherLefschetzWindow.window_eq_A005581
+---
+-/
+theorem window_eq_A005581 (d : ℤ) :
+    (d - 1) * (d - 2) * (d - 3) - 6 * (d - 3) = (d - 4) * (d - 3) * (d + 1) := by
+  ring
+
+end Lax894236Proofs.NoetherLefschetzWindow
+import Mathlib.Tactic
+import Lax894236.Parity
+
+namespace Lax894236Proofs.Parity
+
+open Finset Lax894236.Parity
+
+private theorem idem2 : ∀ x : ZMod 2, x * x = x := by decide
+
+/-- In `ZMod 2`, `x ^ j = x` for `j ≥ 1`. -/
+private theorem pow_eq_self (x : ZMod 2) (j : ℕ) (hj : 1 ≤ j) : x ^ j = x := by
+  induction j with
+  | zero => omega
+  | succ k ih =>
+    rcases Nat.eq_zero_or_pos k with hk | hk
+    · subst hk; ring
+    · rw [pow_succ, ih hk, idem2]
+
+private theorem neg_one_cast : (-1 : ZMod 2) = 1 := by decide
+
+/-- Modulo `2`, the binomial form of `χ` is `d` times a constant: the sum of the
+binomial coefficients from the quadratic term on. -/
+private theorem chiBinom_mod2 (n : ℕ) (d : ℤ) :
+    ((chiBinom n d : ℤ) : ZMod 2)
+      = (d : ZMod 2) * ∑ j ∈ Icc 1 (n + 1), ((n + 2).choose (j + 1) : ZMod 2) := by
+  unfold chiBinom
+  push_cast
+  rw [mul_sum]
+  apply sum_congr rfl
+  intro j hj
+  have hj1 : 1 ≤ j := (mem_Icc.mp hj).1
+  rw [neg_one_cast, one_pow, one_mul, pow_eq_self (d : ZMod 2) j hj1]
+  ring
+
+/-- The constant is `2^(n+2) - (n+3)`. -/
+private theorem tail_sum (n : ℕ) :
+    ∑ j ∈ Icc 1 (n + 1), (n + 2).choose (j + 1) = 2 ^ (n + 2) - (n + 3) := by
+  have hsum : ∑ i ∈ range (n + 3), (n + 2).choose i = 2 ^ (n + 2) :=
+    Nat.sum_range_choose (n + 2)
+  have hreindex : ∑ j ∈ Icc 1 (n + 1), (n + 2).choose (j + 1)
+      = ∑ i ∈ Icc 2 (n + 2), (n + 2).choose i := by
+    apply sum_nbij' (fun j => j + 1) (fun i => i - 1) <;> intros <;> simp_all <;> omega
+  rw [hreindex]
+  have hsplit : range (n + 3) = insert 0 (insert 1 (Icc 2 (n + 2))) := by
+    ext x; simp [mem_range, mem_Icc]; omega
+  rw [hsplit] at hsum
+  rw [sum_insert (by simp), sum_insert (by simp)] at hsum
+  simp [Nat.choose_zero_right, Nat.choose_one_right] at hsum
+  omega
+
+/-- For odd `n` the constant is even. -/
+private theorem tail_sum_even (n : ℕ) (hn : Odd n) :
+    (∑ j ∈ Icc 1 (n + 1), ((n + 2).choose (j + 1) : ZMod 2)) = 0 := by
+  rw [show (∑ j ∈ Icc 1 (n + 1), ((n + 2).choose (j + 1) : ZMod 2))
+      = ((∑ j ∈ Icc 1 (n + 1), (n + 2).choose (j + 1) : ℕ) : ZMod 2) from by
+    push_cast; ring]
+  rw [ZMod.natCast_eq_zero_iff_even, tail_sum]
+  have hle : n + 3 ≤ 2 ^ (n + 2) := by
+    have := Nat.lt_two_pow_self (n := n + 2)
+    omega
+  rw [Nat.even_sub hle]
+  have hn3 : Even (n + 3) := by obtain ⟨k, hk⟩ := hn; exact ⟨k + 2, by omega⟩
+  constructor
+  · intro _; exact hn3
+  · intro _; exact ⟨2 ^ (n + 1), by ring⟩
+
+/--
+---
+conclusion: Lax894236.Parity.two_dvd_chiBinom_of_odd
+---
+In `ZMod 2` every power `d^j` with `j ≥ 1` equals `d`, so `χ` reduces to `d`
+times the sum of the binomial coefficients from the quadratic term on, which is
+`2^(n+2) − (n+3)`: even when `n` is odd.
+-/
+theorem two_dvd_chiBinom_of_odd (n : ℕ) (hn : Odd n) (d : ℤ) : (2 : ℤ) ∣ chiBinom n d := by
+  have h2 : ((2 : ℕ) : ℤ) ∣ chiBinom n d := by
+    rw [← ZMod.intCast_zmod_eq_zero_iff_dvd, chiBinom_mod2, tail_sum_even n hn, mul_zero]
+  exact_mod_cast h2
+
+/--
+---
+conclusion: Lax894236.Parity.two_dvd_b3
+---
+-/
+theorem two_dvd_b3 (d : ℤ) : (2 : ℤ) ∣ (4 - chiBinom 3 d) := by
+  obtain ⟨r, hr⟩ := two_dvd_chiBinom_of_odd 3 ⟨1, rfl⟩ d
+  exact ⟨2 - r, by omega⟩
+
+/-- `2x³ − 6x² + 7x = 0` for every `x` in `ZMod 3`, by finite check. -/
+private theorem h11Num_mod3 : ∀ x : ZMod 3, 2 * x ^ 3 - 6 * x ^ 2 + 7 * x = 0 := by decide
+
+/--
+---
+conclusion: Lax894236.Parity.three_dvd_h11Num
+---
+Reduce modulo `3` and check the three residues.
+-/
+theorem three_dvd_h11Num (d : ℤ) : (3 : ℤ) ∣ h11Num d := by
+  have h3 : ((h11Num d : ℤ) : ZMod 3) = 0 := by
+    unfold h11Num; push_cast; exact h11Num_mod3 (d : ZMod 3)
+  exact_mod_cast (ZMod.intCast_zmod_eq_zero_iff_dvd (h11Num d) 3).mp h3
+
+/--
+---
+conclusion: Lax894236.Parity.betti_relation
+---
+-/
+theorem betti_relation (d : ℤ) :
+    3 * (d ^ 3 - 4 * d ^ 2 + 6 * d) = 6 + (d - 1) * (d - 2) * (d - 3) + h11Num d := by
+  unfold h11Num; ring
+
+end Lax894236Proofs.Parity

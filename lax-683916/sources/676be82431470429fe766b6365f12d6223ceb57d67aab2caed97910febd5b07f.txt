@@ -1,0 +1,799 @@
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Lax683916.SymmetricLooplessDigraphs
+
+/-!
+---
+title: Digraph representation of simple graphs
+type: theorem
+---
+Simple graphs on a vertex type `V` are equivalent to symmetric loopless
+digraphs on `V`. The equivalence preserves the adjacency relation exactly.
+
+# Formalization notes
+
+Both structures consist of the same relation and the same two laws. The
+statement is therefore an equivalence of types, rather than merely a pair of
+conversions or an isomorphism after changing the vertex type.
+-/
+
+namespace Lax683916.DigraphRepresentation
+
+open Lax683916.SymmetricLooplessDigraphs
+
+universe u
+
+/-- An equivalence that retains exactly the same adjacency relation. -/
+structure RepresentationEquiv (V : Type u) where
+  /-- The equivalence between the two representation types. -/
+  toEquiv : SimpleGraph V ≃ SymmetricLooplessDigraph V
+  /-- A directed edge in the image is exactly an edge of the original simple graph. -/
+  map_adj : ∀ (G : SimpleGraph V) (u v : V),
+    (toEquiv G).graph.Adj u v ↔ G.Adj u v
+
+/-- Simple graphs and symmetric loopless digraphs on the same vertices are equivalent. -/
+axiom simpleGraphEquiv (V : Type u) :
+  Nonempty (RepresentationEquiv V)
+
+end Lax683916.DigraphRepresentation
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Lax683916.SpanningTwoUniformHypergraphs
+
+/-!
+---
+title: Hypergraph representation of simple graphs
+type: theorem
+---
+Simple graphs on `V` are equivalent to spanning 2-uniform hypergraphs on
+`V`. Graph edges become two-element hyperedges and no vertex is lost.
+
+# Formalization notes
+
+The representation is an equivalence of types. Spanning fixes the explicit
+hypergraph vertex set, while 2-uniformity identifies the hyperedge set with
+the ordinary unordered edges of a simple graph.
+-/
+
+namespace Lax683916.HypergraphRepresentation
+
+open Lax683916.SpanningTwoUniformHypergraphs
+
+universe u
+
+/-- An equivalence that sends graph edges to two-element hyperedges. -/
+structure RepresentationEquiv (V : Type u) where
+  /-- The equivalence between the two representation types. -/
+  toEquiv : SimpleGraph V ≃ SpanningTwoUniformHypergraph V
+  /-- A pair is a hyperedge in the image exactly when its two elements are adjacent. -/
+  map_pair : ∀ (G : SimpleGraph V) (u v : V),
+    {u, v} ∈ (toEquiv G).hypergraph.edgeSet ↔ G.Adj u v
+
+/-- Simple graphs and spanning 2-uniform hypergraphs on the same vertices are equivalent. -/
+axiom simpleGraphEquiv (V : Type u) :
+  Nonempty (RepresentationEquiv V)
+
+end Lax683916.HypergraphRepresentation
+import Mathlib.Combinatorics.Graph.Simple
+
+/-!
+---
+title: Isomorphism from a multigraph to a simple graph
+type: definition
+---
+A multigraph and a simple graph are isomorphic when their actual vertex and
+edge sets are in bijection and these bijections preserve endpoints.
+
+# Formalization notes
+
+`Graph α β` stores vertex and edge sets inside ambient types, whereas
+`SimpleGraph V` takes the vertex type itself as its vertex set and represents
+edges canonically as unordered pairs. The comparison therefore uses
+equivalences between the subtypes `G.vertexSet` and `G.edgeSet`, not between
+the ambient types `α`, `β` and the canonical carriers.
+-/
+
+namespace Lax683916.MultigraphIsomorphism
+
+/-- An incidence-preserving vertex-and-edge isomorphism from a multigraph to a simple graph. -/
+structure IsomorphicToSimpleGraph {α β V : Type*} (G : Graph α β) (H : SimpleGraph V) where
+  /-- The bijection between the actual vertices of the two graphs. -/
+  vertexEquiv : G.vertexSet ≃ V
+  /-- The bijection between the actual edges of the two graphs. -/
+  edgeEquiv : G.edgeSet ≃ H.edgeSet
+  /-- The vertex and edge bijections preserve the endpoint relation. -/
+  map_isLink : ∀ (e : G.edgeSet) (u v : G.vertexSet),
+    G.IsLink e.1 u.1 v.1 ↔
+      (edgeEquiv e).1 = s(vertexEquiv u, vertexEquiv v)
+
+end Lax683916.MultigraphIsomorphism
+import Lax683916.MultigraphIsomorphism
+
+/-!
+---
+title: Simple-graph representation of a simple multigraph
+type: theorem
+---
+Every simple loopless multigraph is a simple graph up to simultaneous
+isomorphism of its actual vertex and edge sets. Incidence is preserved: an
+edge has endpoints `u` and `v` precisely when its image is the unordered edge
+joining the images of `u` and `v`.
+
+# Formalization notes
+
+The isomorphism notion is supplied by the companion definition concept.
+Mathlib's `Graph.Simple` already includes looplessness and uniqueness of an
+edge with given endpoints. The theorem chooses `G.vertexSet` as its canonical
+simple-graph carrier; the isomorphism definition also permits subsequent
+changes of vertex type.
+-/
+
+namespace Lax683916.MultigraphRepresentation
+
+open Lax683916.MultigraphIsomorphism
+
+universe u v
+
+/-- Every simple multigraph is isomorphic to a simple graph on its actual vertex set. -/
+axiom exists_simpleGraph_representation {α : Type u} {β : Type v}
+    (G : Graph α β) [G.Simple] :
+  ∃ H : SimpleGraph G.vertexSet, Nonempty (IsomorphicToSimpleGraph G H)
+
+end Lax683916.MultigraphRepresentation
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Lax683916.NeighborhoodSetSystems
+
+/-!
+---
+title: Neighborhood-set-system representation of simple graphs
+type: theorem
+---
+Simple graphs on `V` are equivalent to symmetric loopless neighborhood set
+systems indexed by `V`. The set assigned to `u` is exactly its open
+neighborhood.
+
+# Formalization notes
+
+The equivalence retains the vertex type and adjacency relation exactly. An
+unindexed family `Set (Set V)` would forget which vertex owns a neighborhood,
+so the vertex indexing is essential for an equivalence with all simple
+graphs.
+-/
+
+namespace Lax683916.NeighborhoodSetSystemRepresentation
+
+open Lax683916.NeighborhoodSetSystems
+
+universe u
+
+/-- An equivalence that sends every graph to its vertex-indexed open neighborhoods. -/
+structure RepresentationEquiv (V : Type u) where
+  /-- The equivalence between simple graphs and neighborhood set systems. -/
+  toEquiv : SimpleGraph V ≃ NeighborhoodSetSystem V
+  /-- Membership in the image neighborhood is exactly adjacency. -/
+  map_mem : ∀ (G : SimpleGraph V) (u v : V),
+    v ∈ (toEquiv G).neighborhood u ↔ G.Adj u v
+
+/-- Simple graphs and symmetric loopless neighborhood set systems are equivalent. -/
+axiom simpleGraphEquiv (V : Type u) :
+  Nonempty (RepresentationEquiv V)
+
+end Lax683916.NeighborhoodSetSystemRepresentation
+import Mathlib.Data.Set.Basic
+
+/-!
+---
+title: Neighborhood set system
+type: definition
+---
+A neighborhood set system on `V` assigns a subset of `V` to every vertex.
+Membership is symmetric, and no vertex belongs to its own neighborhood.
+
+# Formalization notes
+
+The family is indexed by `V`, rather than represented only by its range as a
+`Set (Set V)`. Keeping the index records which vertex owns each neighborhood
+and permits distinct vertices to have equal neighborhoods. The two laws are
+exactly symmetry and irreflexivity of the associated membership relation.
+-/
+
+namespace Lax683916.NeighborhoodSetSystems
+
+universe u
+
+/-- A vertex-indexed family of open neighborhoods. -/
+structure NeighborhoodSetSystem (V : Type u) where
+  /-- The open neighborhood assigned to each vertex. -/
+  neighborhood : V → Set V
+  /-- Neighborhood membership is symmetric. -/
+  symmetric : ∀ u v : V, v ∈ neighborhood u ↔ u ∈ neighborhood v
+  /-- A vertex does not belong to its own open neighborhood. -/
+  loopless : ∀ u : V, u ∉ neighborhood u
+
+end Lax683916.NeighborhoodSetSystems
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Lax683916.TwoUniformSetSystems
+
+/-!
+---
+title: Set-system representation of simple graphs
+type: theorem
+---
+Simple graphs on `V` are equivalent to 2-uniform set systems on `V`: an edge
+with endpoints `u` and `v` is represented by the two-element set `{u, v}`.
+
+# Formalization notes
+
+The equivalence uses ordinary sets rather than `Sym2 V`, matching the usual
+set-system language. The 2-uniformity proof ensures that every member has a
+unique interpretation as an unordered pair of distinct vertices.
+-/
+
+namespace Lax683916.SetSystemRepresentation
+
+open Lax683916.TwoUniformSetSystems
+
+universe u
+
+/-- An equivalence that sends graph edges to their two-element endpoint sets. -/
+structure RepresentationEquiv (V : Type u) where
+  /-- The equivalence between the two representation types. -/
+  toEquiv : SimpleGraph V ≃ TwoUniformSetSystem V
+  /-- A pair belongs to the image set system exactly when its two elements are adjacent. -/
+  map_pair : ∀ (G : SimpleGraph V) (u v : V),
+    {u, v} ∈ (toEquiv G).sets ↔ G.Adj u v
+
+/-- Simple graphs and 2-uniform set systems on the same ground type are equivalent. -/
+axiom simpleGraphEquiv (V : Type u) :
+  Nonempty (RepresentationEquiv V)
+
+end Lax683916.SetSystemRepresentation
+import Lax683916.MultigraphIsomorphism
+
+/-!
+---
+title: Multigraph representation of a simple graph
+type: theorem
+---
+Every simple graph has a simple loopless multigraph representation with the
+same vertices. The actual edges of the multigraph correspond bijectively to
+the unordered edges of the simple graph, and the correspondence preserves
+endpoints.
+
+# Formalization notes
+
+The statement gives one multigraph witness together with its simplicity and
+the vertex-and-edge isomorphism. Its edge type is the canonical type `Sym2 V`
+of all unordered vertex pairs; only graph edges belong to its actual edge
+set. This is the converse of the multigraph-to-simple-graph representation
+theorem.
+-/
+
+namespace Lax683916.SimpleGraphMultigraphRepresentation
+
+open Lax683916.MultigraphIsomorphism
+
+universe u
+
+/-- Every simple graph is represented by a simple multigraph on its vertices. -/
+axiom exists_multigraph_representation {V : Type u} (H : SimpleGraph V) :
+  ∃ G : Graph V (Sym2 V), G.Simple ∧ Nonempty (IsomorphicToSimpleGraph G H)
+
+end Lax683916.SimpleGraphMultigraphRepresentation
+import Mathlib.Combinatorics.Hypergraph.Basic
+
+/-!
+---
+title: Spanning 2-uniform hypergraph
+type: definition
+---
+A spanning 2-uniform hypergraph on `V` has all elements of `V` as vertices
+and every hyperedge contains exactly two vertices.
+
+# Formalization notes
+
+Spanning is stated by equality with `Set.univ`, because `Hypergraph V` keeps
+an explicit vertex set inside the ambient type. A separate looplessness field
+would be derivable: every edge has cardinality two and therefore cannot be a
+singleton.
+-/
+
+namespace Lax683916.SpanningTwoUniformHypergraphs
+
+/-- A hypergraph with full vertex set and two-element edges. -/
+structure SpanningTwoUniformHypergraph (V : Type*) where
+  /-- The underlying hypergraph. -/
+  hypergraph : Hypergraph V
+  /-- Every element of the ambient type is a vertex. -/
+  spanning : hypergraph.vertexSet = Set.univ
+  /-- Every hyperedge contains exactly two vertices. -/
+  twoUniform : ∀ e ∈ hypergraph.edgeSet, Set.ncard e = 2
+
+end Lax683916.SpanningTwoUniformHypergraphs
+import Mathlib.Combinatorics.Digraph.Basic
+
+/-!
+---
+title: Symmetric loopless digraph
+type: definition
+---
+A symmetric loopless digraph is a directed graph in which every arrow is
+accompanied by its reverse and no vertex has an arrow to itself.
+
+# Formalization notes
+
+The directed graph is bundled with symmetry and irreflexivity of its
+adjacency relation. These are exactly the two laws carried by a simple graph,
+but the bundle keeps the underlying object visibly in `Digraph V`.
+-/
+
+namespace Lax683916.SymmetricLooplessDigraphs
+
+/-- A directed graph whose adjacency relation is symmetric and irreflexive. -/
+structure SymmetricLooplessDigraph (V : Type*) where
+  /-- The underlying directed graph. -/
+  graph : Digraph V
+  /-- Every directed edge occurs in both orientations. -/
+  symm : Std.Symm graph.Adj
+  /-- No vertex is adjacent to itself. -/
+  loopless : Std.Irrefl graph.Adj
+
+end Lax683916.SymmetricLooplessDigraphs
+import Mathlib.Data.Set.Card
+
+/-!
+---
+title: 2-uniform set system
+type: definition
+---
+A 2-uniform set system on a ground type `V` is a family of subsets of `V`,
+each containing exactly two elements.
+
+# Formalization notes
+
+The family is represented as `Set (Set V)`, so it has neither repeated
+members nor a separate ambient vertex set. No looplessness field is carried:
+a singleton has cardinality one, so 2-uniformity already excludes loops.
+-/
+
+namespace Lax683916.TwoUniformSetSystems
+
+/-- A family of two-element subsets of `V`. -/
+structure TwoUniformSetSystem (V : Type*) where
+  /-- The sets belonging to the family. -/
+  sets : Set (Set V)
+  /-- Every member of the family has exactly two elements. -/
+  twoUniform : ∀ s ∈ sets, Set.ncard s = 2
+
+end Lax683916.TwoUniformSetSystems
+import Lax683916.DigraphRepresentation
+
+namespace Lax683916Proofs.DigraphRepresentation
+
+open Lax683916.SymmetricLooplessDigraphs
+open Lax683916.DigraphRepresentation
+
+universe u
+
+/--
+---
+conclusion: Lax683916.DigraphRepresentation.simpleGraphEquiv
+---
+The two structures are identified by retaining the same adjacency relation.
+
+# Proof strategy
+
+Construct each direction by repackaging the adjacency relation together with
+its symmetry and irreflexivity proofs. Both composites reduce to the original
+structure.
+
+# Attribution
+
+Directly from the definitions of `SimpleGraph` and `Digraph`.
+-/
+theorem simpleGraphEquiv (V : Type u) :
+    Nonempty (RepresentationEquiv V) := by
+  exact ⟨{
+    toEquiv := {
+      toFun := fun G ↦ ⟨⟨G.Adj⟩, G.symm, G.loopless⟩
+      invFun := fun D ↦ ⟨D.graph.Adj, D.symm, D.loopless⟩
+      left_inv := fun G ↦ by
+        cases G
+        rfl
+      right_inv := fun D ↦ by
+        rcases D with ⟨⟨adj⟩, symm, loopless⟩
+        rfl }
+    map_adj := fun _ _ _ ↦ Iff.rfl }⟩
+
+end Lax683916Proofs.DigraphRepresentation
+import Lax683916.HypergraphRepresentation
+import Lax683916Proofs.SetSystemRepresentation
+
+namespace Lax683916Proofs.HypergraphRepresentation
+
+open Lax683916.SpanningTwoUniformHypergraphs
+open Lax683916.TwoUniformSetSystems
+open Lax683916.HypergraphRepresentation
+
+universe u
+
+variable {V : Type u}
+
+/-- Regard a 2-uniform set system as a spanning hypergraph. -/
+def setSystemToHypergraph (S : TwoUniformSetSystem V) :
+    SpanningTwoUniformHypergraph V where
+  hypergraph := {
+    vertexSet := Set.univ
+    edgeSet := S.sets
+    subset_vertexSet_of_mem_edgeSet' := fun _ _ ↦ Set.subset_univ _ }
+  spanning := rfl
+  twoUniform := S.twoUniform
+
+/-- Forget the fixed spanning vertex set of a spanning 2-uniform hypergraph. -/
+def hypergraphToSetSystem (H : SpanningTwoUniformHypergraph V) :
+    TwoUniformSetSystem V where
+  sets := H.hypergraph.edgeSet
+  twoUniform := H.twoUniform
+
+private theorem left_inverse (S : TwoUniformSetSystem V) :
+    hypergraphToSetSystem (setSystemToHypergraph S) = S := by
+  cases S
+  rfl
+
+private theorem right_inverse (H : SpanningTwoUniformHypergraph V) :
+    setSystemToHypergraph (hypergraphToSetSystem H) = H := by
+  rcases H with ⟨⟨vertices, edges, edge_subset⟩, spanning, uniform⟩
+  simp only at spanning
+  subst vertices
+  rfl
+
+/-- The equivalence between 2-uniform set systems and their spanning hypergraphs. -/
+def setSystemEquivHypergraph (V : Type u) :
+    TwoUniformSetSystem V ≃ SpanningTwoUniformHypergraph V where
+  toFun := setSystemToHypergraph
+  invFun := hypergraphToSetSystem
+  left_inv := left_inverse
+  right_inv := right_inverse
+
+/--
+---
+conclusion: Lax683916.HypergraphRepresentation.simpleGraphEquiv
+---
+The set-system representation of a simple graph becomes a hypergraph by
+declaring the full ground type to be its vertex set.
+
+# Proof strategy
+
+Compose the proved graph–set-system equivalence with the structural
+equivalence that adds or forgets the fixed spanning vertex set.
+
+# Attribution
+
+Direct elementary correspondence, factored through 2-uniform set systems.
+-/
+theorem simpleGraphEquiv (V : Type u) :
+    Nonempty (RepresentationEquiv V) :=
+  ⟨{
+    toEquiv := (Lax683916Proofs.SetSystemRepresentation.equivalence V).trans
+      (setSystemEquivHypergraph V)
+    map_pair := by
+      intro G u v
+      exact Lax683916Proofs.SetSystemRepresentation.pair_mem_toSetSystem_iff G u v }⟩
+
+end Lax683916Proofs.HypergraphRepresentation
+import Lax683916.MultigraphRepresentation
+
+namespace Lax683916Proofs.MultigraphRepresentation
+
+open Lax683916.MultigraphIsomorphism
+
+universe u v
+
+variable {α : Type u} {β : Type v} (G : Graph α β)
+
+/-- A chosen left endpoint of an edge. -/
+noncomputable def edgeLeft (e : G.edgeSet) : α :=
+  Classical.choose (G.exists_isLink_of_mem_edgeSet e.property)
+
+/-- A chosen right endpoint of an edge. -/
+noncomputable def edgeRight (e : G.edgeSet) : α :=
+  Classical.choose (Classical.choose_spec (G.exists_isLink_of_mem_edgeSet e.property))
+
+/-- The chosen endpoints do form the original edge. -/
+theorem edge_isLink (e : G.edgeSet) : G.IsLink e.1 (edgeLeft G e) (edgeRight G e) :=
+  Classical.choose_spec (Classical.choose_spec (G.exists_isLink_of_mem_edgeSet e.property))
+
+/-- The chosen left endpoint, regarded as an actual vertex of the graph. -/
+noncomputable def edgeLeftVertex (e : G.edgeSet) : G.vertexSet :=
+  ⟨edgeLeft G e, (edge_isLink G e).left_mem⟩
+
+/-- The chosen right endpoint, regarded as an actual vertex of the graph. -/
+noncomputable def edgeRightVertex (e : G.edgeSet) : G.vertexSet :=
+  ⟨edgeRight G e, (edge_isLink G e).right_mem⟩
+
+/-- The unordered pair of actual vertices incident with an edge. -/
+noncomputable def edgeEnds (e : G.edgeSet) : Sym2 G.vertexSet :=
+  s(edgeLeftVertex G e, edgeRightVertex G e)
+
+private theorem isLink_iff_edgeEnds_eq (e : G.edgeSet) (u v : G.vertexSet) :
+    G.IsLink e.1 u.1 v.1 ↔ edgeEnds G e = s(u, v) := by
+  rw [(edge_isLink G e).isLink_iff]
+  simp only [edgeEnds, edgeLeftVertex, edgeRightVertex, Sym2.eq_iff, Subtype.ext_iff]
+
+variable [G.Simple]
+
+/-- Send an edge of a simple multigraph to its unordered pair of endpoints. -/
+noncomputable def edgeMap (e : G.edgeSet) : G.toSimpleGraph.edgeSet :=
+  ⟨edgeEnds G e, (SimpleGraph.mem_edgeSet G.toSimpleGraph).2 <|
+    (Graph.toSimpleGraph_adj_iff (edgeLeftVertex G e) (edgeRightVertex G e)).mpr
+      (edge_isLink G e).adj⟩
+
+private theorem edgeMap_injective : Function.Injective (edgeMap G) := by
+  intro e f hef
+  apply Subtype.ext
+  apply (edge_isLink G e).eq
+  apply (isLink_iff_edgeEnds_eq G f (edgeLeftVertex G e) (edgeRightVertex G e)).mpr
+  change edgeEnds G f = edgeEnds G e
+  exact congrArg Subtype.val hef |>.symm
+
+private theorem edgeMap_surjective : Function.Surjective (edgeMap G) := by
+  rintro ⟨d, hd⟩
+  induction d using Sym2.inductionOn with
+  | _ u v =>
+    have huv : G.toSimpleGraph.Adj u v := (SimpleGraph.mem_edgeSet G.toSimpleGraph).1 hd
+    have huv' : G.Adj u.1 v.1 := (Graph.toSimpleGraph_adj_iff u v).mp huv
+    obtain ⟨e, he⟩ := huv'
+    let e' : G.edgeSet := ⟨e, he.edge_mem⟩
+    refine ⟨e', ?_⟩
+    apply Subtype.ext
+    change edgeEnds G e' = s(u, v)
+    exact (isLink_iff_edgeEnds_eq G e' u v).mp he
+
+/-- The edge bijection from a simple multigraph to its underlying simple graph. -/
+noncomputable def edgeEquiv : G.edgeSet ≃ G.toSimpleGraph.edgeSet :=
+  Equiv.ofBijective (edgeMap G) ⟨edgeMap_injective G, edgeMap_surjective G⟩
+
+private theorem edgeEquiv_apply_val (e : G.edgeSet) :
+    (edgeEquiv G e).1 = edgeEnds G e := rfl
+
+/--
+---
+conclusion: Lax683916.MultigraphRepresentation.exists_simpleGraph_representation
+---
+The representing graph has the actual vertices of the multigraph as its
+vertex type and joins two vertices exactly when the multigraph does.
+
+# Proof strategy
+
+Use mathlib's `Graph.toSimpleGraph`. Every multigraph edge is sent to its
+unordered pair of endpoints. Looplessness makes this pair an edge of the
+simple graph; simplicity makes the map injective; and the definition of
+adjacency makes it surjective. The identity vertex equivalence and this edge
+equivalence preserve incidence.
+
+# Attribution
+
+Direct completion of the correspondence described in
+`Mathlib.Combinatorics.Graph.Simple`.
+-/
+theorem exists_simpleGraph_representation {α : Type u} {β : Type v}
+    (G : Graph α β) [G.Simple] :
+    ∃ H : SimpleGraph G.vertexSet, Nonempty (IsomorphicToSimpleGraph G H) := by
+  refine ⟨G.toSimpleGraph, ⟨{
+    vertexEquiv := Equiv.refl _
+    edgeEquiv := edgeEquiv G
+    map_isLink := ?_ }⟩⟩
+  intro e u v
+  change G.IsLink e.1 u.1 v.1 ↔ (edgeEquiv G e).1 = s(u, v)
+  rw [edgeEquiv_apply_val]
+  exact isLink_iff_edgeEnds_eq G e u v
+
+end Lax683916Proofs.MultigraphRepresentation
+import Lax683916.NeighborhoodSetSystemRepresentation
+
+namespace Lax683916Proofs.NeighborhoodSetSystemRepresentation
+
+open Lax683916.NeighborhoodSetSystems
+open Lax683916.NeighborhoodSetSystemRepresentation
+
+universe u
+
+/-- Regard a simple graph as its family of open neighborhoods. -/
+def toNeighborhoodSetSystem {V : Type u} (G : SimpleGraph V) :
+    NeighborhoodSetSystem V where
+  neighborhood u := {v | G.Adj u v}
+  symmetric u v := by
+    change G.Adj u v ↔ G.Adj v u
+    exact G.adj_comm u v
+  loopless u := by
+    change ¬G.Adj u u
+    exact G.loopless.irrefl u
+
+/-- Read symmetric loopless neighborhood membership as graph adjacency. -/
+def toSimpleGraph {V : Type u} (N : NeighborhoodSetSystem V) :
+    SimpleGraph V where
+  Adj u v := v ∈ N.neighborhood u
+  symm := ⟨fun u v h ↦ (N.symmetric u v).mp h⟩
+  loopless := ⟨N.loopless⟩
+
+private theorem left_inverse {V : Type u} (G : SimpleGraph V) :
+    toSimpleGraph (toNeighborhoodSetSystem G) = G := by
+  cases G
+  rfl
+
+private theorem right_inverse {V : Type u} (N : NeighborhoodSetSystem V) :
+    toNeighborhoodSetSystem (toSimpleGraph N) = N := by
+  cases N
+  rfl
+
+/-- The explicit equivalence underlying the representation theorem. -/
+def equivalence (V : Type u) :
+    SimpleGraph V ≃ NeighborhoodSetSystem V where
+  toFun := toNeighborhoodSetSystem
+  invFun := toSimpleGraph
+  left_inv := left_inverse
+  right_inv := right_inverse
+
+/--
+---
+conclusion: Lax683916.NeighborhoodSetSystemRepresentation.simpleGraphEquiv
+---
+The neighborhood of a vertex consists exactly of its adjacent vertices.
+
+# Proof strategy
+
+Repackage adjacency as a vertex-indexed family of sets. Symmetry and
+irreflexivity give the two neighborhood-system laws, and both round trips are
+definitionally the original relation and laws.
+
+# Attribution
+
+Directly from the definition of the open neighborhood of a vertex.
+-/
+theorem simpleGraphEquiv (V : Type u) :
+    Nonempty (RepresentationEquiv V) :=
+  ⟨{
+    toEquiv := equivalence V
+    map_mem := fun _ _ _ ↦ Iff.rfl }⟩
+
+end Lax683916Proofs.NeighborhoodSetSystemRepresentation
+import Lax683916.SetSystemRepresentation
+
+namespace Lax683916Proofs.SetSystemRepresentation
+
+open Lax683916.TwoUniformSetSystems
+open Lax683916.SetSystemRepresentation
+
+universe u
+
+variable {V : Type u}
+
+private theorem setSystem_ext {S T : TwoUniformSetSystem V} (h : S.sets = T.sets) : S = T := by
+  rcases S with ⟨s, hs⟩
+  rcases T with ⟨t, ht⟩
+  simp only at h
+  subst t
+  rfl
+
+/-- The 2-uniform set system consisting of the endpoint sets of a graph's edges. -/
+def toSetSystem (G : SimpleGraph V) : TwoUniformSetSystem V where
+  sets := {s | ∃ u v, G.Adj u v ∧ s = {u, v}}
+  twoUniform s := by
+    rintro ⟨u, v, huv, rfl⟩
+    exact Set.ncard_pair huv.ne
+
+/-- The simple graph whose edges are the members of a 2-uniform set system. -/
+def toSimpleGraph (S : TwoUniformSetSystem V) : SimpleGraph V where
+  Adj u v := {u, v} ∈ S.sets
+  symm := ⟨fun u v h ↦ Set.pair_comm u v ▸ h⟩
+  loopless := ⟨fun u h ↦ by
+    have hcard := S.twoUniform {u, u} h
+    simp at hcard⟩
+
+/-- Endpoint pairs belong to a graph's set-system image exactly when they are edges. -/
+theorem pair_mem_toSetSystem_iff (G : SimpleGraph V) (u v : V) :
+    {u, v} ∈ (toSetSystem G).sets ↔ G.Adj u v := by
+  constructor
+  · rintro ⟨a, b, hab, hpair⟩
+    rcases Set.pair_eq_pair_iff.mp hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · exact hab
+    · exact hab.symm
+  · intro huv
+    exact ⟨u, v, huv, rfl⟩
+
+private theorem left_inverse (G : SimpleGraph V) :
+    toSimpleGraph (toSetSystem G) = G := by
+  ext u v
+  exact pair_mem_toSetSystem_iff G u v
+
+private theorem right_inverse (S : TwoUniformSetSystem V) :
+    toSetSystem (toSimpleGraph S) = S := by
+  apply setSystem_ext
+  ext s
+  constructor
+  · rintro ⟨u, v, huv, rfl⟩
+    exact huv
+  · intro hs
+    obtain ⟨u, v, _, rfl⟩ := Set.ncard_eq_two.mp (S.twoUniform s hs)
+    exact ⟨u, v, hs, rfl⟩
+
+/-- The explicit equivalence underlying the representation theorem. -/
+def equivalence (V : Type u) :
+    SimpleGraph V ≃ TwoUniformSetSystem V where
+  toFun := toSetSystem
+  invFun := toSimpleGraph
+  left_inv := left_inverse
+  right_inv := right_inverse
+
+/--
+---
+conclusion: Lax683916.SetSystemRepresentation.simpleGraphEquiv
+---
+Edges are sent to their two-element endpoint sets, and a 2-uniform family is
+read back as an adjacency relation.
+
+# Proof strategy
+
+For the graph round trip, equality of two-element sets says that their
+endpoints agree either directly or after swapping. For the set-system round
+trip, 2-uniformity writes every member uniquely as a pair of distinct
+elements.
+
+# Attribution
+
+Direct elementary correspondence between graph edges and two-element sets.
+-/
+theorem simpleGraphEquiv (V : Type u) :
+    Nonempty (RepresentationEquiv V) :=
+  ⟨{
+    toEquiv := equivalence V
+    map_pair := pair_mem_toSetSystem_iff }⟩
+
+end Lax683916Proofs.SetSystemRepresentation
+import Lax683916.SimpleGraphMultigraphRepresentation
+
+namespace Lax683916Proofs.SimpleGraphMultigraphRepresentation
+
+open Lax683916.MultigraphIsomorphism
+
+universe u
+
+private theorem ofSimpleGraph_simple {V : Type u} (H : SimpleGraph V) :
+    (Graph.ofSimpleGraph H).Simple where
+  not_isLoopAt e x h := by
+    rw [Graph.IsLoopAt] at h
+    obtain ⟨rfl, hxx⟩ := h
+    exact H.loopless.irrefl x ((SimpleGraph.mem_edgeSet H).1 hxx)
+  eq_of_isLink := by
+    intro e f x y he hf
+    exact he.1.trans hf.1.symm
+
+/--
+---
+conclusion: Lax683916.SimpleGraphMultigraphRepresentation.exists_multigraph_representation
+---
+The canonical multigraph has all vertices, uses unordered vertex pairs as its
+edge type, and retains exactly the edges of the simple graph.
+
+# Proof strategy
+
+Use mathlib's `Graph.ofSimpleGraph`. Its looplessness follows from the simple
+graph's irreflexivity, and its endpoint equation makes parallel edges
+impossible. The full vertex set is equivalent to the original vertex type,
+the edge equivalence is the identity, and incidence preservation unfolds to
+the defining endpoint equation.
+
+# Attribution
+
+Directly from `Mathlib.Combinatorics.Graph.Simple`.
+-/
+theorem exists_multigraph_representation {V : Type u} (H : SimpleGraph V) :
+    ∃ G : Graph V (Sym2 V), G.Simple ∧ Nonempty (IsomorphicToSimpleGraph G H) := by
+  let G := Graph.ofSimpleGraph H
+  refine ⟨G, ofSimpleGraph_simple H, ⟨{
+    vertexEquiv := Equiv.Set.univ V
+    edgeEquiv := Equiv.refl H.edgeSet
+    map_isLink := ?_ }⟩⟩
+  intro e x y
+  change (e.1 = s(x.1, y.1) ∧ e.1 ∈ H.edgeSet) ↔ e.1 = s(x.1, y.1)
+  exact and_iff_left e.property
+
+end Lax683916Proofs.SimpleGraphMultigraphRepresentation
