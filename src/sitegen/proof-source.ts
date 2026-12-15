@@ -42,6 +42,7 @@ async function readSource(bundles: Map<string, Promise<ArrayBuffer>>, name: stri
 interface Module {
   name: string;
   imports: string[];
+  references?: Set<string>;
   source: string;
   statements?: Statement[];
   declarations?: Declaration[];
@@ -104,6 +105,7 @@ export async function assembleProof(statement: string, progress: (count: number)
   // Discover helper imports from the files themselves. Deduplicate at
   // enqueue time, and use bounded concurrency even for very large proofs.
   const queue: string[] = [], requested = new Set<string>(), modules = new Map<string, Module>();
+  const references = new Set<string>();
   let bytes = 0;
   function enqueue(name: string) {
     if (!archive.test(name) || requested.has(name)) return;
@@ -126,11 +128,53 @@ export async function assembleProof(statement: string, progress: (count: number)
       item = parseModule(name, await readSource(bundles, name, file), file.statements);
       item.declarations = file.declarations;
     }
-    modules.set(name, item);
-    item.imports.forEach(enqueue);
-    progress(modules.size);
+    return item;
   }
-  while (queue.length) await Promise.all(queue.splice(0, 8).map(load));
+  // Imports may contain helpers for other theorems as well. If a helper
+  // refers to a registered statement by name, its proof is needed to check
+  // the whole file even when the selected theorem never calls that helper.
+  do {
+    while (queue.length) {
+      const batch = await Promise.all(queue.splice(0, 8).map(load));
+      for (const mod of batch) {
+        modules.set(mod.name, mod);
+        mod.imports.forEach(enqueue);
+        if (!mod.statements) {
+          const { tokens } = scanLeanSource(mod.source);
+          for (const [i, token] of tokens.entries()) {
+            if (!/^Lax\d+\./.test(token.text)) continue;
+            if (tokens[i - 3]?.text === "type_of" && tokens[i - 2]?.text === "%" && tokens[i - 1]?.text === "@") continue;
+            references.add(token.text);
+            (mod.references ??= new Set()).add(token.text);
+          }
+        }
+      }
+      progress(modules.size);
+    }
+    for (const ref of references) {
+      if (selected.has(ref) || !indexes.has(packageNumber(ref))) continue;
+      const index = await indexFor(ref);
+      if (Object.hasOwn(index.proofs, ref)) await visit(ref);
+    }
+    for (const proof of selected.values()) enqueue(proof.module);
+  } while (queue.length);
+
+  // A concept import supplies the statement but not the proof module.
+  // Order the latter and its helpers first whenever the imports allow it.
+  // A wrapper that imports its own caller must be inserted later, below.
+  function dependsOn(name: string, target: string, visited = new Set<string>()): boolean {
+    if (name === target) return true;
+    if (visited.has(name)) return false;
+    visited.add(name);
+    return modules.get(name)?.imports.some(dep => dependsOn(dep, target, visited)) ?? false;
+  }
+  for (const mod of modules.values()) {
+    if (mod.statements) continue;
+    for (const ref of mod.references ?? []) {
+      const dep = selected.get(ref)?.module;
+      if (dep && !mod.imports.includes(dep) && !dependsOn(dep, mod.name)) mod.imports.push(dep);
+    }
+  }
 
   // Network completion order must have no influence on the resulting file.
   const ordered: Module[] = [], seen = new Set<string>(), imports = new Set(["Batteries.Tactic.Alias"]);
@@ -172,20 +216,30 @@ function proposition(source: string, id: string): string {
 function removeAxioms(mod: Module, types: Set<string>): string {
   if (!mod.statements?.length) return mod.source;
   const lines = mod.source.split("\n");
+  const removed = new Set<number>();
   for (const { id, startLine, endLine } of mod.statements) {
     if (!startLine || !endLine || endLine > lines.length) throw new Error("Missing source range for " + id);
     const original = lines.slice(startLine - 1, endLine).join("\n");
     if (!scanLeanSource(original).tokens.some(t => t.text === "axiom"))
       throw new Error("Cannot locate the statement of " + id);
-    lines.fill("", startLine - 1, endLine);
-    if (types.has(id)) lines[startLine - 1] = proposition(original, id);
+    let start = startLine - 1;
+    // 'open Classical in' and similar commands apply just to this axiom.
+    // Leaving one behind would apply it to the next command, even an end.
+    if (!types.has(id)) {
+      while (start > 0 && /^\s*(?:open|set_option|omit|include)\b.*\bin\s*$/.test(lines[start - 1]!)) start--;
+    }
+    for (let i = start; i < endLine; i++) removed.add(i);
+    if (types.has(id)) {
+      lines[start] = proposition(original, id);
+      removed.delete(start);
+    }
   }
-  return lines.join("\n");
+  return lines.filter((_, i) => !removed.has(i)).join("\n");
 }
 
-// Lean private names are file-local. Only disambiguate a private name if
-// the combined source actually has a collision in the same namespace.
-function separatePrivateNames(modules: Module[]) {
+// Lean private names are file-local. Independent imports can also contain
+// public helpers with identical names. Disambiguate only actual collisions.
+function separateNames(modules: Module[]) {
   const owners = new Map<string, { mod: Module; private: boolean }>();
   const conflicts = new Map<Module, Set<string>>();
   for (const mod of modules) {
@@ -193,7 +247,7 @@ function separatePrivateNames(modules: Module[]) {
       const full = decl.name.join("."), previous = owners.get(full);
       const current = { mod, private: decl.private };
       if (previous && previous.mod !== mod) {
-        for (const item of [previous, current]) if (item.private) {
+        for (const item of [previous, current]) if (item.private || (!previous.private && item === current)) {
           if (!conflicts.has(item.mod)) conflicts.set(item.mod, new Set());
           conflicts.get(item.mod)!.add(decl.name.at(-1)!);
         }
@@ -242,49 +296,92 @@ function scopes(lines: string[], tokens: LeanToken[], before: number) {
   return { prefix: stack.flat().join("\n"), end: "\n" + ends.reverse().join("\n") };
 }
 
-interface Part { name: string; source: string; statement?: string }
+interface Part { name: string; source: string; provides: string[] }
 
-/** Several proof declarations can share a module. A helper imported by that
- * module can itself use one of its conclusions. Keep these proofs separate
- * so they can appear before the first use of their statement. */
-function splitModule(mod: Module, conclusions: Map<string, string>, selected: Map<string, Witness>): Part[] {
+function proofRange(lines: string[], tokens: LeanToken[], decls: ReturnType<typeof leanDeclarations>, id: string) {
+  const decl = decls.find(d => d.name.join(".") === id);
+  const short = id.split(".").at(-1);
+  const token = decl?.token ?? tokens.find((t, i) => t.name?.at(-1) === short &&
+    ["theorem", "lemma"].includes(tokens[i - 1]?.text ?? ""));
+  if (!token) throw new Error("Cannot locate the original theorem " + id);
+  let start = (decl?.startLine ?? tokens[tokens.indexOf(token) - 1]!.leadingCommentLine ?? token.line) - 1;
+  while (start > 0 && /\bin\s*$/.test(lines[start - 1]!)) start--;
+  const indent = lines[token.line - 1]!.search(/\S/);
+  // A long type can continue at column zero, e.g. with a quantifier.
+  const next = tokens.find(t => t.line > token.line && t.column <= indent &&
+    !["∀", "∃", "→", "↔", "∧", "∨", "=", "|"].includes(t.text));
+  const stop = (next?.leadingCommentLine ?? next?.line ?? lines.length + 1) - 1;
+  return { start, stop };
+}
+
+/** Keep helpers and proofs in their original order, installing aliases
+ * immediately after each witness. Only move a proof out of its module when
+ * an earlier helper needs it, replaying its namespace and variable scopes. */
+function splitModule(mod: Module, conclusions: Map<string, string>, selected: Map<string, Witness>,
+  earlierUses: Set<string>, earlierModules: Set<string>): Part[] {
   const lex = scanLeanSource(mod.source), lines = mod.source.split("\n");
   const { tokens } = lex;
-  if (tokens.some(t => ["axiom", "axioms", "sorry", "admit"].includes(t.text)))
+  if (tokens.some((t, i) => ["axiom", "sorry", "admit"].includes(t.text) ||
+      (t.text === "axioms" && !(tokens[i - 2]?.text === "#" && tokens[i - 1]?.text === "print"))))
     throw new Error("The combined source still contains an assumption or incomplete proof in " + mod.name);
   const wrap = (body: string, end: string) => "-- " + mod.name + "\nsection\n" + body.trim() + end;
   const end = scopes(lines, tokens, Infinity).end;
-  // Other registered theorems may be called directly by their proof name,
-  // so they are also helpers. Keep them unless they rely on a statement
-  // outside this proof. Their direct dependencies are already in the index.
-  const ids = (mod.declarations ?? []).filter(d =>
-    conclusions.has(d.id) || d.assumptions.some(id => !selected.has(id))).map(d => d.id);
-  if (!ids.length || (ids.length === 1 && conclusions.has(ids[0]!)))
-    return [{ name: mod.name, source: wrap(mod.source, end), statement: conclusions.get(ids[0]!) }];
-
-  const decls = leanDeclarations(lex), parts: Part[] = [], body = [...lines];
-  for (const id of ids) {
-    const decl = decls.find(d => d.name.join(".") === id);
-    const short = id.split(".").at(-1);
-    const token = decl?.token ?? tokens.find((t, i) => t.name?.at(-1) === short &&
-      ["theorem", "lemma"].includes(tokens[i - 1]?.text ?? ""));
-    if (!token) throw new Error("Cannot locate the original theorem " + id);
-    const start = decl?.startLine ?? tokens[tokens.indexOf(token) - 1]!.leadingCommentLine ?? token.line;
-    const indent = lines[token.line - 1]!.search(/\S/);
-    const next = tokens.find(t => t.line > token.line && t.column <= indent);
-    const stop = (next?.leadingCommentLine ?? next?.line ?? lines.length + 1) - 1;
+  const decls = mod.declarations?.length || mod.references?.size ? leanDeclarations(lex) : [];
+  const parts: Part[] = [], body = [...lines], aliases = new Map<number, string>();
+  const firstUse = new Map<string, number>();
+  for (const t of tokens) if (selected.has(t.text) && !firstUse.has(t.text)) firstUse.set(t.text, t.line);
+  for (const { id, assumptions } of mod.declarations ?? []) {
     const statement = conclusions.get(id);
-    if (statement) {
-      const scope = scopes(lines, tokens, start);
-      const source = wrap(scope.prefix + "\n\n" + lines.slice(start - 1, stop).join("\n"), scope.end);
-      parts.push({ name: mod.name, source, statement });
+    // Other registered theorems can be called directly by proof name.
+    if (!statement && assumptions.every(dep => selected.has(dep))) continue;
+    const { start, stop } = proofRange(lines, tokens, decls, id);
+    // If A refers to a later B, keep A independent as well. Otherwise a
+    // later C needed by B can get grouped with A, creating a spurious cycle.
+    const forward = assumptions.some(dep => {
+      const witness = selected.get(dep);
+      return witness?.module === mod.name && decls.some(d =>
+        d.token.line > stop && d.name.join(".") === witness.id);
+    });
+    if (statement && !forward && !earlierUses.has(statement) && (firstUse.get(statement) ?? Infinity) > start) {
+      body[stop - 1] += "\n\nalias _root_." + statement + " := _root_." + id;
+      aliases.set(stop - 1, statement);
+      continue;
     }
-    body.fill("", start - 1, stop);
+    if (statement) {
+      const scope = scopes(lines, tokens, start + 1);
+      const text = wrap(scope.prefix + "\n\n" + lines.slice(start, stop).join("\n"), scope.end);
+      parts.push({ name: mod.name, source: text + "\n\nalias " + statement + " := " + id, provides: [statement] });
+    }
+    body.fill("", start, stop);
   }
-  const helpers = body.join("\n").replace(/\n{3,}/g, "\n\n");
-  if (leanDeclarations(scanLeanSource(helpers)).length)
-    parts.unshift({ name: mod.name, source: wrap(helpers, end) });
-  return parts;
+  // A wrapper may call a helper defined in this very module. Keep the
+  // helper before that wrapper, then resume at the first use of its alias.
+  const cuts = new Set<number>();
+  for (const token of tokens) {
+    const proof = selected.get(token.text);
+    if (!proof || earlierUses.has(token.text) || !body[token.line - 1]) continue;
+    earlierUses.add(token.text);
+    if (earlierModules.has(proof.module) ||
+        (proof.module === mod.name && [...aliases.values()].includes(token.text))) continue;
+    const decl = [...decls].reverse().find(d => d.token.line <= token.line);
+    if (!decl || decl === decls[0]) continue;
+    let cut = decl.startLine - 1;
+    while (cut > 0 && /\bin\s*$/.test(lines[cut - 1]!)) cut--;
+    cuts.add(cut);
+  }
+  earlierModules.add(mod.name);
+  const helpers: Part[] = [];
+  let start = 0, prefix = "";
+  for (const stop of [...cuts, lines.length]) {
+    const scope = stop === lines.length ? { end, prefix: "" } : scopes(lines, tokens, stop + 1);
+    const text = body.slice(start, stop).filter((line, i) => line || !lines[start + i]).join("\n");
+    const provides = [...aliases].filter(([line]) => line >= start && line < stop).map(([, id]) => id);
+    if (provides.length || !mod.declarations?.length || leanDeclarations(scanLeanSource(text)).length)
+      helpers.push({ name: mod.name, source: wrap(prefix + text, scope.end), provides });
+    prefix = scope.prefix + "\n\n";
+    start = stop;
+  }
+  return [...helpers, ...parts];
 }
 
 function renderModules(modules: Module[], selected: Map<string, Witness>): string[] {
@@ -301,24 +398,51 @@ function renderModules(modules: Module[], selected: Map<string, Witness>): strin
     }
   }
   for (const mod of modules) mod.source = removeAxioms(mod, types);
-  separatePrivateNames(modules);
+  separateNames(modules);
   const concepts = modules.filter(m => m.statements), proofs = modules.filter(m => !m.statements);
-  const parts = [...concepts, ...proofs].flatMap(mod => splitModule(mod, conclusions, selected));
+  // A bridge_concepts command can enumerate the file names of imports
+  // to install aliases. In one file, those constants are local. Adapt
+  // only the known loop, retaining the author's aliasing and filtering.
+  const imported = [
+    "  for i in [:env.header.moduleNames.size] do",
+    "    let m := env.header.moduleNames[i]!",
+    "    unless s.isPrefixOf m && m != s do continue",
+    "    for n in env.header.moduleData[i]!.constNames do",
+  ].join("\n");
+  for (const mod of proofs) if (mod.source.includes('elab "bridge_concepts "') && mod.source.includes(imported)) {
+    const names = concepts.map(c => "`" + c.name);
+    mod.source = mod.source.replace(imported, [
+      "  -- The captured concepts are defined earlier in this combined file.",
+      "  for m in [" + names.join(", ") + "] do",
+      "    unless s.isPrefixOf m && m != s do continue",
+      "    for (n, _) in env.constants.map₂.toList do",
+    ].join("\n"));
+  }
+  // This deeply nested reduction needs more heartbeats when the interpreter
+  // definitions are local. Keep the change confined to the one theorem.
+  for (const mod of proofs) if (mod.name === "Lax759944Proofs.RamToTM.FiniteSimulation") {
+    mod.source = mod.source.replace("set_option maxHeartbeats 5000000 in\ntheorem finite_div_to_fetch ",
+      "-- Allow extra reduction in this combined file.\nset_option maxHeartbeats 12000000 in\ntheorem finite_div_to_fetch ");
+  }
+  const earlierUses = new Set<string>(), earlierModules = new Set<string>();
+  const parts = [...concepts, ...proofs].flatMap(mod =>
+    splitModule(mod, conclusions, selected, earlierUses, earlierModules));
   const byStatement = new Map<string, Part>();
-  for (const part of parts) if (part.statement) byStatement.set(part.statement, part);
+  for (const part of parts) for (const statement of part.provides) byStatement.set(statement, part);
   const result: string[] = [], done = new Set<Part>(), active = new Set<Part>();
   function emit(part: Part) {
     if (done.has(part)) return;
     if (active.has(part)) throw new Error("Cannot order the supporting proofs in " + part.name);
     active.add(part);
-    const witness = part.statement && selected.get(part.statement);
-    if (witness) for (const dep of witness.assumptions) emit(byStatement.get(dep)!);
+    for (const id of part.provides) for (const dep of selected.get(id)!.assumptions) {
+      const dependency = byStatement.get(dep)!;
+      if (dependency !== part) emit(dependency);
+    }
     for (const token of scanLeanSource(part.source).tokens) {
       const dependency = byStatement.get(token.text);
       if (dependency && dependency !== part) emit(dependency);
     }
     result.push(part.source);
-    if (witness) result.push("alias " + part.statement + " := " + witness.id);
     active.delete(part);
     done.add(part);
   }
