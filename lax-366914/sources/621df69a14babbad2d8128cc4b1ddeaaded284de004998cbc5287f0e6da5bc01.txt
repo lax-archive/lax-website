@@ -2282,6 +2282,478 @@ theorem maximumDegree : Valid G → Bipartition G c → StartArc G a →
   exact h y.val (Finset.mem_filter.mp hy).2
 
 end Lax366914Proofs.Degree
+import Lax366914Proofs.DFSTrace
+import Lax783278Proofs.InputCapture
+
+/-!
+The machine adapter below generalizes the readout method in
+Édouard Bonnet and gpt-6-astra, *Arc Kayles is PSPACE-complete*,
+Lax 783278, proofs/Lax783278Proofs/Membership.lean,
+commit 69f52e4edbc03ab31c63f2252c11b8edafb0b338, Apache 2.0.
+The input to the adapter is a proof about a generic bounded trace.
+The loop and the input capture operation are imported directly.
+-/
+
+namespace Lax366914Proofs.DFS
+
+open Lax434930.PolynomialTime Lax434930.PolynomialSpace
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+open Lax434930Proofs.SavitchProofs.StackLanguage
+open Lax783278Proofs Lax783278Proofs.DepthFirst Lax783278Proofs.CodeStepper
+open Polynomial
+
+noncomputable section
+
+private def read (q : Register) (b : Option Bool) : Register := ((q.1.1,b),none)
+
+private def run (c : Code Bool) : Command (Keys c) Bool Register :=
+  .seq (capture c)
+    (.seq (.assign (fun q => read q (some true)))
+      (.seq (machineLoop c)
+        (.seq (.pop (fun _ => .input true) read) (.pop (fun _ => .input true) read))))
+
+private def work (c : Code Bool) : Polynomial ℕ :=
+  C 4 * (flagCode c).emitter.bound.comp stateBound + C 3 * stateBound + C 6
+
+private theorem cost (c : Code Bool) (n : ℕ) :
+    (work c).eval n = spaceBound c (stateBound.eval n) := by
+  simp [work, spaceBound, eval_comp]
+
+private theorem compute (c : Code Bool) (w : Word) (b : Bool)
+    (h : Relation.ReflTransGen (Transition c w (stateBound.eval w.length)) [] [true,b]) :
+    ∃ e, Exec w ((work c).eval w.length) (run c) ⟨(((),none),none),0,fun _ => []⟩ e ∧
+      e.state.1.2.getD false = b := by
+  rw [cost]
+  let size := stateBound.eval w.length
+  have hb : 2 * w.length + 2 ≤ size := stateBound_input w.length
+  have h₁ := capture_input c w (spaceBound c size) (by unfold spaceBound; omega)
+  let before := ProgramSpace.encode (configuration c w [] none) (w.length + 1)
+  have h₂ := Exec.assign before (fun q => read q (some true)) h₁.good.2
+  have h₃ := loop_space c w size (w.length + 1) (by omega) (le_refl _) h
+    (by simp [running]) (by simp; omega)
+  let after := ProgramSpace.encode (configuration c w [true,b] (some false)) (w.length + 1)
+  have h₄ := Exec.pop after (fun _ : Register => Key.input true) read h₃.good.2
+  have h₅ := Exec.pop (popped after (.input true) read) (fun _ : Register => Key.input true)
+    read h₄.good.2
+  refine ⟨_,.seq h₁ (.seq h₂ (.seq h₃ (.seq h₄ h₅))),?_⟩
+  simp [after, popped, read, ProgramSpace.encode, configuration, store, args]
+
+theorem membership {I : Type} (n : I → ℕ) (word : I → Word) (g : ∀ i, Game (n i))
+    (p : Program) (ok : ∀ i, Compiled p (word i) (g i))
+    (bad : ∀ w, (¬ ∃ i, word i = w) → p.initial.eval (args w []) = [true, false]) :
+    {w | ∃ i, word i = w ∧ (g i).wins (n i) (g i).start} ∈ PSPACE := by
+  refine ⟨work (driver p), ?_⟩
+  refine dspace_of_execution (run (driver p)) (((),none),none) (fun q => q.1.2.getD false)
+    (work (driver p)).eval (fun l => ?_) _ ?_
+  · rw [cost]
+    unfold spaceBound
+    omega
+  · intro w
+    obtain ⟨b,trace,hw⟩ := decides n word g p ok bad w
+    obtain ⟨e,he,answer⟩ := compute _ w b trace
+    exact ⟨e, he, (congrArg (· = true) answer).to_iff.trans hw⟩
+
+end
+
+end Lax366914Proofs.DFS
+import Lax366914Proofs.DFSDefs
+import Lax783278Proofs.CodeStepper
+
+/-! The command consumes a word containing the saved boards. A frame has
+two unary counters (rounds and remaining choices) and a fixed-width board.
+The two bits in front specify search or return, and the child's answer. -/
+namespace Lax366914Proofs.DFS
+
+open Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+open Lax783278Proofs Lax783278Proofs.DepthFirst Lax783278Proofs.CodeStepper
+open Lax783278Proofs.MachineCode
+
+def body {I : Type} (p : Program) (N K T : Number I) (src state frames bits : I) : Code I :=
+  let J := T.sub (.constant 1)
+  let size := p.width N
+  let suffix := dropCode bits size
+  let parent := Code.append (frameCode K J (boundedTakeCode size bits)) suffix
+  Code.when (Test.input state (.constant 0))
+    (Code.when (Test.input state (.constant 1))
+      (.append (.literal [false, false]) (.source frames))
+      (.append (.literal [true, true]) suffix))
+    (Code.when ((Test.eq K (.constant 0)).or (Test.eq T (.constant 0)))
+      (.append (.literal [true, false]) suffix)
+      (Code.when (p.legal N J src bits)
+        (.append (.literal [false, false])
+          (.append (frameCode (K.sub (.constant 1)) N (p.child N J src bits)) parent))
+        (.append (.literal [false, false]) parent)))
+
+def driver (p : Program) : Code Bool :=
+  Code.when (Test.eq (.length true) (.constant 0)) p.initial <|
+    withFrame (body p (leadingOnes (stepInput false)) (.length stepFuel) (.length stepCount)
+      (stepInput false) (stepInput true) stepFrames none)
+
+theorem driver_start (p : Program) (w : Word) :
+    (driver p).eval (args w []) = p.initial.eval (args w []) := by
+  rw [driver, Code.eval_when]
+  simp [Test.eq_value, Number.length, Number.constant, args]
+
+private theorem unpack (C : Code StepContext) (w : Word) (m b : Bool)
+    (k j : ℕ) (board rest : Word) :
+    ∃ a : StepContext → Word,
+      (withFrame C).eval (args w ([m,b] ++ stack k j board rest)) = C.eval a ∧
+      a (stepInput false) = w ∧ a (stepInput true) = [m,b] ++ stack k j board rest ∧
+      a stepFrames = stack k j board rest ∧ a none = board ++ rest ∧
+      (a stepFuel).length = k ∧ (a stepCount).length = j := by
+  simp only [withFrame, eval_bind, dropCode_eval, Number.correct, leadingOnes_value,
+    Number.add, Number.length, Number.constant, extend, Option.elim_none, Option.elim_some,
+    List.length_replicate]
+  refine ⟨_,rfl,?_⟩
+  simp only [extend, args, stepFrames, stepFuel, stepCount, stepInput, Option.elim_none, Option.elim_some,
+    Bool.false_eq_true, ↓reduceIte, stack, List.append_assoc,
+    List.cons_append, List.nil_append, List.drop_succ_cons, List.drop_zero,
+    takeWhile_unary_prefix, List.length_replicate, drop_unary, and_self]
+
+private theorem eval_source {I : Type} (a : I → Word) (i : I) :
+    (Code.source i).eval a = a i := rfl
+
+private theorem eval_literal {I : Type} (a : I → Word) (w : Word) :
+    (Code.literal w).eval a = w := rfl
+
+private theorem eval_body {I : Type} (p : Program) (N K T : Number I)
+    (src state frames bits : I) (a : I → Word) :
+    (body p N K T src state frames bits).eval a =
+    let J := T.sub (.constant 1)
+    let size := (p.width N).value a
+    let suffix := (a bits).drop size
+    let parent := stack (K.value a) (T.value a - 1) ((a bits).take size) suffix
+    if bit (a state) 0 then
+      if bit (a state) 1 then [false,false] ++ a frames else [true,true] ++ suffix
+    else if K.value a = 0 ∨ T.value a = 0 then [true,false] ++ suffix
+    else if (p.legal N J src bits).value a then
+      [false,false] ++ stack (K.value a - 1) (N.value a) ((p.child N J src bits).eval a) parent
+    else [false,false] ++ parent := by
+  simp only [body, Code.eval_when, eval_append, frameCode_eval, boundedTakeCode_eval,
+    dropCode_eval, eval_source, eval_literal, Test.input, Test.or, Test.eq_value,
+    Number.constant, Number.sub, Bool.or_eq_true, decide_eq_true_eq, bit, stack, rawFrame]
+  rfl
+
+variable {p : Program} {w : Word} {n : ℕ} {g : Game n}
+
+theorem step_frame (h : Compiled p w g) (m b : Bool) (k j : ℕ) (x : g.Pos) (rest : Word) :
+    ∃ (l : Bool) (y : Word),
+      (∀ i : Fin n, j - 1 = i.val →
+        (l = true ↔ g.allow x i) ∧ (g.allow x i → y = g.board (g.play x i))) ∧
+      (driver p).eval (args w ([m,b] ++ stack k j (g.board x) rest)) =
+        (let parent := stack k (j - 1) (g.board x) rest
+         if m then
+           if b then [false,false] ++ stack k j (g.board x) rest else [true,true] ++ rest
+         else if k = 0 ∨ j = 0 then [true,false] ++ rest
+         else if l then [false,false] ++ stack (k - 1) n y parent
+         else [false,false] ++ parent) := by
+  let N : Number StepContext := leadingOnes (stepInput false)
+  let K : Number StepContext := .length stepFuel
+  let T : Number StepContext := .length stepCount
+  let J := T.sub (.constant 1)
+  obtain ⟨a, ha, hw, hs, hf, hb, hk, ht⟩ :=
+    unpack (body p N K T (stepInput false) (stepInput true) stepFrames none) w m b k j (g.board x) rest
+  have hn : N.value a = n := by
+    rw [show N = leadingOnes (stepInput false) from rfl, leadingOnes_value, hw]
+    exact h.header
+  have hk' : K.value a = k := hk
+  have ht' : T.value a = j := ht
+  refine ⟨(p.legal N J (stepInput false) none).value a,
+    (p.child N J (stepInput false) none).eval a, ?_, ?_⟩
+  · intro i hi
+    have he : J.value a = i.val := by
+      change T.value a - 1 = i.val
+      rw [ht', hi]
+    exact ⟨h.legal N J _ _ a x i rest hn he hw hb, h.child N J _ _ a x i rest hn he hw hb⟩
+  · have kne : (Test.eq (.length true) (.constant 0)).value
+        (args w ([m,b] ++ stack k j (g.board x) rest)) = false := by
+      simp [Test.eq_value, Number.length, Number.constant, args]
+    rw [driver, Code.eval_when, kne, if_neg (by decide : ¬false = true)]
+    rw [ha, eval_body]
+    simp only [hs, hf, hb, hk', ht', hn, h.width N a hn x, List.drop_left, List.take_left]
+    rfl
+
+end Lax366914Proofs.DFS
+import Lax366914Proofs.DFSGame
+import Lax434930Proofs.InclusionAux.TimeHelpers.OutputTests
+
+/-! Common data for the two depth-first game evaluators. -/
+namespace Lax366914Proofs.DFS
+
+open Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+
+structure Program where
+  initial : Code Bool
+  width : {I : Type} → Number I → Number I
+  legal : {I : Type} → Number I → Number I → I → I → Test I
+  child : {I : Type} → Number I → Number I → I → I → Code I
+
+/-- Correctness of the word operations. A board is always followed by
+an arbitrary saved suffix, even while testing moves and building a child. -/
+structure Compiled (p : Program) (w : Word) {n : ℕ} (g : Game n) : Prop where
+  header : (w.takeWhile id).length = n
+  init : p.initial.eval (fun b => if b then [] else w) = [false, false] ++
+    (List.replicate n true ++ false :: (List.replicate n true ++ false :: g.board g.start))
+  bounded : ∀ s, (g.board s).length ≤ 2*n
+  width : ∀ {I : Type} (N : Number I) (a : I → Word), N.value a = n →
+    ∀ s, (p.width N).value a = (g.board s).length
+  legal : ∀ {I : Type} (N J : Number I) (src bits : I) (a : I → Word)
+    (s : g.Pos) (i : Fin n) (rest : Word), N.value a = n → J.value a = i.val →
+    a src = w → a bits = g.board s ++ rest →
+    ((p.legal N J src bits).value a = true ↔ g.allow s i)
+  child : ∀ {I : Type} (N J : Number I) (src bits : I) (a : I → Word)
+    (s : g.Pos) (i : Fin n) (rest : Word), N.value a = n → J.value a = i.val →
+    a src = w → a bits = g.board s ++ rest → g.allow s i →
+    (p.child N J src bits).eval a = g.board (g.play s i)
+
+end Lax366914Proofs.DFS
+import Lax366914.Geography
+import Mathlib.Logic.Relation
+
+/-! A finite game with at most n choices per turn. A depth-first
+evaluator never needs to inspect anything below its top stack frame.
+We bound the length of its entire state, including saved candidates. -/
+namespace Lax366914Proofs.DFS
+
+open Lax434930.PolynomialTime
+
+structure Game (n : ℕ) where
+  Pos : Type
+  start : Pos
+  play : Pos → Fin n → Pos
+  allow : Pos → Fin n → Prop
+  wins : ℕ → Pos → Prop
+  zero : ∀ s, ¬ wins 0 s
+  succ : ∀ k s, wins (k+1) s ↔ ∃ i, allow s i ∧ ¬ wins k (play s i)
+  board : Pos → Word
+
+/-- Save the current position, its remaining rounds k and its j untried choices. -/
+def stack (k j : ℕ) (board rest : Word) : Word :=
+  (List.replicate k true ++ false :: (List.replicate j true ++ false :: board)) ++ rest
+
+theorem stack_len (k j : ℕ) (board rest : Word) :
+    (stack k j board rest).length = k + j + board.length + rest.length + 2 := by
+  simp [stack]
+  omega
+
+variable {n : ℕ} {g : Game n} {f : Word → Word}
+
+/-- A return is flagged by m. A child win b resumes the parent search.
+A child loss ends that search immediately with a win for the parent. -/
+structure Executes (f : Word → Word) {n : ℕ} (g : Game n) : Prop where
+  bounded : ∀ s, (g.board s).length ≤ 2*n
+  next : ∀ (m b : Bool) (k j : ℕ) (x : g.Pos) (rest : Word),
+    ∃ (l : Bool) (y : Word),
+      (∀ i : Fin n, j - 1 = i.val →
+        (l = true ↔ g.allow x i) ∧ (g.allow x i → y = g.board (g.play x i))) ∧
+      f ([m,b] ++ stack k j (g.board x) rest) =
+        (let parent := stack k (j - 1) (g.board x) rest
+         if m then
+           if b then [false,false] ++ stack k j (g.board x) rest else [true,true] ++ rest
+         else if k = 0 ∨ j = 0 then [true,false] ++ rest
+         else if l then [false,false] ++ stack (k - 1) n y parent
+         else [false,false] ++ parent)
+
+/-- Only vertex indices strictly below j are still untried. -/
+def partialWin (g : Game n) (k j : ℕ) (s : g.Pos) : Prop :=
+  0 < k ∧ ∃ i : Fin n, i.val < j ∧ g.allow s i ∧ ¬ g.wins (k-1) (g.play s i)
+
+theorem full (g : Game n) (k : ℕ) (s : g.Pos) :
+    partialWin g k n s ↔ g.wins k s := by
+  cases k with
+  | zero => simp [partialWin, g.zero]
+  | succ k => simp [partialWin, g.succ]
+
+private theorem more (g : Game n) (k j : ℕ) (s : g.Pos) (hj : j < n) :
+    partialWin g (k+1) (j+1) s ↔
+      (g.allow s ⟨j,hj⟩ ∧ ¬ g.wins k (g.play s ⟨j,hj⟩)) ∨ partialWin g (k+1) j s := by
+  simp only [partialWin, Nat.succ_pos, true_and, Nat.add_sub_cancel]
+  constructor
+  · rintro ⟨i,hi,hy⟩
+    by_cases h : i.val = j
+    · have e : i = (⟨j,hj⟩ : Fin n) := Fin.ext h
+      exact .inl (e ▸ hy)
+    · exact .inr ⟨i,by omega,hy⟩
+  · rintro (hy | ⟨i,hi,hy⟩)
+    · exact ⟨⟨j,hj⟩,Nat.lt_succ_self j,hy⟩
+    · exact ⟨i,by omega,hy⟩
+
+def event (f : Word → Word) (B : ℕ) (s t : Word) : Prop :=
+  decide (s.length ≠ 2) = true ∧ f s = t ∧ s.length ≤ B ∧ t.length ≤ B
+
+abbrev Trace (f : Word → Word) (B : ℕ) := Relation.ReflTransGen (event f B)
+
+theorem frame_bound (h : Executes f g) (k j : ℕ) (s : g.Pos) (rest : Word)
+    (hk : k ≤ n) (hj : j ≤ n) :
+    (stack k j (g.board s) rest).length ≤ rest.length + (4*n+2) := by
+  rw [stack_len]
+  have := h.bounded s
+  omega
+
+private theorem emit {B : ℕ} (m r : Bool) {k j : ℕ} {board rest out : Word}
+    (e : f ([m,r] ++ stack k j board rest) = out)
+    (hi : 2 + (stack k j board rest).length ≤ B) (ho : out.length ≤ B) :
+    Trace f B ([m,r] ++ stack k j board rest) out := by
+  refine Relation.ReflTransGen.single ⟨?_,e,?_,ho⟩
+  · simp [stack_len]
+  · simpa only [List.length_append, List.length_cons, List.length_nil] using hi
+
+private theorem resume (h : Executes f g) {B k j : ℕ} {s : g.Pos} {rest : Word}
+    (b : Bool) (hi : 2 + (stack k j (g.board s) rest).length ≤ B) :
+    Trace f B ([true,b] ++ stack k j (g.board s) rest)
+      (if b then [false,false] ++ stack k j (g.board s) rest else [true,true] ++ rest) := by
+  obtain ⟨_,_,_,he⟩ := h.next true b k j s rest
+  apply emit true b (by simpa only [↓reduceIte] using he) hi
+  rw [stack_len] at hi
+  split <;> simp only [List.length_append, List.length_cons, List.length_nil, stack_len] <;> omega
+
+/-- The suffix is preserved even when some moves are illegal. A frame
+needs at most 4n + 2 bits and the two mode bits are shared by the stack. -/
+theorem evaluate (h : Executes f g) (B k j : ℕ) (s : g.Pos) (rest : Word)
+    (hk : k ≤ n) (hj : j ≤ n) (hb : 2 + rest.length + (k + 1) * (4*n+2) ≤ B) :
+    ∃ b : Bool, Trace f B ([false,false] ++ stack k j (g.board s) rest) ([true,b] ++ rest) ∧
+      (b = true ↔ partialWin g k j s) := by
+  induction k generalizing s j rest with
+  | zero =>
+    obtain ⟨_,_,_,he⟩ := h.next false false 0 j s rest
+    have hs := frame_bound h _ _ s rest hk hj
+    simp only [Nat.zero_add, Nat.one_mul] at hb
+    exact ⟨false, emit false false (by simpa using he) (by omega) (by simp; omega),
+      by simp [partialWin]⟩
+  | succ k ih =>
+    induction j with
+    | zero =>
+      obtain ⟨_,_,_,he⟩ := h.next false false (k+1) 0 s rest
+      have hs := frame_bound h _ _ s rest hk hj
+      rw [Nat.succ_mul] at hb
+      exact ⟨false, emit false false (by simpa using he) (by omega) (by simp; omega),
+        by simp [partialWin]⟩
+    | succ j ihj =>
+      let i : Fin n := ⟨j,hj⟩
+      let parent := stack (k+1) j (g.board s) rest
+      have hpa : parent.length ≤ rest.length + (4*n+2) :=
+        frame_bound h _ _ s rest hk (by omega)
+      have hsa := frame_bound h _ _ s rest hk hj
+      have ha : 2 + rest.length + ((k+1) * (4*n+2) + (4*n+2)) ≤ B := by
+        rw [← Nat.succ_mul]
+        exact hb
+      have htop : 2 + (stack (k+1) (j+1) (g.board s) rest).length ≤ B := by omega
+      have hpar : 2 + parent.length ≤ B := by omega
+      obtain ⟨l,y,hl,he⟩ := h.next false false (k+1) (j+1) s rest
+      obtain ⟨hok,hy⟩ := hl i (by simp [i])
+      simp only [Bool.false_eq_true, ↓reduceIte, Nat.succ_ne_zero, or_self, Nat.add_sub_cancel] at he
+      cases l with
+      | false =>
+        have first : Trace f B ([false,false] ++ stack (k+1) (j+1) (g.board s) rest)
+            ([false,false] ++ parent) := emit false false (by simpa using he) htop
+              (by simpa only [List.length_append, List.length_cons, List.length_nil] using hpar)
+        obtain ⟨b,hs,hw⟩ := ihj (by omega)
+        have no : ¬ g.allow s ⟨j,hj⟩ := fun hp => Bool.false_ne_true (hok.mpr hp)
+        exact ⟨b, first.trans hs, by rw [more g k j s hj]; simpa only [no, false_and, false_or] using hw⟩
+      | true =>
+        have yes := hok.mp rfl
+        rw [hy yes] at he
+        have hchild := frame_bound h k n (g.play s i) parent (by omega) (le_refl _)
+        have hc : 2 + parent.length + (k+1) * (4*n+2) ≤ B := by omega
+        have first : Trace f B ([false,false] ++ stack (k+1) (j+1) (g.board s) rest)
+            ([false,false] ++ stack k n (g.board (g.play s i)) parent) :=
+          emit false false (by simpa using he) htop (by
+            simp only [List.length_append, List.length_cons, List.length_nil]
+            rw [Nat.succ_mul] at hc
+            omega)
+        obtain ⟨b,hs,hw⟩ := ih n (g.play s i) parent (by omega) (le_refl _) hc
+        rw [full] at hw
+        have hr := resume h (k := k+1) (j := j) (s := s) (rest := rest) b hpar
+        cases b with
+        | false =>
+          have no : ¬ g.wins k (g.play s i) := fun hp => Bool.false_ne_true (hw.mpr hp)
+          refine ⟨true,(first.trans hs).trans hr,?_⟩
+          rw [more g k j s hj]
+          exact iff_of_true rfl (.inl ⟨yes,no⟩)
+        | true =>
+          obtain ⟨v,hv,hwv⟩ := ihj (by omega)
+          have win : g.wins k (g.play s ⟨j,hj⟩) := hw.mp rfl
+          refine ⟨v,((first.trans hs).trans hr).trans hv,?_⟩
+          rw [more g k j s hj]
+          simpa only [win, not_true_eq_false, and_false, false_or] using hwv
+
+/-- All terminating computations from the same state give the same answer.
+This permits existential definitions of languages without asking the game
+to supply a separate proof that encodings are injective. -/
+theorem answer_unique {B : ℕ} {s : Word} {a b : Bool}
+    (ha : Trace f B s [true,a]) (hb : Trace f B s [true,b]) : a = b := by
+  induction ha using Relation.ReflTransGen.head_induction_on with
+  | refl =>
+    rcases hb.cases_head with e | ⟨_,h,_⟩
+    · simpa using e
+    · have := h.1
+      simp at this
+  | @head s t hst _ ih =>
+    rcases hb.cases_head with e | ⟨v,h,ht⟩
+    · have := hst.1
+      simp [e] at this
+    · have he : v = t := h.2.1.symm.trans hst.2.1
+      exact ih (he ▸ ht)
+
+end Lax366914Proofs.DFS
+import Lax366914Proofs.DFSCode
+import Lax783278Proofs.DriverTrace
+
+/-! Initialize the search and check the answer on every input word.
+The shared cubic bound from Lax 783278 dominates the quadratic encoded
+stack size. Malformed words return false in the first step. -/
+namespace Lax366914Proofs.DFS
+
+open Lax434930.PolynomialTime
+open Lax783278Proofs Lax783278Proofs.DepthFirst Lax783278Proofs.CodeStepper
+
+variable {p : Program} {w : Word} {n : ℕ} {g : Game n}
+
+private theorem start_trace (h : Compiled p w g) :
+    ∃ b : Bool, Trace (fun s => (driver p).eval (args w s)) (stateBound.eval w.length) [] [true,b] ∧
+      (b = true ↔ g.wins n g.start) := by
+  have hn : n ≤ w.length := by
+    rw [← h.header]
+    exact (List.takeWhile_prefix (l := w) id).length_le
+  have hb : 2 + ([] : Word).length + (n+1) * (4*n+2) ≤ stateBound.eval w.length := by
+    rw [stateBound_eval, List.length_nil]
+    have hp := Nat.pow_le_pow_left hn 3
+    nlinarith [Nat.pow_le_pow_left hn 2, Nat.zero_le (n^3)]
+  have e : Executes (fun s => (driver p).eval (args w s)) g := ⟨h.bounded,step_frame h⟩
+  obtain ⟨b,ht,hw⟩ := evaluate e _ n n g.start [] (le_refl _) (le_refl _) hb
+  rw [full] at hw
+  refine ⟨b, Relation.ReflTransGen.head ?_ ht, hw⟩
+  refine ⟨by decide,?_,by simp,?_⟩
+  · change (driver p).eval (args w []) = _
+    rw [driver_start,stack,List.append_nil]
+    exact h.init
+  · have hf := frame_bound e n n g.start [] (le_refl _) (le_refl _)
+    simp only [List.length_append, List.length_cons, List.length_nil]
+    rw [Nat.succ_mul] at hb
+    omega
+
+theorem decides {I : Type} (n : I → ℕ) (word : I → Word) (g : ∀ i, Game (n i))
+    (p : Program) (ok : ∀ i, Compiled p (word i) (g i))
+    (bad : ∀ w, (¬ ∃ i, word i = w) → p.initial.eval (args w []) = [true, false])
+    (w : Word) :
+    ∃ b : Bool, Trace (fun s => (driver p).eval (args w s)) (stateBound.eval w.length) [] [true,b] ∧
+      (b = true ↔ ∃ i, word i = w ∧ (g i).wins (n i) (g i).start) := by
+  by_cases hp : ∃ i, word i = w
+  · obtain ⟨i,rfl⟩ := hp
+    obtain ⟨b,ht,hw⟩ := start_trace (ok i)
+    refine ⟨b,ht,fun h => ⟨i,rfl,hw.mp h⟩,?_⟩
+    rintro ⟨j,hj,hwin⟩
+    obtain ⟨d,hd,hdw⟩ := start_trace (ok j)
+    rw [hj] at hd
+    exact (answer_unique ht hd).trans (hdw.mpr hwin)
+  · refine ⟨false, Relation.ReflTransGen.single ?_,?_⟩
+    · have he := stateBound_input w.length
+      exact ⟨by decide, (driver_start p w).trans (bad w hp), by simp, by simp; omega⟩
+    · exact iff_of_false Bool.false_ne_true (fun ⟨i,hi,_⟩ => hp ⟨i,hi⟩)
+
+end Lax366914Proofs.DFS
 import Lax366914.Planarity
 import Mathlib.Combinatorics.Hall.Basic
 import Mathlib.Combinatorics.SimpleGraph.Maps
@@ -2752,6 +3224,38 @@ theorem splitDirection_swap {V : Type*} {G : SimpleGraph V}
   · simpa [hxy] using neg_nonneg.mpr hb'
   · simpa using hw
 end Lax366914Proofs.DrawingProbe
+import Lax366914Proofs.OneExitEmit
+import Lax366914Proofs.OneExitTransform
+import Lax434930Proofs.PolynomialComposition
+import Lax783278Proofs.CodeComputer
+
+namespace Lax366914Proofs.OneExit
+
+open Lax366914 Geography LichtensteinSipser
+open Lax434930.PolynomialTime
+
+/--
+---
+conclusion: Lax366914.SourceProblem.oneExit
+---
+The forced first arc represents the initial marking in the source game.
+For each input word the original reduction supplies a graph in its range,
+so the transformation is only needed on the promised graph encodings.
+-/
+theorem oneExit : HardOn (fun G => Valid G ∧ outdegree G G.start = 1) Winning := by
+  intro A hA
+  obtain ⟨f,⟨hf⟩,hs⟩ := LichtensteinSipser.hard A hA
+  obtain ⟨he⟩ := Lax783278Proofs.MachineCode.code_polynomial_time emit
+  refine ⟨_,Lax434930Proofs.PolynomialComposition.comp hf he,?_⟩
+  intro w
+  obtain ⟨G,hw,hG,hwin⟩ := hs w
+  obtain ⟨L,hL,hcov,hcode⟩ := emit_correct G hG
+  obtain ⟨H,hh,hv,ho,hm⟩ := transform G hG L hL hcov
+  refine ⟨H,?_,⟨hv,ho⟩,hwin.trans hm.symm⟩
+  rw [Function.comp_apply, ← hw]
+  exact hh.trans hcode
+
+end Lax366914Proofs.OneExit
 import Lax366914Proofs.DrawingProbe
 import Mathlib.Data.Fintype.EquivFin
 import Mathlib.Data.Set.Finite.Lattice
@@ -3388,6 +3892,25 @@ theorem fork_local {G : Input} (hG : Valid G) (h : Home G)
     · exact (h6 hd).2
 
 end Lax366914Proofs.Build
+import Lax366914.Completeness
+
+namespace Lax366914Proofs.FinalImplication
+open Lax366914 Lax434930.PolynomialTime
+
+/--
+---
+conclusion: Lax366914.Completeness.theorem1
+---
+Membership for the game on all graph encodings supplies the first clause.
+The range guarantee in restricted hardness supplies the second clause.
+-/
+theorem theorem1 :
+    (Completeness.allWins ∈ Lax434930.PolynomialSpace.PSPACE) ∧
+    (∀ A : Language, A ∈ Lax434930.PolynomialSpace.PSPACE →
+      ∃ f, Reduction.Reduces A f) :=
+  ⟨Completeness.membership, Reduction.restrictedHardness⟩
+
+end Lax366914Proofs.FinalImplication
 import Lax366914Proofs.Insert
 
 /-!
@@ -3762,6 +4285,434 @@ theorem Fork.hub_free (_hG : Valid G) (b : Fork h) (z : Slot G) :
     ¬ (skeleton h).Adj b.hub z := b.mid_free (.inr rfl) z
 
 end Lax366914Proofs.Build
+import Lax366914.SourceProblem
+import Lax366914Proofs.GeoMemGame
+import Lax366914Proofs.DFS
+
+namespace Lax366914Proofs.GeoMember
+
+open Lax366914 Lax366914.Geography
+
+/--
+---
+conclusion: Lax366914.SourceProblem.membership
+---
+The input check recovers exactly the words encoding a directed graph
+with one designated start. The depth-first evaluator stores the token
+and all visited vertices in each frame and follows the Geography rule.
+-/
+theorem membership : SourceProblem.allWins ∈ Lax434930.PolynomialSpace.PSPACE := by
+  exact DFS.membership Input.n word GeoMem.game GeoMem.program GeoMem.compiled
+    (fun w hw => GeoMem.initial_bad _ hw)
+
+end Lax366914Proofs.GeoMember
+import Lax366914Proofs.GeoMemParse
+import Lax366914Proofs.DFSDefs
+
+/-! The frame contains the current vertex followed by the set of visited
+vertices. To test a destination, read its visited bit and the directed
+matrix entry in the unique row marked by the current vertex. -/
+namespace Lax366914Proofs.GeoMem
+
+open Lax366914.Geography
+open Lax783278Proofs Lax783278Proofs.DepthFirst Lax783278Proofs.MachineCode
+open Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+open scoped Classical
+
+abbrev Position (n : ℕ) := Fin n × Finset (Fin n)
+
+def pack {n : ℕ} (s : Position n) : Word := clauseBits {s.1} ++ clauseBits s.2
+
+theorem pack_length {n : ℕ} (s : Position n) : (pack s).length = n + n := by
+  rw [pack, List.length_append, clauseBits_length, clauseBits_length]
+
+theorem pack_current {n : ℕ} (s : Position n) (u : Fin n) (rest : Word) :
+    bit (pack s ++ rest) u.val = decide (u = s.1) := by
+  rw [pack, List.append_assoc, clauseBits_bit]
+  simp
+
+theorem pack_seen {n : ℕ} (s : Position n) (u : Fin n) (rest : Word) :
+    bit (pack s ++ rest) (n + u.val) = decide (u ∈ s.2) := by
+  rw [pack, List.append_assoc, bit_append_shift _ _ _ _ (clauseBits_length _),
+    clauseBits_bit]
+
+def game (G : Input) : DFS.Game G.n where
+  Pos := Position G.n
+  start := (G.start, {G.start})
+  play s i := (i, insert i s.2)
+  allow s i := i ∉ s.2 ∧ G.arc s.1 i
+  wins k s := WinningAfter G k s.1 s.2
+  zero s := by simp [WinningAfter]
+  succ k s := by
+    rw [WinningAfter]
+    constructor
+    · rintro ⟨e, he, hlose⟩
+      obtain ⟨_, htail, hedge, hnew⟩ := Finset.mem_filter.mp he
+      exact ⟨e.2, ⟨hnew, htail ▸ hedge⟩, hlose⟩
+    · rintro ⟨i, ⟨hnew, hedge⟩, hlose⟩
+      exact ⟨(s.1, i), Finset.mem_filter.mpr ⟨Finset.mem_univ _, rfl, hedge, hnew⟩, hlose⟩
+  board := pack
+
+variable {I : Type}
+
+def incomingTest (N J : Number I) (src bits : I) : Test I :=
+  let n := N.rename some
+  let j := J.rename some
+  let u : Number (Option I) := .length none
+  Test.exists N ((Test.input (some bits) u).and
+    (Test.input (some src) ((n.add (.constant 1)).add (n.add ((u.mul n).add j)))))
+
+def legalTest (N J : Number I) (src bits : I) : Test I :=
+  (Test.input bits (N.add J)).not.and (incomingTest N J src bits)
+
+theorem incomingTest_correct (N J : Number I) (src bits : I) (a : I → Word)
+    (G : Input) (s : Position G.n) (j : Fin G.n) (rest : Word)
+    (hn : N.value a = G.n) (hj : J.value a = j.val)
+    (hw : a src = word G) (hb : a bits = pack s ++ rest) :
+    (incomingTest N J src bits).value a = true ↔ G.arc s.1 j := by
+  simp only [incomingTest, Test.exists_true, Test.and, Bool.and_eq_true,
+    Test.input, Number.add, Number.mul, Number.constant, Number.rename, extend_some,
+    Number.length, extend, Option.elim_none, Option.elim_some, List.length_replicate]
+  change (∃ i, i < N.value a ∧ bit (a bits) i = true ∧
+    bit (a src) (N.value a + 1 + (N.value a + (i * N.value a + J.value a))) = true) ↔ _
+  rw [hw, hb, hn, hj]
+  constructor
+  · rintro ⟨i, hi, hu, he⟩
+    have hu' : (⟨i,hi⟩ : Fin G.n) = s.1 := by
+      rw [pack_current _ ⟨i,hi⟩, decide_eq_true_eq] at hu
+      exact hu
+    rw [arcBit G ⟨i,hi⟩ j, decide_eq_true_eq] at he
+    exact hu' ▸ he
+  · intro he
+    refine ⟨s.1.val, s.1.isLt, ?_, ?_⟩
+    · rw [pack_current, decide_eq_true_eq]
+    · rw [arcBit, decide_eq_true_eq]
+      exact he
+
+theorem legalTest_correct (N J : Number I) (src bits : I) (a : I → Word)
+    (G : Input) (s : Position G.n) (j : Fin G.n) (rest : Word)
+    (hn : N.value a = G.n) (hj : J.value a = j.val)
+    (hw : a src = word G) (hb : a bits = pack s ++ rest) :
+    (legalTest N J src bits).value a = true ↔ j ∉ s.2 ∧ G.arc s.1 j := by
+  change ((!bit (a bits) (N.value a + J.value a)) &&
+    (incomingTest N J src bits).value a) = true ↔ _
+  rw [Bool.and_eq_true, incomingTest_correct N J src bits a G s j rest hn hj hw hb,
+    hb, hn, hj, pack_seen, Bool.not_eq_true', decide_eq_false_iff_not]
+
+private theorem clauseLoop {n : ℕ} (N : Number I) (t : Test (Option I)) (a : I → Word)
+    (S : Finset (Fin n)) (hn : N.value a = n)
+    (ht : ∀ k : Fin n, t.value (extend a (List.replicate k.val true)) = true ↔ k ∈ S) :
+    (Code.loop N t.code).eval a = clauseBits S := by
+  rw [Code.eval_loop, hn, ← map_finRange_val]
+  simp only [Test.correct, ← List.map_eq_flatMap, List.map_map, Function.comp_def]
+  apply List.map_congr_left
+  intro k _
+  exact Bool.eq_iff_iff.mpr ((ht k).trans (Iff.of_eq decide_eq_true_eq).symm)
+
+def childCode (N J : Number I) (_src bits : I) : Code I :=
+  let dest := Test.eq (Number.length none) (J.rename some)
+  let wasSeen := Test.input (some bits) ((N.rename some).add (.length none))
+  .append (Code.loop N dest.code) (Code.loop N (dest.or wasSeen).code)
+
+theorem childCode_correct (N J : Number I) (src bits : I) (a : I → Word)
+    {n : ℕ} (s : Position n) (j : Fin n) (rest : Word)
+    (hn : N.value a = n) (hj : J.value a = j.val) (hb : a bits = pack s ++ rest) :
+    (childCode N J src bits).eval a = pack (j, insert j s.2) := by
+  unfold childCode
+  rw [eval_append, pack]
+  apply congrArg₂ (· ++ ·)
+  · apply clauseLoop _ _ _ _ hn
+    intro k
+    simp [Test.eq_value, Number.length, Number.rename, extend, hj, Fin.val_inj]
+  · apply clauseLoop _ _ _ _ hn
+    intro k
+    simp only [Test.or, Bool.or_eq_true, Test.eq_value, decide_eq_true_eq,
+      Test.input, Number.length, Number.rename, Number.add, extend_some,
+      extend, Option.elim_none, Option.elim_some, List.length_replicate]
+    change k.val = J.value a ∨ bit (a bits) (N.value a + k.val) = true ↔
+      k ∈ insert j s.2
+    rw [hn, hj, hb, pack_seen, decide_eq_true_eq, Fin.val_inj, Finset.mem_insert]
+
+def program : DFS.Program where
+  initial := initial
+  width N := N.add N
+  legal := legalTest
+  child := childCode
+
+theorem compiled (G : Input) : DFS.Compiled program (word G) (game G) where
+  header := width_word G
+  init := initial_ok _ G rfl
+  bounded s := le_of_eq ((pack_length (n := G.n) s).trans (two_mul _).symm)
+  width _ _ hn s := (congrArg₂ Nat.add hn hn).trans (pack_length (n := G.n) s).symm
+  legal N J src bits a s j rest hn hj hw hb :=
+    legalTest_correct N J src bits a G s j rest hn hj hw hb
+  child N J src bits a s j rest hn hj _ hb _ :=
+    childCode_correct N J src bits a s j rest hn hj hb
+
+end Lax366914Proofs.GeoMem
+import Lax366914.Geography
+import Lax783278Proofs.GraphValidationCode
+
+/-! Reading the three parts of the frozen Geography encoding. In particular
+the matrix is directed and the diagonal entries are allowed to be true. -/
+namespace Lax366914Proofs.GeoMem
+
+open Lax366914.Geography
+open Lax783278Proofs Lax783278Proofs.DepthFirst
+open Lax434930.PolynomialTime
+open scoped Classical
+
+noncomputable def rows (G : Input) : List (Finset (Fin G.n)) :=
+  (List.finRange G.n).map fun u => Finset.univ.filter (G.arc u)
+
+theorem rows_length (G : Input) : (rows G).length = G.n := by simp [rows]
+
+theorem word_rows (G : Input) :
+    word G = List.replicate G.n true ++ false ::
+      (clauseBits {G.start} ++ (rows G).flatMap clauseBits) := by
+  simp [word, rows, clauseBits, List.flatMap_map, List.append_assoc]
+
+theorem width_word (G : Input) : inputVars (word G) = G.n := by
+  rw [inputVars, word_rows, takeWhile_unary_prefix, List.length_replicate]
+
+theorem suffix_word (G : Input) :
+    afterVars (word G) = clauseBits {G.start} ++ (rows G).flatMap clauseBits := by
+  rw [afterVars, width_word, word_rows, drop_unary]
+
+theorem bit_append_shift (x y : Word) (k i : ℕ) (hx : x.length = k) :
+    bit (x ++ y) (k + i) = bit y i := by
+  unfold bit
+  rw [List.getElem?_append_right (by omega), hx, Nat.add_sub_cancel_left]
+
+theorem word_bit (G : Input) (i : ℕ) :
+    bit (word G) (G.n + 1 + i) =
+      bit (clauseBits {G.start} ++ (rows G).flatMap clauseBits) i := by
+  rw [word_rows]
+  have he : List.replicate G.n true ++ false ::
+      (clauseBits {G.start} ++ (rows G).flatMap clauseBits) =
+      (List.replicate G.n true ++ [false]) ++
+        (clauseBits {G.start} ++ (rows G).flatMap clauseBits) := by
+    simp only [List.append_assoc, List.cons_append, List.nil_append]
+  rw [he]
+  exact bit_append_shift _ _ _ _ (by simp)
+
+theorem startBit (G : Input) (j : Fin G.n) :
+    bit (word G) (G.n + 1 + j.val) = decide (j = G.start) := by
+  rw [word_bit, clauseBits_bit]
+  simp
+
+theorem arcBit (G : Input) (u v : Fin G.n) :
+    bit (word G) (G.n + 1 + (G.n + (u.val * G.n + v.val))) = decide (G.arc u v) := by
+  rw [word_bit, bit_append_shift _ _ _ _ (clauseBits_length _),
+    matrix_bit _ (rows_length G)]
+  simp [matrixRow, rows, u.isLt]
+
+end Lax366914Proofs.GeoMem
+import Lax366914Proofs.GeoMemHeader
+
+/-! A linear-size board has two blocks of n bits. The first identifies the
+token. The second marks vertices already visited. A malformed input is
+rejected before any game search begins. -/
+namespace Lax366914Proofs.GeoMem
+
+open Lax366914.Geography
+open Lax783278Proofs Lax783278Proofs.DepthFirst Lax783278Proofs.MachineCode
+open Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+open scoped Classical
+
+def TailShape (n : ℕ) (b : Word) : Prop :=
+  b.length = n + n * n ∧ ∃ i, i < n ∧ ∀ j, j < n → bit b j = decide (j = i)
+
+def WellFormed (w : Word) : Prop :=
+  inputVars w < w.length ∧ TailShape (inputVars w) (afterVars w)
+
+theorem encoded (G : Input) : WellFormed (word G) := by
+  rw [WellFormed, width_word, suffix_word, TailShape]
+  refine ⟨?_, ?_, G.start.val, G.start.isLt, ?_⟩
+  · rw [word_rows]; simp
+  · rw [List.length_append, clauseBits_length, clausesBits_length, rows_length]
+  · intro j hj
+    rw [clauseBits_bit _ ⟨j, hj⟩]
+    simp [Fin.ext_iff]
+
+private def fromRows {n : ℕ} (s : Fin n) (cs : List (Finset (Fin n))) : Input :=
+  ⟨n, fun u v => v ∈ matrixRow cs u, s⟩
+
+private theorem fromRows_eq {n : ℕ} (s : Fin n) (cs : List (Finset (Fin n)))
+    (hlen : cs.length = n) : rows (fromRows s cs) = cs := by
+  unfold rows
+  apply List.ext_getElem
+  · simp [fromRows, hlen]
+  intro i hi hi'
+  rw [List.getElem_map, List.getElem_finRange]
+  ext v
+  rw [Finset.mem_filter, and_iff_right (Finset.mem_univ _)]
+  let z : Fin n := v
+  have he := congrArg (fun a : Option (Finset (Fin n)) => a.getD ∅)
+    (List.getElem?_eq_getElem (l := cs) hi')
+  exact Iff.of_eq (congrArg (fun B : Finset (Fin n) => z ∈ B) he)
+
+private theorem read_marker {n : ℕ} {b : Word} (h : TailShape n b) :
+    ∃ (s : Fin n) (m : Word), b = clauseBits {s} ++ m ∧ m.length = n * n := by
+  obtain ⟨hlen, i, hi, htest⟩ := h
+  obtain ⟨C, m, hm⟩ := readClause_total n b (by omega)
+  have he : b = clauseBits C ++ m := readClause_sound hm
+  have hc : C = {⟨i,hi⟩} := by
+    ext j
+    have hb := htest j.val j.isLt
+    rw [he, clauseBits_bit] at hb
+    simpa only [decide_eq_decide, Finset.mem_singleton, Fin.ext_iff] using hb
+  refine ⟨⟨i,hi⟩, m, by rw [← hc]; exact he, ?_⟩
+  have := readClause_length hm
+  omega
+
+theorem decode {w : Word} (h : WellFormed w) : ∃ G : Input, word G = w := by
+  obtain ⟨n, b, hread⟩ := readUnary_total w h.1
+  obtain ⟨hsize, hdrop, _⟩ := readUnary_leading hread
+  have hn : inputVars w = n := hsize
+  have hb : afterVars w = b := by rwa [afterVars, hn]
+  have ht := h.2
+  rw [hn, hb] at ht
+  obtain ⟨s, m, hm, hml⟩ := read_marker ht
+  obtain ⟨cs, rest, hcs⟩ := readClauses_total n n m (by omega)
+  have hrest : rest = [] := by
+    have := readClauses_length hcs
+    exact List.length_eq_zero_iff.mp (by omega)
+  obtain ⟨hlen, heq⟩ := readClauses_sound hcs
+  rw [hrest, List.append_nil] at heq
+  refine ⟨fromRows s cs, ?_⟩
+  rw [word_rows, fromRows_eq _ _ hlen, readUnary_sound hread, hm, heq]
+  rfl
+
+def tailTest {I : Type} (n : Number I) (b : I) : Test I :=
+  (Test.eq (.length b) (n.add (n.mul n))).and
+    (Test.exists n (Test.forall (n.rename some)
+      (Test.sameBit (Test.input (some (some b)) (.length none))
+        (Test.eq (.length none) (.length (some none))))))
+
+theorem tailTest_value {I : Type} (n : Number I) (b : I) (a : I → Word) :
+    (tailTest n b).value a = true ↔ TailShape (n.value a) (a b) := by
+  simp only [tailTest, Test.and, Bool.and_eq_true, Test.eq_value, decide_eq_true_eq,
+    Test.exists_true, Test.forall_true, sameBit_value, Test.input, Number.add, Number.mul,
+    Number.rename, Number.length, extend_some, extend, Option.elim_some, Option.elim_none,
+    List.length_replicate, TailShape, bit]
+
+def initial : Code Bool :=
+  let n : Number (Option (Option Bool)) := .length (some none)
+  let mark := boundedTakeCode n none
+  graphHeaderCode false <|
+    Code.when ((Test.lt n (.length (some (some false)))).and (tailTest n none))
+      (.append (.literal [false, false]) (frameCode n n (.append mark mark)))
+      (.literal [true, false])
+
+theorem initial_eval (a : Bool → Word) :
+    initial.eval a = if WellFormed (a false) then
+        [false, false] ++ rawFrame (inputVars (a false)) (inputVars (a false))
+          (((afterVars (a false)).take (inputVars (a false))) ++
+            ((afterVars (a false)).take (inputVars (a false))))
+      else [true, false] := by
+  unfold initial graphHeaderCode
+  simp only [eval_bind, Number.correct, dropCode_eval, Code.eval_when, Test.and,
+    Bool.and_eq_true, Test.lt, decide_eq_true_eq, tailTest_value,
+    eval_append, frameCode_eval, boundedTakeCode_eval, Number.length, Number.add,
+    Number.constant, extend, Option.elim_none, Option.elim_some, List.length_replicate,
+    leadingOnes_value]
+  exact ite_congr rfl (fun _ => rfl) (fun _ => rfl)
+
+theorem initial_ok (a : Bool → Word) (G : Input) (ha : a false = word G) :
+    initial.eval a = [false, false] ++
+      rawFrame G.n G.n (clauseBits {G.start} ++ clauseBits {G.start}) := by
+  rw [initial_eval, ha, if_pos (encoded G), width_word, suffix_word]
+  have ht := List.take_left (l₁ := clauseBits {G.start}) (l₂ := (rows G).flatMap clauseBits)
+  rw [clauseBits_length] at ht
+  rw [ht]
+
+theorem initial_bad (a : Bool → Word) (h : ¬ ∃ G : Input, word G = a false) :
+    initial.eval a = [true, false] := by
+  rw [initial_eval, if_neg (fun hw => h (decode hw))]
+
+end Lax366914Proofs.GeoMem
+import Lax366914.SourceProblem
+import Lax366914.Reduction
+import Lax366914.Structure
+import Lax366914.Planarity
+import Lax366914Proofs.Extend
+import Lax366914Proofs.SG
+import Lax434930Proofs.PolynomialComposition
+import Lax783278Proofs.GraphEncoding
+
+namespace Lax366914Proofs.Hardness
+
+open Lax366914 Lax366914.Geography Lax366914.Construction
+open Lax434930.PolynomialTime Lax783278.Encoding
+open scoped Classical
+
+private theorem eligible_iso {V W : Type} [Fintype V] [Fintype W]
+    {J : SimpleGraph V} {H : SimpleGraph W} (e : J.Iso H) (ok : Target.Eligible J) :
+    Target.Eligible H := by
+  obtain ⟨hc,hp,hd,r,hr,hb⟩ := ok
+  refine ⟨e.connected_iff.mp hc, Geo.pull hp e.symm e.symm.injective
+    (fun h => e.symm.map_adj_iff.mpr h), ?_, r ∘ e.symm, hr.comp e.symm.injective, ?_⟩
+  · intro v
+    refine le_trans ?_ (hd (e.symm v))
+    apply Finset.card_le_card_of_injOn e.symm
+    · intro u hu
+      exact Finset.mem_filter.mpr ⟨Finset.mem_univ _,
+        e.symm.map_adj_iff.mpr (Finset.mem_filter.mp hu).2⟩
+    · exact e.symm.injective.injOn
+  · intro v
+    refine le_trans ?_ (hb (e.symm v))
+    apply Finset.card_le_card_of_injOn e.symm
+    · intro u hu
+      obtain ⟨_,had,hlt⟩ := Finset.mem_filter.mp hu
+      exact Finset.mem_filter.mpr ⟨Finset.mem_univ _,e.symm.map_adj_iff.mpr had,hlt⟩
+    · exact e.symm.injective.injOn
+
+private theorem on_live {I : Input} {b : Fin I.n → Bool} {a : Arc I}
+    {H : Graph} (e : (inducedNetwork I b a).Iso H.graph) :
+    NodeKayles.Winning H.graph Finset.univ ↔
+      NodeKayles.Winning (network I b a) (live I b) := by
+  rw [NodeKayles.winning_iff,NodeKayles.winning_iff]
+  have h := SG.value_iso H.graph (network I b a) Finset.univ (live I b)
+    (fun x => (e.symm x).val) (fun x _ => (e.symm x).property)
+    (fun _ _ _ _ eq => e.symm.injective (Subtype.ext eq))
+    (fun y hy => ⟨e ⟨y,hy⟩,Finset.mem_univ _,congrArg Subtype.val (e.symm_apply_apply _)⟩)
+    (fun _ _ _ _ => e.symm.map_adj_iff.symm)
+  rw [h]
+
+/--
+---
+conclusion: Lax366914.Reduction.restrictedHardness
+---
+Compose the one-exit reduction with the network encoder. Transport all
+four graph properties and the legal moves along the relabeling. Injectivity
+of the graph encoding identifies any other witness for the same word.
+-/
+theorem restrictedHardness : ∀ A : Language, A ∈ Lax434930.PolynomialSpace.PSPACE →
+    ∃ f, Reduction.Reduces A f := by
+  intro A hA
+  obtain ⟨f,⟨tf⟩,hf⟩ := SourceProblem.oneExit A hA
+  obtain ⟨g,⟨tg⟩,hg⟩ := Reduction.polynomialReduction
+  refine ⟨g ∘ f,Lax434930Proofs.PolynomialComposition.comp tf tg,?_⟩
+  intro w
+  obtain ⟨I,hi,⟨hv,_⟩,hw⟩ := hf w
+  obtain ⟨b,a,H,hb,ha,he,⟨iso⟩⟩ := hg I hv
+  have ok : Target.Eligible H.graph := eligible_iso iso
+    ⟨Structure.connected I b a hv hb ha, Planarity.planar I b a hv hb ha,
+      Structure.maximumDegree I b a hv hb ha, Structure.degeneracy I b a hv hb ha⟩
+  have win := (on_live iso).trans (Reduction.sameWinner I b a hv hb ha)
+  rw [Function.comp_apply, ← hi, ← he]
+  refine ⟨⟨H,rfl,ok⟩,hw.trans ?_⟩
+  constructor
+  · intro h
+    exact ⟨H,rfl,ok,win.mpr h⟩
+  · rintro ⟨J,hj,_,hjw⟩
+    obtain rfl := Lax783278Proofs.graphWord_injective hj
+    exact win.mp hjw
+
+end Lax366914Proofs.Hardness
 import Lax366914.Planarity
 
 /-! Stage 0 of the straight-line construction. Each vertex with a conflict places
@@ -4499,6 +5450,3135 @@ theorem pendant (hG : IsPlanar G) (hxy : x ≠ y)
   exact insert_planar D hxy hold (fun ha hn => (hn (hy ha)).elim) hw
 
 end Lax366914Proofs.Geo
+import Lax366914Proofs.DFSGame
+import Lax366914.Completeness
+
+/-! The abstract search starts with all vertices. For this game the
+only legality test is whether a vertex still belongs to the board. -/
+namespace Lax366914Proofs.NKMember
+
+open Lax783278.Encoding Lax366914.NodeKayles
+open scoped Classical
+
+noncomputable def game (G : Graph) : DFS.Game G.vertices where
+  Pos := Finset (Fin G.vertices)
+  start := Finset.univ
+  play := move G.graph
+  allow := fun S v => v ∈ S
+  wins := WinningAfter G.graph
+  zero := by simp [WinningAfter]
+  succ := by intro k s; rfl
+  board := fun S => (List.finRange G.vertices).map fun i => decide (i ∈ S)
+
+theorem winner (G : Graph) : (game G).wins G.vertices (game G).start ↔
+    Winning G.graph Finset.univ := by
+  change WinningAfter G.graph G.vertices Finset.univ ↔ _
+  rw [Winning, Finset.card_univ, Fintype.card_fin]
+
+end Lax366914Proofs.NKMember
+import Lax366914Proofs.DFS
+import Lax366914Proofs.NKGame
+
+/-! Node Kayles membership. A board uses one bit per vertex, set exactly
+when the vertex survives. Width zero is allowed. -/
+namespace Lax366914Proofs.NKMember
+
+open Lax434930.PolynomialTime Lax434930.PolynomialSpace
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+open Lax783278.Encoding
+open Lax783278Proofs Lax783278Proofs.DepthFirst Lax783278Proofs.CodeStepper
+open Lax783278Proofs.MachineCode
+open Lax366914.NodeKayles
+open scoped Classical
+
+def initial : Code Bool :=
+  let N : Number (Option (Option Bool)) := .length (some none)
+  graphHeaderCode false <|
+    Code.when ((Test.lt N (.length (some (some false)))).and (matrixTest N none))
+      (.append (.literal [false,false]) (frameCode N N N.code))
+      (.literal [true,false])
+
+theorem initial_eval (w : Word) :
+    initial.eval (args w []) = if ValidGraphHeader w then
+      [false,false] ++ rawFrame (inputVars w) (inputVars w) (List.replicate (inputVars w) true)
+      else [true,false] := by
+  simp only [initial, graphHeaderCode, eval_bind, Number.correct, dropCode_eval,
+    leadingOnes_value, Number.length, Number.add, Number.constant, extend,
+    Option.elim_none, Option.elim_some, List.length_replicate]
+  simp only [Code.eval_when, Test.and, Bool.and_eq_true, Test.lt,
+    decide_eq_true_eq, matrixTest_value, eval_append, frameCode_eval]
+  simp only [extend, Option.elim_none, Option.elim_some,
+    List.length_replicate, Code.eval]
+  simp [ValidGraphHeader, inputVars, afterVars, args]
+  split <;> rename_i h <;> simp only [h, and_self, ↓reduceIte]
+
+def removeCode {I : Type} (n j : Number I) (src bits : I) : Code I :=
+  let i : Number (Option I) := .length none
+  let adj := (((n.add (.constant 1)).add (j.mul n)).rename some).add i
+  Code.loop n (((Test.input (some bits) i).and (Test.eq i (j.rename some)).not).and
+    (Test.input (some src) adj).not).code
+
+theorem remove_eval {I : Type} (N J : Number I) (src bits : I) (a : I → Word) :
+    (removeCode N J src bits).eval a =
+      (List.range (N.value a)).map fun i =>
+        bit (a bits) i && !decide (i = J.value a) &&
+          !bit (a src) (N.value a + 1 + J.value a * N.value a + i) := by
+  simp only [removeCode, Code.eval_loop, Test.correct]
+  simp only [Test.and, Test.not, Test.eq_value, Test.input, Number.rename, Number.add,
+    Number.length, Number.mul, Number.constant, extend, Option.elim_none, Option.elim_some,
+    List.length_replicate, ← List.map_eq_flatMap]
+  rfl
+
+theorem remove_correct {I : Type} (N J : Number I) (src bits : I) (a : I → Word)
+    (G : Graph) (S : Finset (Fin G.vertices)) (i : Fin G.vertices) (rest : Word)
+    (hn : N.value a = G.vertices) (hj : J.value a = i.val)
+    (hs : a src = graphWord G) (hb : a bits = clauseBits S ++ rest) :
+    (removeCode N J src bits).eval a = clauseBits (move G.graph S i) := by
+  rw [remove_eval, hn, hj, hs, hb, ← map_finRange_val G.vertices, List.map_map]
+  apply List.map_congr_left
+  intro v _
+  change (bit (clauseBits S ++ rest) v.val && !decide (v.val = i.val) &&
+    !bit (graphWord G) (G.vertices + 1 + i.val * G.vertices + v.val)) =
+      decide (v ∈ move G.graph S i)
+  rw [Nat.add_assoc (G.vertices + 1) (i.val * G.vertices) v.val, clauseBits_bit, graphWord_bit]
+  apply Bool.eq_iff_iff.mpr
+  simp [move, Fin.val_inj, and_assoc]
+
+def program : DFS.Program where
+  initial := initial
+  width := fun n => n
+  legal := fun _ j _ bits => Test.input bits j
+  child := removeCode
+
+theorem compiled (G : Graph) : DFS.Compiled program (graphWord G) (game G) where
+  header := (graphWord_header G).1
+  init := by
+    change initial.eval (args (graphWord G) []) = [false,false] ++ rawFrame G.vertices G.vertices
+      (clauseBits (Finset.univ : Finset (Fin G.vertices)))
+    rw [initial_eval, if_pos (graphWord_header G).2.2, (graphWord_header G).1]
+    simp [clauseBits]
+  bounded := by
+    intro S
+    change Finset (Fin G.vertices) at S
+    change (clauseBits (n := G.vertices) S).length ≤ 2 * G.vertices
+    rw [clauseBits_length]
+    omega
+  width := by
+    intro I N a h S
+    change Finset (Fin G.vertices) at S
+    change N.value a = (clauseBits (n := G.vertices) S).length
+    rw [h,clauseBits_length]
+  legal := by
+    intro I N J src bits a S i rest _ hj _ hb
+    change Finset (Fin G.vertices) at S
+    change bit (a bits) (J.value a) = true ↔ i ∈ (S : Finset (Fin G.vertices))
+    change a bits = clauseBits (n := G.vertices) S ++ rest at hb
+    rw [hj,hb,clauseBits_bit,decide_eq_true_eq]
+  child := by
+    intro I N J src bits a S i rest hn hj hs hb _
+    exact remove_correct N J src bits a G S i rest hn hj hs hb
+
+theorem invalid (w : Word) (hw : ¬ ∃ G, graphWord G = w) :
+    program.initial.eval (args w []) = [true,false] := by
+  have hh : ¬ ValidGraphHeader w := by
+    intro h
+    obtain ⟨G,hp⟩ := parseGraph_of_header w h
+    exact hw ⟨G,parseGraph_sound hp⟩
+  change initial.eval _ = _
+  rw [initial_eval, if_neg hh]
+
+/--
+---
+conclusion: Lax366914.Completeness.membership
+---
+Check the graph encoding, then evaluate the normal-play recursion
+by depth-first search. Each saved board uses one bit per vertex.
+There are at most n + 1 frames, each with two unary counters
+bounded by n. The machine rejects malformed words.
+-/
+theorem membership : Lax366914.Completeness.allWins ∈ PSPACE := by
+  have h := DFS.membership Graph.vertices graphWord game program compiled invalid
+  simpa only [Lax366914.Completeness.allWins, winner] using h
+
+end Lax366914Proofs.NKMember
+import Lax366914.Reduction
+import Lax366914Proofs.NKPolyPrint
+import Lax366914Proofs.NKPolyLive
+import Lax366914Proofs.NKPolyEdges
+import Lax783278Proofs.CodeComputer
+
+/-! Compile the actual graph transformation on promised inputs. Unused
+slots are omitted from both axes of the emitted adjacency matrix. -/
+
+namespace Lax366914Proofs.NKPoly
+open Lax366914 Geography Construction
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming Lax434930.PolynomialTime
+open scoped Classical
+
+variable {I J : Type} {a : I → Word} {b : J → Word} {G : Input}
+
+noncomputable def directedT (R : Read I) (p q : EV I) : Test I :=
+  (liveT R p).and ((liveT R q).and (linkT R p q))
+
+noncomputable def edgeT (R : Read I) (p q : EV I) : Test I :=
+  (eqV p q).not.and ((directedT R p q).or (directedT R q p))
+
+theorem edgeT_ok {R : Read I} (h : Good R a G) {e : Arc G} (he : First G e)
+    {p q : EV I} {x y : Vertex G} (hp : repV a G p x) (hq : repV a G q y) :
+    (edgeT R p q).value a = true ↔ (network G (color G) e).Adj x y := by
+  rw [edgeT, andT, notT, eqV_ok hp hq, orT, directedT, directedT,
+    andT, andT, andT, andT, liveT_ok h hp, liveT_ok h hq, linkT_ok h he hp hq,
+    linkT_ok h he hq hp]
+  rfl
+
+noncomputable def program : Code Unit :=
+  printCode vertD (fun R v => liveT R v) (fun R v w => edgeT R v w)
+
+theorem program_ok : Reduction.Implements (fun w => program.eval (fun _ => w)) := by
+  intro G hG
+  obtain ⟨e,he⟩ := first_exists hG
+  let _ : Fintype (vertD.T G) := inferInstanceAs (Fintype (Vertex G))
+  obtain ⟨H,hout,hiso⟩ := printCode_correct vertD (fun R v => liveT R v)
+      (fun R v w => edgeT R v w) G (network G (color G) e) (live G (color G)) hG
+      (by
+        intro I R a h p x hp
+        have hm (x : Vertex G) : x ∈ live G (color G) ↔ inUse G (color G) x :=
+          Finset.mem_filter.trans (and_iff_right (Finset.mem_univ x))
+        exact (liveT_ok h (vert_ok hp)).trans (hm x).symm)
+      (by
+        intro I R a h p x q y hp hq
+        exact edgeT_ok h he (vert_ok hp) (vert_ok hq))
+  exact ⟨color G,e,H,color_valid G hG,he.1,hout,hiso⟩
+
+/--
+---
+conclusion: Lax366914.Reduction.polynomialReduction
+---
+A bounded streaming program computes the two color classes and selects
+the least start exit. It uses nested loops to count path weights, correct
+the charges, and emit the active vertex set and its adjacency matrix.
+The streaming compiler provides the polynomial-time Turing machine.
+-/
+theorem polynomialReduction : ∃ f : Word → Word,
+    Nonempty (Turing.TM2ComputableInPolyTime id id f) ∧ Reduction.Implements f :=
+  ⟨_,Lax783278Proofs.MachineCode.code_polynomial_time program,program_ok⟩
+
+end Lax366914Proofs.NKPoly
+import Lax366914Proofs.NKPolyScan
+import Lax366914Proofs.NKPolyInput
+
+namespace Lax366914Proofs.NKPoly
+open Lax366914 Geography Construction
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming Lax434930.PolynomialTime
+open scoped Classical
+
+variable {I J : Type} {a : I → Word} {b : J → Word} {G : Input}
+
+variable {R : Read I}
+
+def isArc (R : Read I) (x : EA I) := arcCode R.i R.n x.1 x.2
+
+theorem isArc_ok (h : Good R a G) {x : EA I} {e : Arc G} (hx : repA a G x e) :
+    (isArc R x).value a = true ↔ G.arc e.1 e.2 :=
+  arcCode_correct _ _ _ _ _ _ _ _ h.word h.size hx.1 hx.2
+
+def hasIncoming (R : Read I) (v : Number I) : Test I :=
+  testFin R fun u => isArc (R.lift some) (u,v.rename some)
+
+def hasOutgoing (R : Read I) (v : Number I) : Test I :=
+  testFin R fun u => isArc (R.lift some) (v.rename some,u)
+
+theorem hasIncoming_ok (h : Good R a G) {v : Number I} {x : Fin G.n} (hv : v.value a = x.val) :
+    (hasIncoming R v).value a = true ↔ ∃ u, G.arc u x := by
+  apply testFin_ok h _ (fun u => G.arc u x)
+  intro u b w hb hw
+  exact isArc_ok (h.lift some hb) (e := (u,x)) ⟨hw,(rn v some hb).trans hv⟩
+
+theorem hasOutgoing_ok (h : Good R a G) {v : Number I} {x : Fin G.n} (hv : v.value a = x.val) :
+    (hasOutgoing R v).value a = true ↔ ∃ u, G.arc x u := by
+  apply testFin_ok h _ (fun u => G.arc x u)
+  intro u b w hb hw
+  exact isArc_ok (h.lift some hb) (e := (x,u)) ⟨(rn v some hb).trans hv,hw⟩
+
+def basicT (R : Read I) : EP I → Test I
+  | .inl (e,f) => (isArc R e).and ((isArc R f).and (Test.eq e.2 f.1))
+  | .inr (.inl v) => (hasIncoming R v).and (hasOutgoing R v)
+  | _ => .constant false
+
+theorem basicT_ok (h : Good R a G) {p : EP I} {x : Path G} (hp : repP a G p x) :
+    (basicT R p).value a = true ↔ basic G x := by
+  rcases p with ⟨e,f⟩|v|⟨e,t⟩|t <;> rcases x with ⟨i,j⟩|u|⟨i,s⟩|s <;>
+    simp only [repP] at hp <;> try contradiction
+  · rw [basicT, basic, andT, andT, isArc_ok h hp.1, isArc_ok h hp.2, eqT, hp.1.2, hp.2.1, Fin.ext_iff]
+  · rw [basicT, basic, andT, hasIncoming_ok h hp, hasOutgoing_ok h hp]
+  all_goals simp [basicT, Test.constant, basic]
+
+def attachedT : EP I → Option (EA I) → Test I
+  | .inl (e,f), some x => (eqA x e).or (eqA x f)
+  | .inr (.inl v), some x => Test.eq x.1 v
+  | .inr (.inr (.inl (e,_))), some x => eqA x e
+  | .inr (.inr (.inr _)), none => .constant true
+  | _, _ => .constant false
+
+theorem attachedT_ok {p : EP I} {x : Path G} {v : Option (EA I)} {u : Option (Arc G)}
+    (hp : repP a G p x) (hv : repO a G v u) :
+    (attachedT p v).value a = true ↔ attached G x u := by
+  rcases v with _|v <;> rcases u with _|u <;> simp only [repO] at hv <;> try contradiction
+  · rcases p with ⟨e,f⟩|k|⟨e,t⟩|t <;> rcases x with ⟨i,j⟩|l|⟨i,s⟩|s <;>
+      simp only [repP] at hp <;> try contradiction
+    all_goals simp [attachedT, Test.constant, attached]
+  · rcases p with ⟨e,f⟩|k|⟨e,t⟩|t <;> rcases x with ⟨i,j⟩|l|⟨i,s⟩|s <;>
+      simp only [repP] at hp <;> try contradiction
+    · rw [attachedT, attached, orT, eqA_ok hv hp.1, eqA_ok hv hp.2]
+    · rw [attachedT, attached, eqT, hv.1, hp, Fin.ext_iff]
+    · exact eqA_ok hv hp.1
+    · simp [attachedT, attached, Test.constant]
+
+def leastExit (R : Read I) (x : EA I) : Test I :=
+  (startCode R.i R.n x.1).and ((isArc R x).and
+    (testFin R fun w => (isArc (R.lift some) (x.1.rename some,w)).and
+      (Test.lt w (x.2.rename some))).not)
+
+theorem leastExit_ok (h : Good R a G) {e : Arc G} (he : First G e) {x : EA I} {f : Arc G}
+    (hx : repA a G x f) : (leastExit R x).value a = true ↔ f = e := by
+  have lt : (testFin R fun w => (isArc (R.lift some) (x.1.rename some,w)).and
+      (Test.lt w (x.2.rename some))).value a = true ↔
+      ∃ u : Fin G.n, G.arc f.1 u ∧ u.val < f.2.val := by
+    apply testFin_ok h _ (fun u => G.arc f.1 u ∧ u.val < f.2.val)
+    intro u b w hb hw
+    rw [andT,ltT,hw,rn _ _ hb,hx.2]
+    exact and_congr (isArc_ok (h.lift some hb) (e := (f.1,u)) ⟨(rn _ _ hb).trans hx.1,hw⟩) Iff.rfl
+  rw [leastExit, andT, startCode_correct _ _ _ _ _ _ h.word h.size hx.1, andT, isArc_ok h hx,
+    notT, lt]
+  constructor
+  · rintro ⟨hf,hx,hm⟩
+    have hu : e.2.val ≤ f.2.val := he.2 _ (hf ▸ hx)
+    have hle : f.2.val ≤ e.2.val := Nat.le_of_not_gt fun hlt =>
+      hm ⟨e.2, by rw [hf, ← he.1.2]; exact he.1.1,hlt⟩
+    exact Prod.ext (hf.trans he.1.2.symm) (Fin.ext (le_antisymm hle hu))
+  · rintro rfl
+    refine ⟨he.1.2,he.1.1,?_⟩
+    rintro ⟨u,hu,hl⟩
+    exact Nat.not_lt_of_le (he.2 _ (he.1.2 ▸ hu)) hl
+
+end Lax366914Proofs.NKPoly
+import Lax366914Proofs.NKPolyMarks
+import Lax366914Proofs.NKPolyColorMath
+
+namespace Lax366914Proofs.NKPoly
+
+open Lax366914.Geography Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+open scoped Classical
+open Marks
+
+variable {I : Type}
+
+private def nearTest (i : I) (n j k : Number I) : Test I :=
+  (arcCode i n j k).or (arcCode i n k j)
+
+private def touches (i m : I) (n j : Number I) : Test I :=
+  Test.exists n ((nearTest (some i) (n.rename some) (j.rename some) (.length none)).and
+    (Test.input (some m) (.length none)))
+
+private def nextMark (i m : I) (n j : Number I) : Test I :=
+  (Test.input m j).or (Test.exists n
+    ((nearTest (some i) (n.rename some) (j.rename some) (.length none)).and
+      (touches (some i) (some m) (n.rename some) (.length none))))
+
+private theorem nearTest_correct (i : I) (n j k : Number I) (a : I → Word)
+    (G : Input) (u v : Fin G.n) (hw : a i = word G) (hn : n.value a = G.n)
+    (hj : j.value a = u.val) (hk : k.value a = v.val) :
+    (nearTest i n j k).value a = true ↔ near G u v := by
+  change ((arcCode i n j k).value a || (arcCode i n k j).value a) = true ↔ _
+  rw [Bool.or_eq_true, arcCode_correct i n j k a G u v hw hn hj hk,
+    arcCode_correct i n k j a G v u hw hn hk hj]
+  rfl
+
+private theorem touches_correct (i m : I) (n j : Number I) (a : I → Word)
+    (G : Input) (r : ℕ) (u : Fin G.n) (hw : a i = word G) (hm : a m = bits G (mark G) r)
+    (hn : n.value a = G.n) (hj : j.value a = u.val) :
+    (touches i m n j).value a = true ↔ ∃ v, near G u v ∧ mark G r v := by
+  unfold touches
+  apply exists_iff n _ a _ hn
+  intro v
+  let z := extend a (List.replicate v.val true)
+  have hv : (Number.length none).value z = v.val := List.length_replicate
+  simp only [Test.and, Bool.and_eq_true]
+  rw [nearTest_correct (some i) (n.rename some) (j.rename some) (.length none) z G u v hw hn hj hv,
+    input_iff (some m) (.length none) z G (mark G) r v hm hv]
+
+private theorem nextMark_correct (i m : I) (n j : Number I) (a : I → Word)
+    (G : Input) (r : ℕ) (u : Fin G.n) (hw : a i = word G) (hm : a m = bits G (mark G) r)
+    (hn : n.value a = G.n) (hj : j.value a = u.val) :
+    (nextMark i m n j).value a = true ↔ mark G (r + 1) u := by
+  rw [nextMark, mark]
+  simp only [Test.or, Bool.or_eq_true, input_iff m j a G (mark G) r u hm hj]
+  apply or_congr Iff.rfl
+  apply exists_iff n _ a _ hn
+  intro v
+  let z := extend a (List.replicate v.val true)
+  have hv : (Number.length none).value z = v.val := List.length_replicate
+  simp only [Test.and, Bool.and_eq_true]
+  rw [nearTest_correct (some i) (n.rename some) (j.rename some) (.length none) z G u v hw hn hj hv,
+    touches_correct (some i) (some m) (n.rename some) (.length none) z G r v hw hm hn hv]
+  simp only [exists_and_left]
+
+
+def colorCode (i : I) (n j : Number I) : Test I :=
+  Marks.read i n j
+    (nextMark (some (some i)) (some none) ((n.rename some).rename some) (.length none))
+
+theorem colorCode_correct (i : I) (n j : Number I) (a : I → Word) (G : Input)
+    (_hG : Valid G) (v : Fin G.n) (hw : a i = word G)
+    (hn : n.value a = G.n) (hj : j.value a = v.val) :
+    (colorCode i n j).value a = color G v := by
+  apply Bool.eq_iff_iff.mpr
+  rw [color, decide_eq_true_eq]
+  unfold colorCode
+  apply read_correct _ _ _ _ a G v hw hn hj (mark G) (fun _ => Iff.rfl)
+  intro r u
+  exact nextMark_correct (some (some i)) (some none) ((n.rename some).rename some)
+    (.length none) (extend (extend a (bits G (mark G) r)) (List.replicate u.val true))
+    G r u hw rfl hn List.length_replicate
+
+end Lax366914Proofs.NKPoly
+import Lax366914.Geography
+
+/-!
+Color a vertex by whether its distance from the start is even. Each of n
+rounds marks every vertex already marked or joined to a marked vertex by
+two undirected edges. A shortest path is simple, so n rounds suffice.
+-/
+
+namespace Lax366914Proofs.NKPoly
+
+open Lax366914.Geography Lax434930.PolynomialTime
+open scoped Classical
+
+def near (G : Input) (u v : Fin G.n) : Prop := G.arc u v ∨ G.arc v u
+
+def mark (G : Input) : ℕ → Fin G.n → Prop
+  | 0, u => u = G.start
+  | r + 1, u => mark G r u ∨ ∃ v w, near G u v ∧ near G v w ∧ mark G r w
+
+noncomputable def color (G : Input) (v : Fin G.n) : Bool := decide (mark G G.n v)
+
+section
+variable {G : Input} {b : Fin G.n → Bool}
+
+private theorem different (hb : Bipartition G b) {u v : Fin G.n} (h : near G u v) :
+    b u ≠ b v := h.elim (hb u v) (fun e => (hb v u e).symm)
+
+private theorem two_edges (hb : Bipartition G b) {u v w : Fin G.n}
+    (h : near G u v) (h' : near G v w) : b u = b w := by
+  have h₁ := different hb h
+  have h₂ := different hb h'
+  revert h₁ h₂
+  cases b u <;> cases b v <;> cases b w <;> decide
+
+private theorem mark_sound (hb : Bipartition G b) (r : ℕ) (u : Fin G.n) (h : mark G r u) :
+    b u = b G.start := by
+  induction r generalizing u with
+  | zero => exact congrArg b h
+  | succ r ih =>
+    rcases h with hu | ⟨v,w,h₁,h₂,hw⟩
+    · exact ih u hu
+    · exact (two_edges hb h₁ h₂).trans (ih w hw)
+
+private theorem start_marked (G : Input) (r : ℕ) : mark G r G.start := by
+  induction r with
+  | zero => exact rfl
+  | succ r ih => exact Or.inl ih
+
+private theorem mark_complete (hb : Bipartition G b) (r : ℕ) {u v : Fin G.n}
+    (p : (underlying G).Walk u v) (hv : v = G.start)
+    (hl : p.length ≤ r) (hc : b u = b G.start) : mark G r u := by
+  induction r generalizing u v with
+  | zero =>
+    cases p with
+    | nil => exact hv
+    | cons _ _ => simp at hl
+  | succ r ih =>
+    cases p with
+    | nil => exact hv.symm ▸ start_marked G (r + 1)
+    | @cons u x v hx p =>
+      cases p with
+      | nil => exact (different hb hx.2 (hc.trans (congrArg b hv.symm))).elim
+      | @cons x y v hy p =>
+        refine Or.inr ⟨x,y,hx.2,hy.2,ih p hv ?_ ?_⟩
+        · simp only [SimpleGraph.Walk.length_cons] at hl
+          omega
+        · exact (two_edges hb hx.2 hy.2).symm.trans hc
+
+end
+
+theorem color_valid (G : Input) (h : Valid G) : Bipartition G (color G) := by
+  obtain ⟨b,hb⟩ := h.1.2.1
+  have char (u : Fin G.n) : color G u = true ↔ b u = b G.start := by
+    rw [color, decide_eq_true_eq]
+    refine ⟨mark_sound hb _ _, fun hc => ?_⟩
+    obtain ⟨p,hp⟩ := h.2.1.exists_isPath u G.start
+    exact mark_complete hb G.n p rfl (Nat.le_of_lt (by simpa using hp.length_lt)) hc
+  intro u v e heq
+  have diff := hb u v e
+  have same : b u = b G.start ↔ b v = b G.start := by rw [← char, ← char, heq]
+  revert diff same
+  cases b u <;> cases b v <;> cases b G.start <;> decide
+
+end Lax366914Proofs.NKPoly
+import Lax366914Proofs.NKPolyEnum
+import Lax366914Proofs.NKPolyRep
+import Lax434930Proofs.InclusionAux.TimeHelpers.OutputDivision
+import Mathlib.Data.Nat.Bitwise
+import Mathlib.Data.Finset.Card
+
+/-! Enumerate the tagged path set, retaining a token for each selected path
+of a given weight. Counting these tokens modulo two implements the two
+coordinates of the charge without traversing the game tree. -/
+
+namespace Lax366914Proofs.NKPoly
+open Lax366914 Geography Construction
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming Lax434930.PolynomialTime
+open scoped Classical
+
+variable {I J : Type} {a : I → Word} {b : J → Word} {G : Input}
+
+variable {R : Read I}
+
+def arcD := points.prod points
+
+noncomputable def pathD : Domain :=
+  (arcD.prod arcD).sum (points.sum ((arcD.prod (finite Bool)).sum (finite Bool)))
+
+noncomputable def vertD : Domain :=
+  arcD.opt.sum (pathD.prod (finite (Fin 68)))
+
+theorem path_ok {p : EP I} {x : Path G} (hp : pathD.ok a G p x) : repP a G p x := by
+  rcases p with ⟨e,f⟩|v|⟨e,t⟩|t <;> rcases x with ⟨i,j⟩|u|⟨i,s⟩|s <;> exact hp
+
+theorem vert_ok {p : EV I} {x : Vertex G} (hp : vertD.ok a G p x) : repV a G p x := by
+  rcases p with (_|e)|⟨p,k⟩ <;> rcases x with (_|i)|⟨x,l⟩
+  all_goals first | exact hp | exact ⟨path_ok hp.1,hp.2⟩
+
+def codeLength (p : Code I) : Number I where
+  value a := (p.eval a).length
+  code := .bind p (.length none)
+  correct _ := rfl
+
+abbrev Selector (I : Type) := ∀ {J : Type}, (I → J) → EP J → Test J
+
+def Matches (a : I → Word) (G : Input) (U : Selector I) (S : Path G → Prop) : Prop :=
+  ∀ {J : Type} (r : I → J) (b : J → Word), (∀ i, b (r i) = a i) →
+    ∀ p x, repP b G p x → ((U r p).value b = true ↔ S x)
+
+noncomputable def tally (R : Read I) (U : Selector I) : Number I :=
+  codeLength (pathD.loop R.n fun r p =>
+    Code.when (U r p) (.literal [true]) (.literal []))
+
+private theorem count_list {A : Type} (l : List A) (p : A → Prop) [DecidablePred p] :
+    (l.flatMap (fun x => if p x then [true] else [])).length =
+      (l.filter (fun x => decide (p x))).length := by
+  induction l with
+  | nil => rfl
+  | cons x l ih => by_cases hx : p x <;> simp [hx, ih]
+
+private theorem count_univ {A : Type} [Fintype A] (l : List A) (hd : l.Nodup)
+    (hm : ∀ u, u ∈ l) (p : A → Prop) [DecidablePred p] :
+    (l.flatMap (fun x => if p x then [true] else [])).length =
+      (Finset.univ.filter p).card := by
+  rw [count_list]
+  have eq : (l.filter (fun x => decide (p x))).toFinset = Finset.univ.filter p := by
+    ext u
+    simp [hm]
+  rw [← eq, List.toFinset_card_of_nodup (hd.filter _)]
+
+theorem tally_ok (h : Good R a G) {U : Selector I} {S : Path G → Prop}
+    (hu : Matches a G U S) : (tally R U).value a = (Finset.univ.filter S).card := by
+  have hb := pathD.run R.n (fun r p =>
+      Code.when (U r p) (.literal [true]) (.literal [])) a G
+      (fun x => if S x then [true] else []) h.size (by
+    intro J r b hr p x hp
+    simp only [Code.eval_when, hu r b hr p x (path_ok hp), Code.eval])
+  exact (congrArg List.length hb).trans
+    (count_univ (A := Path G) _ (pathD.nodup G) (pathD.mem G) S)
+
+def bitT (n : Number I) (t : Bool) : Test I :=
+  Test.eq ((n.div (.constant (2 ^ (if t then 3 else 2 : ℕ)))).mod (.constant 2)) (.constant 1)
+
+theorem bitT_ok (n : Number I) (t : Bool) :
+    (bitT n t).value a = (n.value a).testBit (if t then 3 else 2) := by
+  rw [bitT, Test.eq_value, Nat.testBit_eq_decide_div_mod_eq]
+  rfl
+
+def xorT (t u : Test I) : Test I := (t.and u.not).or (t.not.and u)
+
+theorem xorT_ok (t u : Test I) :
+    (xorT t u).value a = (t.value a ^^ u.value a) := by
+  simp only [xorT, Test.or, Test.and, Test.not]
+  cases t.value a <;> cases u.value a <;> rfl
+
+end Lax366914Proofs.NKPoly
+import Lax366914Proofs.NKPolyReach
+import Mathlib.Data.List.FinRange
+import Mathlib.Data.List.Nodup
+
+/-! Count the retained entrances of a sink or the exits of the start by
+emitting one token per successful test. -/
+
+namespace Lax366914Proofs.OneExit
+
+open Lax366914.Geography Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+open Lax366914Proofs.NKPoly
+open scoped Classical
+
+variable {I : Type}
+
+private def countTests (n : Number I) (t : Test (Option I)) : Number I :=
+  let program := Code.loop n (Code.when t (.literal [true]) (.literal []))
+  { value := fun a => (program.eval a).length
+    code := .bind program (.length none)
+    correct := fun _ => rfl }
+
+private theorem three_iff (n : Number I) (t : Test (Option I)) (a : I → Word)
+    (s : ℕ) (hn : n.value a = s) (P : Fin s → Prop) [DecidablePred P]
+    (h : ∀ v : Fin s, t.value (extend a (List.replicate v.val true)) = true ↔ P v) :
+    (Test.eq (countTests n t) (.constant 3)).value a = true ↔
+      (Finset.univ.filter P).card = 3 := by
+  rw [Test.eq_value, decide_eq_true_eq]
+  change ((Code.loop n (Code.when t (.literal [true]) (.literal []))).eval a).length = 3 ↔ _
+  have hr : (List.finRange s).map Fin.val = List.range s := by
+    apply List.ext_getElem <;> simp
+  rw [Code.eval_loop, hn, ← hr, List.flatMap_map]
+  simp only [Code.eval_when, h, Code.eval]
+  have eq : ((List.finRange s).filter (fun v => decide (P v))).toFinset =
+      Finset.univ.filter P := by ext v; simp
+  rw [← eq, List.toFinset_card_of_nodup ((List.nodup_finRange s).filter _)]
+  have aux (l : List (Fin s)) :
+      (l.flatMap (fun v => if P v then [true] else [])).length =
+        (l.filter (fun v => decide (P v))).length := by
+    induction l with
+    | nil => rfl
+    | cons v l ih => by_cases hv : P v <;> simp [hv,ih]
+  rw [aux]
+
+def splitCode (i : I) (n j : Number I) : Test I :=
+  Test.eq (countTests n
+    (retainedCode (some i) (n.rename some) (.length none) (j.rename some))) (.constant 3)
+
+theorem splitCode_correct (i : I) (n j : Number I) (a : I → Word)
+    (G : Input) (v : Fin G.n) (hw : a i = word G) (hn : n.value a = G.n)
+    (hj : j.value a = v.val) :
+    (splitCode i n j).value a = true ↔ splitSink G v := by
+  unfold splitCode splitSink pred
+  apply three_iff n _ a _ hn
+  intro u
+  exact retainedCode_correct (some i) (n.rename some) (.length none) (j.rename some)
+    (extend a (List.replicate u.val true)) G u v hw hn List.length_replicate hj
+
+private def exitTest (i : I) (n j : Number I) : Test I :=
+  Test.exists n ((startCode (some i) (n.rename some) (.length none)).and
+    (stepCode (some i) (n.rename some) (.length none) (j.rename some)))
+
+private theorem exitTest_correct (i : I) (n j : Number I) (a : I → Word)
+    (G : Input) (v : Fin G.n) (hw : a i = word G) (hn : n.value a = G.n)
+    (hj : j.value a = v.val) :
+    (exitTest i n j).value a = true ↔ step G G.start v := by
+  unfold exitTest
+  have h : (∃ u, u = G.start ∧ step G u v) ↔ step G G.start v := by simp
+  refine Iff.trans ?_ h
+  apply Marks.exists_iff n _ a _ hn
+  intro u
+  let z := extend a (List.replicate u.val true)
+  have hu : (Number.length none).value z = u.val := List.length_replicate
+  simp only [Test.and, Bool.and_eq_true]
+  rw [startCode_correct (some i) (n.rename some) (.length none) z G u hw hn hu,
+    stepCode_correct (some i) (n.rename some) (.length none) (j.rename some) z G u v hw hn hu hj]
+
+def forkCode (i : I) (n : Number I) : Test I :=
+  Test.eq (countTests n (exitTest (some i) (n.rename some) (.length none))) (.constant 3)
+
+theorem forkCode_correct (i : I) (n : Number I) (a : I → Word) (G : Input)
+    (hw : a i = word G) (hn : n.value a = G.n) :
+    (forkCode i n).value a = true ↔ fork G := by
+  unfold forkCode fork exits
+  apply three_iff n _ a _ hn
+  intro u
+  exact exitTest_correct (some i) (n.rename some) (.length none)
+    (extend a (List.replicate u.val true)) G u hw hn List.length_replicate
+
+def divertCode (i : I) (n j : Number I) : Test I :=
+  (forkCode i n).and (Test.exists n
+    ((exitTest (some i) (n.rename some) (.length none)).and
+      (Test.lt (.length none) (j.rename some))))
+
+theorem divertCode_correct (i : I) (n j : Number I) (a : I → Word)
+    (G : Input) (v : Fin G.n) (hw : a i = word G) (hn : n.value a = G.n)
+    (hj : j.value a = v.val) :
+    (divertCode i n j).value a = true ↔ divert G v := by
+  simp only [divertCode, Test.and, Bool.and_eq_true, divert, forkCode_correct i n a G hw hn]
+  apply and_congr Iff.rfl
+  apply Marks.exists_iff n _ a _ hn
+  intro u
+  let z := extend a (List.replicate u.val true)
+  have hu : (Number.length none).value z = u.val := List.length_replicate
+  have hj' : (j.rename some).value z = v.val := hj
+  simp only [Bool.and_eq_true]
+  rw [exitTest_correct (some i) (n.rename some) (.length none) z G u hw hn hu]
+  apply and_congr Iff.rfl
+  change decide ((Number.length none).value z < (j.rename some).value z) = true ↔ _
+  rw [decide_eq_true_eq, hu, hj']
+  rfl
+
+end Lax366914Proofs.OneExit
+import Lax366914Proofs.NKPolyBase
+
+/-! Equality and the directed link test for two symbolic vertex slots. -/
+
+namespace Lax366914Proofs.NKPoly
+open Lax366914 Geography Construction
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming Lax434930.PolynomialTime
+open scoped Classical
+
+variable {I J : Type} {a : I → Word} {b : J → Word} {G : Input}
+
+variable {R : Read I}
+
+def linkT (R : Read I) : EV I → EV I → Test I
+  | .inl (some e), .inl (some f) => (Test.eq e.1 f.1).or (Test.eq e.2 f.2)
+  | .inl none, .inl (some e) => leastExit R e
+  | .inr (p,_), .inl t => attachedT p t
+  | .inr (p,k), .inr (q,l) => (eqP p q).and (.constant (decide (k.val+1 = l.val)))
+  | _,_ => .constant false
+
+theorem linkT_ok (h : Good R a G) {e : Arc G} (he : First G e)
+    {p q : EV I} {x y : Vertex G} (hp : repV a G p x) (hq : repV a G q y) :
+    (linkT R p q).value a = true ↔ link G e x y := by
+  rcases p with (_|i)|⟨p,k⟩ <;> rcases x with (_|j)|⟨x,l⟩ <;>
+    simp only [repV,repO] at hp <;> try contradiction
+  all_goals
+    rcases q with (_|m)|⟨q,r⟩ <;> rcases y with (_|z)|⟨y,s⟩ <;>
+      simp only [repV,repO] at hq <;> try contradiction
+  all_goals simp [linkT, link, Test.constant, andT, orT, eqT]
+  · exact leastExit_ok h he hq
+  · rw [hp.1,hp.2,hq.1,hq.2,Fin.ext_iff,Fin.ext_iff]
+  · exact attachedT_ok hp.1 (v := none) (u := none) hq
+  · exact attachedT_ok hp.1 (v := some m) (u := some z) hq
+  · rw [eqP_ok hp.1 hq.1,hp.2,hq.2]
+
+end Lax366914Proofs.NKPoly
+import Lax366914Proofs.NKPolyDegree
+import Lax366914Proofs.NKPolyLabels
+
+/-! Match the endpoints of an old arc against a pair of output labels.
+Each diverted exit leaves the new vertex y. A split sink replaces its
+original endpoint by the copy belonging to this particular incoming arc. -/
+
+namespace Lax366914Proofs.OneExit
+
+open Lax366914.Geography Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+open Lax366914Proofs.NKPoly
+open scoped Classical
+
+variable {I : Type}
+
+def hasTag (x : LabelCode I) (t : ℕ) : Test I := Test.constant (decide (x.tag = t))
+
+def oldStart (i : I) (n : Number I) (x : LabelCode I) : Test I :=
+  (hasTag x 3).and (startCode i n x.j)
+
+private def old (x : LabelCode I) (j : Number I) : Test I :=
+  (hasTag x 3).and (Test.eq x.j j)
+
+private def leaf (x : LabelCode I) (j k : Number I) : Test I :=
+  (hasTag x 4).and ((Test.eq x.j j).and (Test.eq x.k k))
+
+private def branch (b t f : Test I) : Test I :=
+  (b.and t).or (b.not.and f)
+
+private def fromLabel (i : I) (n j k : Number I) (x : LabelCode I) : Test I :=
+  branch ((startCode i n j).and (divertCode i n k)) (hasTag x 2) (old x j)
+
+private def toLabel (i : I) (n j k : Number I) (x : LabelCode I) : Test I :=
+  branch (splitCode i n k) (leaf x j k) (old x k)
+
+section
+variable {G : Input} {a : I → Word} {x : LabelCode I} {s : Label G}
+
+theorem Represents.start (hx : Represents a G x s) :
+    (hasTag x 0).value a = true ↔ s = .start := by
+  cases s <;> simp only [Represents] at hx <;> simp_all [hasTag, Test.constant]
+
+theorem Represents.isX (hx : Represents a G x s) :
+    (hasTag x 1).value a = true ↔ s = .x := by
+  cases s <;> simp only [Represents] at hx <;> simp_all [hasTag, Test.constant]
+
+theorem Represents.isY (hx : Represents a G x s) :
+    (hasTag x 2).value a = true ↔ s = .y := by
+  cases s <;> simp only [Represents] at hx <;> simp_all [hasTag, Test.constant]
+
+theorem Represents.oldStart (hx : Represents a G x s) (i : I) (n : Number I)
+    (hw : a i = word G) (hn : n.value a = G.n) :
+    (oldStart i n x).value a = true ↔ s = .old G.start := by
+  cases s with
+  | old u =>
+    obtain ⟨htag,hj⟩ := hx
+    simp only [OneExit.oldStart, Test.and, Bool.and_eq_true, hasTag, Test.constant, htag,
+      decide_eq_true_eq, startCode_correct i n x.j a G u hw hn hj, Label.old.injEq, true_and]
+  | _ => simp only [Represents] at hx; simp_all [OneExit.oldStart, Test.and, hasTag, Test.constant]
+
+private theorem Represents.old (hx : Represents a G x s) {j : Number I}
+    {u : Fin G.n} (hj : j.value a = u.val) :
+    (old x j).value a = true ↔ s = .old u := by
+  cases s <;> simp only [Represents] at hx <;>
+    simp_all [OneExit.old, Test.and, hasTag, Test.constant, Test.eq_value, Fin.val_inj]
+
+private theorem Represents.leaf (hx : Represents a G x s) {j k : Number I}
+    {u v : Fin G.n} (hj : j.value a = u.val) (hk : k.value a = v.val) :
+    (leaf x j k).value a = true ↔ s = .leaf u v := by
+  cases s <;> simp only [Represents] at hx <;>
+    simp_all [OneExit.leaf, Test.and, hasTag, Test.constant, Test.eq_value, Fin.val_inj]
+
+private theorem branch_iff (b t f : Test I) (a : I → Word) :
+    (branch b t f).value a = true ↔
+      if b.value a = true then t.value a = true else f.value a = true := by
+  cases h : b.value a <;> simp [branch, Test.or, Test.and, Test.not, h]
+
+private theorem Represents.fromLabel (hx : Represents a G x s) (i : I) (n j k : Number I)
+    (u v : Fin G.n) (hw : a i = word G) (hn : n.value a = G.n)
+    (hj : j.value a = u.val) (hk : k.value a = v.val) :
+    (fromLabel i n j k x).value a = true ↔ s = src G u v := by
+  rw [OneExit.fromLabel, branch_iff, src]
+  have h : ((startCode i n j).and (divertCode i n k)).value a = true ↔
+      u = G.start ∧ divert G v := by
+    simp only [Test.and, Bool.and_eq_true, startCode_correct i n j a G u hw hn hj,
+      divertCode_correct i n k a G v hw hn hk]
+  by_cases he : u = G.start ∧ divert G v
+  · rw [if_pos (h.mpr he), if_pos he]
+    exact hx.isY
+  · rw [if_neg (mt h.mp he), if_neg he]
+    exact hx.old hj
+
+private theorem Represents.toLabel (hx : Represents a G x s) (i : I) (n j k : Number I)
+    (u v : Fin G.n) (hw : a i = word G) (hn : n.value a = G.n)
+    (hj : j.value a = u.val) (hk : k.value a = v.val) :
+    (toLabel i n j k x).value a = true ↔ s = dest G u v := by
+  rw [OneExit.toLabel, branch_iff, dest]
+  have h := splitCode_correct i n k a G v hw hn hk
+  by_cases he : splitSink G v
+  · rw [if_pos (h.mpr he), if_pos he]
+    exact hx.leaf hj hk
+  · rw [if_neg (mt h.mp he), if_neg he]
+    exact hx.old hk
+
+end
+
+def arcMatch (i : I) (n j k : Number I) (x y : LabelCode I) : Test I :=
+  (retainedCode i n j k).and ((fromLabel i n j k x).and (toLabel i n j k y))
+
+theorem arcMatch_correct (i : I) (n j k : Number I) (x y : LabelCode I) (a : I → Word)
+    (G : Input) (s t : Label G) (u v : Fin G.n)
+    (hw : a i = word G) (hn : n.value a = G.n) (hx : Represents a G x s)
+    (hy : Represents a G y t) (hj : j.value a = u.val) (hk : k.value a = v.val) :
+    (arcMatch i n j k x y).value a = true ↔
+      retained G u v ∧ s = src G u v ∧ t = dest G u v := by
+  simp only [arcMatch, Test.and, Bool.and_eq_true, retainedCode_correct i n j k a G u v hw hn hj hk,
+    hx.fromLabel i n j k u v hw hn hj hk, hy.toLabel i n j k u v hw hn hj hk]
+
+end Lax366914Proofs.OneExit
+import Lax366914.Construction
+import Lax434930Proofs.InclusionAux.TimeHelpers.OutputNumbers
+import Mathlib.Data.List.FinRange
+import Mathlib.Data.List.Nodup
+
+/-! Finite domains for the polynomial-time construction.
+A domain describes an ordered enumeration and its implementation by bounded loops.
+The correctness condition accounts for fresh counters introduced by nested loops. -/
+
+namespace Lax366914Proofs.NKPoly
+
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+open Lax434930.PolynomialTime Lax366914.Geography
+
+universe u v
+
+structure Domain.{w} where
+  T : Input → Type
+  S : Type → Type w
+  ok : {I : Type} → (I → Word) → (G : Input) → S I → T G → Prop
+  ren : {I J : Type} → (I → J) → S I → S J
+  ren_ok : ∀ {I J : Type} (r : I → J) (a : I → Word) (b : J → Word) (G : Input) (s : S I)
+    (v : T G), (∀ i, b (r i) = a i) → ok a G s v → ok b G (ren r s) v
+  vals : (G : Input) → List (T G)
+  nodup : ∀ G, (vals G).Nodup
+  mem : ∀ G (v : T G), v ∈ vals G
+  loop : {I : Type} → Number I → (∀ {J : Type}, (I → J) → S J → Code J) → Code I
+  run : ∀ {I : Type} (n : Number I) (body : ∀ {J : Type}, (I → J) → S J → Code J)
+    (a : I → Word) (G : Input) (f : T G → Word), n.value a = G.n →
+    (∀ {J : Type} (r : I → J) (b : J → Word), (∀ i, b (r i) = a i) →
+      ∀ s v, ok b G s v → (body r s).eval b = f v) →
+    (loop n body).eval a = (vals G).flatMap f
+
+def points : Domain.{1} where
+  T G := Fin G.n
+  S I := Number I
+  ok a _ s v := s.value a = v.val
+  ren r s := s.rename r
+  ren_ok r a b _ s _ hr h := by
+    change s.value (b ∘ r) = _
+    rw [show b ∘ r = a from funext hr]
+    exact h
+  vals G := List.finRange G.n
+  nodup _ := List.nodup_finRange _
+  mem _ _ := List.mem_finRange _
+  loop n body := Code.loop n (body some (.length none))
+  run n body a G f hn hb := by
+    rw [Code.eval_loop, hn]
+    have hv : (List.finRange G.n).map Fin.val = List.range G.n := by
+      apply List.ext_getElem <;> simp
+    rw [← hv, List.flatMap_map]
+    apply List.flatMap_congr
+    intro v _
+    exact hb some (extend a (List.replicate v.val true)) (fun _ => rfl)
+      (.length none) v (List.length_replicate ..)
+
+private def emitList {I A : Type} (body : A → Code I) (xs : List A) : Code I :=
+  xs.foldr (fun x rest => .append (body x) rest) (.literal [])
+
+private theorem emitList_eval {I A : Type} (body : A → Code I) (xs : List A) (a : I → Word)
+    (f : A → Word) (hb : ∀ v, (body v).eval a = f v) :
+    (emitList body xs).eval a = xs.flatMap f := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    change (body x).eval a ++ (emitList body xs).eval a = f x ++ xs.flatMap f
+    rw [hb, ih]
+
+noncomputable def finite (A : Type) [Fintype A] : Domain.{0} where
+  T _ := A
+  S _ := A
+  ok _ _ s v := s = v
+  ren _ s := s
+  ren_ok _ _ _ _ _ _ _ h := h
+  vals _ := (Finset.univ : Finset A).toList
+  nodup _ := Finset.nodup_toList _
+  mem _ _ := by simp
+  loop _ body := emitList (body id) (Finset.univ : Finset A).toList
+  run _ body a _ f _ hb := emitList_eval (body id) _ a f (fun v =>
+    hb id a (fun _ => rfl) v v rfl)
+
+def Domain.sum (D : Domain.{u}) (E : Domain.{v}) : Domain.{max u v} where
+  T G := D.T G ⊕ E.T G
+  S I := D.S I ⊕ E.S I
+  ok a G s v := match s, v with
+    | .inl x, .inl y => D.ok a G x y
+    | .inr x, .inr y => E.ok a G x y
+    | _, _ => False
+  ren r s := s.map (D.ren r) (E.ren r)
+  ren_ok r a b G s v hr h := by
+    cases s <;> cases v
+    · exact D.ren_ok r a b G _ _ hr h
+    · exact False.elim h
+    · exact False.elim h
+    · exact E.ren_ok r a b G _ _ hr h
+  vals G := (D.vals G).map Sum.inl ++ (E.vals G).map Sum.inr
+  nodup G := by
+    refine ((D.nodup G).map Sum.inl_injective).append
+      ((E.nodup G).map Sum.inr_injective) ?_
+    intro z hz hz'
+    obtain ⟨x, _, rfl⟩ := List.mem_map.mp hz
+    obtain ⟨y, _, he⟩ := List.mem_map.mp hz'
+    cases he
+  mem G v := by
+    cases v with
+    | inl x => exact List.mem_append.mpr (.inl (List.mem_map_of_mem (D.mem G x)))
+    | inr y => exact List.mem_append.mpr (.inr (List.mem_map_of_mem (E.mem G y)))
+  loop n body := .append (D.loop n (fun r s => body r (.inl s)))
+    (E.loop n (fun r s => body r (.inr s)))
+  run n body a G f hn hb := by
+    rw [Code.eval, List.flatMap_append, List.flatMap_map, List.flatMap_map]
+    exact congrArg₂ List.append
+      (D.run n (fun r s => body r (.inl s)) a G (f ∘ Sum.inl) hn
+        (fun r b hr s v h => hb r b hr (.inl s) (.inl v) h))
+      (E.run n (fun r s => body r (.inr s)) a G (f ∘ Sum.inr) hn
+        (fun r b hr s v h => hb r b hr (.inr s) (.inr v) h))
+
+def Domain.prod (D : Domain.{u}) (E : Domain.{v}) : Domain.{max u v} where
+  T G := D.T G × E.T G
+  S I := D.S I × E.S I
+  ok a G s v := D.ok a G s.1 v.1 ∧ E.ok a G s.2 v.2
+  ren r s := (D.ren r s.1, E.ren r s.2)
+  ren_ok r a b G s v hr h :=
+    ⟨D.ren_ok r a b G s.1 v.1 hr h.1, E.ren_ok r a b G s.2 v.2 hr h.2⟩
+  vals G := (D.vals G) ×ˢ (E.vals G)
+  nodup G := (D.nodup G).product (E.nodup G)
+  mem G v := List.mem_product.mpr ⟨D.mem G v.1,E.mem G v.2⟩
+  loop n body := D.loop n (fun r s =>
+    E.loop (n.rename r) (fun t u => body (t ∘ r) (D.ren t s, u)))
+  run n body a G f hn hb := by
+    have hp : ((D.vals G) ×ˢ (E.vals G)).flatMap f =
+        (D.vals G).flatMap (fun v => (E.vals G).flatMap (fun w => f (v,w))) := by
+      simp only [SProd.sprod, List.product, List.flatMap_assoc, List.flatMap_map]
+    rw [hp]
+    refine D.run n _ a G _ hn ?_
+    intro J r b hr s v hs
+    have hn' : (n.rename r).value b = G.n := by
+      change n.value (b ∘ r) = _
+      rw [show b ∘ r = a from funext hr, hn]
+    refine E.run (n.rename r) _ b G _ hn' ?_
+    intro K t c ht u w hu
+    apply hb (t ∘ r) c (fun i => (ht (r i)).trans (hr i)) (D.ren t s, u) (v,w)
+    exact ⟨D.ren_ok t b c G s v ht hs, hu⟩
+
+def Domain.opt (D : Domain.{u}) : Domain.{u} where
+  T G := Option (D.T G)
+  S I := Option (D.S I)
+  ok a G s v := match s, v with
+    | some x, some y => D.ok a G x y
+    | none, none => True
+    | _, _ => False
+  ren r s := s.map (D.ren r)
+  ren_ok r a b G s v hr h := by
+    cases s <;> cases v
+    · exact True.intro
+    · exact False.elim h
+    · exact False.elim h
+    · exact D.ren_ok r a b G _ _ hr h
+  vals G := none :: (D.vals G).map some
+  nodup G := List.nodup_cons.mpr
+    ⟨by simp, (D.nodup G).map (Option.some_injective _)⟩
+  mem G v := by
+    cases v with
+    | none => exact List.mem_cons_self
+    | some x => exact List.mem_cons.mpr (.inr (List.mem_map_of_mem (D.mem G x)))
+  loop n body := .append (body id none) (D.loop n (fun r s => body r (some s)))
+  run n body a G f hn hb := by
+    rw [Code.eval, List.flatMap_cons, List.flatMap_map]
+    exact congrArg₂ List.append (hb id a (fun _ => rfl) none none True.intro)
+      (D.run n (fun r s => body r (some s)) a G (f ∘ some) hn
+        (fun r b hr s v h => hb r b hr (some s) (some v) h))
+
+end Lax366914Proofs.NKPoly
+import Lax366914Proofs.GeoMemHeader
+import Lax783278Proofs.UnaryCode
+
+/-! Read fields of the frozen directed graph encoding by position. -/
+
+namespace Lax366914Proofs.NKPoly
+
+open Lax366914.Geography Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+open Lax783278Proofs Lax783278Proofs.DepthFirst
+open scoped Classical
+
+variable {I : Type}
+
+def sizeCode (i : I) : Number I := MachineCode.leadingOnes i
+
+def startCode (i : I) (n j : Number I) : Test I :=
+  Test.input i ((n.add (.constant 1)).add j)
+
+def arcCode (i : I) (n j k : Number I) : Test I :=
+  Test.input i ((n.add (.constant 1)).add (n.add ((j.mul n).add k)))
+
+theorem sizeCode_correct (i : I) (a : I → Word) (G : Input) (hw : a i = word G) :
+    (sizeCode i).value a = G.n := by
+  change inputVars (a i) = G.n
+  rw [hw, GeoMem.width_word]
+
+theorem startCode_correct (i : I) (n j : Number I) (a : I → Word) (G : Input) (u : Fin G.n)
+    (hw : a i = word G) (hn : n.value a = G.n) (hj : j.value a = u.val) :
+    (startCode i n j).value a = true ↔ u = G.start := by
+  change bit (a i) (n.value a + 1 + j.value a) = true ↔ _
+  rw [hw, hn, hj, GeoMem.startBit, decide_eq_true_eq]
+
+theorem arcCode_correct (i : I) (n j k : Number I) (a : I → Word) (G : Input)
+    (u v : Fin G.n) (hw : a i = word G) (hn : n.value a = G.n)
+    (hj : j.value a = u.val) (hk : k.value a = v.val) :
+    (arcCode i n j k).value a = true ↔ G.arc u v := by
+  change bit (a i) (n.value a + 1 + (n.value a + (j.value a * n.value a + k.value a))) = true ↔ _
+  rw [hw, hn, hj, hk, GeoMem.arcBit, decide_eq_true_eq]
+
+end Lax366914Proofs.NKPoly
+import Lax366914Proofs.OneExitBase
+import Lax366914Proofs.NKPolyInput
+
+/-! The unfiltered enumeration uses the five constructors of the intermediate
+label type in order. Only the last two constructors have numerical fields. -/
+
+namespace Lax366914Proofs.OneExit
+
+open Lax366914.Geography Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+
+structure LabelCode (I : Type) where
+  tag : ℕ
+  j : Number I
+  k : Number I
+
+variable {I J : Type}
+
+def Represents (a : I → Word) (G : Input) (x : LabelCode I) : Label G → Prop
+  | .start => x.tag = 0
+  | .x => x.tag = 1
+  | .y => x.tag = 2
+  | .old v => x.tag = 3 ∧ x.j.value a = v.val
+  | .leaf u v => x.tag = 4 ∧ x.j.value a = u.val ∧ x.k.value a = v.val
+
+def LabelCode.lift (x : LabelCode I) (f : I → J) : LabelCode J :=
+  ⟨x.tag, x.j.rename f, x.k.rename f⟩
+
+theorem Represents.lift {x : LabelCode I} {a : I → Word} {b : J → Word} {G : Input}
+    {u : Label G} (hx : Represents a G x u) (f : I → J) (hb : ∀ i, b (f i) = a i) :
+    Represents b G (x.lift f) u := by
+  have he : b ∘ f = a := funext hb
+  cases u <;> simpa only [Represents, LabelCode.lift, Number.rename, he] using hx
+
+end Lax366914Proofs.OneExit
+import Lax366914Proofs.NKPolyTotal
+
+/-! The tests for the two corrections and for the active vertex set. -/
+
+namespace Lax366914Proofs.NKPoly
+open Lax366914 Geography Construction
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming Lax434930.PolynomialTime
+open scoped Classical
+
+variable {I J : Type} {a : I → Word} {b : J → Word} {G : Input}
+
+variable {R : Read I}
+
+def forArc (R : Read I) (x : EA I) : Selector I :=
+  fun r p => (basicT (R.lift r) p).and
+    (attachedT p (some (x.1.rename r,x.2.rename r)))
+
+theorem forArc_ok (h : Good R a G) {x : EA I} {e : Arc G} (hx : repA a G x e) :
+    Matches a G (forArc R x) (fun i => basic G i ∧ attached G i (some e)) := by
+  intro J r b hr p i hp
+  have he : repO b G (some (x.1.rename r,x.2.rename r)) (some e) :=
+    ⟨(rn _ _ hr).trans hx.1,(rn _ _ hr).trans hx.2⟩
+  change ((basicT (R.lift r) p).and (attachedT p (some (x.1.rename r,x.2.rename r)))).value b = true ↔ _
+  rw [andT, basicT_ok (h.lift r hr) hp, attachedT_ok hp he]
+
+def desiredN (R : Read I) (x : EA I) : Number I :=
+  Number.choose (startCode R.i R.n x.1) (.constant 0) (labelN (colorCode R.i R.n x.1))
+
+theorem desiredN_ok (h : Good R a G) {x : EA I} {e : Arc G} (hx : repA a G x e) :
+    (desiredN R x).value a = desired G (color G) e := by
+  change (if (startCode R.i R.n x.1).value a then 0 else
+    (labelN (colorCode R.i R.n x.1)).value a) = _
+  simp only [startCode_correct _ _ _ _ _ _ h.word h.size hx.1, labelN_ok,
+    colorCode_correct _ _ _ _ _ h.valid _ h.word h.size hx.1,desired]
+
+noncomputable def correctT (R : Read I) (x : EA I) (t : Bool) : Test I :=
+  xorT (bitT (totalN R (forArc R x)) t) (bitT (desiredN R x) t)
+
+private theorem same_filter (G : Input) (A B : Finset (Path G)) (d j : ℕ)
+    (h : ∀ i, i ∈ A ↔ i ∈ B) :
+    (total G (color G) A ^^^ d).testBit j = true ↔
+      (total G (color G) B ^^^ d).testBit j = true := by
+  rw [Finset.ext h]
+
+theorem correctT_ok (h : Good R a G) {x : EA I} {e : Arc G} (hx : repA a G x e) (t : Bool) :
+    (correctT R x t).value a = true ↔ hasBit (correction G (color G) e) t := by
+  rw [correctT, xorT_ok, bitT_ok, bitT_ok, totalN_ok h (forArc_ok h hx), desiredN_ok h hx,
+    hasBit, correction, ← Nat.testBit_xor]
+  apply same_filter
+  intro i
+  simp
+
+noncomputable def beforeT (R : Read I) : EP I → Test I
+  | .inr (.inr (.inl (x,t))) => (isArc R x).and (correctT R x t)
+  | p => basicT R p
+
+theorem beforeT_ok (h : Good R a G) {p : EP I} {x : Path G} (hp : repP a G p x) :
+    (beforeT R p).value a = true ↔ beforeBalance G (color G) x := by
+  rcases p with ⟨e,f⟩|v|⟨e,t⟩|t <;> rcases x with ⟨i,j⟩|u|⟨i,s⟩|s <;>
+    first | exact basicT_ok h hp | skip
+  all_goals simp only [repP] at hp <;> try contradiction
+  rw [beforeT,beforeBalance,andT,isArc_ok h hp.1,correctT_ok h hp.1,hp.2]
+
+noncomputable def imbalanceN (R : Read I) : Number I :=
+  totalN R fun r p => beforeT (R.lift r) p
+
+theorem imbalanceN_ok (h : Good R a G) :
+    (imbalanceN R).value a = imbalance G (color G) := by
+  unfold imbalanceN imbalance
+  refine totalN_ok h (U := fun r p => beforeT (R.lift r) p) (S := beforeBalance G (color G)) ?_
+  intro J r b hr p i hp
+  exact beforeT_ok (h.lift r hr) hp
+
+noncomputable def presentT (R : Read I) : EP I → Test I
+  | .inr (.inr (.inr t)) => bitT (imbalanceN R) t
+  | p => beforeT R p
+
+theorem presentT_ok (h : Good R a G) {p : EP I} {x : Path G} (hp : repP a G p x) :
+    (presentT R p).value a = true ↔ present G (color G) x := by
+  rcases p with ⟨e,f⟩|v|⟨e,t⟩|t <;> rcases x with ⟨i,j⟩|u|⟨i,s⟩|s <;>
+    first | exact beforeT_ok h hp | skip
+  all_goals simp only [repP] at hp <;> try contradiction
+  rw [presentT, present, bitT_ok, imbalanceN_ok h, hp, hasBit]
+
+def lengthN (w : Number I) : Number I :=
+  Number.choose (Test.eq w (.constant 4)) (.constant 13) (.constant 68)
+
+theorem lengthN_ok (w : Number I) : (lengthN w).value a = lengthOf (w.value a) := by
+  change (if (Test.eq w (.constant 4)).value a then 13 else 68) = _
+  simp only [eqT, Number.constant, lengthOf]
+
+noncomputable def liveT (R : Read I) : EV I → Test I
+  | .inl (some e) => isArc R e
+  | .inl none => (Test.eq (imbalanceN R) (.constant 0)).not
+  | .inr (p,k) => (presentT R p).and (Test.lt (.constant k.val) (lengthN (weightN R p)))
+
+theorem liveT_ok (h : Good R a G) {p : EV I} {x : Vertex G} (hp : repV a G p x) :
+    (liveT R p).value a = true ↔ inUse G (color G) x := by
+  rcases p with (_|e)|⟨p,k⟩ <;> rcases x with (_|i)|⟨x,l⟩ <;>
+    simp only [repV,repO] at hp <;> try contradiction
+  · rw [liveT, inUse, notT, eqT, imbalanceN_ok h]
+    rfl
+  · exact isArc_ok h hp
+  · rw [liveT, inUse, andT, presentT_ok h hp.1, ltT, lengthN_ok, weightN_ok h hp.1, hp.2]
+    rfl
+
+end Lax366914Proofs.NKPoly
+import Lax366914Proofs.NKPolyInput
+
+/-! A bounded vector update common to directed reachability and coloring. -/
+
+namespace Lax366914Proofs.NKPoly.Marks
+
+open Lax366914.Geography Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+open scoped Classical
+
+variable {I : Type}
+
+
+private def layers (i : I) (n : Number I) (q : Test (Option (Option I))) : Code I :=
+  Code.iterateValues n.code n.code
+    (Code.loop n (startCode (some i) (n.rename some) (.length none)).code)
+    (Code.loop (n.rename some) q.code)
+
+def read (i : I) (n j : Number I) (q : Test (Option (Option I))) : Test I where
+  value a := (Test.input none (j.rename some)).value (extend a ((layers i n q).eval a))
+  code := .bind (layers i n q) (Test.input none (j.rename some)).code
+  correct _ := (Test.input none (j.rename some)).correct _
+
+noncomputable def bits (G : Input) (M : ℕ → Fin G.n → Prop) (r : ℕ) : Word :=
+  (List.finRange G.n).map (fun v => decide (M r v))
+
+theorem input_iff (m : I) (j : Number I) (a : I → Word) (G : Input) (M : ℕ → Fin G.n → Prop) (r : ℕ)
+    (u : Fin G.n) (hm : a m = bits G M r) (hj : j.value a = u.val) :
+    (Test.input m j).value a = true ↔ M r u := by
+  change ((a m)[j.value a]?).getD false = true ↔ _
+  simp [hm, hj, bits, u.isLt]
+
+theorem exists_iff (n : Number I) (t : Test (Option I)) (a : I → Word)
+    (s : ℕ) (hn : n.value a = s) (P : Fin s → Prop)
+    (h : ∀ v : Fin s, t.value (extend a (List.replicate v.val true)) = true ↔ P v) :
+    (Test.exists n t).value a = true ↔ ∃ v, P v := by
+  rw [Test.exists_true, hn]
+  constructor
+  · rintro ⟨v,hv,ht⟩
+    exact ⟨⟨v,hv⟩,(h ⟨v,hv⟩).mp ht⟩
+  · rintro ⟨v,hv⟩
+    exact ⟨v.val,v.isLt,(h v).mpr hv⟩
+
+private theorem loop_bits (n : Number I) (t : Test (Option I)) (a : I → Word)
+    (G : Input) (M : ℕ → Fin G.n → Prop) (r : ℕ) (hn : n.value a = G.n)
+    (h : ∀ u : Fin G.n, t.value (extend a (List.replicate u.val true)) = true ↔ M r u) :
+    (Code.loop n t.code).eval a = bits G M r := by
+  simp only [Code.eval_loop, Test.correct, ← List.map_eq_flatMap, hn, bits]
+  apply List.ext_getElem
+  · simp
+  · intro l hl _
+    have hlt : l < G.n := by simpa using hl
+    rw [List.getElem_map, List.getElem_range, List.getElem_map]
+    apply Bool.eq_iff_iff.mpr
+    simpa using h ⟨l,hlt⟩
+
+
+theorem read_correct (i : I) (n j : Number I) (q : Test (Option (Option I))) (a : I → Word)
+    (G : Input) (v : Fin G.n) (hw : a i = word G) (hn : n.value a = G.n)
+    (hj : j.value a = v.val) (M : ℕ → Fin G.n → Prop)
+    (h₀ : ∀ u, M 0 u ↔ u = G.start)
+    (hs : ∀ r (u : Fin G.n),
+      q.value (extend (extend a (bits G M r)) (List.replicate u.val true)) = true ↔ M (r+1) u) :
+    (read i n j q).value a = true ↔ M G.n v := by
+  apply input_iff none (j.rename some) (extend a ((layers i n q).eval a)) G M G.n v _ hj
+  change (layers i n q).eval a = bits G M G.n
+  let t : Test (Option I) := startCode (some i) (n.rename some) (.length none)
+  let step := fun acc => ((Code.loop (n.rename some) q.code).eval (extend a acc)).take G.n
+  have init : (Code.loop n t.code).eval a = bits G M 0 := by
+    apply loop_bits n t a G M 0 hn
+    intro u
+    rw [h₀]
+    exact startCode_correct (some i) (n.rename some) (.length none)
+      (extend a (List.replicate u.val true)) G u hw hn List.length_replicate
+  have hstep (r : ℕ) : step (bits G M r) = bits G M (r + 1) := by
+    have hbody : (Code.loop (n.rename some) q.code).eval (extend a (bits G M r)) =
+        bits G M (r + 1) := by
+      apply loop_bits (n.rename some) q (extend a (bits G M r)) G M (r + 1) hn
+      exact hs r
+    unfold step
+    rw [hbody, List.take_of_length_le (by simp [bits])]
+  have repeat_step (r : ℕ) : step^[r] (bits G M 0) = bits G M r := by
+    induction r with
+    | zero => rfl
+    | succ r ih => rw [Function.iterate_succ_apply', ih, hstep]
+  change (Code.iterateValues n.code n.code (Code.loop n t.code)
+    (Code.loop (n.rename some) q.code)).eval a = _
+  rw [Code.eval_iterateValues, init, Number.correct, hn, List.length_replicate]
+  exact repeat_step G.n
+
+end Lax366914Proofs.NKPoly.Marks
+import Lax366914.Reduction
+import Mathlib.Data.List.FinRange
+import Mathlib.Data.List.Nodup
+
+namespace Lax366914Proofs.NKPoly
+
+open scoped Classical
+
+/-- Label a graph by the order in which the active vertices were emitted.
+The same list supplies rows and columns of the adjacency matrix. -/
+theorem output_graph {V : Type} [Fintype V] (H : SimpleGraph V) (L : List V) (hn : L.Nodup)
+    (S : Finset V) (h : ∀ v, v ∈ L ↔ v ∈ S) :
+    ∃ A : Lax783278.Encoding.Graph, Lax783278.Encoding.graphWord A =
+      (List.replicate L.length true ++ [false] ++
+        L.flatMap (fun u => L.map (fun v => decide (H.Adj u v)))) ∧
+      Nonempty ((H.induce (↑S : Set V)).Iso A.graph) := by
+  let read : Fin L.length → (↑S : Set V) := fun i =>
+    ⟨L.get i, (h _).mp (List.get_mem _ i)⟩
+  have hread : Function.Bijective read := by
+    constructor
+    · intro i j hij
+      exact List.nodup_iff_injective_get.mp hn (congrArg Subtype.val hij)
+    · intro v
+      obtain ⟨i, hi⟩ := List.mem_iff_get.mp ((h v.val).mpr v.property)
+      exact ⟨i, Subtype.ext hi⟩
+  let e := Equiv.ofBijective read hread
+  refine ⟨⟨L.length, H.comap L.get⟩, ?_, ⟨(SimpleGraph.Iso.comap e (H.induce (↑S : Set V))).symm⟩⟩
+  have order : (List.finRange L.length).map L.get = L := List.map_get_finRange L
+  have matrix (l : List V) (hl : (List.finRange L.length).map L.get = l) :
+      (List.finRange L.length).flatMap
+        (fun u => (List.finRange L.length).map (fun v => decide (H.Adj (L.get u) (L.get v)))) =
+      l.flatMap (fun u => l.map (fun v => decide (H.Adj u v))) := by
+    subst l
+    simp only [List.flatMap_map, List.map_map, Function.comp_def]
+  exact congrArg (fun w => List.replicate L.length true ++ [false] ++ w) (matrix L order)
+
+end Lax366914Proofs.NKPoly
+import Lax366914Proofs.NKPolyEnum
+import Lax366914Proofs.NKPolyOutput
+import Lax366914Proofs.NKPolyRep
+import Lax366914Proofs.NKPolyInput
+
+/-! Emit the unary header and adjacency matrix by filtering the same ordered
+slot enumeration for the header, the rows, and the columns. -/
+
+namespace Lax366914Proofs.NKPoly
+
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+open Lax434930.PolynomialTime Lax366914.Geography
+open scoped Classical
+
+private def selected (D : Domain) (liveT : ∀ {I : Type}, Read I → D.S I → Test I)
+    {I : Type} (R : Read I) (body : ∀ {J : Type}, (I → J) → D.S J → Code J) : Code I :=
+  D.loop R.n fun r x =>
+    Code.when (liveT (R.lift r) x) (body r x) (.literal [])
+
+private theorem filter_flatMap {A : Type} (S : Finset A) (l : List A) (f : A → Word) :
+    l.flatMap (fun v => if v ∈ S then f v else []) =
+      (l.filter (fun v => decide (v ∈ S))).flatMap f := by
+  induction l with
+  | nil => rfl
+  | cons v l ih =>
+    by_cases hv : v ∈ S <;> simp [hv, ih]
+
+private theorem selected_run (D : Domain) (liveT : ∀ {I : Type}, Read I → D.S I → Test I)
+    {G : Input} {S : Finset (D.T G)}
+    (hl : ∀ {I : Type} (R : Read I) (a : I → Word), Good R a G →
+      ∀ x v, D.ok a G x v → ((liveT R x).value a = true ↔ v ∈ S))
+    {I : Type} {R : Read I} {a : I → Word} (ha : Good R a G)
+    (body : ∀ {J : Type}, (I → J) → D.S J → Code J) (f : D.T G → Word)
+    (hb : ∀ {J : Type} (r : I → J) (b : J → Word), (∀ i, b (r i) = a i) →
+      ∀ x v, D.ok b G x v → (body r x).eval b = f v) :
+    (selected D liveT R body).eval a =
+      ((D.vals G).filter (fun v => decide (v ∈ S))).flatMap f := by
+  rw [← filter_flatMap]
+  unfold selected
+  refine D.run R.n _ a G _ ha.size ?_
+  intro J r b hr x v hx
+  rw [Code.eval_when]
+  simp only [hl _ b (ha.lift r hr) x v hx, hb r b hr x v hx, Code.eval]
+
+private def printFrom (D : Domain) (liveT : ∀ {I : Type}, Read I → D.S I → Test I)
+    (edgeT : ∀ {I : Type}, Read I → D.S I → D.S I → Test I) {I : Type} (R : Read I) :
+    Code I :=
+  .append (.append (selected D liveT R (fun _ _ => .literal [true])) (.literal [false]))
+    (selected D liveT R (fun r x =>
+      selected D liveT (R.lift r) (fun t y =>
+        (edgeT ((R.lift r).lift t) (D.ren t x) y).code)))
+
+def printCode (D : Domain) (liveT : ∀ {I : Type}, Read I → D.S I → Test I)
+    (edgeT : ∀ {I : Type}, Read I → D.S I → D.S I → Test I) : Code Unit :=
+  printFrom D liveT edgeT ⟨(), sizeCode ()⟩
+
+theorem printCode_correct (D : Domain) (liveT : ∀ {I : Type}, Read I → D.S I → Test I)
+    (edgeT : ∀ {I : Type}, Read I → D.S I → D.S I → Test I)
+    (G : Input) (H : SimpleGraph (D.T G)) [Fintype (D.T G)] (S : Finset (D.T G)) (hG : Valid G)
+    (hl : ∀ {I : Type} (R : Read I) (a : I → Word), Good R a G →
+      ∀ x v, D.ok a G x v → ((liveT R x).value a = true ↔ v ∈ S))
+    (he : ∀ {I : Type} (R : Read I) (a : I → Word), Good R a G →
+      ∀ x v y w, D.ok a G x v → D.ok a G y w → ((edgeT R x y).value a = true ↔ H.Adj v w)) :
+    ∃ A : Lax783278.Encoding.Graph,
+      Lax783278.Encoding.graphWord A = (printCode D liveT edgeT).eval (fun _ : Unit => word G) ∧
+      Nonempty ((H.induce (↑S : Set (D.T G))).Iso A.graph) := by
+  let R : Read Unit := ⟨(), sizeCode ()⟩
+  let a : Unit → Word := fun _ => word G
+  let l := (D.vals G).filter (fun v => decide (v ∈ S))
+  have ha : Good R a G := ⟨rfl, sizeCode_correct () a G rfl, hG⟩
+  have hlv : ∀ v, v ∈ l ↔ v ∈ S := by
+    intro v
+    simp [l, D.mem]
+  obtain ⟨A, hA, iso⟩ := output_graph H l ((D.nodup G).filter _) S hlv
+  refine ⟨A, hA.trans ?_, iso⟩
+  symm
+  change (printFrom D liveT edgeT R).eval a = _
+  rw [printFrom, Code.eval, Code.eval, Code.eval]
+  refine congrArg₂ List.append (congrArg (fun p => p ++ [false]) ?_) ?_
+  · rw [← List.map_const', List.map_eq_flatMap]
+    exact selected_run D liveT hl ha (fun _ _ => .literal [true]) (fun _ => [true])
+      (fun _ _ _ _ _ _ => rfl)
+  · refine selected_run D liveT hl ha _ (fun v => l.map (fun w => decide (H.Adj v w))) ?_
+    intro J r b hr x v hx
+    rw [List.map_eq_flatMap]
+    refine selected_run D liveT hl (ha.lift r hr) _ (fun w => [decide (H.Adj v w)]) ?_
+    intro K t c ht y w hy
+    rw [Test.correct]
+    apply congrArg (fun z => [z])
+    apply Bool.eq_iff_iff.mpr
+    rw [decide_eq_true_eq]
+    exact he _ _ ((ha.lift r hr).lift t ht) _ v y w (D.ren_ok t b c G x v ht hx) hy
+
+end Lax366914Proofs.NKPoly
+import Lax366914Proofs.NKPolyReachMath
+import Lax366914Proofs.NKPolyMarks
+
+/-! Reachability after removing arcs into the start. At each bounded round
+read the previous round's bits and scan all possible predecessors. -/
+
+namespace Lax366914Proofs.OneExit
+
+open Lax366914.Geography Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+open Lax366914Proofs.NKPoly
+
+variable {I : Type}
+
+def stepCode (i : I) (n j k : Number I) : Test I :=
+  (arcCode i n j k).and (startCode i n k).not
+
+theorem stepCode_correct (i : I) (n j k : Number I) (a : I → Word)
+    (G : Input) (u v : Fin G.n) (hw : a i = word G) (hn : n.value a = G.n)
+    (hj : j.value a = u.val) (hk : k.value a = v.val) :
+    (stepCode i n j k).value a = true ↔ step G u v := by
+  have hnot : (startCode i n k).not.value a = true ↔ v ≠ G.start := by
+    rw [Ne, ← startCode_correct i n k a G v hw hn hk]
+    simp [Test.not]
+  simp only [stepCode, Test.and, Bool.and_eq_true, hnot, step,
+    arcCode_correct i n j k a G u v hw hn hj hk]
+
+private def frontier (i m : I) (n j : Number I) : Test I :=
+  (Test.input m j).or (Test.exists n ((Test.input (some m) (.length none)).and
+    (stepCode (some i) (n.rename some) (.length none) (j.rename some))))
+
+private theorem frontier_correct (i m : I) (n j : Number I) (a : I → Word)
+    (G : Input) (r : ℕ) (u : Fin G.n) (hw : a i = word G)
+    (hm : a m = Marks.bits G (flood G) r)
+    (hn : n.value a = G.n) (hj : j.value a = u.val) :
+    (frontier i m n j).value a = true ↔ flood G (r+1) u := by
+  rw [frontier, flood]
+  simp only [Test.or, Bool.or_eq_true, Marks.input_iff m j a G (flood G) r u hm hj]
+  apply or_congr Iff.rfl
+  apply Marks.exists_iff n _ a _ hn
+  intro v
+  let z := extend a (List.replicate v.val true)
+  have hv : (Number.length none).value z = v.val := List.length_replicate
+  simp only [Test.and, Bool.and_eq_true]
+  rw [Marks.input_iff (some m) (.length none) z G (flood G) r v hm hv,
+    stepCode_correct (some i) (n.rename some) (.length none) (j.rename some) z G v u hw hn hv hj]
+
+def reachCode (i : I) (n j : Number I) : Test I :=
+  Marks.read i n j
+    (frontier (some (some i)) (some none) ((n.rename some).rename some) (.length none))
+
+theorem reachCode_correct (i : I) (n j : Number I) (a : I → Word)
+    (G : Input) (v : Fin G.n) (hw : a i = word G)
+    (hn : n.value a = G.n) (hj : j.value a = v.val) :
+    (reachCode i n j).value a = true ↔ reach G v := by
+  rw [← flood_iff]
+  unfold reachCode
+  apply Marks.read_correct _ _ _ _ a G v hw hn hj (flood G) (fun _ => Iff.rfl)
+  intro r u
+  exact frontier_correct (some (some i)) (some none) ((n.rename some).rename some)
+    (.length none) (extend (extend a (Marks.bits G (flood G) r)) (List.replicate u.val true))
+    G r u hw rfl hn List.length_replicate
+
+def retainedCode (i : I) (n j k : Number I) : Test I :=
+  (reachCode i n j).and (stepCode i n j k)
+
+theorem retainedCode_correct (i : I) (n j k : Number I) (a : I → Word)
+    (G : Input) (u v : Fin G.n) (hw : a i = word G) (hn : n.value a = G.n)
+    (hj : j.value a = u.val) (hk : k.value a = v.val) :
+    (retainedCode i n j k).value a = true ↔ retained G u v := by
+  simp only [retainedCode, Test.and, Bool.and_eq_true, retained,
+    reachCode_correct i n j a G u hw hn hj,
+    stepCode_correct i n j k a G u v hw hn hj hk]
+
+end Lax366914Proofs.OneExit
+import Lax366914Proofs.OneExitBase
+
+/-! The directed search stabilizes in at most n rounds. Each nonstationary
+round adds a vertex, and at least the start was already present at round zero. -/
+
+namespace Lax366914Proofs.OneExit
+
+open Lax366914.Geography
+open scoped Classical
+
+variable (G : Input)
+
+def flood : ℕ → Fin G.n → Prop
+  | 0, v => v = G.start
+  | k + 1, v => flood k v ∨ ∃ u, flood k u ∧ step G u v
+
+private noncomputable def layer (r : ℕ) : Finset (Fin G.n) :=
+  Finset.univ.filter (flood G r)
+
+private theorem in_layer (k : ℕ) (v : Fin G.n) :
+    v ∈ layer G k ↔ flood G k v := by simp [layer]
+
+private theorem grows (k : ℕ) :
+    layer G k = layer G (k + 1) ∨ k < (layer G k).card := by
+  induction k with
+  | zero =>
+    right
+    apply Finset.card_pos.mpr
+    exact ⟨G.start,(in_layer _ _ _).mpr rfl⟩
+  | succ k ih =>
+    by_cases he : layer G k = layer G (k + 1)
+    · left
+      have hf : flood G k = flood G (k+1) := by
+        funext u
+        apply propext
+        rw [← in_layer, ← in_layer, he]
+      ext v
+      rw [in_layer, in_layer]
+      change (flood G k v ∨ ∃ u, flood G k u ∧ step G u v) ↔
+        (flood G (k+1) v ∨ ∃ u, flood G (k+1) u ∧ step G u v)
+      rw [hf]
+    · right
+      have hsub : layer G k ⊆ layer G (k+1) := by
+        intro v hv
+        exact (in_layer G _ _).mpr (Or.inl ((in_layer G _ _).mp hv))
+      have hss : layer G k ⊂ layer G (k+1) := ⟨hsub, fun hr => he (Finset.Subset.antisymm hsub hr)⟩
+      exact lt_of_le_of_lt (ih.resolve_left he) (Finset.card_lt_card hss)
+
+private theorem flood_reach (k : ℕ) (v : Fin G.n) (hv : flood G k v) : reach G v := by
+  induction k generalizing v with
+  | zero =>
+    change v = G.start at hv
+    subst v
+    exact .refl
+  | succ k ih =>
+    rcases hv with old | ⟨u,hu,he⟩
+    · exact ih _ old
+    · exact Relation.ReflTransGen.tail (ih _ hu) he
+
+theorem flood_iff (v : Fin G.n) : flood G G.n v ↔ reach G v := by
+  have stable : layer G G.n = layer G (G.n + 1) := by
+    apply (grows G G.n).resolve_right
+    exact not_lt.mpr (by simpa using Finset.card_le_univ (layer G G.n))
+  refine ⟨flood_reach G _ _,fun h => ?_⟩
+  unfold reach at h
+  induction h with
+  | refl =>
+    have hs (r : ℕ) : flood G r G.start := by
+      induction r with
+      | zero => exact rfl
+      | succ _ ih => exact Or.inl ih
+    exact hs _
+  | tail _ hnext ih =>
+    rw [← in_layer, stable, in_layer]
+    exact Or.inr ⟨_,ih,hnext⟩
+
+end Lax366914Proofs.OneExit
+import Lax366914.Construction
+import Lax434930Proofs.InclusionAux.TimeHelpers.OutputTests
+
+/-! The reduction is a finite streaming program. Index expressions denote
+source vertices. A read context records the input register and vertex count.
+Correctness will only be needed on the promised valid encodings. -/
+
+namespace Lax366914Proofs.NKPoly
+open Lax366914 Geography Construction
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming Lax434930.PolynomialTime
+open scoped Classical
+
+variable {I J : Type} {a : I → Word} {b : J → Word} {G : Input}
+
+structure Read (I : Type) where
+  i : I
+  n : Number I
+
+structure Good (R : Read I) (a : I → Word) (G : Input) : Prop where
+  word : a R.i = Geography.word G
+  size : R.n.value a = G.n
+  valid : Valid G
+
+variable {R : Read I}
+
+def Read.lift (R : Read I) (r : I → J) : Read J := ⟨r R.i, R.n.rename r⟩
+
+theorem Good.lift (h : Good R a G) (r : I → J) (hb : ∀ i, b (r i) = a i) :
+    Good (R.lift r) b G :=
+  ⟨(hb _).trans h.word, (congrArg R.n.value (show b ∘ r = a from funext hb)).trans h.size,
+   h.valid⟩
+
+abbrev EA (I : Type) := Number I × Number I
+abbrev EP (I : Type) := (EA I × EA I) ⊕ Number I ⊕ (EA I × Bool) ⊕ Bool
+abbrev EV (I : Type) := Option (EA I) ⊕ (EP I × Fin 68)
+
+def repA (a : I → Word) (G : Input) (x : EA I) (v : Arc G) : Prop :=
+  x.1.value a = v.1.val ∧ x.2.value a = v.2.val
+
+def repP (a : I → Word) (G : Input) : EP I → Path G → Prop
+  | .inl (x,y), .inl (e,f) => repA a G x e ∧ repA a G y f
+  | .inr (.inl x), .inr (.inl v) => x.value a = v.val
+  | .inr (.inr (.inl (x,t))), .inr (.inr (.inl (e,u))) => repA a G x e ∧ t = u
+  | .inr (.inr (.inr t)), .inr (.inr (.inr u)) => t = u
+  | _, _ => False
+
+def repO (a : I → Word) (G : Input) : Option (EA I) → Option (Arc G) → Prop
+  | some x, some e => repA a G x e
+  | none, none => True
+  | _, _ => False
+
+def repV (a : I → Word) (G : Input) : EV I → Vertex G → Prop
+  | .inl t, .inl u => repO a G t u
+  | .inr (x,k), .inr (y,l) => repP a G x y ∧ k = l
+  | _, _ => False
+
+theorem andT (x y : Test I) (a : I → Word) :
+    (x.and y).value a = true ↔ x.value a = true ∧ y.value a = true := by
+  simp only [Test.and, Bool.and_eq_true]
+
+theorem orT (x y : Test I) (a : I → Word) :
+    (x.or y).value a = true ↔ x.value a = true ∨ y.value a = true := by
+  simp only [Test.or, Bool.or_eq_true]
+
+theorem notT (x : Test I) (a : I → Word) :
+    x.not.value a = true ↔ ¬ x.value a = true := by simp [Test.not]
+
+theorem eqT (x y : Number I) (a : I → Word) :
+    (Test.eq x y).value a = true ↔ x.value a = y.value a := by
+  rw [Test.eq_value, decide_eq_true_eq]
+
+theorem ltT (x y : Number I) (a : I → Word) :
+    (Test.lt x y).value a = true ↔ x.value a < y.value a := by
+  simp [Test.lt]
+
+def eqA (x y : EA I) : Test I := (Test.eq x.1 y.1).and (Test.eq x.2 y.2)
+
+theorem eqA_ok {x y : EA I} {e f : Arc G} (hx : repA a G x e) (hy : repA a G y f) :
+    (eqA x y).value a = true ↔ e = f := by
+  rw [eqA, andT, eqT, eqT, hx.1, hx.2, hy.1, hy.2, Prod.ext_iff, Fin.ext_iff, Fin.ext_iff]
+
+def eqP : EP I → EP I → Test I
+  | .inl (e,f), .inl (g,h) => (eqA e g).and (eqA f h)
+  | .inr (.inl v), .inr (.inl w) => Test.eq v w
+  | .inr (.inr (.inl (e,t))), .inr (.inr (.inl (f,s))) =>
+      (eqA e f).and (.constant (decide (t = s)))
+  | .inr (.inr (.inr t)), .inr (.inr (.inr s)) => .constant (decide (t = s))
+  | _, _ => .constant false
+
+theorem eqP_ok {p q : EP I} {x y : Path G} (hp : repP a G p x) (hq : repP a G q y) :
+    (eqP p q).value a = true ↔ x = y := by
+  rcases p with ⟨e,f⟩|v|⟨e,t⟩|t <;> rcases x with ⟨i,j⟩|u|⟨i,s⟩|s <;>
+    simp only [repP] at hp <;> try contradiction
+  all_goals
+    rcases q with ⟨g,k⟩|w|⟨g,d⟩|d <;> rcases y with ⟨l,m⟩|z|⟨l,r⟩|r <;>
+      simp only [repP] at hq <;> try contradiction
+  all_goals simp [eqP, Test.constant, andT, eqT]
+  · rw [eqA_ok hp.1 hq.1, eqA_ok hp.2 hq.2]
+  · rw [hp,hq,Fin.ext_iff]
+  · rw [eqA_ok hp.1 hq.1,hp.2,hq.2]
+  · rw [hp,hq]
+
+def eqO : Option (EA I) → Option (EA I) → Test I
+  | some x,some y => eqA x y
+  | none,none => .constant true
+  | _,_ => .constant false
+
+theorem eqO_ok {p q : Option (EA I)} {x y : Option (Arc G)} (hp : repO a G p x)
+    (hq : repO a G q y) : (eqO p q).value a = true ↔ x = y := by
+  cases p <;> cases x <;> simp only [repO] at hp <;> try contradiction
+  all_goals cases q <;> cases y <;> simp only [repO] at hq <;> try contradiction
+  all_goals simp [eqO, Test.constant]
+  exact eqA_ok hp hq
+
+def eqV : EV I → EV I → Test I
+  | .inl t, .inl u => eqO t u
+  | .inr (p,k), .inr (q,l) => (eqP p q).and (.constant (decide (k = l)))
+  | _,_ => .constant false
+
+theorem eqV_ok {p q : EV I} {x y : Vertex G} (hp : repV a G p x) (hq : repV a G q y) :
+    (eqV p q).value a = true ↔ x = y := by
+  rcases p with e|⟨p,k⟩ <;> rcases x with f|⟨x,l⟩ <;>
+    simp only [repV] at hp <;> try contradiction
+  all_goals
+    rcases q with g|⟨q,r⟩ <;> rcases y with m|⟨y,s⟩ <;>
+      simp only [repV] at hq <;> try contradiction
+  all_goals simp [eqV, Test.constant, andT]
+  · exact eqO_ok hp hq
+  · rw [eqP_ok hp.1 hq.1,hp.2,hq.2]
+
+end Lax366914Proofs.NKPoly
+import Lax366914Proofs.NKPolyRep
+import Lax434930Proofs.InclusionAux.TimeHelpers.BoundedCode
+
+namespace Lax366914Proofs.NKPoly
+open Lax366914 Geography Construction
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming Lax434930.PolynomialTime
+open scoped Classical
+
+variable {I J : Type} {a : I → Word} {b : J → Word} {G : Input}
+
+variable {R : Read I}
+
+def testFin (R : Read I) (p : Number (Option I) → Test (Option I)) : Test I :=
+  Test.exists R.n (p (.length none))
+
+theorem testFin_ok (h : Good R a G) (p : Number (Option I) → Test (Option I)) (P : Fin G.n → Prop)
+    (hp : ∀ (u : Fin G.n) (b : Option I → Word) (w : Number (Option I)),
+        (∀ i, b (some i) = a i) → w.value b = u.val → ((p w).value b = true ↔ P u)) :
+    (testFin R p).value a = true ↔ ∃ u, P u := by
+  rw [testFin, Test.exists_true, h.size]
+  have eq (u : Fin G.n) :
+      (p (.length none)).value (extend a (List.replicate u.val true)) = true ↔ P u :=
+    hp u _ _ (fun _ => rfl) (by simp [Number.length, extend])
+  exact ⟨fun ⟨j,hj,hp⟩ => ⟨⟨j,hj⟩,(eq ⟨j,hj⟩).mp hp⟩,fun ⟨u,hu⟩ => ⟨u.val,u.isLt,(eq u).mpr hu⟩⟩
+
+theorem rn (x : Number I) (r : I → J) (hb : ∀ i, b (r i) = a i) :
+    (x.rename r).value b = x.value a := congrArg x.value (funext hb : b ∘ r = a)
+
+/-- Choose the least-numbered exit, independently of the chosen bipartition. -/
+def First (G : Input) (e : Arc G) : Prop :=
+  StartArc G e ∧ ∀ x : Fin G.n, G.arc G.start x → e.2.val ≤ x.val
+
+theorem first_exists (h : Valid G) : ∃ e, First G e := by
+  let S := Finset.univ.filter fun x => G.arc G.start x
+  have hS : S.Nonempty := Finset.card_pos.mp h.2.2.2.2
+  have hm := (Finset.mem_filter.mp (S.min'_mem hS)).2
+  exact ⟨(G.start,S.min' hS),⟨hm,rfl⟩,fun x hx => Finset.min'_le _ _ (Finset.mem_filter.mpr
+    ⟨Finset.mem_univ x,hx⟩)⟩
+
+end Lax366914Proofs.NKPoly
+import Lax366914Proofs.NKPolyEndpoints
+
+/-! Vertex and edge predicates for the output enumeration of Proposition 2.
+All tests scan the full source domain. Their correctness requires no promise
+on the input graph beyond its encoding. -/
+
+namespace Lax366914Proofs.OneExit
+
+open Lax366914.Geography Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
+open Lax366914Proofs.NKPoly
+
+variable {I : Type}
+
+def liveCode (i : I) (n : Number I) (x : LabelCode I) : Test I :=
+  match x.tag with
+  | 0 => .constant true
+  | 1 | 2 => forkCode i n
+  | 3 => (reachCode i n x.j).and (splitCode i n x.j).not
+  | _ => (retainedCode i n x.j x.k).and (splitCode i n x.k)
+
+theorem liveCode_correct (i : I) (n : Number I) (x : LabelCode I) (a : I → Word)
+    (G : Input) (u : Label G) (hw : a i = word G) (hn : n.value a = G.n)
+    (hx : Represents a G x u) :
+    (liveCode i n x).value a = true ↔ live G u := by
+  unfold liveCode
+  cases u with
+  | start =>
+    rw [show x.tag = 0 from hx]
+    exact iff_of_true rfl trivial
+  | x =>
+    rw [show x.tag = 1 from hx]
+    exact forkCode_correct i n a G hw hn
+  | y =>
+    rw [show x.tag = 2 from hx]
+    exact forkCode_correct i n a G hw hn
+  | old v =>
+    obtain ⟨ht,hj⟩ := hx
+    rw [ht]
+    have hs := splitCode_correct i n x.j a G v hw hn hj
+    have hns : (splitCode i n x.j).not.value a = true ↔ ¬splitSink G v := by
+      rw [← hs]
+      simp [Test.not]
+    simp only [live, Test.and, Bool.and_eq_true, hns, reachCode_correct i n x.j a G v hw hn hj]
+  | leaf u v =>
+    obtain ⟨ht,hj,hk⟩ := hx
+    rw [ht]
+    simp only [live, Test.and, Bool.and_eq_true,
+      retainedCode_correct i n x.j x.k a G u v hw hn hj hk,
+      splitCode_correct i n x.k a G v hw hn hk]
+
+private def arcFrom (i : I) (n j : Number I) (x y : LabelCode I) : Test I :=
+  Test.exists n (arcMatch (some i) (n.rename some) (j.rename some) (.length none)
+    (x.lift some) (y.lift some))
+
+private def oldArc (i : I) (n : Number I) (x y : LabelCode I) : Test I :=
+  Test.exists n (arcFrom (some i) (n.rename some) (.length none) (x.lift some) (y.lift some))
+
+private theorem arcFrom_correct (i : I) (n j : Number I) (x y : LabelCode I) (a : I → Word)
+    (G : Input) (s t : Label G) (u : Fin G.n)
+    (hw : a i = word G) (hn : n.value a = G.n) (hx : Represents a G x s)
+    (hy : Represents a G y t) (hj : j.value a = u.val) :
+    (arcFrom i n j x y).value a = true ↔
+      ∃ v, retained G u v ∧ s = src G u v ∧ t = dest G u v := by
+  unfold arcFrom
+  apply Marks.exists_iff n _ a _ hn
+  intro v
+  let z := extend a (List.replicate v.val true)
+  exact arcMatch_correct (some i) (n.rename some) (j.rename some) (.length none)
+    (x.lift some) (y.lift some) z G s t u v hw hn (hx.lift some (fun _ => rfl))
+    (hy.lift some (fun _ => rfl)) hj List.length_replicate
+
+private theorem oldArc_correct (i : I) (n : Number I) (x y : LabelCode I) (a : I → Word)
+    (G : Input) (s t : Label G) (hw : a i = word G) (hn : n.value a = G.n)
+    (hx : Represents a G x s) (hy : Represents a G y t) :
+    (oldArc i n x y).value a = true ↔
+      ∃ u v, retained G u v ∧ s = src G u v ∧ t = dest G u v := by
+  unfold oldArc
+  apply Marks.exists_iff n _ a _ hn
+  intro u
+  let z := extend a (List.replicate u.val true)
+  exact arcFrom_correct (some i) (n.rename some) (.length none)
+    (x.lift some) (y.lift some) z G s t u hw hn (hx.lift some (fun _ => rfl))
+    (hy.lift some (fun _ => rfl)) List.length_replicate
+
+def edgeCode (i : I) (n : Number I) (x y : LabelCode I) : Test I :=
+  ((hasTag x 0).and (oldStart i n y)).or
+    (((forkCode i n).and
+      (((oldStart i n x).and (hasTag y 1)).or ((hasTag x 1).and (hasTag y 2)))).or
+      (oldArc i n x y))
+
+theorem edgeCode_correct (i : I) (n : Number I) (x y : LabelCode I) (a : I → Word)
+    (G : Input) (u v : Label G) (hw : a i = word G) (hn : n.value a = G.n)
+    (hx : Represents a G x u) (hy : Represents a G y v) :
+    (edgeCode i n x y).value a = true ↔ edge G u v := by
+  simp only [edgeCode, edge, Test.and, Bool.and_eq_true, Test.or, Bool.or_eq_true,
+    hx.start, hy.oldStart i n hw hn, forkCode_correct i n a G hw hn,
+    hx.oldStart i n hw hn, hy.isX, hx.isX, hy.isY, oldArc_correct i n x y a G u v hw hn hx hy]
+
+end Lax366914Proofs.OneExit
+import Lax366914Proofs.NKPolyCount
+import Lax366914Proofs.NKPolyBase
+import Lax366914Proofs.NKPolyColor
+
+namespace Lax366914Proofs.NKPoly
+open Lax366914 Geography Construction
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming Lax434930.PolynomialTime
+open scoped Classical
+
+variable {I J : Type} {a : I → Word} {b : J → Word} {G : Input}
+
+variable {R : Read I}
+
+def labelN (u : Test I) : Number I := Number.choose u (.constant 8) (.constant 4)
+
+theorem labelN_ok (u : Test I) : (labelN u).value a = label (u.value a) := rfl
+
+def weightN (R : Read I) : EP I → Number I
+  | .inl (e,_) => labelN (colorCode R.i R.n e.2)
+  | .inr (.inl v) => labelN (colorCode R.i R.n v).not
+  | .inr (.inr (.inl (_,t))) => .constant (label t)
+  | .inr (.inr (.inr t)) => .constant (label t)
+
+theorem weightN_ok (h : Good R a G) {p : EP I} {x : Path G} (hp : repP a G p x) :
+    (weightN R p).value a = weight G (color G) x := by
+  rcases p with ⟨e,f⟩|v|⟨e,t⟩|t <;> rcases x with ⟨i,j⟩|u|⟨i,s⟩|s <;>
+    simp only [repP] at hp <;> try contradiction
+  · rw [weightN, labelN_ok, colorCode_correct _ _ _ _ _ h.valid _ h.word h.size hp.1.2, weight]
+  · rw [weightN, labelN_ok, weight]
+    change label (!(colorCode R.i R.n v).value a) = _
+    rw [colorCode_correct _ _ _ _ _ h.valid _ h.word h.size hp]
+  · rw [hp.2]; rfl
+  · rw [hp]; rfl
+
+noncomputable def countN (R : Read I) (U : Selector I) (w : ℕ) : Number I :=
+  tally R (fun r p => (U r p).and (Test.eq (weightN (R.lift r) p) (.constant w)))
+
+theorem countN_ok (h : Good R a G) {U : Selector I} {S : Path G → Prop}
+    (hu : Matches a G U S) (w : ℕ) :
+    (countN R U w).value a =
+    (((Finset.univ.filter S).filter fun i => weight G (color G) i = w)).card := by
+  rw [Finset.filter_filter]
+  unfold countN
+  have hh := tally_ok h (U := fun r p => (U r p).and
+    (Test.eq (weightN (R.lift r) p) (.constant w)))
+    (S := fun i => S i ∧ weight G (color G) i = w) (by
+      intro J r b hr p i hp
+      rw [andT, hu r b hr p i hp, eqT, weightN_ok (h.lift r hr) hp]
+      rfl)
+  rw [hh]
+  apply congrArg Finset.card
+  ext i
+  simp
+
+noncomputable def totalN (R : Read I) (U : Selector I) : Number I :=
+  (Number.mul (.constant 4) ((countN R U 4).mod (.constant 2))).add
+    (Number.mul (.constant 8) ((countN R U 8).mod (.constant 2)))
+
+theorem totalN_ok (h : Good R a G) {U : Selector I} {S : Path G → Prop}
+    (hu : Matches a G U S) :
+    (totalN R U).value a = total G (color G) (Finset.univ.filter S) := by
+  change 4 * ((countN R U 4).value a % 2) + 8 * ((countN R U 8).value a % 2) = _
+  rw [countN_ok h hu, countN_ok h hu]
+  rfl
+
+end Lax366914Proofs.NKPoly
+import Lax366914.SourceProblem
+import Mathlib.Tactic.DeriveFintype
+
+/-! Proposition 2. Intermediate labels for the source transformation.
+The one extra leaf, the two vertices of a fork and the individual copies
+of a split sink are kept separate from all original vertices. -/
+
+namespace Lax366914Proofs.OneExit
+
+open Lax366914.Geography
+open scoped Classical
+
+variable (G : Input)
+
+inductive Label (G : Input) where
+  | start
+  | x
+  | y
+  | old (v : Fin G.n)
+  | leaf (u v : Fin G.n)
+deriving DecidableEq, Fintype
+
+def step (u v : Fin G.n) : Prop := G.arc u v ∧ v ≠ G.start
+
+def reach (v : Fin G.n) : Prop := Relation.ReflTransGen (step G) G.start v
+
+def retained (u v : Fin G.n) : Prop := reach G u ∧ step G u v
+
+noncomputable def pred (v : Fin G.n) : Finset (Fin G.n) :=
+  Finset.univ.filter (fun u => retained G u v)
+
+noncomputable def exits : Finset (Fin G.n) :=
+  Finset.univ.filter (step G G.start)
+
+def splitSink (v : Fin G.n) : Prop := (pred G v).card = 3
+
+def fork : Prop := (exits G).card = 3
+
+def divert (v : Fin G.n) : Prop :=
+  fork G ∧ ∃ b : Fin G.n, step G G.start b ∧ b < v
+
+def live : Label G → Prop
+  | .start => True
+  | .x | .y => fork G
+  | .old v => reach G v ∧ ¬ splitSink G v
+  | .leaf u v => retained G u v ∧ splitSink G v
+
+noncomputable def dest (u v : Fin G.n) : Label G :=
+  if splitSink G v then .leaf u v else .old v
+
+noncomputable def src (u v : Fin G.n) : Label G :=
+  if u = G.start ∧ divert G v then .y else .old u
+
+def edge (a b : Label G) : Prop :=
+  (a = .start ∧ b = .old G.start) ∨
+  (fork G ∧ ((a = .old G.start ∧ b = .x) ∨ (a = .x ∧ b = .y))) ∨
+  ∃ u v, retained G u v ∧ a = src G u v ∧ b = dest G u v
+
+end Lax366914Proofs.OneExit
+import Lax366914Proofs.OneExitNames
+
+/-! Degree accounting for Proposition 2. Restriction to reachable
+vertices gives every surviving vertex except the old start an
+incoming arc. A three-entry vertex therefore has no exits. -/
+
+namespace Lax366914Proofs.OneExit
+open Lax366914.Geography
+open scoped Classical
+
+variable {G H : Input} {u v : Fin G.n} {i : Fin H.n}
+
+private theorem incoming (C : Coding G H) (s : Finset (Label G))
+    (cover : ∀ a, edge G a (C.name i) → a ∈ s) : indegree H i ≤ s.card := by
+  unfold indegree
+  rw [← Finset.card_image_of_injective _ C.inj]
+  apply Finset.card_le_card
+  intro a h
+  obtain ⟨j,hj,rfl⟩ := Finset.mem_image.mp h
+  exact cover _ ((C.arc _ _).mp (Finset.mem_filter.mp hj).2)
+
+private theorem outgoing (C : Coding G H) (s : Finset (Label G))
+    (cover : ∀ b, edge G (C.name i) b → b ∈ s) : outdegree H i ≤ s.card := by
+  unfold outdegree
+  rw [← Finset.card_image_of_injective _ C.inj]
+  apply Finset.card_le_card
+  intro b h
+  obtain ⟨j,hj,rfl⟩ := Finset.mem_image.mp h
+  exact cover _ ((C.arc _ _).mp (Finset.mem_filter.mp hj).2)
+
+theorem degrees_start (C : Coding G H) : indegree H H.start = 0 ∧ outdegree H H.start = 1 := by
+  have h : indegree H H.start ≤ (∅ : Finset (Label G)).card := by
+    apply incoming C
+    rw [C.start]
+    rintro a (⟨_,he⟩|⟨_,⟨_,he⟩|⟨_,he⟩⟩|⟨u,v,_,_,he⟩)
+    · cases he
+    · cases he
+    · cases he
+    · unfold dest at he; split at he <;> cases he
+  have hh : outdegree H H.start ≤ ({.old G.start} : Finset (Label G)).card := by
+    apply outgoing C
+    rw [C.start]
+    exact fun b hb => Finset.mem_singleton.mpr (edge_from_s.mp hb)
+  have he : H.arc H.start (C.idOf (.old G.start)) := by
+    rw [C.arc,C.start,C.read (live_base G)]
+    exact edge_s _
+  exact ⟨Nat.eq_zero_of_le_zero (by simpa using h),
+    le_antisymm (by simpa using hh) (pos_out he)⟩
+
+private theorem degrees_root (hG : OriginalClass G) (C : Coding G H)
+    (hi : C.name i = .old G.start) : indegree H i ≤ 1 ∧ outdegree H i ≤ 2 := by
+  constructor
+  · refine le_trans (incoming C {.start} ?_) (by simp)
+    rw [hi]
+    rintro a (⟨rfl,_⟩|⟨_,⟨_,he⟩|⟨_,he⟩⟩|⟨u,v,h,_,he⟩)
+    · simp
+    · cases he
+    · cases he
+    · exact (dst_ne_root h he.symm).elim
+  · by_cases hf : fork G
+    · obtain ⟨a,b,c,_,_,_,_,hb,_,hc,hall⟩ := three_exits hf
+      refine le_trans (outgoing C {.x,dest G G.start a} ?_) Finset.card_le_two
+      rw [hi]
+      intro d hd
+      rcases edge_from_old.mp hd with ⟨_,_,rfl⟩ | ⟨v,he,hn,rfl⟩
+      · simp
+      rcases hall v he.2 with rfl|rfl|rfl
+      · simp
+      · exact (hn ⟨rfl,hb⟩).elim
+      · exact (hn ⟨rfl,hc⟩).elim
+    · refine le_trans (outgoing C ((exits G).image (dest G G.start)) ?_)
+        (le_trans Finset.card_image_le ?_)
+      · rw [hi]
+        intro d hd
+        rcases edge_from_old.mp hd with ⟨_,hf',_⟩ | ⟨v,he,_,rfl⟩
+        · exact (hf hf').elim
+        exact Finset.mem_image.mpr ⟨v,mem_exits.mpr he.2,rfl⟩
+      · have h := exits_sub G
+        have hd := hG.2.2 G.start
+        unfold fork at hf
+        omega
+
+private theorem degrees_x (C : Coding G H) (hi : C.name i = .x) :
+    indegree H i ≤ 1 ∧ outdegree H i ≤ 1 := by
+  constructor
+  · refine le_trans (incoming C {.old G.start} ?_) (by simp)
+    rw [hi]
+    rintro a (⟨_,he⟩|⟨_,⟨rfl,_⟩|⟨_,he⟩⟩|⟨u,v,_,_,he⟩)
+    · cases he
+    · simp
+    · cases he
+    · exact (dst_ne_x _ _ _ he.symm).elim
+  · refine le_trans (outgoing C {.y} ?_) (by simp)
+    rw [hi]
+    exact fun _ h => Finset.mem_singleton.mpr (edge_from_x.mp h).2
+
+private theorem degrees_y (C : Coding G H) (hi : C.name i = .y) :
+    indegree H i ≤ 1 ∧ outdegree H i ≤ 2 := by
+  have hf : fork G := show live G .y from hi ▸ C.used i
+  constructor
+  · refine le_trans (incoming C {.x} ?_) (by simp)
+    rw [hi]
+    rintro a (⟨_,he⟩|⟨_,⟨_,he⟩|⟨rfl,_⟩⟩|⟨u,v,_,_,he⟩)
+    · cases he
+    · cases he
+    · simp
+    · exact (dst_ne_y _ _ _ he.symm).elim
+  · obtain ⟨a,b,c,_,_,ha,_,_,_,_,hall⟩ := three_exits hf
+    refine le_trans (outgoing C {dest G G.start b,dest G G.start c} ?_) Finset.card_le_two
+    rw [hi]
+    intro d hd
+    obtain ⟨v,he,hv,rfl⟩ := edge_from_y.mp hd
+    rcases hall v he with rfl|rfl|rfl
+    · exact (ha hv).elim
+    · simp
+    · simp
+
+private theorem degrees_leaf (C : Coding G H) (hi : C.name i = .leaf u v) :
+    indegree H i ≤ 1 ∧ outdegree H i ≤ 0 := by
+  constructor
+  · refine le_trans (incoming C {src G u v} ?_) (by simp)
+    rw [hi]
+    rintro a (⟨_,he⟩|⟨_,⟨_,he⟩|⟨_,he⟩⟩|⟨p,q,_,rfl,he⟩)
+    · cases he
+    · cases he
+    · cases he
+    · obtain ⟨rfl,rfl⟩ := (dest_eq_leaf.mp he.symm).1
+      simp
+  · refine le_trans (outgoing C ∅ ?_) (by simp)
+    rw [hi]
+    exact fun d h => (no_exit_leaf _ _ d h).elim
+
+private theorem degrees_old (hG : OriginalClass G) (C : Coding G H)
+    (hi : C.name i = .old v) (hne : v ≠ G.start) :
+    indegree H i ≤ 2 ∧ outdegree H i ≤ 2 ∧ indegree H i + outdegree H i ≤ 3 := by
+  have present : live G (.old v) := hi ▸ C.used i
+  obtain ⟨hr,hn⟩ := show reach G v ∧ ¬ splitSink G v from present
+  have hin : indegree H i ≤ (pred G v).card := by
+    refine le_trans (incoming C ((pred G v).image fun p => src G p v) ?_) Finset.card_image_le
+    rw [hi]
+    rintro a (⟨_,he⟩ | ⟨_,⟨_,he⟩|⟨_,he⟩⟩ | ⟨p,q,h,rfl,he⟩)
+    · exact (hne (Label.old.inj he)).elim
+    · cases he
+    · cases he
+    · obtain rfl := (dest_eq_old.mp he.symm).1
+      exact Finset.mem_image.mpr ⟨p,mem_pred.mpr h,rfl⟩
+  have hout : outdegree H i ≤ outdegree G v := by
+    refine le_trans (outgoing C ((Finset.univ.filter (G.arc v)).image (dest G v)) ?_)
+      Finset.card_image_le
+    rw [hi]
+    intro a ha
+    rcases edge_from_old.mp ha with ⟨h,_,_⟩ | ⟨w,h,_,rfl⟩
+    · exact (hne h).elim
+    exact Finset.mem_image.mpr ⟨w,Finset.mem_filter.mpr ⟨Finset.mem_univ _,h.2.1⟩,rfl⟩
+  have hs := pred_sub G v
+  have hp := pos_in hr hne
+  have hd := hG.2.2 v
+  unfold splitSink at hn
+  omega
+
+theorem degrees (hG : OriginalClass G) (C : Coding G H) (i : Fin H.n) :
+    indegree H i ≤ 2 ∧ outdegree H i ≤ 2 ∧ indegree H i + outdegree H i ≤ 3 := by
+  cases hi : C.name i with
+  | start =>
+    have h := C.inj (hi.trans C.start.symm)
+    subst i
+    obtain ⟨hin,hout⟩ := degrees_start C
+    omega
+  | x =>
+    obtain ⟨hin,hout⟩ := degrees_x C hi
+    omega
+  | y =>
+    obtain ⟨hin,hout⟩ := degrees_y C hi
+    omega
+  | leaf u v =>
+    obtain ⟨hin,hout⟩ := degrees_leaf C hi
+    omega
+  | old v =>
+    by_cases h : v = G.start
+    · subst v
+      obtain ⟨hin,hout⟩ := degrees_root hG C hi
+      omega
+    · exact degrees_old hG C hi h
+
+end Lax366914Proofs.OneExit
+import Lax366914Proofs.OneExitSlots
+import Lax366914Proofs.NKPolyTests
+
+/-! Serializing the output for Proposition 2.
+The same filtered ordering supplies the length, start marker, and both
+coordinates of every directed adjacency bit. -/
+
+namespace Lax366914Proofs.OneExit
+
+open Lax366914.Geography Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming NKPoly
+open scoped Classical
+
+private noncomputable def kept (G : Input) : List (Label G) :=
+  (labels G).filter (fun u => decide (live G u))
+
+private theorem kept_map (G : Input) (f : Label G → Word) :
+    (labels G).flatMap (fun u => if live G u then f u else []) = (kept G).flatMap f := by
+  unfold kept
+  induction labels G with
+  | nil => rfl
+  | cons u l ih =>
+    by_cases hu : live G u <;> simp [hu, ih]
+
+private def liveLoop {I : Type} (i : I)
+    (body : ∀ {J : Type}, (I → J) → LabelCode J → Code J) : Code I :=
+  labelLoop (sizeCode i) (fun r x =>
+    Code.when (liveCode (r i) (sizeCode (r i)) x) (body r x) (.literal []))
+
+private theorem liveLoop_run {I : Type} (i : I)
+    (body : ∀ {J : Type}, (I → J) → LabelCode J → Code J)
+    (a : I → Word) (G : Input) (f : Label G → Word) (hw : a i = word G)
+    (hb : ∀ {J : Type} (r : I → J) (b : J → Word), (∀ j, b (r j) = a j) →
+      ∀ s v, Represents b G s v → (body r s).eval b = f v) :
+    (liveLoop i body).eval a = (kept G).flatMap f := by
+  rw [← kept_map]
+  unfold liveLoop
+  refine labelLoop_run (sizeCode i) _ a G _ (sizeCode_correct i a G hw) ?_
+  intro J r b hr x v hx
+  have hw' := (hr i).trans hw
+  have hl := liveCode_correct _ _ x b G v hw' (sizeCode_correct _ b G hw') hx
+  rw [Code.eval_when]
+  simp only [hl, hb r b hr x v hx, Code.eval]
+
+private theorem start_ok {I : Type} {a : I → Word} {G : Input} {x : LabelCode I}
+    {v : Label G} (hx : Represents a G x v) :
+    decide (x.tag = 0) = decide (v = .start) := by
+  cases v <;> simp only [Represents] at hx
+  · simp [hx]
+  · simp [hx]
+  · simp [hx]
+  · simp [hx.1]
+  · simp [hx.1]
+
+def emit : Code Unit :=
+  .append
+    (.append
+      (.append (liveLoop () (fun _ _ => .literal [true])) (.literal [false]))
+      (liveLoop () (fun _ x => .literal [decide (x.tag = 0)])))
+    (liveLoop () fun r x =>
+      liveLoop (r ()) fun t y =>
+        (edgeCode (t (r ())) (sizeCode (t (r ()))) (x.lift t) y).code)
+
+theorem emit_correct (G : Input) (_h : OriginalClass G) :
+    ∃ L : List (Label G), L.Nodup ∧ (∀ u, u ∈ L ↔ live G u) ∧
+      List.replicate L.length true ++ [false] ++ L.map (fun u => decide (u = .start)) ++
+        L.flatMap (fun u => L.map fun v => decide (edge G u v)) =
+      emit.eval (fun _ : Unit => word G) := by
+  let a : Unit → Word := fun _ => word G
+  have hw : a () = word G := rfl
+  refine ⟨kept G, (labels_nodup G).filter _, ?_, ?_⟩
+  · intro z
+    simp [kept, labels_mem]
+  symm
+  change emit.eval a = _
+  rw [emit, Code.eval, Code.eval, Code.eval, Code.eval]
+  refine congrArg₂ List.append (congrArg₂ List.append (congrArg (fun p => p ++ [false]) ?_) ?_) ?_
+  · rw [← List.map_const', List.map_eq_flatMap]
+    exact liveLoop_run () (fun _ _ => .literal [true]) a G (fun _ => [true]) hw
+      (fun _ _ _ _ _ _ => rfl)
+  · rw [List.map_eq_flatMap]
+    refine liveLoop_run () _ a G (fun v => [decide (v = .start)]) hw ?_
+    intro J r b hr x v hx
+    exact congrArg (fun z => [z]) (start_ok hx)
+  · refine liveLoop_run () _ a G (fun v => (kept G).map (fun w => decide (edge G v w))) hw ?_
+    intro J r b hr x v hx
+    have hw' := (hr ()).trans hw
+    rw [List.map_eq_flatMap]
+    refine liveLoop_run (r ()) _ b G (fun w => [decide (edge G v w)]) hw' ?_
+    intro K t c ht y w hy
+    have hw'' := (ht (r ())).trans hw'
+    rw [Test.correct]
+    apply congrArg (fun z => [z])
+    apply Bool.eq_iff_iff.mpr
+    rw [decide_eq_true_eq]
+    exact edgeCode_correct _ _ _ y c G v w hw'' (sizeCode_correct _ c G hw'') (hx.lift t ht) hy
+
+end Lax366914Proofs.OneExit
+import Lax366914Proofs.OneExitBase
+import Mathlib.Data.Finset.Max
+import Mathlib.Data.Finset.Card
+
+namespace Lax366914Proofs.OneExit
+open Lax366914.Geography
+open scoped Classical
+
+variable {G : Input} {u v : Fin G.n}
+
+theorem mem_pred : u ∈ pred G v ↔ retained G u v := by simp [pred]
+
+theorem mem_exits : v ∈ exits G ↔ step G G.start v := by simp [exits]
+
+theorem retained_start : retained G G.start v ↔ step G G.start v :=
+  ⟨And.right, fun h => ⟨.refl,h⟩⟩
+
+theorem pred_sub (G : Input) (v : Fin G.n) : (pred G v).card ≤ indegree G v := by
+  apply Finset.card_le_card
+  intro u h
+  exact Finset.mem_filter.mpr ⟨Finset.mem_univ _,(mem_pred.mp h).2.1⟩
+
+theorem exits_sub (G : Input) : (exits G).card ≤ outdegree G G.start := by
+  apply Finset.card_le_card
+  intro v h
+  exact Finset.mem_filter.mpr ⟨Finset.mem_univ _,(mem_exits.mp h).1⟩
+
+theorem pos_out (h : G.arc u v) : 1 ≤ outdegree G u :=
+  Finset.card_pos.mpr ⟨v,Finset.mem_filter.mpr ⟨Finset.mem_univ _,h⟩⟩
+
+theorem pos_in (h : reach G v) (hne : v ≠ G.start) : 1 ≤ indegree G v := by
+  obtain ⟨u,hu,he⟩ := (Relation.ReflTransGen.cases_tail h).resolve_left hne
+  exact le_trans (Finset.card_pos.mpr ⟨u,mem_pred.mpr ⟨hu,he⟩⟩) (pred_sub _ _)
+
+theorem sink (hG : OriginalClass G) (ht : splitSink G u) (v : Fin G.n) : ¬ G.arc u v := by
+  intro h
+  have hp := pos_out h
+  have hi := pred_sub G u
+  have hd := hG.2.2 u
+  unfold splitSink at ht
+  omega
+
+theorem start_unsplit (G : Input) : ¬ splitSink G G.start := by
+  have e : pred G G.start = ∅ := by
+    ext u
+    simp [mem_pred, retained, step]
+  simp [splitSink,e]
+
+theorem live_base (G : Input) : live G (.old G.start) := ⟨.refl,start_unsplit G⟩
+
+theorem live_old (hG : OriginalClass G) (h : retained G u v) : live G (.old u) :=
+  ⟨h.1,fun hs => sink hG hs v h.2.1⟩
+
+theorem live_dest (h : retained G u v) : live G (dest G u v) := by
+  unfold dest
+  split
+  · exact ⟨h,by assumption⟩
+  · exact ⟨Relation.ReflTransGen.tail h.1 h.2,by assumption⟩
+
+theorem live_src (hG : OriginalClass G) (h : retained G u v) : live G (src G u v) := by
+  unfold src
+  split
+  · next he => exact he.2.1
+  · exact live_old hG h
+
+theorem live_edge (hG : OriginalClass G) {a b : Label G} (h : edge G a b) :
+    live G a ∧ live G b := by
+  rcases h with ⟨rfl,rfl⟩ | ⟨hf,⟨rfl,rfl⟩|⟨rfl,rfl⟩⟩ | ⟨u,v,he,rfl,rfl⟩
+  · exact ⟨True.intro,live_base _⟩
+  · exact ⟨live_base _,hf⟩
+  · exact ⟨hf,hf⟩
+  · exact ⟨live_src hG he,live_dest he⟩
+
+theorem dest_eq_old {w : Fin G.n} :
+    dest G u v = .old w ↔ v = w ∧ ¬ splitSink G v := by
+  by_cases h : splitSink G v <;> simp [dest,h]
+
+theorem dest_eq_leaf {a b : Fin G.n} :
+    dest G u v = .leaf a b ↔ (u = a ∧ v = b) ∧ splitSink G v := by
+  by_cases h : splitSink G v <;> simp [dest,h]
+
+theorem dst_ne_root (he : retained G u v) : dest G u v ≠ .old G.start :=
+  fun h => he.2.2 (dest_eq_old.mp h).1
+
+theorem dst_ne_x (G : Input) (u v : Fin G.n) : dest G u v ≠ .x := by
+  unfold dest
+  split <;> simp
+
+theorem dst_ne_y (G : Input) (u v : Fin G.n) : dest G u v ≠ .y := by
+  unfold dest
+  split <;> simp
+
+theorem src_eq_old {w : Fin G.n} :
+    src G u v = .old w ↔ u = w ∧ ¬ (u = G.start ∧ divert G v) := by
+  by_cases h : u = G.start ∧ divert G v <;> simp [src,h]
+
+theorem src_eq_y : src G u v = .y ↔ u = G.start ∧ divert G v := by
+  by_cases h : u = G.start ∧ divert G v <;> simp [src,h]
+
+theorem src_d (h : divert G v) : src G G.start v = .y :=
+  src_eq_y.mpr ⟨rfl,h⟩
+
+theorem dst_inj (G : Input) (u : Fin G.n) : Function.Injective (dest G u) := by
+  intro v w h
+  unfold dest at h
+  split at h <;> split at h <;> cases h <;> rfl
+
+theorem edge_s (G : Input) : edge G .start (.old G.start) := .inl ⟨rfl,rfl⟩
+
+theorem edge_x (hf : fork G) : edge G (.old G.start) .x := .inr (.inl ⟨hf,.inl ⟨rfl,rfl⟩⟩)
+
+theorem edge_y (hf : fork G) : edge G .x .y := .inr (.inl ⟨hf,.inr ⟨rfl,rfl⟩⟩)
+
+theorem direct (h : retained G u v) : edge G (src G u v) (dest G u v) :=
+  .inr (.inr ⟨u,v,h,rfl,rfl⟩)
+
+theorem edge_from_s {b : Label G} : edge G .start b ↔ b = .old G.start := by
+  constructor
+  · rintro (⟨_,rfl⟩|⟨_,⟨h,_⟩|⟨h,_⟩⟩|⟨u,v,_,h,_⟩)
+    · rfl
+    · cases h
+    · cases h
+    · unfold src at h
+      split at h <;> cases h
+  · rintro rfl; exact edge_s G
+
+theorem edge_from_x {b : Label G} : edge G .x b ↔ fork G ∧ b = .y := by
+  constructor
+  · rintro (⟨h,_⟩|⟨hf,⟨h,_⟩|⟨_,rfl⟩⟩|⟨u,v,_,h,_⟩)
+    · cases h
+    · cases h
+    · exact ⟨hf,rfl⟩
+    · unfold src at h
+      split at h <;> cases h
+  · rintro ⟨hf,rfl⟩; exact edge_y hf
+
+theorem edge_from_y {b : Label G} : edge G .y b ↔
+    ∃ v, step G G.start v ∧ divert G v ∧ b = dest G G.start v := by
+  constructor
+  · rintro (⟨h,_⟩|⟨_,⟨h,_⟩|⟨h,_⟩⟩|⟨u,v,he,h,rfl⟩)
+    · cases h
+    · cases h
+    · cases h
+    · obtain ⟨rfl,hv⟩ := src_eq_y.mp h.symm
+      exact ⟨v,he.2,hv,rfl⟩
+  · rintro ⟨v,hv,hd,rfl⟩
+    rw [← src_d hd]
+    exact direct (retained_start.mpr hv)
+
+theorem edge_from_old {b : Label G} : edge G (.old u) b ↔
+    (u = G.start ∧ fork G ∧ b = .x) ∨
+    ∃ v, retained G u v ∧ ¬ (u = G.start ∧ divert G v) ∧ b = dest G u v := by
+  constructor
+  · rintro (⟨h,_⟩|⟨hf,⟨h,rfl⟩|⟨h,_⟩⟩|⟨p,v,he,h,rfl⟩)
+    · cases h
+    · exact .inl ⟨Label.old.inj h,hf,rfl⟩
+    · cases h
+    · obtain ⟨rfl,hv⟩ := src_eq_old.mp h.symm
+      exact .inr ⟨v,he,hv,rfl⟩
+  · rintro (⟨rfl,hf,rfl⟩|⟨v,he,hd,rfl⟩)
+    · exact edge_x hf
+    · exact .inr (.inr ⟨u,v,he,(src_eq_old.mpr ⟨rfl,hd⟩).symm,rfl⟩)
+
+theorem no_exit_leaf (u v : Fin G.n) (b : Label G) : ¬ edge G (.leaf u v) b := by
+  rintro (⟨h,_⟩|⟨_,⟨h,_⟩|⟨h,_⟩⟩|⟨p,q,_,h,_⟩)
+  · cases h
+  · cases h
+  · cases h
+  · unfold src at h
+    split at h <;> cases h
+
+/-- The least exit remains in place. The two others are diverted together. -/
+theorem three_exits (hf : fork G) :
+    ∃ a b c : Fin G.n, b ≠ c ∧ step G G.start a ∧ ¬ divert G a ∧
+      step G G.start b ∧ divert G b ∧ step G G.start c ∧ divert G c ∧
+      ∀ v, step G G.start v → v = a ∨ v = b ∨ v = c := by
+  have hp : (exits G).Nonempty := Finset.card_pos.mp (by rw [show (exits G).card = 3 from hf]; decide)
+  let a := (exits G).min' hp
+  have ha : a ∈ exits G := Finset.min'_mem _ _
+  have low : ∀ v ∈ exits G, a ≤ v := fun v hv => Finset.min'_le _ v hv
+  have hn : ¬ divert G a := by
+    rintro ⟨_,b,hb,lt⟩
+    exact (low b (mem_exits.mpr hb)).not_gt lt
+  have htwo : ((exits G).erase a).card = 2 := by
+    rw [Finset.card_erase_of_mem ha,show (exits G).card = 3 from hf]
+  obtain ⟨b,c,bc,hbc⟩ := Finset.card_eq_two.mp htwo
+  have hd : ∀ v ∈ ({b,c} : Finset _), step G G.start v ∧ divert G v := by
+    intro v hv
+    rw [← hbc,Finset.mem_erase] at hv
+    exact ⟨mem_exits.mp hv.2,hf,a,mem_exits.mp ha,lt_of_le_of_ne (low v hv.2) hv.1.symm⟩
+  obtain ⟨hb,hdb⟩ := hd b (by simp)
+  obtain ⟨hc,hdc⟩ := hd c (by simp)
+  refine ⟨a,b,c,bc,mem_exits.mp ha,hn,hb,hdb,hc,hdc,?_⟩
+  intro v hv
+  by_cases he : v = a
+  · exact .inl he
+  · have hx := Finset.mem_erase.mpr ⟨he,mem_exits.mpr hv⟩
+    rw [hbc,Finset.mem_insert,Finset.mem_singleton] at hx
+    exact .inr hx
+
+end Lax366914Proofs.OneExit
+import Lax366914Proofs.OneExitFacts
+import Mathlib.Data.List.FinRange
+import Mathlib.Data.List.Nodup
+
+namespace Lax366914Proofs.OneExit
+open Lax366914.Geography
+open scoped Classical
+
+/-- The output is free to choose any bijective numbering of the live labels. -/
+structure Coding (G H : Input) where
+  name : Fin H.n → Label G
+  inj : Function.Injective name
+  used : ∀ i, live G (name i)
+  onto : ∀ a, live G a → ∃ i, name i = a
+  start : name H.start = .start
+  arc : ∀ i j, H.arc i j ↔ edge G (name i) (name j)
+
+variable {G H : Input}
+
+theorem name_output (G : Input) (L : List (Label G)) (hL : L.Nodup)
+    (cov : ∀ a, a ∈ L ↔ live G a) :
+    ∃ H : Input, word H =
+      List.replicate L.length true ++ [false] ++ L.map (fun a => decide (a = .start)) ++
+        L.flatMap (fun a => L.map fun b => decide (edge G a b)) ∧ Nonempty (Coding G H) := by
+  obtain ⟨s,hs⟩ := List.mem_iff_get.mp ((cov .start).mpr True.intro)
+  let H : Input := ⟨L.length,fun i j => edge G (L.get i) (L.get j),s⟩
+  refine ⟨H,?_,⟨L.get,hL.injective_get,fun i => (cov _).mp (L.get_mem i),
+    fun a ha => List.mem_iff_get.mp ((cov a).mpr ha),hs,fun _ _ => Iff.rfl⟩⟩
+  have bit (i : Fin L.length) : decide (i = s) = decide (L.get i = .start) := by
+    rw [← hs]
+    simp only [hL.injective_get.eq_iff]
+  have rows (l : List (Label G)) (hl : (List.finRange L.length).map L.get = l) :
+      (List.finRange L.length).map (fun i => decide (i = s)) ++
+        (List.finRange L.length).flatMap
+          (fun i => (List.finRange L.length).map fun j => decide (edge G (L.get i) (L.get j))) =
+      l.map (fun a => decide (a = .start)) ++
+        l.flatMap (fun a => l.map fun b => decide (edge G a b)) := by
+    subst l
+    simp only [List.flatMap_map,List.map_map,Function.comp_def,bit]
+  unfold word
+  rw [List.append_assoc (List.replicate H.n true ++ [false]),List.append_assoc (List.replicate L.length true ++ [false])]
+  exact congrArg (List.append (List.replicate L.length true ++ [false]))
+    (rows L (List.map_get_finRange L))
+
+namespace Coding
+variable (C : Coding G H)
+
+noncomputable def idOf (a : Label G) : Fin H.n :=
+  if ha : live G a then Classical.choose (C.onto a ha) else H.start
+
+theorem read {a : Label G} (ha : live G a) : C.name (C.idOf a) = a := by
+  rw [idOf,dif_pos ha]
+  exact Classical.choose_spec (C.onto a ha)
+
+theorem lookup (i : Fin H.n) : C.idOf (C.name i) = i := C.inj (C.read (C.used i))
+
+theorem index {i : Fin H.n} {a : Label G} (ha : C.name i = a) : C.idOf a = i := by
+  rw [← ha,C.lookup]
+
+theorem lift_arc (hG : OriginalClass G) {a b : Label G} (he : edge G a b) :
+    H.arc (C.idOf a) (C.idOf b) := by
+  obtain ⟨ha,hb⟩ := live_edge hG he
+  rw [C.arc,C.read ha,C.read hb]
+  exact he
+
+theorem lift_path (hG : OriginalClass G) {a b : Label G} (he : edge G a b) :
+    (underlying H).Reachable (C.idOf a) (C.idOf b) := by
+  by_cases eq : C.idOf a = C.idOf b
+  · rw [eq]
+  · have hadj : (underlying H).Adj (C.idOf a) (C.idOf b) :=
+      ⟨eq,.inl (C.lift_arc hG he)⟩
+    exact hadj.reachable
+
+end Coding
+end Lax366914Proofs.OneExit
+import Lax366914Proofs.OneExitNames
+import Lax366914Proofs.Insert
+
+/-! Planarity of the three local changes in Proposition 2.
+First delete the three-entry sinks, then attach one new endpoint for
+each arriving arc. Split the start fork by W and D. Finally attach
+the new start by a single pendant edge. -/
+
+namespace Lax366914Proofs.OneExit
+open Lax366914.Geography Lax68.Planar
+open scoped Classical
+
+namespace Plane
+variable {G : Input} {S : Finset (Fin G.n × Fin G.n)} {a b : Label G}
+
+private def first (G : Input) (S : Finset (Fin G.n × Fin G.n)) : SimpleGraph (Label G) :=
+  SimpleGraph.fromRel fun a b => ∃ u v, retained G u v ∧
+    (splitSink G v → (u,v) ∈ S) ∧ a = .old u ∧ b = dest G u v
+
+private theorem first_empty (hG : OriginalClass G) : IsPlanar (first G ∅) := by
+  refine Geo.extend hG.1 Label.old (fun _ _ h => Label.old.inj h) ?_
+  rintro a b ⟨hne,⟨u,v,he,h,rfl,rfl⟩ | ⟨u,v,he,h,rfl,rfl⟩⟩
+  · have hu : ¬ splitSink G v := fun hv => Finset.notMem_empty _ (h hv)
+    rw [dest,if_neg hu] at hne ⊢
+    exact ⟨u,v,⟨fun eq => hne (congrArg Label.old eq),.inl he.2.1⟩,rfl,rfl⟩
+  · have hu : ¬ splitSink G v := fun hv => Finset.notMem_empty _ (h hv)
+    rw [dest,if_neg hu] at hne ⊢
+    exact ⟨v,u,⟨fun eq => hne (congrArg Label.old eq),.inr he.2.1⟩,rfl,rfl⟩
+
+private theorem first_add (u v : Fin G.n) (h : IsPlanar (first G S)) :
+    IsPlanar (first G (insert (u,v) S)) := by
+  refine Geo.pendant (x := .old u) (y := .leaf u v) h (by simp) ?_ ?_
+  · rintro a b ⟨hne,⟨i,j,he,hl,rfl,rfl⟩ | ⟨i,j,he,hl,rfl,rfl⟩⟩ ha hb
+    · refine ⟨hne,.inl ⟨i,j,he,?_,rfl,rfl⟩⟩
+      intro hs
+      exact (Finset.mem_insert.mp (hl hs)).resolve_left
+        (fun eq => hb (dest_eq_leaf.mpr ⟨Prod.mk.inj eq,hs⟩))
+    · refine ⟨hne,.inr ⟨i,j,he,?_,rfl,rfl⟩⟩
+      intro hs
+      exact (Finset.mem_insert.mp (hl hs)).resolve_left
+        (fun eq => ha (dest_eq_leaf.mpr ⟨Prod.mk.inj eq,hs⟩))
+  · rintro b ⟨_,⟨i,j,_,_,he,_⟩ | ⟨i,j,_,_,rfl,he⟩⟩
+    · cases he
+    · exact congrArg Label.old (dest_eq_leaf.mp he.symm).1.1
+
+private theorem first_planar (hG : OriginalClass G) (S : Finset (Fin G.n × Fin G.n)) :
+    IsPlanar (first G S) := by
+  induction S using Finset.induction_on with
+  | empty => exact first_empty hG
+  | @insert e S _ ih => exact first_add e.1 e.2 ih
+
+private theorem neighbor (ha : (first G Finset.univ).Adj (.old G.start) a) :
+    ∃ v, step G G.start v ∧ a = dest G G.start v := by
+  rcases ha.2 with ⟨u,v,he,_,eq,rfl⟩ | ⟨u,v,he,_,_,eq⟩
+  · obtain rfl := Label.old.inj eq
+    exact ⟨v,he.2,rfl⟩
+  · exact (dst_ne_root he eq.symm).elim
+
+private theorem neighbor_of {v : Fin G.n} (hv : step G G.start v) :
+    (first G Finset.univ).Adj (.old G.start) (dest G G.start v) := by
+  have he := retained_start.mpr hv
+  exact ⟨(dst_ne_root he).symm,.inl ⟨_,_,he,fun _ => Finset.mem_univ _,rfl,rfl⟩⟩
+
+private def middle (G : Input) : SimpleGraph (Label G) := SimpleGraph.fromRel fun a b =>
+  (fork G ∧ a = .old G.start ∧ b = .y) ∨
+    ∃ u v, retained G u v ∧ a = src G u v ∧ b = dest G u v
+
+private theorem middle_old (h : (middle G).Adj a b) (ha : a ≠ .y) (hb : b ≠ .y) :
+    (first G Finset.univ).Adj a b := by
+  rcases h.2 with (⟨_,_,rfl⟩|⟨u,v,he,rfl,rfl⟩) | (⟨_,_,rfl⟩|⟨u,v,he,rfl,rfl⟩)
+  · exact (hb rfl).elim
+  · refine ⟨h.1,.inl ⟨u,v,he,fun _ => Finset.mem_univ _,?_,rfl⟩⟩
+    exact src_eq_old.mpr ⟨rfl,fun hs => ha (src_eq_y.mpr hs)⟩
+  · exact (ha rfl).elim
+  · refine ⟨h.1,.inr ⟨u,v,he,fun _ => Finset.mem_univ _,?_,rfl⟩⟩
+    exact src_eq_old.mpr ⟨rfl,fun hs => hb (src_eq_y.mpr hs)⟩
+
+private theorem middle_planar (hG : OriginalClass G) : IsPlanar (middle G) := by
+  have hp := first_planar hG Finset.univ
+  by_cases hf : fork G
+  · obtain ⟨u,v,w,hvw,_,hu,hv,_,hw,_,hall⟩ := three_exits hf
+    refine Geo.wedge (y := .y) hp (neighbor_of hv) (neighbor_of hw)
+      ((dst_inj G G.start).ne hvw) (by simp) (dst_ne_y _ _ _) (dst_ne_y _ _ _)
+      ?_ (fun h => middle_old h) ?_
+    · rintro a b ha hb nav naw nbv nbw
+      obtain ⟨i,hi,rfl⟩ := neighbor ha
+      obtain ⟨j,hj,rfl⟩ := neighbor hb
+      have ei := (hall i hi).resolve_right (fun h => h.elim
+        (fun e => nav (congrArg _ e)) (fun e => naw (congrArg _ e)))
+      have ej := (hall j hj).resolve_right (fun h => h.elim
+        (fun e => nbv (congrArg _ e)) (fun e => nbw (congrArg _ e)))
+      rw [ei,ej]
+    · intro b h
+      rcases h.2 with (⟨_,he,_⟩|⟨i,j,he,eq,rfl⟩) | (⟨_,eq,_⟩|⟨i,j,_,_,eq⟩)
+      · cases he
+      · obtain ⟨rfl,hd⟩ := src_eq_y.mp eq.symm
+        rcases hall j he.2 with rfl|rfl|rfl
+        · exact (hu hd).elim
+        · exact .inr (.inl rfl)
+        · exact .inr (.inr rfl)
+      · exact .inl eq
+      · exact (dst_ne_y _ _ _ eq.symm).elim
+  · apply Geo.mono hp
+    intro a b h
+    have old : ∀ a b, (f : (middle G).Adj a b) → a ≠ .y := by
+      rintro a b ⟨_,(⟨hf',_⟩|⟨u,v,_,rfl,rfl⟩) | (⟨hf',_⟩|⟨u,v,_,rfl,rfl⟩)⟩
+      · exact (hf hf').elim
+      · exact fun eq => hf (src_eq_y.mp eq).2.1
+      · exact (hf hf').elim
+      · exact dst_ne_y _ _ _
+    exact middle_old h (old a b h) (old b a h.symm)
+
+private def third (G : Input) : SimpleGraph (Label G) := SimpleGraph.fromRel fun a b =>
+  (fork G ∧ ((a = .old G.start ∧ b = .x) ∨ (a = .x ∧ b = .y))) ∨
+    ∃ u v, retained G u v ∧ a = src G u v ∧ b = dest G u v
+
+private theorem third_old (h : (third G).Adj a b) (ha : a ≠ .x) (hb : b ≠ .x) :
+    (middle G).Adj a b := by
+  refine ⟨h.1,?_⟩
+  rcases h.2 with (⟨_,⟨_,rfl⟩|⟨rfl,_⟩⟩|he) | (⟨_,⟨_,rfl⟩|⟨rfl,_⟩⟩|he)
+  · exact (hb rfl).elim
+  · exact (ha rfl).elim
+  · exact .inl (.inr he)
+  · exact (ha rfl).elim
+  · exact (hb rfl).elim
+  · exact .inr (.inr he)
+
+private theorem third_x (h : (third G).Adj .x b) :
+    fork G ∧ (b = .old G.start ∨ b = .y) := by
+  rcases h.2 with (⟨hf,⟨he,_⟩|⟨_,he⟩⟩|⟨u,v,_,he,_⟩) | (⟨hf,⟨he,_⟩|⟨_,he⟩⟩|⟨u,v,_,_,he⟩)
+  · cases he
+  · exact ⟨hf,.inr he⟩
+  · unfold src at he; split at he <;> cases he
+  · exact ⟨hf,.inl he⟩
+  · cases he
+  · exact (dst_ne_x _ _ _ he.symm).elim
+
+private theorem third_planar (hG : OriginalClass G) : IsPlanar (third G) := by
+  have hp := middle_planar hG
+  by_cases hf : fork G
+  · have had : (middle G).Adj (.old G.start) .y :=
+      ⟨by simp,.inl (.inl ⟨hf,rfl,rfl⟩)⟩
+    refine Geo.subdivide (y := .x) hp had (by simp) (by simp)
+      (fun h => third_old h) (fun h => (third_x h).2) ?_
+    rintro ⟨_,(⟨_,⟨_,h⟩|⟨h,_⟩⟩|⟨u,v,_,_,h⟩) | (⟨_,⟨h,_⟩|⟨h,_⟩⟩|⟨u,v,he,_,h⟩)⟩
+    · cases h
+    · cases h
+    · exact dst_ne_y _ _ _ h.symm
+    · cases h
+    · cases h
+    · exact dst_ne_root he h.symm
+  · apply Geo.mono hp
+    intro a b h
+    exact third_old h (fun eq => hf (third_x (eq ▸ h)).1)
+      (fun eq => hf (third_x (eq ▸ h.symm)).1)
+
+private theorem all_planar (hG : OriginalClass G) :
+    IsPlanar (SimpleGraph.fromRel (edge G)) := by
+  refine Geo.pendant (x := .old G.start) (y := .start) (third_planar hG) (by simp) ?_ ?_
+  · rintro a b ⟨hne,he|he⟩ ha hb
+    · exact ⟨hne,.inl (he.resolve_left (fun h => ha h.1))⟩
+    · exact ⟨hne,.inr (he.resolve_left (fun h => hb h.1))⟩
+  · rintro b ⟨_,he|he⟩
+    · exact edge_from_s.mp he
+    · rcases he with ⟨_,h⟩|⟨_,⟨_,h⟩|⟨_,h⟩⟩|⟨u,v,_,_,h⟩
+      · cases h
+      · cases h
+      · cases h
+      · unfold dest at h
+        split at h <;> cases h
+
+theorem planar {H : Input} (hG : OriginalClass G) (C : Coding G H) :
+    IsPlanar (underlying H) := by
+  refine Geo.pull (all_planar hG) C.name C.inj ?_
+  rintro a b ⟨hne,he|he⟩
+  · exact ⟨C.inj.ne hne,.inl ((C.arc _ _).mp he)⟩
+  · exact ⟨C.inj.ne hne,.inr ((C.arc _ _).mp he)⟩
+
+end Plane
+end Lax366914Proofs.OneExit
+import Lax366914Proofs.NKPolyEnum
+import Lax366914Proofs.NKPolyLabels
+
+/-! Enumerating the output labels of Proposition 2.
+Three options provide the new start and the fork vertices. The other
+slots run through the source vertices and ordered pairs. -/
+
+namespace Lax366914Proofs.OneExit
+open Lax366914.Geography Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeHelpers.Streaming NKPoly
+
+private abbrev Raw (A : Type*) := Option (Option (Option (A ⊕ (A × A))))
+
+private def slots : Domain.{1} := (points.sum (points.prod points)).opt.opt.opt
+
+private def toLabel (G : Input) : Raw (Fin G.n) → Label G
+  | none => .start
+  | some none => .x
+  | some (some none) => .y
+  | some (some (some (.inl v))) => .old v
+  | some (some (some (.inr (u,v)))) => .leaf u v
+
+private def toRaw (G : Input) : Label G → Raw (Fin G.n)
+  | .start => none
+  | .x => some none
+  | .y => some (some none)
+  | .old v => some (some (some (.inl v)))
+  | .leaf u v => some (some (some (.inr (u,v))))
+
+private theorem toRaw_left (G : Input) : Function.LeftInverse (toRaw G) (toLabel G) := by
+  rintro (_|(_|(_|(v|⟨u,v⟩)))) <;> rfl
+
+private theorem toRaw_right (G : Input) : Function.RightInverse (toRaw G) (toLabel G) := by
+  intro u
+  cases u <;> rfl
+
+private def asCode {I : Type} : Raw (Number I) → LabelCode I
+  | none => ⟨0, .constant 0, .constant 0⟩
+  | some none => ⟨1, .constant 0, .constant 0⟩
+  | some (some none) => ⟨2, .constant 0, .constant 0⟩
+  | some (some (some (.inl v))) => ⟨3, v, .constant 0⟩
+  | some (some (some (.inr (u,v)))) => ⟨4, u, v⟩
+
+private theorem asCode_ok {I : Type} (a : I → Word) (G : Input) (s : Raw (Number I))
+    (v : Raw (Fin G.n)) (hs : slots.ok a G s v) : Represents a G (asCode s) (toLabel G v) := by
+  rcases s with (_|(_|(_|(x|⟨x,y⟩)))) <;> rcases v with (_|(_|(_|(u|⟨u,v⟩))))
+  all_goals first | exact False.elim hs | rfl | exact ⟨rfl,hs⟩
+
+def labels (G : Input) : List (Label G) := (slots.vals G).map (toLabel G)
+
+theorem labels_nodup (G : Input) : (labels G).Nodup :=
+  (slots.nodup G).map (toRaw_left G).injective
+
+theorem labels_mem (G : Input) (u : Label G) : u ∈ labels G :=
+  List.mem_map.mpr ⟨toRaw G u, slots.mem G _, toRaw_right G u⟩
+
+def labelLoop {I : Type} (n : Number I)
+    (body : ∀ {J : Type}, (I → J) → LabelCode J → Code J) : Code I :=
+  slots.loop n (fun r s => body r (asCode s))
+
+theorem labelLoop_run {I : Type} (n : Number I)
+    (body : ∀ {J : Type}, (I → J) → LabelCode J → Code J)
+    (a : I → Word) (G : Input) (f : Label G → Word) (hn : n.value a = G.n)
+    (hb : ∀ {J : Type} (r : I → J) (b : J → Word), (∀ i, b (r i) = a i) →
+      ∀ s v, Represents b G s v → (body r s).eval b = f v) :
+    (labelLoop n body).eval a = (labels G).flatMap f := by
+  unfold labels
+  erw [List.flatMap_map]
+  unfold labelLoop
+  refine slots.run n _ a G (f ∘ toLabel G) hn ?_
+  intro J r b hr s v hs
+  exact hb r b hr (asCode s) (toLabel G v) (asCode_ok b G s v hs)
+
+end Lax366914Proofs.OneExit
+import Lax366914Proofs.OneExitDegree
+import Lax366914Proofs.OneExitPlane
+import Lax366914Proofs.OneExitWinner
+
+namespace Lax366914Proofs.OneExit
+open Lax366914.Geography
+open scoped Classical
+
+variable {G H : Input}
+
+/-- The intermediate vertex x and the new start both have the color opposite
+to that of the old start. The vertex y keeps the color of the old start. -/
+private def tint (c : Fin G.n → Bool) : Label G → Bool
+  | .start | .x => !(c G.start)
+  | .y => c G.start
+  | .old v | .leaf _ v => c v
+
+private theorem colors (hG : OriginalClass G) (C : Coding G H) : ∃ c, Bipartition H c := by
+  obtain ⟨c,hc⟩ := hG.2.1
+  refine ⟨fun i => tint (G := G) c (C.name i),?_⟩
+  intro i j h
+  change tint (G := G) c (C.name i) ≠ tint (G := G) c (C.name j)
+  rcases (C.arc i j).mp h with
+      ⟨hi,hj⟩ | ⟨_,⟨hi,hj⟩ | ⟨hi,hj⟩⟩ | ⟨u,v,he,hi,hj⟩
+  · rw [hi,hj]; simp [tint]
+  · rw [hi,hj]; simp [tint]
+  · rw [hi,hj]; simp [tint]
+  · have hs : tint (G := G) c (src G u v) = c u := by
+      unfold src
+      split
+      · next h => rw [h.1]; rfl
+      · rfl
+    have hd : tint (G := G) c (dest G u v) = c v := by
+      unfold dest; split <;> rfl
+    rw [hi,hj,hs,hd]
+    exact hc u v he.2.1
+
+private def reached (C : Coding G H) (a : Label G) : Prop :=
+  (underlying H).Reachable H.start (C.idOf a)
+
+private theorem root_reached (hG : OriginalClass G) (C : Coding G H) :
+    reached C (.old G.start) := by
+  have h := C.lift_path hG (edge_s G)
+  rw [C.index C.start] at h
+  exact h
+
+private theorem y_reached (hG : OriginalClass G) (C : Coding G H) (hf : fork G) :
+    reached C .y :=
+  SimpleGraph.Reachable.trans (root_reached hG C)
+    ((C.lift_path hG (edge_x hf)).trans (C.lift_path hG (edge_y hf)))
+
+private theorem next_reached (hG : OriginalClass G) (C : Coding G H)
+    {u v : Fin G.n} (h : retained G u v) (hu : reached C (.old u)) :
+    reached C (dest G u v) := by
+  have hs : reached C (src G u v) := by
+    unfold src
+    split
+    · next hd => exact y_reached hG C hd.2.1
+    · exact hu
+  exact SimpleGraph.Reachable.trans hs (C.lift_path hG (direct h))
+
+private theorem old_reached (hG : OriginalClass G) (C : Coding G H)
+    {v : Fin G.n} (hr : reach G v) (hn : ¬ splitSink G v) :
+    reached C (.old v) := by
+  unfold reach at hr
+  induction hr with
+  | refl => exact root_reached hG C
+  | @tail u v hr he ih =>
+    have h : retained G u v := ⟨hr,he⟩
+    have hp := next_reached hG C h (ih (fun hs => sink hG hs v he.1))
+    rwa [dest,if_neg hn] at hp
+
+private theorem connected (hG : OriginalClass G) (C : Coding G H) :
+    (underlying H).Connected := by
+  have all : ∀ a, live G a → reached C a := by
+    rintro (_|_|_|v|⟨u,v⟩) ha
+    · unfold reached
+      rw [C.index C.start]
+    · exact SimpleGraph.Reachable.trans (root_reached hG C) (C.lift_path hG (edge_x ha))
+    · exact y_reached hG C ha
+    · exact old_reached hG C ha.1 ha.2
+    · obtain ⟨he,hs⟩ := show retained G u v ∧ splitSink G v from ha
+      have hp := next_reached hG C he
+        (old_reached hG C he.1 (fun hu => sink hG hu v he.2.1))
+      rwa [dest,if_pos hs] at hp
+  refine ((underlying H).connected_iff_exists_forall_reachable).mpr ⟨H.start,?_⟩
+  intro i
+  have h := all _ (C.used i)
+  unfold reached at h
+  rwa [C.lookup] at h
+
+/-- Reindexing the live labels in any order gives the required
+one-exit instance. The first move from its new start stands for the
+first marking in the original convention. -/
+theorem transform (G : Input) (hG : OriginalClass G) (L : List (Label G))
+    (hL : L.Nodup) (cov : ∀ a, a ∈ L ↔ live G a) :
+    ∃ H : Input, word H =
+      List.replicate L.length true ++ [false] ++ L.map (fun a => decide (a = .start)) ++
+        L.flatMap (fun a => L.map fun b => decide (edge G a b)) ∧
+      Valid H ∧ outdegree H H.start = 1 ∧ (Winning H ↔ ¬ Winning G) := by
+  obtain ⟨H,hw,⟨C⟩⟩ := name_output G L hL cov
+  obtain ⟨hi,ho⟩ := degrees_start C
+  have hdeg := degrees hG C
+  refine ⟨H,hw,?_,ho,winner hG C⟩
+  exact ⟨⟨Plane.planar hG C,colors hG C,fun i => (hdeg i).2.2⟩,
+    connected hG C,fun i => ⟨(hdeg i).1,(hdeg i).2.1⟩,hi,ho.ge⟩
+
+end Lax366914Proofs.OneExit
+import Lax366914Proofs.OneExitNames
+
+/-! The extra start gives one forced move. A fork replaces one choice
+by a two-move detour, and each copy of a split sink is terminal. -/
+namespace Lax366914Proofs.OneExit
+
+open Lax366914.Geography
+open scoped Classical
+
+variable {G H : Input}
+
+private theorem unroll (D : Input) (k : ℕ) (u : Fin D.n) (S : Finset (Fin D.n)) :
+    WinningAfter D (k+1) u S ↔
+    ∃ v, D.arc u v ∧ v ∉ S ∧ ¬ WinningAfter D k v (insert v S) := by
+  rw [WinningAfter]
+  constructor
+  · rintro ⟨e, he, hn⟩
+    obtain ⟨ht, ha, hf⟩ := (Finset.mem_filter.mp he).2
+    exact ⟨e.2, ht ▸ ha, hf, hn⟩
+  · rintro ⟨v, ha, hf, hn⟩
+    exact ⟨(u,v), Finset.mem_filter.mpr ⟨Finset.mem_univ _, rfl, ha, hf⟩, hn⟩
+
+private theorem capacity (D : Input) (S : Finset (Fin D.n)) :
+    S.card ≤ D.n := by simpa using Finset.card_le_univ S
+
+private theorem stable (D : Input) (k : ℕ) (u : Fin D.n) (S : Finset (Fin D.n))
+    (hk : D.n ≤ S.card + k) :
+    WinningAfter D (k+1) u S ↔ WinningAfter D k u S := by
+  induction k generalizing u S with
+  | zero =>
+    rw [unroll, WinningAfter]
+    refine iff_false_intro ?_
+    rintro ⟨v, _, hv, _⟩
+    have h := capacity D (insert v S)
+    rw [Finset.card_insert_of_notMem hv] at h
+    omega
+  | succ k ih =>
+    rw [unroll, unroll D k]
+    apply exists_congr
+    intro v
+    refine and_congr_right (fun _ => and_congr_right (fun hv => not_congr ?_))
+    apply ih
+    rw [Finset.card_insert_of_notMem hv]
+    omega
+
+private def winAt (D : Input) := WinningAfter D D.n
+
+private theorem turn (D : Input) (u : Fin D.n) (S : Finset (Fin D.n)) :
+    winAt D u S ↔ ∃ v, D.arc u v ∧ v ∉ S ∧ ¬ winAt D v (insert v S) :=
+  (stable D D.n u S (by omega)).symm.trans (unroll D D.n u S)
+
+private theorem turnLabel (hG : OriginalClass G) (C : Coding G H)
+    {i : Fin H.n} {a : Label G} (ha : C.name i = a) (T : Finset (Fin H.n)) :
+    winAt H i T ↔ ∃ b, edge G a b ∧ C.idOf b ∉ T ∧
+      ¬ winAt H (C.idOf b) (insert (C.idOf b) T) := by
+  rw [turn]
+  constructor
+  · rintro ⟨j, hj, hf, hn⟩
+    refine ⟨C.name j, ha ▸ (C.arc i j).mp hj, ?_⟩
+    rw [C.lookup]
+    exact ⟨hf,hn⟩
+  · rintro ⟨b, hb, hf, hn⟩
+    have he := C.lift_arc hG hb
+    rw [C.index ha] at he
+    exact ⟨C.idOf b, he, hf, hn⟩
+
+private def parallel (C : Coding G H) (S : Finset (Fin G.n)) (T : Finset (Fin H.n)) : Prop :=
+  G.start ∈ S ∧ ∀ u v, retained G u v → (v ∈ S ↔ C.idOf (dest G u v) ∈ T)
+
+private theorem advance {C : Coding G H} {S : Finset (Fin G.n)} {T : Finset (Fin H.n)}
+    (h : parallel C S T) {p v : Fin G.n} (he : retained G p v) (hn : ¬splitSink G v) :
+    parallel C (insert v S) (insert (C.idOf (dest G p v)) T) := by
+  refine ⟨Finset.mem_insert_of_mem h.1, ?_⟩
+  intro u w hw
+  have eq : C.idOf (dest G u w) = C.idOf (dest G p v) ↔ w = v := by
+    constructor
+    · intro hh
+      have h' := congrArg C.name hh
+      rw [C.read (live_dest hw), C.read (live_dest he), dest_eq_old.mpr ⟨rfl,hn⟩] at h'
+      exact (dest_eq_old.mp h').1
+    · rintro rfl
+      simp [dest,hn]
+  rw [Finset.mem_insert, Finset.mem_insert, eq, h.2 u w hw]
+
+/-- Once a first exit has been taken there is no return to the old start.
+The invariant records matching histories before a move. At a split sink
+both games immediately end, so no matching of the dormant copies is needed. -/
+private theorem afterExit (hG : OriginalClass G) (C : Coding G H)
+    (fuel : ℕ) (p v : Fin G.n) (S : Finset (Fin G.n)) (T : Finset (Fin H.n))
+    (hp : parallel C S T) (he : retained G p v) (hf : v ∉ S) (hlen : G.n ≤ S.card + fuel) :
+    winAt G v (insert v S) ↔
+      winAt H (C.idOf (dest G p v)) (insert (C.idOf (dest G p v)) T) := by
+  induction fuel generalizing p v S T with
+  | zero =>
+    have h := capacity G (insert v S)
+    rw [Finset.card_insert_of_notMem hf] at h
+    omega
+  | succ fuel ih =>
+    rw [turn, turnLabel hG C (C.read (live_dest he))]
+    by_cases hs : splitSink G v
+    · refine ⟨?_,?_⟩
+      · rintro ⟨w,ha,_⟩
+        exact (sink hG hs w ha).elim
+      · rintro ⟨b,hb,_⟩
+        rw [dest, if_pos hs] at hb
+        exact (no_exit_leaf p v b hb).elim
+    · have hp' := advance hp he hs
+      have hlen' : G.n ≤ (insert v S).card + fuel := by
+        rw [Finset.card_insert_of_notMem hf]
+        omega
+      have hv := he.2.2
+      have hr : reach G v := Relation.ReflTransGen.tail he.1 he.2
+      have hv' : dest G p v = .old v := dest_eq_old.mpr ⟨rfl,hs⟩
+      constructor
+      · rintro ⟨w,ha,hw,hn⟩
+        have he' : retained G v w := ⟨hr, ha, fun h => hw (by rw [h]; exact hp'.1)⟩
+        refine ⟨dest G v w, ?_, ?_, ?_⟩
+        · rw [hv', edge_from_old]
+          exact .inr ⟨w,he',fun h => hv h.1,rfl⟩
+        · exact mt (hp'.2 v w he').mpr hw
+        · exact mt (ih v w _ _ hp' he' hw hlen').mpr hn
+      · rintro ⟨b,hb,hf',hn⟩
+        rw [hv', edge_from_old] at hb
+        rcases hb with ⟨h,_⟩|⟨w,he',_,rfl⟩
+        · exact (hv h).elim
+        · have hw := mt (hp'.2 v w he').mp hf'
+          exact ⟨w, he'.2.1, hw, mt (ih v w _ _ hp' he' hw hlen').mp hn⟩
+
+private def outside (b : Label G) : Prop :=
+  b = .start ∨ b = .old G.start ∨ b = .x ∨ b = .y
+
+private theorem fresh {C : Coding G H} {T : Finset (Fin H.n)}
+    (ht : ∀ i ∈ T, outside (C.name i)) {u v : Fin G.n} (he : retained G u v) :
+    C.idOf (dest G u v) ∉ T := by
+  intro hin
+  have h := ht _ hin
+  rw [C.read (live_dest he)] at h
+  rcases h with h|h|h|h
+  · unfold dest at h
+    split at h <;> cases h
+  · exact dst_ne_root he h
+  · exact dst_ne_x G u v h
+  · exact dst_ne_y G u v h
+
+private theorem firstExit (hG : OriginalClass G) (C : Coding G H)
+    {T : Finset (Fin H.n)} (ht : ∀ i ∈ T, outside (C.name i))
+    {v : Fin G.n} (he : step G G.start v) :
+    winAt G v (insert v {G.start}) ↔
+      winAt H (C.idOf (dest G G.start v)) (insert (C.idOf (dest G G.start v)) T) := by
+  have hp : parallel C {G.start} T := by
+    refine ⟨Finset.mem_singleton_self _,fun u w h => ?_⟩
+    exact iff_of_false (by simp [h.2.2]) (fresh ht h)
+  exact afterExit hG C G.n _ _ _ _ hp (retained_start.mpr he) (by simp [he.2]) (by omega)
+
+private theorem detour (hG : OriginalClass G) (C : Coding G H)
+    (hf : fork G) (T : Finset (Fin H.n)) (ht : ∀ i ∈ T, C.name i = .start ∨ C.name i = .old G.start) :
+    ¬ winAt H (C.idOf .x) (insert (C.idOf .x) T) ↔
+      ∃ v, step G G.start v ∧ divert G v ∧ ¬ winAt G v (insert v {G.start}) := by
+  have hx : C.name (C.idOf .x) = .x := C.read (a := .x) hf
+  have hy : C.name (C.idOf .y) = .y := C.read (a := .y) hf
+  let U := insert (C.idOf .x) T
+  have fr : C.idOf .y ∉ U := by
+    intro hh
+    rcases Finset.mem_insert.mp hh with h | h
+    · rw [h,hx] at hy; cases hy
+    · have := ht _ h
+      simp [hy] at this
+  have ht' : ∀ i ∈ insert (C.idOf .y) U, outside (C.name i) := by
+    intro i hi
+    simp only [U, Finset.mem_insert] at hi
+    rcases hi with rfl|rfl|hi
+    · exact .inr (.inr (.inr hy))
+    · exact .inr (.inr (.inl hx))
+    · rcases ht i hi with h|h
+      · exact .inl h
+      · exact .inr (.inl h)
+  have flip : winAt H (C.idOf .x) U ↔ ¬ winAt H (C.idOf .y) (insert (C.idOf .y) U) := by
+    rw [turnLabel hG C hx]
+    constructor
+    · rintro ⟨b,hb,_,hn⟩
+      obtain ⟨_,rfl⟩ := edge_from_x.mp hb
+      exact hn
+    · intro hn
+      exact ⟨.y, edge_y hf, fr, hn⟩
+  change ¬ winAt H (C.idOf .x) U ↔ _
+  rw [flip, not_not, turnLabel hG C hy]
+  constructor
+  · rintro ⟨b,hb,_,hn⟩
+    obtain ⟨v,he,hd,rfl⟩ := edge_from_y.mp hb
+    exact ⟨v, he, hd, mt (firstExit hG C ht' he).mp hn⟩
+  · rintro ⟨v,he,hd,hn⟩
+    exact ⟨_, edge_from_y.mpr ⟨v,he,hd,rfl⟩, fresh ht' (retained_start.mpr he),
+      mt (firstExit hG C ht' he).mpr hn⟩
+
+private theorem oldStart (hG : OriginalClass G) (C : Coding G H)
+    (T : Finset (Fin H.n)) (ht : ∀ i ∈ T, C.name i = .start ∨ C.name i = .old G.start) :
+    winAt H (C.idOf (.old G.start)) T ↔ Winning G := by
+  have ht' : ∀ i ∈ T, outside (C.name i) := by
+    intro i hi
+    rcases ht i hi with h|h
+    · exact .inl h
+    · exact .inr (.inl h)
+  change _ ↔ winAt G G.start {G.start}
+  rw [turnLabel hG C (C.read (live_base G)), turn G]
+  constructor
+  · rintro ⟨b,hb,_,hn⟩
+    rcases edge_from_old.mp hb with ⟨_,hf,rfl⟩ | ⟨v,he,_,rfl⟩
+    · obtain ⟨v,he,_,hn'⟩ := (detour hG C hf T ht).mp hn
+      exact ⟨v, he.1, by simp [he.2], hn'⟩
+    · exact ⟨v, he.2.1, by simp [he.2.2], mt (firstExit hG C ht' he.2).mp hn⟩
+  · rintro ⟨v,ha,hv,hn⟩
+    have he : step G G.start v := ⟨ha, fun h => hv (Finset.mem_singleton.mpr h)⟩
+    by_cases hd : divert G v
+    · have hx : C.name (C.idOf .x) = .x := C.read (a := .x) hd.1
+      have fr : C.idOf .x ∉ T := by
+        intro h
+        have := ht _ h
+        simp [hx] at this
+      exact ⟨.x, edge_x hd.1, fr, (detour hG C hd.1 T ht).mpr ⟨v, he, hd, hn⟩⟩
+    · exact ⟨_, edge_from_old.mpr (.inr ⟨v, retained_start.mpr he, fun h => hd h.2, rfl⟩),
+        fresh ht' (retained_start.mpr he), mt (firstExit hG C ht' he).mpr hn⟩
+
+theorem winner (hG : OriginalClass G) (C : Coding G H) : Winning H ↔ ¬ Winning G := by
+  let root := C.idOf (.old G.start)
+  have hr : C.name root = .old G.start := C.read (live_base G)
+  have hf : root ∉ ({H.start} : Finset _) := by
+    intro hin
+    rw [Finset.mem_singleton.mp hin, C.start] at hr
+    cases hr
+  have h := oldStart hG C (insert root {H.start}) (by
+    intro i hi
+    simp only [Finset.mem_insert, Finset.mem_singleton] at hi
+    rcases hi with rfl | rfl
+    · exact .inr hr
+    · exact .inl C.start)
+  change winAt H H.start {H.start} ↔ _
+  rw [turnLabel hG C C.start]
+  constructor
+  · rintro ⟨b,hb,_,hn⟩
+    obtain rfl := (edge_from_s (G := G)).mp hb
+    exact mt h.mpr hn
+  · exact fun hn => ⟨_,edge_s G,hf,mt h.mp hn⟩
+
+end Lax366914Proofs.OneExit
 import Lax366914Proofs.Slots
 
 /-!
