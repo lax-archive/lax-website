@@ -51,7 +51,7 @@ function parseModule(name, source, statements) {
     // Keep the original line numbers for the archive's statement ranges.
     return { name, imports, statements, source: body + source.slice(last) };
 }
-export async function assembleProof(statement, progress) {
+export async function assembleProof(statement, progress, attempt) {
     const bundles = new Map();
     const indexes = new Map();
     function indexFor(name) {
@@ -71,19 +71,34 @@ export async function assembleProof(statement, progress) {
             throw new Error("The proof spans different Lean or Mathlib versions.");
     };
     const selected = new Map(), visiting = new Set();
+    const open = new Set();
     async function visit(id) {
-        if (selected.has(id))
+        if (selected.has(id) || open.has(id))
             return;
         if (visiting.has(id))
             throw new Error("Circular dependency at " + id);
         visiting.add(id);
         const index = await indexFor(id);
         check(index);
-        const proof = index.proofs[id];
-        if (!proof)
-            throw new Error("No complete proof is available for " + id);
-        for (const dep of proof.assumptions)
-            await visit(dep);
+        const root = attempt !== undefined && id === statement;
+        const proof = root ? index.attempts?.[id]?.find(p => p.id === attempt) :
+            index.proofs[id] ?? (attempt ? index.attempts?.[id]?.find(p => p.assumptions.every(dep => !visiting.has(dep))) : undefined);
+        if (!proof) {
+            if (root)
+                throw new Error("No such proof attempt for " + id);
+            if (!attempt)
+                throw new Error("No complete proof is available for " + id);
+            // An open leaf or the premise that would close a cycle stays an axiom.
+            open.add(id);
+            visiting.delete(id);
+            return;
+        }
+        for (const dep of proof.assumptions) {
+            if (root && dep === id)
+                open.add(id);
+            else
+                await visit(dep);
+        }
         visiting.delete(id);
         selected.set(id, proof);
     }
@@ -131,14 +146,35 @@ export async function assembleProof(statement, progress) {
                 modules.set(mod.name, mod);
                 mod.imports.forEach(enqueue);
                 if (!mod.statements) {
-                    const { tokens } = scanLeanSource(mod.source);
+                    const lex = scanLeanSource(mod.source), { tokens } = lex;
+                    // A helper may use e.g. GrundyProperties.losing_iff_zero under
+                    // "open Lax783278". Resolve only names in that archive's index.
+                    const opened = new Set();
+                    if (mod.source.includes("open"))
+                        leanDeclarations(lex, undefined, ({ kind, token }) => {
+                            if (kind === "open" && /^Lax\d+$/.test(token.text))
+                                opened.add(token.text);
+                        });
+                    const shortNames = new Map();
+                    for (const name of opened)
+                        if (indexes.has(packageNumber(name))) {
+                            const index = await indexFor(name);
+                            for (const id of Object.keys(index.proofs)) {
+                                const short = id.slice(name.length + 1);
+                                // Ambiguous short names require Lean's name resolution.
+                                shortNames.set(short, shortNames.has(short) ? "" : id);
+                            }
+                        }
                     for (const [i, token] of tokens.entries()) {
-                        if (!/^Lax\d+\./.test(token.text))
+                        if (!token.name || token.name.length < 2)
                             continue;
                         if (tokens[i - 3]?.text === "type_of" && tokens[i - 2]?.text === "%" && tokens[i - 1]?.text === "@")
                             continue;
-                        references.add(token.text);
-                        (mod.references ??= new Set()).add(token.text);
+                        const ref = /^Lax\d+\./.test(token.text) ? token.text : shortNames.get(token.text);
+                        if (!ref)
+                            continue;
+                        references.add(ref);
+                        (mod.references ??= new Set()).add(ref);
                     }
                 }
             }
@@ -191,11 +227,13 @@ export async function assembleProof(statement, progress) {
     }
     for (const proof of selected.values())
         order(proof.module);
-    const header = ["-- Lax complete proof of " + statement, "-- Lean: " + home.lean, "-- Mathlib: " + home.mathlib,
+    const header = [attempt ? "-- Lax proof attempt for " + statement : "-- Lax complete proof of " + statement,
+        ...(attempt ? ["-- Attempt: " + attempt, ...Array.from(open, id => "-- Open assumption: " + id)] : []),
+        "-- Lean: " + home.lean, "-- Mathlib: " + home.mathlib,
         "-- Lax checked the original modules separately. Check the combined file in Lean.", "",
         ...Array.from(imports, name => "import " + name)];
-    const sections = renderModules(ordered, selected);
-    return [header.join("\n"), ...sections, "#print axioms " + statement + "\n"].join("\n\n");
+    const sections = renderModules(ordered, selected, open);
+    return [header.join("\n"), ...sections, "#print axioms " + (attempt ?? statement) + "\n"].join("\n\n");
 }
 /** Some authors use 'type_of% @statement' for a theorem's type. Preserve
  * the proposition, without introducing a constant asserting that it holds. */
@@ -217,7 +255,7 @@ function proposition(source, id) {
     }
     throw new Error("Could not recover the proposition of " + id);
 }
-function removeAxioms(mod, types) {
+function removeAxioms(mod, types, open) {
     if (!mod.statements?.length)
         return mod.source;
     const lines = mod.source.split("\n");
@@ -228,6 +266,8 @@ function removeAxioms(mod, types) {
         const original = lines.slice(startLine - 1, endLine).join("\n");
         if (!scanLeanSource(original).tokens.some(t => t.text === "axiom"))
             throw new Error("Cannot locate the statement of " + id);
+        if (open.has(id))
+            continue;
         let start = startLine - 1;
         // 'open Classical in' and similar commands apply just to this axiom.
         // Leaving one behind would apply it to the next command, even an end.
@@ -336,11 +376,13 @@ function proofRange(lines, tokens, decls, id) {
 /** Keep helpers and proofs in their original order, installing aliases
  * immediately after each witness. Only move a proof out of its module when
  * an earlier helper needs it, replaying its namespace and variable scopes. */
-function splitModule(mod, conclusions, selected, earlierUses, earlierModules) {
+function splitModule(mod, conclusions, selected, earlierUses, earlierModules, open) {
     const lex = scanLeanSource(mod.source), lines = mod.source.split("\n");
     const { tokens } = lex;
-    if (tokens.some((t, i) => ["axiom", "sorry", "admit"].includes(t.text) ||
-        (t.text === "axioms" && !(tokens[i - 2]?.text === "#" && tokens[i - 1]?.text === "print"))))
+    const allowed = mod.statements?.filter(s => open.has(s.id)).length ?? 0;
+    if (tokens.filter(t => t.text === "axiom").length !== allowed ||
+        tokens.some((t, i) => ["sorry", "admit"].includes(t.text) ||
+            (t.text === "axioms" && !(tokens[i - 2]?.text === "#" && tokens[i - 1]?.text === "print"))))
         throw new Error("The combined source still contains an assumption or incomplete proof in " + mod.name);
     const wrap = (body, end) => "-- " + mod.name + "\nsection\n" + body.trim() + end;
     const end = scopes(lines, tokens, Infinity).end;
@@ -354,6 +396,10 @@ function splitModule(mod, conclusions, selected, earlierUses, earlierModules) {
         const statement = conclusions.get(id);
         // Other registered theorems can be called directly by proof name.
         if (!statement && assumptions.every(dep => selected.has(dep)))
+            continue;
+        // A proof assuming its own conclusion must keep the original axiom and
+        // its own theorem name. Aliasing it would redeclare the open statement.
+        if (statement && open.has(statement))
             continue;
         const { start, stop } = proofRange(lines, tokens, decls, id);
         // If A refers to a later B, keep A independent as well. Otherwise a
@@ -407,8 +453,11 @@ function splitModule(mod, conclusions, selected, earlierUses, earlierModules) {
     }
     return [...helpers, ...parts];
 }
-function renderModules(modules, selected) {
-    const conclusions = new Map(Array.from(selected, ([id, witness]) => [witness.id, id]));
+function renderModules(modules, witnesses, open) {
+    const conclusions = new Map(Array.from(witnesses, ([id, witness]) => [witness.id, id]));
+    const selected = new Map(witnesses);
+    for (const id of open)
+        selected.delete(id);
     const types = new Set();
     for (const mod of modules)
         if (mod.source.includes("type_of")) {
@@ -418,14 +467,22 @@ function renderModules(modules, selected) {
                 if (t.text !== "type_of" || tokens[i + 1].text !== "%" || tokens[i + 2].text !== "@" ||
                     !archive.test(name.text) || name.text.split(".")[0].endsWith("Proofs"))
                     continue;
+                if (open.has(name.text))
+                    continue;
                 types.add(name.text);
                 mod.source = mod.source.slice(0, t.start) + name.text + "_statement" + mod.source.slice(name.end);
             }
         }
     for (const mod of modules)
-        mod.source = removeAxioms(mod, types);
+        mod.source = removeAxioms(mod, types, open);
     separateNames(modules);
     const concepts = modules.filter(m => m.statements), proofs = modules.filter(m => !m.statements);
+    // Additional Mathlib imports introduce the deprecated Tree.node alias,
+    // shadowing the constructor from the opened Geography namespace.
+    for (const mod of proofs)
+        if (mod.name === "Lax366914Proofs.Restriction") {
+            mod.source = mod.source.replace("congrArg (Tree.node M)", "congrArg (Lax366914.Geography.Tree.node M)");
+        }
     // A bridge_concepts command can enumerate the file names of imports
     // to install aliases. In one file, those constants are local. Adapt
     // only the known loop, retaining the author's aliasing and filtering.
@@ -452,7 +509,7 @@ function renderModules(modules, selected) {
             mod.source = mod.source.replace("set_option maxHeartbeats 5000000 in\ntheorem finite_div_to_fetch ", "-- Allow extra reduction in this combined file.\nset_option maxHeartbeats 12000000 in\ntheorem finite_div_to_fetch ");
         }
     const earlierUses = new Set(), earlierModules = new Set();
-    const parts = [...concepts, ...proofs].flatMap(mod => splitModule(mod, conclusions, selected, earlierUses, earlierModules));
+    const parts = [...concepts, ...proofs].flatMap(mod => splitModule(mod, conclusions, selected, earlierUses, earlierModules, open));
     const byStatement = new Map();
     for (const part of parts)
         for (const statement of part.provides)
@@ -466,6 +523,8 @@ function renderModules(modules, selected) {
         active.add(part);
         for (const id of part.provides)
             for (const dep of selected.get(id).assumptions) {
+                if (open.has(dep))
+                    continue;
                 const dependency = byStatement.get(dep);
                 if (dependency !== part)
                     emit(dependency);

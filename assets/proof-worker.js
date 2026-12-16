@@ -1,9 +1,9 @@
 // Keep lexing large source trees and compressing editor links off the UI thread.
 importScripts("./lz-string.js");
-self.onmessage = async ({ data: { statement, editor } }) => {
+self.onmessage = async ({ data: { statement, editor, attempt } }) => {
   try {
-    const { assembleProof } = await import("./proof-source.js");
-    const source = await assembleProof(statement, count => self.postMessage({ count }));
+    const { assembleProof } = await import("./proof-source.js?v=3");
+    const source = await assembleProof(statement, count => self.postMessage({ count }), attempt);
     if (editor) {
       self.postMessage({ opening: true });
       const url = new URL(editor);

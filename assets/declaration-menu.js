@@ -16,18 +16,23 @@
   live.setAttribute("role", "menuitem");
   live.textContent = "Open dependency cone in live-lean";
   live.target = "_blank"; live.rel = "noopener noreferrer";
-  const separator = document.createElement("hr");
-  separator.setAttribute("role", "separator");
-  const proofDownload = document.createElement("a"), proofLive = document.createElement("a");
-  proofDownload.setAttribute("role", "menuitem");
-  proofDownload.textContent = "Download complete proof";
-  proofLive.setAttribute("role", "menuitem");
-  proofLive.textContent = "Open complete proof in live-lean";
-  for (const link of [proofDownload, proofLive]) {
-    link.target = "_blank"; link.rel = "noopener noreferrer";
+  const launcher = new URL("proof.html", document.currentScript.src);
+  menu.append(warning, download, live); document.body.append(menu);
+  const items = () => Array.from(menu.querySelectorAll("a"));
+  function addProof(statement, label, attempt) {
+    const separator = document.createElement("hr");
+    separator.setAttribute("role", "separator");
+    menu.append(separator);
+    for (const action of ["download", "live"]) {
+      const link = document.createElement("a");
+      link.setAttribute("role", "menuitem");
+      link.textContent = action === "download" ? "Download " + label : "Open " + label + " in live-lean";
+      link.target = "_blank"; link.rel = "noopener noreferrer";
+      launcher.hash = new URLSearchParams({ statement, action, ...(attempt ? { attempt } : {}) });
+      link.href = launcher.href;
+      menu.append(link);
+    }
   }
-  menu.append(warning, download, live, separator, proofDownload, proofLive); document.body.append(menu);
-  const items = () => [download, live, proofDownload, proofLive].filter(item => !item.hidden);
   const liveUrl = source => {
     const destination = new URL("https://live.lean-lang.org/");
     destination.hash = new URLSearchParams({ project: "mathlib-v4.33.0", url: source }).toString();
@@ -64,17 +69,12 @@
     }
     download.href = node.href; download.download = node.download;
     live.href = liveUrl(node.href);
-    const proof = node.dataset.leanProofHref;
-    for (const element of [separator, proofDownload, proofLive]) element.hidden = !proof;
-    proofDownload.removeAttribute("href"); proofLive.removeAttribute("href");
-    if (proof) {
-      const launcher = new URL(proof, document.baseURI);
-      const statement = node.dataset.leanDeclaration;
-      launcher.hash = new URLSearchParams({ statement, action: "download" });
-      proofDownload.href = launcher.href;
-      launcher.hash = new URLSearchParams({ statement, action: "live" });
-      proofLive.href = launcher.href;
-    }
+    while (live.nextSibling) live.nextSibling.remove();
+    const statement = node.dataset.leanDeclaration;
+    if (node.dataset.leanProofHref) addProof(statement, "complete proof");
+    const attempts = JSON.parse(node.dataset.leanAttempts ?? "[]");
+    attempts.forEach((id, i) => addProof(statement,
+      attempts.length === 1 ? "proof attempt" : "proof attempt " + (i + 1), id));
     node.setAttribute("aria-expanded", "true"); node.setAttribute("aria-controls", menu.id);
     menu.hidden = false; place();
     if (focus) download.focus();
