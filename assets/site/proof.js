@@ -1,5 +1,6 @@
 const params = new URLSearchParams(location.hash.slice(1));
 const statement = params.get("statement"), action = params.get("action");
+const attempt = params.get("attempt") || undefined;
 const status = document.getElementById("status");
 const download = document.getElementById("download");
 const editor = "https://live.lean-lang.org/#project=mathlib-v4.33.0";
@@ -34,11 +35,18 @@ function fail(message) {
 
 function run() {
   if (!/^Lax\d+\..+$/u.test(statement) || !["live", "download"].includes(action)) {
-    status.textContent = "Choose a proved statement.";
+    status.textContent = "Choose a proof or attempt.";
     return;
   }
-  document.getElementById("statement").textContent = statement;
-  const worker = new Worker(new URL("./proof-worker.js", import.meta.url));
+  const heading = attempt ? "Proof attempt" : "Complete proof";
+  document.title = heading + " · Lax";
+  document.querySelector("h1").textContent = heading;
+  document.getElementById("statement").textContent = attempt ?? statement;
+  if (attempt) {
+    document.querySelector(".proof-note").textContent =
+      "This attempt depends on open assumptions. The file lists them at the top and keeps them as axioms. Check the combined file in Lean.";
+  }
+  const worker = new Worker(new URL("./proof-worker.js?v=3", import.meta.url));
   worker.onerror = () => {
     fail("Reload the page to try again.");
     worker.terminate();
@@ -61,18 +69,19 @@ function run() {
       location.replace(url);
       return;
     }
-    download.download = statement.replace(/[^\p{L}\p{N}._'-]/gu, "_") + ".proof.lean";
+    download.download = (attempt ?? statement).replace(/[^\p{L}\p{N}._'-]/gu, "_") +
+      (attempt ? ".attempt.lean" : ".proof.lean");
     download.href = URL.createObjectURL(file);
     download.hidden = false;
     if (action === "download") {
-      status.textContent = "Your proof is ready.";
+      status.textContent = attempt ? "Your proof attempt is ready." : "Your proof is ready.";
       download.click();
     } else {
       status.textContent = "Too large for a Live Lean link.";
       offerManualPaste(file);
     }
   };
-  worker.postMessage({ statement, editor: action === "live" ? editor : null });
+  worker.postMessage({ statement, attempt, editor: action === "live" ? editor : null });
 }
 
 run();

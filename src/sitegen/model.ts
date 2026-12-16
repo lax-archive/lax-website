@@ -90,6 +90,7 @@ export function compareEnvironments(a: string, b: string): number {
 export class SiteModel {
   readonly leanCode = new Map<string, LeanCodeData>();
   readonly downloadableProofs = new Set<string>();
+  readonly downloadableAttempts = new Map<string, string[]>();
   readonly submissions: SiteSubmission[];
   readonly outputs: BuildOutput[];
   /** The environment the archive recommends this year. Every other admitted

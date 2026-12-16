@@ -42,6 +42,13 @@ export function proofPage(ctx: PageContext, located: LocatedProof): string {
   const sourceWithheld = anonymous && Boolean(source);
 
   const sections = annotationSections(ctx, proof.sections, "../");
+  const attemptLinks = ctx.model.downloadableAttempts.get(proof.conclusion)?.includes(proof.id)
+    ? ["download", "live"].map(action => {
+      const hash = new URLSearchParams({ statement: proof.conclusion, action, attempt: proof.id });
+      const label = action === "download" ? "Download proof attempt" : "Open proof attempt in live-lean";
+      return `<a class="source-button" href="../assets/proof.html#${attr(hash.toString())}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    }).join(" ")
+    : "";
   const pathLink = sourceFile
     ? `<a href="${attr(sourceFile)}"><code>${esc(proof.path)}</code></a>`
     : `<code>${esc(proof.path)}</code>`;
@@ -54,6 +61,7 @@ export function proofPage(ctx: PageContext, located: LocatedProof): string {
 <div class="block block-evidence"><h3>What this proof establishes</h3>
 ${proofJudgment(ctx.model, proof, "../", output.id)}
 <p class="honesty-note">Assuming the claims on the left, the claim on the right holds — checked by the archive's pipeline. Proof code is not displayed here.</p>
+${attemptLinks ? `<p class="source-action">${attemptLinks}</p>` : ""}
 ${sourceFile
     ? `<p class="source-action">${sourceButton(sourceFile, `Read the Lean proof on ${sourceProviderName(sourceFile)}`)}</p>`
     : sourceWithheld

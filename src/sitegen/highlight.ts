@@ -16,7 +16,10 @@ function highlighter(): Promise<Highlighter> {
 
 interface HastNode { type: string; value?: string; tagName?: string; properties?: Record<string, unknown>; children?: HastNode[] }
 
-interface Decoration extends SourceRange { href?: string; declaration?: string; warning?: string; proofHref?: string; hover?: string; hoverLinks?: SourceLink[]; html?: string; contentLine?: number }
+interface Decoration extends SourceRange {
+  href?: string; declaration?: string; warning?: string; proofHref?: string; attempts?: string[];
+  hover?: string; hoverLinks?: SourceLink[]; html?: string; contentLine?: number;
+}
 
 function escapedAt(source: string, index: number): boolean {
   let slashes = 0;
@@ -77,7 +80,8 @@ function decorationsByLine(source: string, links: readonly SourceLink[], comment
         action.end > source.length || !/^(?:\.\.\/)*lax-\d+\/cones\/[0-9a-f]{64}\.lean$/.test(action.href)) continue;
     const proofHref = action.proofHref && /^(?:\.\.\/)*assets\/proof\.html$/.test(action.proofHref)
       ? action.proofHref : undefined;
-    const decoration = { start: action.start, end: action.end, href: action.href, declaration: action.name, warning: action.warning, proofHref };
+    const decoration = { start: action.start, end: action.end, href: action.href, declaration: action.name,
+      warning: action.warning, proofHref, attempts: action.attempts };
     identifiers.push(decoration); identifierRanges.set(`${action.start}:${action.end}`, decoration);
   }
   for (const hover of hovers) {
@@ -111,6 +115,7 @@ function decorationsByLine(source: string, links: readonly SourceLink[], comment
         declaration: decoration.declaration,
         warning: decoration.warning,
         proofHref: decoration.proofHref,
+        attempts: decoration.attempts,
         hover: decoration.hover,
         hoverLinks: decoration.hoverLinks,
         html: row === contentLine ? decoration.html : "",
@@ -164,8 +169,9 @@ function renderDecoratedLine(nodes: HastNode[], decorations: Decoration[]): stri
     const destination = decoration.href ? mathlibLinkTitle(decoration.href) : undefined;
     const title = decoration.hover ? undefined : destination;
     const hover = decoration.hover ? ` data-lean-type="${attr(decoration.hover)}" aria-haspopup="dialog"${decoration.hoverLinks?.length ? ` data-lean-type-links="${attr(JSON.stringify(decoration.hoverLinks))}"` : ""}` : "";
+    const attempts = decoration.attempts?.length ? ` data-lean-attempts="${attr(JSON.stringify(decoration.attempts))}"` : "";
     html.push(decoration.declaration
-      ? `<a class="lean-declaration" href="${attr(decoration.href!)}" download="${attr(declarationFilename(decoration.declaration))}" data-lean-declaration="${attr(decoration.declaration)}"${decoration.proofHref ? ` data-lean-proof-href="${attr(decoration.proofHref)}"` : ""}${decoration.warning ? ` data-cone-warning="${attr(decoration.warning)}" aria-description="${attr(decoration.warning)}"` : ""} aria-haspopup="menu" aria-expanded="false" aria-label="${attr(`Dependency cone${decoration.proofHref ? " and complete proof" : ""} for ${decoration.declaration}`)}">${content}</a>`
+      ? `<a class="lean-declaration" href="${attr(decoration.href!)}" download="${attr(declarationFilename(decoration.declaration))}" data-lean-declaration="${attr(decoration.declaration)}"${decoration.proofHref ? ` data-lean-proof-href="${attr(decoration.proofHref)}"` : ""}${attempts}${decoration.warning ? ` data-cone-warning="${attr(decoration.warning)}" aria-description="${attr(decoration.warning)}"` : ""} aria-haspopup="menu" aria-expanded="false" aria-label="${attr(`Dependency cone${decoration.proofHref ? " and complete proof" : ""}${attempts ? " and proof attempts" : ""} for ${decoration.declaration}`)}">${content}</a>`
       : decoration.href
       ? `<a class="lean-identifier-link" href="${attr(decoration.href)}"${hover}${decoration.hover && destination ? ` data-lean-destination="${attr(destination)}"` : ""}${title ? ` title="${attr(title)}"` : ""}>${content}</a>`
       : decoration.hover ? `<span class="lean-typed-identifier" role="button" tabindex="0"${hover}>${content}</span>`

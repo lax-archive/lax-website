@@ -202,6 +202,8 @@ async function* renderPages(
     if (index) {
       yield* sourceAssets(index, leanCode.cacheDir, submission.record.id);
       for (const id of Object.keys(index.proofs)) model.downloadableProofs.add(id);
+      for (const [id, attempts] of Object.entries(index.attempts ?? {}))
+        model.downloadableAttempts.set(id, attempts.map(proof => proof.id));
       yield { relative: `${submission.record.id}/proofs.json`, content: JSON.stringify(index) };
     }
     const digests = new Set((submission.output?.concepts ?? []).flatMap(concept =>

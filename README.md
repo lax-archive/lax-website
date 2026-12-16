@@ -214,6 +214,13 @@ bytes therefore differ from production's, deterministically per flag set).
   large for a Live Lean link, readers can copy the proof and paste it into
   an empty editor. Opening Live Lean never starts a file download. A separate
   download link saves the file on request.
+  For conditional proofs, **Download proof attempt** and **Open proof attempt
+  in live-lean** are available on the statement menu and the individual proof
+  page. The menu numbers alternative attempts separately. Each file names the
+  selected attempt and lists its open assumptions. The browser follows available
+  supporting proofs and stops at open premises or cycles, keeping the remaining
+  premises as explicit Lean axioms. The final `#print axioms` checks the selected
+  theorem itself, including when it assumes its own conclusion.
   The registry blocks browser requests for pull tokens, so `lean:prepare`
   caches the original public Lean sources by digest in `data/lean-code/sources/`
   using bounded registry requests. The static site serves those verified

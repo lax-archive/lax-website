@@ -67,6 +67,16 @@ export function proofIndex(model: SiteModel, submission: SiteSubmission): ProofI
   }
   const witnesses = groundedProofs(model);
   for (const concept of output.concepts) for (const { id } of concept.statements) {
+    // Keep the same numbering as the source links beside the statement.
+    const attempts = (model.statementProofs.get(id) ?? []).flatMap(({ proof, submission: owner }) => {
+      if (!hasSources(owner) || proof.assumptions.every(dep => model.network.proven.has(dep))) return [];
+      if (!proof.assumptions.every(dep => {
+        const premise = model.statementHome.get(dep);
+        return premise && hasSources(premise.submission) && (!model.network.proven.has(dep) || witnesses.has(dep));
+      })) return [];
+      return [{ id: proof.id, module: moduleOf(proof.path), assumptions: proof.assumptions }];
+    });
+    if (attempts.length) (index.attempts ??= {})[id] = attempts;
     const witness = witnesses.get(id);
     if (!witness) continue;
     const { proof } = witness;
