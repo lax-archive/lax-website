@@ -10808,6 +10808,112 @@
       ]
     },
     {
+      "id": "lax-366914",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "A reduction from directed Geography to planar Node Kayles",
+      "concepts": [
+        {
+          "id": "Lax366914.Charge",
+          "title": "Charge of a surviving action",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax366914.Completeness",
+          "title": "PSPACE-completeness of planar Node Kayles",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax366914.Construction",
+          "title": "The Node Kayles graph constructed from a Geography instance",
+          "type": "definition"
+        },
+        {
+          "id": "Lax366914.Geography",
+          "title": "Directed vertex Geography and its binary encoding",
+          "type": "definition"
+        },
+        {
+          "id": "Lax366914.History",
+          "title": "Histories, intact paths and the surviving core",
+          "type": "definition"
+        },
+        {
+          "id": "Lax366914.Identity",
+          "title": "Value identity and preservation of the starting value",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax366914.LichtensteinSipser",
+          "title": "The hardness part of the Lichtenstein–Sipser corollary",
+          "type": "open"
+        },
+        {
+          "id": "Lax366914.NodeKayles",
+          "title": "Impartial Node Kayles and its Sprague–Grundy value",
+          "type": "definition and claim"
+        },
+        {
+          "id": "Lax366914.Paths",
+          "title": "Node Kayles on paths of 13 and 68 vertices",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax366914.Planarity",
+          "title": "Planarity of the constructed graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax366914.Reduction",
+          "title": "Winner preservation and the polynomial reduction",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax366914.Restricted",
+          "title": "The game restricted to actions of charge zero",
+          "type": "definition"
+        },
+        {
+          "id": "Lax366914.Restriction",
+          "title": "Admissibility and the Geography game tree",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax366914.SourceProblem",
+          "title": "Restricted directed vertex Geography",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax366914.Structure",
+          "title": "Connectivity, size, maximum degree and degeneracy",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax366914.Target",
+          "title": "Graph restrictions and the decision problem",
+          "type": "definition"
+        }
+      ],
+      "proofs": [
+        "Lax366914Proofs.Charge.formula",
+        "Lax366914Proofs.Connected.connected",
+        "Lax366914Proofs.Degeneracy.degeneracy",
+        "Lax366914Proofs.Degree.maximumDegree",
+        "Lax366914Proofs.Paths.path13",
+        "Lax366914Proofs.Paths.path68",
+        "Lax366914Proofs.Paths.recurrence",
+        "Lax366914Proofs.Planarity.planar",
+        "Lax366914Proofs.Restrict.bound",
+        "Lax366914Proofs.Restrict.game_tree",
+        "Lax366914Proofs.Restrict.preserves",
+        "Lax366914Proofs.SG.winning_iff",
+        "Lax366914Proofs.Size.linearSize",
+        "Lax366914Proofs.Value.core_value",
+        "Lax366914Proofs.Winner.initial",
+        "Lax366914Proofs.Winner.sameWinner"
+      ]
+    },
+    {
       "id": "lax-369799",
       "state": "registered",
       "environment": "v4.33.0",
