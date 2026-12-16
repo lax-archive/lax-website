@@ -210,8 +210,8 @@ bytes therefore differ from production's, deterministically per flag set).
   and checks each file against its captured SHA-256. It removes the concept
   axioms and gives the corresponding proved theorems their statement names
   with `alias`. The file ends with `#print axioms` for the requested statement.
-  Live Lean opens the same text in `mathlib-v4.33.0`. Files too large to pass
-  in a URL are offered as downloads along with a link to the editor.
+  Live Lean opens the same text in `mathlib-v4.33.0`. If the proof is too
+  large for a Live Lean link, the page offers a download and waits for a click.
   The registry blocks browser requests for pull tokens, so `lean:prepare`
   caches the original public Lean sources by digest in `data/lean-code/sources/`
   using bounded registry requests. The static site serves those verified
