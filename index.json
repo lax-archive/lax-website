@@ -18240,6 +18240,774 @@
       ]
     },
     {
+      "id": "lax-696206",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "XML-Streamability is Undecidable",
+      "concepts": [
+        {
+          "id": "Lax696206.AlgebraicEquivalence",
+          "title": "Algebraic equivalence",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.Arrows",
+          "title": "The edges of the sibling graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.BlockCheckBodies",
+          "title": "The block checks and bodies of block words",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.BlockChecks",
+          "title": "The block checks",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.Blocks",
+          "title": "Blocks and the block alphabet",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.CalibrationAndWiring",
+          "title": "Calibration and wiring",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.Certificate",
+          "title": "Certificates",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.CertificateOfASolution",
+          "title": "The certificate of a solution",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.CertSep",
+          "title": "Certificates and separators",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.ChainDocuments",
+          "title": "A DTD whose documents are chains",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.ChainEncodings",
+          "title": "The document encodings of the chain DTD are not regular",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.ChainInTheRunningExample",
+          "title": "The chain in the running example",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.ChainSeparation",
+          "title": "A regular language separates the document encodings of the chain DTD",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.ChangesOfThePromise",
+          "title": "Changes of the promise",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.ChildLists",
+          "title": "Child lists",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.Comparison",
+          "title": "Comparison",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.ComparisonValues",
+          "title": "The value of a comparison",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.CompletedActions",
+          "title": "Completed actions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.CompletedWords",
+          "title": "Completed words",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.ComputationBehindTheGadgets",
+          "title": "The computation behind the gadgets",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.Coverage",
+          "title": "Coverage",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.Criterion",
+          "title": "Main criterion",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax696206.Documents",
+          "title": "Documents of a DTD",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.DocumentShape",
+          "title": "The shape of documents",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.DTDOfTheRunningExampleInFull",
+          "title": "The DTD of the running example in full",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.DTDs",
+          "title": "Document type definitions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.EquationsMustNotShareGadgets",
+          "title": "Equations must not share gadgets",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.EquationsUndecidable",
+          "title": "Solvability of systems in finite groups is undecidable",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax696206.Expansions",
+          "title": "Expansions of a word",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.FirstLast",
+          "title": "First and last letters of the lists of a gadget",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.ForestCodes",
+          "title": "Codes of gadget forests",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.ForestCompletions",
+          "title": "Forest completions",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.FromEquationsToWords",
+          "title": "From equations to words",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.FromWordsToEquations",
+          "title": "From words to equations",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.Gadgets",
+          "title": "Gadgets",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.GadgetTrees",
+          "title": "Gadget trees and gadget forests",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.GadgetWords",
+          "title": "Gadget words",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.HomeStates",
+          "title": "Home states",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.Insertion",
+          "title": "Insertion",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.InsertionInsideABlock",
+          "title": "Insertion inside a block",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.LocalValidity",
+          "title": "Locally valid trees",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.MainEquivalence",
+          "title": "Main equivalence",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax696206.MainTheorem",
+          "title": "XML-streamability of DTDs is undecidable",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax696206.ManyOneEquivalence",
+          "title": "Survival in finite quotients and solvability of systems are many-one equivalent",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax696206.MarkedUnit",
+          "title": "The case of a marked unit",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.MarkedVariable",
+          "title": "The role of the marked variable",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.Multiplication",
+          "title": "Multiplication",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.NeutralForests",
+          "title": "Neutral forests",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.NeutralityEquations",
+          "title": "Neutrality equations",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.NormalContent",
+          "title": "Neutrality equations in terms of positions",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.PathClosure",
+          "title": "Path closure",
+          "type": "observation"
+        },
+        {
+          "id": "Lax696206.PathClosureIsNotAutomatic",
+          "title": "Path closure is not automatic",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.PathWeights",
+          "title": "The weight of a path",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.PortComparisons",
+          "title": "Comparisons of ports",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.Positions",
+          "title": "Positions of the ports in a gadget",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.PresentationHoms",
+          "title": "Homomorphisms from a presentation",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.Presentations",
+          "title": "Finite presentations",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.PresentedGroups",
+          "title": "Homomorphisms from the group that a presentation presents",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.QuasiIdentities",
+          "title": "Quasi-identities",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.RegularSeparation",
+          "title": "Regular separation",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.RootBodies",
+          "title": "Root bodies",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.RootLists",
+          "title": "The two root lists",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.RunningBlockWords",
+          "title": "The block words of the running document",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.RunningBodies",
+          "title": "The bodies of the running trees",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.RunningCertificate",
+          "title": "The running example: where the equation enters",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.RunningDocuments",
+          "title": "The running example of a document",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.RunningEncoding",
+          "title": "The encoding of the running document",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.RunningExample",
+          "title": "The running example of a system",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.RunningValidator",
+          "title": "The running example of a validator",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.RunningWeights",
+          "title": "The running example of a certificate",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.Separator",
+          "title": "Separators",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.SeparatorThatCounts",
+          "title": "A separator that counts",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.ShapeOfTheRootLists",
+          "title": "The shape of the root lists",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.ShortPaths",
+          "title": "Paths in the sibling graph are short",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.SiblingGraph",
+          "title": "The sibling graph",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.SiblingPaths",
+          "title": "Paths in the sibling graph",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.SiblingWords",
+          "title": "Sibling words",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.SingleLabelForcesTheIdentity",
+          "title": "A single label forces the identity",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.SixLists",
+          "title": "The six lists of an equation and the lists of a gadget",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.SlotLabels",
+          "title": "Slot labels",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.Solutions",
+          "title": "Solutions of a system in a finite group",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.SolvabilityProblem",
+          "title": "Systems as inputs",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.Spelling",
+          "title": "The spelling of blocks",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.SquarePresentation",
+          "title": "The presentation with one generator and its square as relator",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.SquareSystem",
+          "title": "The system of the presentation with one generator and its square as relator",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.StateCompletions",
+          "title": "Completions of states",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.StreamabilityProblem",
+          "title": "The decision problem of XML-streamability of DTDs",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.StreamableDTDs",
+          "title": "XML-streamable DTDs",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.Survival",
+          "title": "Words that survive in a finite quotient",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.SurvivalUndecidable",
+          "title": "Survival in finite quotients is undecidable for a fixed presentation",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax696206.SystemDTD",
+          "title": "The DTD of a system",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.SystemPresentation",
+          "title": "The presentation of a system",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.Systems",
+          "title": "Systems of equations",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.Tags",
+          "title": "Opening and closing tags",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.Target",
+          "title": "The root lists and the value at the marked variable",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.ThreeLinks",
+          "title": "The three links",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.Trees",
+          "title": "Trees and forests",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.TwoJobsOfTheCalibrationGadget",
+          "title": "The two jobs of the calibration gadget",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.ValidatorAtWork",
+          "title": "The validator at work",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.Validators",
+          "title": "Validators",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.Values",
+          "title": "Values at the role copies",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.Weights",
+          "title": "Weights of blocks and of block words",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.WeightSeparator",
+          "title": "The separator of a certificate",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.WeightValidator",
+          "title": "The validator of a certificate",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.WhatTheProofUses",
+          "title": "What the proof uses",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax696206.WiringAndCalibrationAreNeeded",
+          "title": "Wiring and calibration are needed",
+          "type": "example"
+        },
+        {
+          "id": "Lax696206.WiringEquations",
+          "title": "Wiring equations",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.WordSystem",
+          "title": "The system of a presentation and a word",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.Wrap",
+          "title": "The fixed tags around a block word",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.XmlEncoding",
+          "title": "The XML encoding",
+          "type": "definition"
+        },
+        {
+          "id": "Lax696206.XmlStreamability",
+          "title": "XML-streamable tree languages",
+          "type": "definition"
+        }
+      ],
+      "proofs": [
+        "Lax696206Proofs.AlgebraicEquivalence",
+        "Lax696206Proofs.Arrows",
+        "Lax696206Proofs.BlockCheckBodies",
+        "Lax696206Proofs.BlockCheckBodies.mem_blocks_iff",
+        "Lax696206Proofs.CalibrationAndWiring",
+        "Lax696206Proofs.CalibrationAndWiring.val_eq",
+        "Lax696206Proofs.CertificateOfASolution",
+        "Lax696206Proofs.CertificateOfASolution.isCertificate_certificateOf",
+        "Lax696206Proofs.CertificateOfASolution.map_γ",
+        "Lax696206Proofs.CertificateOfASolution.neutralityEq_iff",
+        "Lax696206Proofs.CertificateOfASolution.position_eqn",
+        "Lax696206Proofs.CertificateOfASolution.weight_γ",
+        "Lax696206Proofs.CertificateOfASolution.μ_listP",
+        "Lax696206Proofs.CertSep",
+        "Lax696206Proofs.ChainDocuments",
+        "Lax696206Proofs.ChainEncodings",
+        "Lax696206Proofs.ChainEncodings.not_isRegular_balanced",
+        "Lax696206Proofs.ChainInTheRunningExample",
+        "Lax696206Proofs.ChainInTheRunningExample.orderOf_valL",
+        "Lax696206Proofs.ChainInTheRunningExample.valL_mul_valR",
+        "Lax696206Proofs.ChainInTheRunningExample.valL_ne_one",
+        "Lax696206Proofs.ChainInTheRunningExample.valL_sq",
+        "Lax696206Proofs.ChainSeparation",
+        "Lax696206Proofs.ChainSeparation.chainLanguage_inf_XMLS",
+        "Lax696206Proofs.ChangesOfThePromise",
+        "Lax696206Proofs.ChangesOfThePromise.exists_eq_singleton",
+        "Lax696206Proofs.ChangesOfThePromise.exists_isValidatorOnForests_iff",
+        "Lax696206Proofs.ChangesOfThePromise.exists_isValidatorOnRootTrees_iff",
+        "Lax696206Proofs.ChangesOfThePromise.isSeparator_of_isValidatorOnRootTrees",
+        "Lax696206Proofs.ChangesOfThePromise.isValidator_of_isValidatorOnForests",
+        "Lax696206Proofs.ChangesOfThePromise.isValidatorOnForests_of_accepts_eq",
+        "Lax696206Proofs.Comparison",
+        "Lax696206Proofs.Comparison.neutralityEq_of_value_eq",
+        "Lax696206Proofs.ComparisonValues",
+        "Lax696206Proofs.ComparisonValues.val_eq_value",
+        "Lax696206Proofs.ComputationBehindTheGadgets",
+        "Lax696206Proofs.ComputationBehindTheGadgets.sibling_mul_inv_sibling",
+        "Lax696206Proofs.ComputationBehindTheGadgets.val_eq_position",
+        "Lax696206Proofs.ComputationBehindTheGadgets.value_eq",
+        "Lax696206Proofs.ComputationBehindTheGadgets.value_running",
+        "Lax696206Proofs.Coverage",
+        "Lax696206Proofs.Criterion",
+        "Lax696206Proofs.DocumentShape",
+        "Lax696206Proofs.DocumentShape.eq_of_label_eq_root",
+        "Lax696206Proofs.DocumentShape.length_children_cal",
+        "Lax696206Proofs.DocumentShape.mem_doc",
+        "Lax696206Proofs.DTDOfTheRunningExampleInFull",
+        "Lax696206Proofs.DTDOfTheRunningExampleInFull.lists_cal",
+        "Lax696206Proofs.DTDOfTheRunningExampleInFull.lists_d",
+        "Lax696206Proofs.DTDOfTheRunningExampleInFull.lists_dee",
+        "Lax696206Proofs.DTDOfTheRunningExampleInFull.lists_dex",
+        "Lax696206Proofs.DTDOfTheRunningExampleInFull.lists_dxe",
+        "Lax696206Proofs.DTDOfTheRunningExampleInFull.rules_root",
+        "Lax696206Proofs.DTDOfTheRunningExampleInFull.univ_gadget",
+        "Lax696206Proofs.EquationsMustNotShareGadgets",
+        "Lax696206Proofs.EquationsUndecidable",
+        "Lax696206Proofs.FirstLast",
+        "Lax696206Proofs.FirstLast.first_cal",
+        "Lax696206Proofs.FirstLast.last_cal",
+        "Lax696206Proofs.FirstLast.last_eqn",
+        "Lax696206Proofs.ForestCodes",
+        "Lax696206Proofs.ForestCodes.append_mem_codes",
+        "Lax696206Proofs.ForestCodes.isBlockWord_of_mem_codes",
+        "Lax696206Proofs.ForestCodes.nil_mem_codes",
+        "Lax696206Proofs.ForestCodes.γ_mem_codes",
+        "Lax696206Proofs.ForestCompletions",
+        "Lax696206Proofs.FromEquationsToWords",
+        "Lax696206Proofs.FromWordsToEquations",
+        "Lax696206Proofs.GadgetWords",
+        "Lax696206Proofs.GadgetWords.σ_γ",
+        "Lax696206Proofs.Insertion",
+        "Lax696206Proofs.InsertionInsideABlock",
+        "Lax696206Proofs.InsertionInsideABlock.childList_not_mem",
+        "Lax696206Proofs.InsertionInsideABlock.code_nestedTree",
+        "Lax696206Proofs.InsertionInsideABlock.hB_mem_codes",
+        "Lax696206Proofs.InsertionInsideABlock.insert_hB",
+        "Lax696206Proofs.InsertionInsideABlock.isGadgetTree_nestedTree",
+        "Lax696206Proofs.MainEquivalence",
+        "Lax696206Proofs.MainEquivalence.xmlStreamable_iff_hasSolution",
+        "Lax696206Proofs.MainTheorem",
+        "Lax696206Proofs.ManyOneEquivalence",
+        "Lax696206Proofs.MarkedUnit",
+        "Lax696206Proofs.MarkedUnit.μ_listW_eq_μ_listP",
+        "Lax696206Proofs.MarkedVariable",
+        "Lax696206Proofs.MarkedVariable.one_satisfies_unit_and_eqs",
+        "Lax696206Proofs.Multiplication",
+        "Lax696206Proofs.NeutralForests",
+        "Lax696206Proofs.NormalContent",
+        "Lax696206Proofs.NormalContent.neutralityEq_through_iff",
+        "Lax696206Proofs.PathClosure",
+        "Lax696206Proofs.PathClosure.path_from_S_to_L_marked",
+        "Lax696206Proofs.PathClosureIsNotAutomatic",
+        "Lax696206Proofs.PathClosureIsNotAutomatic.mem_lists_d_A",
+        "Lax696206Proofs.PathClosureIsNotAutomatic.mem_lists_d_L",
+        "Lax696206Proofs.PathClosureIsNotAutomatic.mem_lists_wiring",
+        "Lax696206Proofs.PresentedGroups",
+        "Lax696206Proofs.PresentedGroups.existsUnique_extension",
+        "Lax696206Proofs.QuasiIdentities",
+        "Lax696206Proofs.RegularSeparation",
+        "Lax696206Proofs.RegularSeparation.exists_isValidator_of_isSeparator",
+        "Lax696206Proofs.RegularSeparation.xmlStreamable_iff_hasSeparator",
+        "Lax696206Proofs.RootBodies",
+        "Lax696206Proofs.RootBodies.mem_exp_of_wrap_mem_XMLS",
+        "Lax696206Proofs.RunningBlockWords",
+        "Lax696206Proofs.RunningBlockWords.β_listW",
+        "Lax696206Proofs.RunningBodies",
+        "Lax696206Proofs.RunningBodies.wrap_hA_β_listP",
+        "Lax696206Proofs.RunningBodies.wrap_hA_β_listW",
+        "Lax696206Proofs.RunningCertificate",
+        "Lax696206Proofs.RunningCertificate.neutralityEq_iff",
+        "Lax696206Proofs.RunningCertificate.neutralityEq_of_ne",
+        "Lax696206Proofs.RunningCertificate.value_eq_neg_one",
+        "Lax696206Proofs.RunningCertificate.wt_sibling_B",
+        "Lax696206Proofs.RunningDocuments",
+        "Lax696206Proofs.RunningDocuments.card_gadget",
+        "Lax696206Proofs.RunningDocuments.card_label",
+        "Lax696206Proofs.RunningDocuments.childList_mem_iff_ne_treeP",
+        "Lax696206Proofs.RunningDocuments.eqsPlus_system",
+        "Lax696206Proofs.RunningDocuments.isGadgetTree_gadgetTree",
+        "Lax696206Proofs.RunningDocuments.lists_d",
+        "Lax696206Proofs.RunningDocuments.mem_lists_d",
+        "Lax696206Proofs.RunningDocuments.treeW_mem_doc",
+        "Lax696206Proofs.RunningEncoding",
+        "Lax696206Proofs.RunningEncoding.isBlockWord_treeW",
+        "Lax696206Proofs.RunningExample",
+        "Lax696206Proofs.RunningExample.isSolution_signs",
+        "Lax696206Proofs.RunningExample.orderOf_eq_two",
+        "Lax696206Proofs.RunningValidator",
+        "Lax696206Proofs.RunningValidator.not_exists_wrap_eq_xml_treeP",
+        "Lax696206Proofs.RunningValidator.weight_hA_β_listP",
+        "Lax696206Proofs.RunningValidator.weight_hA_β_listW",
+        "Lax696206Proofs.RunningWeights",
+        "Lax696206Proofs.RunningWeights.map_γ_d",
+        "Lax696206Proofs.RunningWeights.position_d",
+        "Lax696206Proofs.RunningWeights.weight_γ_d",
+        "Lax696206Proofs.RunningWeights.wt_entry",
+        "Lax696206Proofs.RunningWeights.wt_exit",
+        "Lax696206Proofs.RunningWeights.wt_sibling",
+        "Lax696206Proofs.RunningWeights.wt_sibling_other",
+        "Lax696206Proofs.RunningWeights.μ_listP",
+        "Lax696206Proofs.RunningWeights.μ_listW",
+        "Lax696206Proofs.SeparatorThatCounts",
+        "Lax696206Proofs.SeparatorThatCounts.accepts_countingAutomaton",
+        "Lax696206Proofs.SeparatorThatCounts.bijective_step",
+        "Lax696206Proofs.SeparatorThatCounts.bijOn_η",
+        "Lax696206Proofs.SeparatorThatCounts.evalFrom_code_fst",
+        "Lax696206Proofs.SeparatorThatCounts.evalFrom_code_snd",
+        "Lax696206Proofs.SeparatorThatCounts.evalFrom_hA",
+        "Lax696206Proofs.SeparatorThatCounts.evalFrom_hA_ne",
+        "Lax696206Proofs.SeparatorThatCounts.isCompletion_completion",
+        "Lax696206Proofs.SeparatorThatCounts.isHomeStates_evenStates",
+        "Lax696206Proofs.SeparatorThatCounts.mem_accepts_productAutomaton_iff",
+        "Lax696206Proofs.SeparatorThatCounts.not_isCompletion_const",
+        "Lax696206Proofs.SeparatorThatCounts.not_reachedFromAll_singleton",
+        "Lax696206Proofs.SeparatorThatCounts.η_even",
+        "Lax696206Proofs.SeparatorThatCounts.ηWord_code",
+        "Lax696206Proofs.SeparatorThatCounts.ηWord_β_listP",
+        "Lax696206Proofs.SeparatorThatCounts.ηWord_β_listW",
+        "Lax696206Proofs.ShapeOfTheRootLists",
+        "Lax696206Proofs.ShapeOfTheRootLists.eqsPlus_marked",
+        "Lax696206Proofs.ShapeOfTheRootLists.exists_infix_cal",
+        "Lax696206Proofs.ShapeOfTheRootLists.exists_infix_of_infix",
+        "Lax696206Proofs.ShapeOfTheRootLists.length_rootLists",
+        "Lax696206Proofs.ShapeOfTheRootLists.mem_lists_wiring",
+        "Lax696206Proofs.ShapeOfTheRootLists.passesBlockChecks_rootLists",
+        "Lax696206Proofs.ShortPaths",
+        "Lax696206Proofs.SiblingWords",
+        "Lax696206Proofs.SingleLabelForcesTheIdentity",
+        "Lax696206Proofs.SingleLabelForcesTheIdentity.eq_one_of_value_eq",
+        "Lax696206Proofs.Spelling",
+        "Lax696206Proofs.Spelling.length_spelling",
+        "Lax696206Proofs.Spelling.σ_injective",
+        "Lax696206Proofs.SquarePresentation",
+        "Lax696206Proofs.SquareSystem",
+        "Lax696206Proofs.SquareSystem.isSolution_runningExample_iff",
+        "Lax696206Proofs.SystemDTD",
+        "Lax696206Proofs.Target",
+        "Lax696206Proofs.Target.μ_listW_ne_μ_listP_iff",
+        "Lax696206Proofs.ThreeLinks",
+        "Lax696206Proofs.TwoJobsOfTheCalibrationGadget",
+        "Lax696206Proofs.TwoJobsOfTheCalibrationGadget.eq_cal_of_infix",
+        "Lax696206Proofs.TwoJobsOfTheCalibrationGadget.exists_mem_γ_cal",
+        "Lax696206Proofs.TwoJobsOfTheCalibrationGadget.infix_cal",
+        "Lax696206Proofs.TwoJobsOfTheCalibrationGadget.infix_rootLists",
+        "Lax696206Proofs.ValidatorAtWork",
+        "Lax696206Proofs.ValidatorAtWork.hA_β_listP",
+        "Lax696206Proofs.ValidatorAtWork.hA_β_listW",
+        "Lax696206Proofs.ValidatorAtWork.scanl_hA_β_listP",
+        "Lax696206Proofs.ValidatorAtWork.scanl_hA_β_listW",
+        "Lax696206Proofs.ValidatorAtWork.wt_blocks",
+        "Lax696206Proofs.WeightValidator",
+        "Lax696206Proofs.WhatTheProofUses",
+        "Lax696206Proofs.WhatTheProofUses.childList_eq_of_wrap_eq_xml",
+        "Lax696206Proofs.WhatTheProofUses.eq_of_exit_mem_γ",
+        "Lax696206Proofs.WhatTheProofUses.exists_mem_γ",
+        "Lax696206Proofs.WhatTheProofUses.listW_mem_rules_root",
+        "Lax696206Proofs.WhatTheProofUses.mem_lists_of_isPath",
+        "Lax696206Proofs.WhatTheProofUses.rules_slot",
+        "Lax696206Proofs.WiringAndCalibrationAreNeeded",
+        "Lax696206Proofs.WiringAndCalibrationAreNeeded.eqsPlus_unitSystem",
+        "Lax696206Proofs.WiringAndCalibrationAreNeeded.exists_weights_idempotentSystem",
+        "Lax696206Proofs.WiringAndCalibrationAreNeeded.exists_weights_unitSystem",
+        "Lax696206Proofs.WiringAndCalibrationAreNeeded.not_hasSolution_unitSystem"
+      ]
+    },
+    {
       "id": "lax-709149",
       "state": "registered",
       "environment": "v4.33.0",

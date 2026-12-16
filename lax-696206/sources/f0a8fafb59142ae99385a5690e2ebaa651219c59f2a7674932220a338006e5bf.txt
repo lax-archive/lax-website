@@ -1,0 +1,3504 @@
+import Lax696206.SeparatorThatCounts
+import Lax696206.NeutralForests
+import Lax696206.RunningBlockWords
+import Lax696206Proofs.Instances
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# A separator that counts (Section 7.2, Example 7.4)
+
+The skeleton follows the marked passage of the example (`paper/certsep.tex`, from
+"For the certificate of Example 5.5, the separator $K_{\mathrm{wt}}$ is accepted by ..." to
+"... flip the parity of all states or of none."). The example has fifteen sentences; each statement
+belongs to one of them:
+
+* sentence 1: `isSeparator_Kwt` (theorem `SeparatorThatCounts`), `mem_accepts_productAutomaton_iff`;
+* sentence 2: `accepts_countingAutomaton`;
+* sentence 3: `bijective_step`;
+* sentence 4: `evalFrom_hA`;
+* sentence 5 (a separator contains every expansion of $\mathrm{sib}(W)$ and none of
+  $\mathrm{sib}(P)$) is the definition of a separator and gives no step (concept notes);
+* sentences 6 and 7: `η_even`;
+* sentence 8: `bijOn_η`;
+* sentence 9: `ηWord_code`;
+* sentence 10: `ηWord_β_listW`, `ηWord_β_listP`;
+* sentence 11 (the certificate recovered) is `η_even` and gives no step (concept notes);
+* sentence 12: `isHomeStates_evenStates`, `isCompletion_completion`;
+* sentence 13: `evalFrom_hA_ne`;
+* sentence 14: `evalFrom_code_fst`, `not_reachedFromAll_singleton`;
+* sentence 15: `not_isCompletion_const`, `evalFrom_code_snd`.
+
+Statements use other statements of this module, as the sentences of the example build on each
+other (e.g. `η_even` uses `evalFrom_hA`: "the gadget tree coded by $h_A$ then restores even
+parity").
+
+Steps not in the paper, where the example asserts without a reason, each preceded by
+`-- not in the paper`:
+`SeparatorThatCounts.ηWord_even`
+(a completed block word multiplies the running product of an even state by its weight); the
+leaves that a block permutes the four states (the running product is multiplied by a unit and the
+parity flipped), that the completed blocks permute the two even states, that the completed
+$\mathrm{sib}(W)$ and $\mathrm{sib}(P)$ swap and fix them by $(-1)(-1) = 1$, that a flipped
+parity differs from the parity, that the empty set and singletons are too small (minimality of
+the home states), that two states with different running products cannot reach one state, that
+the parity after a word depends only on its length, and the use of Lemma 7.2 for the words of
+$\mathcal{F}$ in the sentence on a single home state (the example cites it earlier, in the
+sentence on completed codes).
+
+`SeparatorThatCounts.separator` (the language $K_{\mathrm{wt}}$ of a certificate is a separator)
+follows the paper's own argument: the example points back to the proof of Lemma 7.1 in Section
+7.1, which has no concept statement of its own, and the helper repeats that argument. It is
+marked `-- not in the paper (no concept statement): the argument of the proof of Proposition
+7.1, Section 7.1, repeated`.
+
+Encoding-forced steps (`-- not in the paper`): codes of gadget forests, $\mathrm{sib}(W)$
+and $\mathrm{sib}(P)$ are words over $\Omega$; every state $(g, \text{even})$ is one of the two even
+states ($\mathbb{Z}^\times = \{1, -1\}$).
+
+The hypotheses that the concept notes call not needed and that no step uses carry a leading `_`
+(`_hω` of `η_even` and `bijective_step`, `_hτ` and `_hh` of `evalFrom_code_snd`); the types are
+those of the axioms.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Systems Lax696206.RunningExample Lax696206.DTDs Lax696206.RootLists
+  Lax696206.SystemDTD Lax696206.Blocks Lax696206.SiblingWords Lax696206.ForestCodes
+  Lax696206.Weights Lax696206.PathWeights Lax696206.Certificate Lax696206.NeutralityEquations
+  Lax696206.GadgetTrees Lax696206.Separator Lax696206.WeightSeparator Lax696206.HomeStates
+  Lax696206.StateCompletions Lax696206.CompletedActions Lax696206.RunningDocuments
+  Lax696206.RunningBodies Lax696206.RunningWeights Lax696206.SeparatorThatCounts
+
+/-- The certificate of Example 5.5.
+
+Paper: "For the certificate of Example 5.5,"
+Paper uses: Lax696206.RunningWeights.isCertificate_wt -/
+theorem SeparatorThatCounts.step1 : IsCertificate wt := by
+  exact Lax696206.RunningWeights.isCertificate_wt
+
+/-- Helper: the automaton that multiplies the weights of the blocks of `Ω`, with a
+sink for the other formal blocks, accepts `K_wt` (as `CertSep.aux_isRegular_Kwt`). -/
+theorem SeparatorThatCounts.aux_isRegular_Kwt {Y : Type} {I : System Y} {G : Type} [Group G]
+    [Finite G] (wt : Block I → G) : (Kwt wt).IsRegular := by
+  classical
+  have : Fintype (Option G) := Fintype.ofFinite _
+  let M : DFA (Block I) (Option G) :=
+    { step := fun s ω => s.bind fun g => if ω ∈ blocks I then some (g * wt ω) else none
+      start := some 1
+      accept := {s | s = some (μ wt (listW I))} }
+  have key : ∀ (u : List (Block I)) (s : Option G),
+      M.evalFrom s u = s.bind fun g => if IsBlockWord I u then some (g * weight wt u) else none := by
+    intro u
+    induction u with
+    | nil =>
+      intro s
+      cases s <;> simp [IsBlockWord, weight]
+    | cons ω u ih =>
+      intro s
+      rw [DFA.evalFrom_cons, ih]
+      cases s with
+      | none => rfl
+      | some g =>
+        by_cases hω : ω ∈ blocks I
+        · simp [M, IsBlockWord, weight, hω, mul_assoc]
+        · simp [M, IsBlockWord, hω]
+  refine ⟨Option G, inferInstance, M, ?_⟩
+  ext u
+  rw [DFA.mem_accepts, DFA.eval, key]
+  show (if IsBlockWord I u then some (1 * weight wt u) else none) = some (μ wt (listW I)) ↔
+    IsBlockWord I u ∧ weight wt u = μ wt (listW I)
+  by_cases hu : IsBlockWord I u
+  · simp [hu]
+  · simp [hu]
+
+/-- Helper: the expansions of a block word are block words, when the gaps are
+filled with block words (as `CertSep.aux_isBlockWord_of_mem_Exp`). -/
+theorem SeparatorThatCounts.aux_isBlockWord_of_mem_Exp {Y : Type} (I : System Y)
+    (F : Language (Block I)) (hFΩ : ∀ h ∈ F, IsBlockWord I h) (u : List (Block I))
+    (hu : IsBlockWord I u) (x : List (Block I)) (hx : x ∈ Lax696206.Expansions.Exp F u) :
+    IsBlockWord I x := by
+  induction u generalizing x with
+  | nil => exact hFΩ x hx
+  | cons ω u ih =>
+    obtain ⟨h, hh, x', hx', rfl⟩ := hx
+    intro ω' hω'
+    rcases List.mem_append.mp hω' with hmem | hmem
+    · exact hFΩ h hh ω' hmem
+    · rcases List.mem_cons.mp hmem with rfl | hmem
+      · exact hu _ List.mem_cons_self
+      · exact ih (fun ω'' hω'' => hu ω'' (List.mem_cons_of_mem _ hω'')) x' hx' ω' hmem
+
+/-- Helper: if the words that fill the gaps have the weight `1`, every expansion
+of a word has the weight of the word. -/
+theorem SeparatorThatCounts.aux_weight_of_mem_Exp {Ω G : Type} [Monoid G] (wt : Ω → G)
+    (F : Language Ω) (hF : ∀ h ∈ F, weight wt h = 1) (u x : List Ω)
+    (hx : x ∈ Lax696206.Expansions.Exp F u) : weight wt x = weight wt u := by
+  induction u generalizing x with
+  | nil => simpa [weight] using hF x hx
+  | cons ω u ih =>
+    obtain ⟨h, hh, x', hx', rfl⟩ := hx
+    have e1 := hF h hh
+    have e2 := ih x' hx'
+    unfold weight at e1 e2 ⊢
+    simp only [List.map_append, List.map_cons, List.prod_append, List.prod_cons, e1, e2,
+      one_mul]
+
+open Lax696206.SlotLabels Lax696206.Gadgets in
+/-- Helper: `sib(W)` is a word over `Ω`, from the definitions (as
+`CertSep.aux_isBlockWord_β_listW`). -/
+theorem SeparatorThatCounts.aux_isBlockWord_β_listW {Y : Type} (I : System Y) :
+    IsBlockWord I (β I (listW I)) := by
+  intro ω hω
+  simp only [listW, β, List.mem_cons, List.not_mem_nil, or_false] at hω
+  rcases hω with rfl | rfl
+  · exact ⟨Gadget.cal, [Slot.S, Slot.port Port.A, Slot.L I.unit],
+      ⟨[Slot.S], rfl, [Slot.port Port.A, Slot.L I.unit], Or.inl rfl, rfl⟩,
+      ⟨[], [Slot.L I.unit], rfl⟩⟩
+  · exact ⟨Gadget.eqn I.marked I.unit I.marked (Or.inr ⟨I.marked, Or.inl rfl⟩),
+      [Slot.port Port.A, Slot.L I.marked], Or.inl rfl, ⟨[], [], rfl⟩⟩
+
+open Lax696206.SlotLabels Lax696206.Gadgets in
+/-- Helper: `sib(P)` is a word over `Ω`, from the definitions (as
+`CertSep.aux_isBlockWord_β_listP`). -/
+theorem SeparatorThatCounts.aux_isBlockWord_β_listP {Y : Type} (I : System Y) :
+    IsBlockWord I (β I (listP I)) := by
+  intro ω hω
+  simp only [listP, β, List.mem_cons, List.not_mem_nil, or_false] at hω
+  rcases hω with rfl | rfl
+  · exact ⟨Gadget.cal, [Slot.S, Slot.port Port.B, Slot.L I.unit],
+      ⟨[Slot.S], rfl, [Slot.port Port.B, Slot.L I.unit], Or.inr (Or.inl rfl), rfl⟩,
+      ⟨[], [Slot.L I.unit], rfl⟩⟩
+  · exact ⟨Gadget.eqn I.marked I.unit I.marked (Or.inr ⟨I.marked, Or.inl rfl⟩),
+      [Slot.port Port.B, Slot.L I.marked], Or.inr (Or.inl rfl), ⟨[], [], rfl⟩⟩
+
+/-- The language `K_wt` of a certificate is a separator.
+
+Paper: "the separator $K_{\mathrm{wt}}$" (the example points back to the proof of
+Lemma 7.1, from a certificate to a separator, Section 7.1).
+Not in the paper (no concept statement): the argument of the proof of Lemma 7.1, Section
+7.1, repeated: $K_{\mathrm{wt}}$ is regular, since an automaton multiplies the
+weights; the expansions of $\mathrm{sib}(Z)$ are words over $\Omega$ and have the weight
+$\mathrm{wt}(Z)$ by Lemma 7.2; and $\mathrm{wt}(W) \neq \mathrm{wt}(P)$.
+Paper uses: Lax696206.NeutralForests.weight_eq_one, Lax696206.ForestCodes.isBlockWord_of_mem_codes -/
+theorem SeparatorThatCounts.separator {Y : Type} [Finite Y] (I : System Y) (τ : DTD (Label I))
+    (hτ : IsDTDOf I τ) {G : Type} [Group G] [Finite G] (wt : Block I → G)
+    (hwt : IsCertificate wt) : IsSeparator τ (Kwt wt) := by
+  have hF : ∀ h ∈ codes τ, weight wt h = 1 := fun h hh =>
+    Lax696206.NeutralForests.weight_eq_one I τ hτ wt hwt.1 h hh
+  have hFΩ : ∀ h ∈ codes τ, IsBlockWord I h := fun h hh =>
+    Lax696206.ForestCodes.isBlockWord_of_mem_codes I τ hτ h hh
+  refine ⟨SeparatorThatCounts.aux_isRegular_Kwt wt, fun u hu => hu.1, ?_, ?_⟩
+  · intro x hx
+    exact ⟨SeparatorThatCounts.aux_isBlockWord_of_mem_Exp I _ hFΩ _
+        (SeparatorThatCounts.aux_isBlockWord_β_listW I) x hx,
+      SeparatorThatCounts.aux_weight_of_mem_Exp wt _ hF _ x hx⟩
+  · rw [eq_bot_iff]
+    rintro x ⟨hx, hxK⟩
+    have e1 : weight wt x = μ wt (listP I) :=
+      SeparatorThatCounts.aux_weight_of_mem_Exp wt _ hF _ x hx
+    exact (hwt.2 (hxK.2.symm.trans e1)).elim
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.isSeparator_Kwt
+assumptions:
+  - Lax696206.RunningWeights.isCertificate_wt
+  - Lax696206.NeutralForests.weight_eq_one
+  - Lax696206.ForestCodes.isBlockWord_of_mem_codes
+---
+For the certificate of Example 5.5, the language `K_wt` is a separator.
+-/
+theorem SeparatorThatCounts (τ : DTD (Label system)) (hτ : IsDTDOf system τ) :
+    IsSeparator τ (Kwt wt) := by
+  -- paper: "For the certificate of Example 5.5,"
+  have h1 : IsCertificate wt := SeparatorThatCounts.step1
+  -- paper: "the separator K_wt"
+  -- not in the paper (no concept statement): the argument of the proof of Lemma 7.1,
+  --   Section 7.1, repeated
+  have h2 : IsCertificate wt → IsSeparator τ (Kwt wt) :=
+    SeparatorThatCounts.separator system τ hτ wt
+  exact h2 h1
+
+/-- The state of the automaton of the running products after a word: the running product.
+
+Paper: "the automaton whose states are the two running products, starting at $1$"
+Paper uses: none -/
+theorem SeparatorThatCounts.evalFrom_product :
+    ∀ (g : ℤˣ) (v : List (Block system)), productAutomaton.evalFrom g v = g * weight wt v := by
+  intro g v
+  induction v generalizing g with
+  | nil => simp [weight]
+  | cons ω v ih =>
+    rw [DFA.evalFrom_cons, ih]
+    simp [productAutomaton, weight, mul_assoc]
+
+/-- The root list `W` has the weight `-1`.
+
+Paper: "For the certificate of Example 5.5, ... accepting at $-1$" ($\mathrm{wt}(W) = -1$ in
+Example 5.5).
+Paper uses: Lax696206.RunningWeights.μ_listW -/
+theorem SeparatorThatCounts.μW : μ wt (listW system) = -1 := by
+  exact Lax696206.RunningWeights.μ_listW
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.mem_accepts_productAutomaton_iff
+assumptions:
+  - Lax696206.RunningWeights.μ_listW
+---
+The automaton of the running products accepts exactly the block words of `K_wt`.
+-/
+theorem SeparatorThatCounts.mem_accepts_productAutomaton_iff (u : List (Block system))
+    (hu : IsBlockWord system u) :
+    u ∈ productAutomaton.accepts ↔ u ∈ Kwt wt := by
+  -- paper: "the separator K_wt is accepted by the automaton whose states are the two running
+  --   products, starting at 1"
+  have h1 : ∀ (g : ℤˣ) (v : List (Block system)),
+      productAutomaton.evalFrom g v = g * weight wt v :=
+    SeparatorThatCounts.evalFrom_product
+  -- paper: "and accepting at -1" (wt(W) = -1, for the certificate of Example 5.5)
+  have h2 : μ wt (listW system) = -1 := SeparatorThatCounts.μW
+  show productAutomaton.evalFrom 1 u ∈ ({-1} : Set ℤˣ) ↔
+    IsBlockWord system u ∧ weight wt u = μ wt (listW system)
+  rw [h1, h2, one_mul, Set.mem_singleton_iff]
+  exact ⟨fun h => ⟨hu, h⟩, fun h => h.2⟩
+
+/-- The state of the counting automaton after a word: the running product and the parity of the
+number of blocks read.
+
+Paper: "Let this automaton also record the parity of the number of blocks it has read"
+Paper uses: none -/
+theorem SeparatorThatCounts.evalFrom_counting :
+    ∀ (g : ℤˣ) (p : Parity) (v : List (Block system)),
+      countingAutomaton.evalFrom (g, p) v = (g * weight wt v, Parity.flip^[v.length] p) := by
+  intro g p v
+  induction v generalizing g p with
+  | nil => simp [weight]
+  | cons ω v ih =>
+    rw [DFA.evalFrom_cons]
+    show countingAutomaton.evalFrom (g * wt ω, p.flip) v = _
+    rw [ih]
+    simp [weight, mul_assoc, Function.iterate_succ_apply]
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.accepts_countingAutomaton
+---
+The counting automaton accepts the same words as the automaton of the running products.
+-/
+theorem SeparatorThatCounts.accepts_countingAutomaton :
+    countingAutomaton.accepts = productAutomaton.accepts := by
+  -- paper: "the automaton whose states are the two running products, starting at 1"
+  have h1 : ∀ (g : ℤˣ) (v : List (Block system)),
+      productAutomaton.evalFrom g v = g * weight wt v :=
+    SeparatorThatCounts.evalFrom_product
+  -- paper: "Let this automaton also record the parity of the number of blocks it has read,"
+  have h2 : ∀ (g : ℤˣ) (p : Parity) (v : List (Block system)),
+      countingAutomaton.evalFrom (g, p) v = (g * weight wt v, Parity.flip^[v.length] p) :=
+    SeparatorThatCounts.evalFrom_counting
+  -- paper: "while still accepting by the running product alone; it now starts in (1, even)."
+  ext u
+  show (countingAutomaton.evalFrom (1, Parity.even) u).1 = -1 ↔
+    productAutomaton.evalFrom 1 u ∈ ({-1} : Set ℤˣ)
+  rw [h1, h2]
+  exact Iff.rfl
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.bijective_step
+---
+Every block permutes the four states.
+-/
+theorem SeparatorThatCounts.bijective_step (ω : Block system) (_hω : ω ∈ blocks system) :
+    Function.Bijective fun s => countingAutomaton.step s ω := by
+  -- paper: "Let this automaton also record the parity of the number of blocks it has read,"
+  have h1 : ∀ s : ℤˣ × Parity, countingAutomaton.step s ω = (s.1 * wt ω, s.2.flip) :=
+    fun _ => rfl
+  -- paper: "Every block permutes the four states,"
+  -- not in the paper: the running product is multiplied by a unit, and the parity is flipped
+  --   twice back to itself
+  have h2 : ∀ p : Parity, p.flip.flip = p := by
+    intro p
+    cases p <;> rfl
+  have h3 : Function.Bijective fun s => countingAutomaton.step s ω := by
+    refine ⟨?_, ?_⟩
+    · rintro ⟨g, p⟩ ⟨g', p'⟩ he
+      have he' : countingAutomaton.step (g, p) ω = countingAutomaton.step (g', p') ω := he
+      rw [h1, h1] at he'
+      have hg : g * wt ω = g' * wt ω := congrArg Prod.fst he'
+      have hp : p.flip = p'.flip := congrArg Prod.snd he'
+      rw [mul_right_cancel hg, ← h2 p, hp, h2]
+    · rintro ⟨g, p⟩
+      refine ⟨(g * (wt ω)⁻¹, p.flip), ?_⟩
+      show countingAutomaton.step (g * (wt ω)⁻¹, p.flip) ω = (g, p)
+      rw [h1]
+      show (g * (wt ω)⁻¹ * wt ω, p.flip.flip) = (g, p)
+      rw [inv_mul_cancel_right, h2]
+  -- paper: "so only the second failure arises here." (a remark; no step, concept notes)
+  exact h3
+
+/-- The word `h_A` is the code of a gadget forest.
+
+Paper: "the code $h_A$ of the gadget tree in $T_W$"
+Paper uses: Lax696206.RunningBodies.code_gadgetTree, Lax696206.RunningDocuments.isGadgetTree_gadgetTree -/
+theorem SeparatorThatCounts.code_hA (τ : DTD (Label system)) (hτ : IsDTDOf system τ) :
+    hA ∈ codes τ := by
+  refine ⟨[gadgetTree], ?_, ?_⟩
+  · intro T hT
+    rw [List.mem_singleton] at hT
+    rw [hT]
+    exact Lax696206.RunningDocuments.isGadgetTree_gadgetTree τ hτ
+  · rw [← Lax696206.RunningBodies.code_gadgetTree]
+    simp [codeForest]
+
+/-- The word `h_A` has the weight `1` (Example 5.5).
+
+Paper: "By Example 5.5, the code $h_A$ of the gadget tree in $T_W$ keeps the running product"
+Paper uses: Lax696206.RunningWeights.weight_γ_d -/
+theorem SeparatorThatCounts.weight_hA : weight wt hA = 1 := by
+  exact Lax696206.RunningWeights.weight_γ_d
+
+/-- The word `h_A` has three blocks.
+
+Paper: "but it has three blocks"
+Paper uses: Lax696206.RunningBlockWords.γ_d -/
+theorem SeparatorThatCounts.length_hA : hA.length = 3 := by
+  unfold hA
+  rw [Lax696206.RunningBlockWords.γ_d]
+  rfl
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.evalFrom_hA
+assumptions:
+  - Lax696206.RunningWeights.weight_γ_d
+  - Lax696206.RunningBlockWords.γ_d
+---
+The code `h_A` keeps the running product and flips the parity.
+-/
+theorem SeparatorThatCounts.evalFrom_hA (g : ℤˣ) (p : Parity) :
+    countingAutomaton.evalFrom (g, p) hA = (g, p.flip) := by
+  -- paper: "Let this automaton also record the parity of the number of blocks it has read"
+  have h0 : ∀ (g : ℤˣ) (p : Parity) (v : List (Block system)),
+      countingAutomaton.evalFrom (g, p) v = (g * weight wt v, Parity.flip^[v.length] p) :=
+    SeparatorThatCounts.evalFrom_counting
+  -- paper: "By Example 5.5, the code h_A of the gadget tree in T_W keeps the running product,"
+  have h2 : weight wt hA = 1 := SeparatorThatCounts.weight_hA
+  -- paper: "but it has three blocks"
+  have h3 : hA.length = 3 := SeparatorThatCounts.length_hA
+  -- paper: "and flips the parity,"
+  have h4 : ∀ q : Parity, Parity.flip^[3] q = q.flip := by
+    intro q
+    cases q <;> rfl
+  -- paper: "so it does not induce the identity on the states." (a consequence: the statement
+  --   `evalFrom_hA` itself, concept notes)
+  rw [h0, h2, h3, h4, mul_one]
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.η_even
+assumptions:
+  - Lax696206.SeparatorThatCounts.evalFrom_hA
+---
+Completed, every block maps an even state to an even state and multiplies its running product by
+its weight.
+-/
+theorem SeparatorThatCounts.η_even (ω : Block system) (_hω : ω ∈ blocks system) (g : ℤˣ) :
+    η countingAutomaton completion ω (g, Parity.even) = (g * wt ω, Parity.even) := by
+  -- paper: "A separator contains every expansion of sib(W) and none of sib(P), so we may put
+  --   forests of our choice in their gaps." (the definition of a separator; no step, concept
+  --   notes)
+  -- paper: "Let us read, after every block, a forest that leads back to an even state
+  --   (Figure 4(b)):" (the completions `completion`: `h_A` at the odd states)
+  -- paper: "a block leads from an even state to an odd one,"
+  have h1 : countingAutomaton.step (g, Parity.even) ω = (g * wt ω, Parity.odd) := rfl
+  have h2 : completion (g * wt ω, Parity.odd) = hA := rfl
+  -- paper: "and the gadget tree coded by h_A then restores even parity."
+  have h3 : countingAutomaton.evalFrom (g * wt ω, Parity.odd) hA =
+      (g * wt ω, Parity.odd.flip) :=
+    Lax696206.SeparatorThatCounts.evalFrom_hA (g * wt ω) Parity.odd
+  -- paper: "Completed in this way, every block maps the two even states to even states, and
+  --   multiplies their running product by its weight."
+  show countingAutomaton.evalFrom (countingAutomaton.step (g, Parity.even) ω)
+    (completion (countingAutomaton.step (g, Parity.even) ω)) = (g * wt ω, Parity.even)
+  rw [h1, h2, h3]
+  rfl
+
+/-- Helper: the even states are the states `(g, even)` (`ℤˣ = {1, -1}`). -/
+theorem SeparatorThatCounts.aux_mem_evenStates_iff (s : ℤˣ × Parity) :
+    s ∈ evenStates ↔ ∃ g : ℤˣ, s = (g, Parity.even) := by
+  obtain ⟨g, p⟩ := s
+  rcases Int.units_eq_one_or g with rfl | rfl <;> cases p <;> simp [evenStates]
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.bijOn_η
+assumptions:
+  - Lax696206.SeparatorThatCounts.η_even
+---
+The completed actions of the blocks permute the two even states.
+-/
+theorem SeparatorThatCounts.bijOn_η (ω : Block system) (hω : ω ∈ blocks system) :
+    Set.BijOn (η countingAutomaton completion ω) ↑evenStates ↑evenStates := by
+  -- paper: "Completed in this way, every block maps the two even states to even states, and
+  --   multiplies their running product by its weight."
+  have h1 : ∀ g : ℤˣ,
+      η countingAutomaton completion ω (g, Parity.even) = (g * wt ω, Parity.even) :=
+    Lax696206.SeparatorThatCounts.η_even ω hω
+  -- paper: "The completed actions of the blocks thus permute the two even states."
+  -- not in the paper
+  have h2 : ∀ (f : ℤˣ × Parity → ℤˣ × Parity) (c : ℤˣ),
+      (∀ g : ℤˣ, f (g, Parity.even) = (g * c, Parity.even)) →
+      Set.BijOn f ↑evenStates ↑evenStates := by
+    intro f c hf
+    refine ⟨?_, ?_, ?_⟩
+    · intro s hs
+      obtain ⟨g, rfl⟩ := (SeparatorThatCounts.aux_mem_evenStates_iff s).1 hs
+      rw [Finset.mem_coe, hf]
+      exact (SeparatorThatCounts.aux_mem_evenStates_iff _).2 ⟨_, rfl⟩
+    · intro s hs s' hs' he
+      obtain ⟨g, rfl⟩ := (SeparatorThatCounts.aux_mem_evenStates_iff s).1 hs
+      obtain ⟨g', rfl⟩ := (SeparatorThatCounts.aux_mem_evenStates_iff s').1 hs'
+      rw [hf, hf] at he
+      have hgc : g * c = g' * c := congrArg Prod.fst he
+      rw [mul_right_cancel hgc]
+    · intro s hs
+      obtain ⟨g, rfl⟩ := (SeparatorThatCounts.aux_mem_evenStates_iff s).1 hs
+      refine ⟨(g * c⁻¹, Parity.even), (SeparatorThatCounts.aux_mem_evenStates_iff _).2 ⟨_, rfl⟩, ?_⟩
+      rw [hf, inv_mul_cancel_right]
+  exact h2 (η countingAutomaton completion ω) (wt ω) h1
+
+/-- A completed block word multiplies the running product of an even state by its weight.
+
+Not in the paper. The example says it for the blocks
+("Completed in this way, every block ... multiplies their running product by its weight") and
+uses it for words; the extension is by induction on the word.
+Paper uses: none -/
+theorem SeparatorThatCounts.ηWord_even
+    (h1 : ∀ ω ∈ blocks system, ∀ g : ℤˣ,
+      η countingAutomaton completion ω (g, Parity.even) = (g * wt ω, Parity.even)) :
+    ∀ u : List (Block system), IsBlockWord system u → ∀ g : ℤˣ,
+      ηWord countingAutomaton completion u (g, Parity.even) =
+        (g * weight wt u, Parity.even) := by
+  intro u
+  induction u with
+  | nil => intro _ g; simp [ηWord, weight]
+  | cons ω u ih =>
+    intro hu g
+    show ηWord countingAutomaton completion u
+      (η countingAutomaton completion ω (g, Parity.even)) = _
+    rw [h1 ω (hu ω List.mem_cons_self), ih (fun ω' hω' => hu ω' (List.mem_cons_of_mem _ hω'))]
+    simp [weight, mul_assoc]
+
+/-- The codes of gadget forests are words over `Ω`.
+
+Not in the paper: encoding (the completed blocks are those of `Ω`).
+Paper uses: Lax696206.ForestCodes.isBlockWord_of_mem_codes -/
+theorem SeparatorThatCounts.blockWord_codes (τ : DTD (Label system)) (hτ : IsDTDOf system τ) :
+    ∀ h ∈ codes τ, IsBlockWord system h := by
+  exact Lax696206.ForestCodes.isBlockWord_of_mem_codes system τ hτ
+
+/-- Every state with even parity is one of the two even states.
+
+Not in the paper: encoding (`ℤˣ = {1, -1}`).
+Paper uses: none -/
+theorem SeparatorThatCounts.mem_evenStates :
+    ∀ g : ℤˣ, (g, Parity.even) ∈ evenStates := by
+  exact fun g => (SeparatorThatCounts.aux_mem_evenStates_iff _).2 ⟨g, rfl⟩
+
+/-- Lemma 7.2 for the certificate of Example 5.5: every code of a gadget forest has the weight
+`1`.
+
+Paper: "By Lemma 7.2, the completed codes of gadget forests act as the identity."
+Paper uses: Lax696206.NeutralForests.weight_eq_one, Lax696206.RunningWeights.isCertificate_wt -/
+theorem SeparatorThatCounts.neutral (τ : DTD (Label system)) (hτ : IsDTDOf system τ) :
+    ∀ h ∈ codes τ, weight wt h = 1 := by
+  intro h hh
+  exact Lax696206.NeutralForests.weight_eq_one system τ hτ wt
+    Lax696206.RunningWeights.isCertificate_wt.1 h hh
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.ηWord_code
+assumptions:
+  - Lax696206.SeparatorThatCounts.η_even
+  - Lax696206.ForestCodes.isBlockWord_of_mem_codes
+  - Lax696206.NeutralForests.weight_eq_one
+  - Lax696206.RunningWeights.isCertificate_wt
+---
+The completed codes of gadget forests act as the identity (on the two even states).
+-/
+theorem SeparatorThatCounts.ηWord_code (τ : DTD (Label system)) (hτ : IsDTDOf system τ)
+    (h : List (Block system)) (hh : h ∈ codes τ) (s : ℤˣ × Parity) (hs : s ∈ evenStates) :
+    ηWord countingAutomaton completion h s = s := by
+  -- paper: "Completed in this way, every block maps the two even states to even states, and
+  --   multiplies their running product by its weight."
+  have h1 : ∀ ω ∈ blocks system, ∀ g : ℤˣ,
+      η countingAutomaton completion ω (g, Parity.even) = (g * wt ω, Parity.even) :=
+    Lax696206.SeparatorThatCounts.η_even
+  -- not in the paper
+  have h2 : ∀ u : List (Block system), IsBlockWord system u → ∀ g : ℤˣ,
+      ηWord countingAutomaton completion u (g, Parity.even) =
+        (g * weight wt u, Parity.even) :=
+    SeparatorThatCounts.ηWord_even h1
+  -- not in the paper: encoding (the codes are words over Ω)
+  have h3 : IsBlockWord system h := SeparatorThatCounts.blockWord_codes τ hτ h hh
+  -- paper: "By Lemma 7.2, the completed codes of gadget forests act as the identity."
+  have h4 : weight wt h = 1 := SeparatorThatCounts.neutral τ hτ h hh
+  -- not in the paper: the even states are the states (g, even)
+  have h5 : ∃ g : ℤˣ, s = (g, Parity.even) := by
+    exact (SeparatorThatCounts.aux_mem_evenStates_iff s).1 hs
+  obtain ⟨g, hg⟩ := h5
+  rw [hg, h2 h h3 g, h4, mul_one]
+
+/-- The sibling word `β_W` is a word over `Ω`.
+
+Not in the paper: encoding (the completed blocks are those of `Ω`).
+Paper uses: none -/
+theorem SeparatorThatCounts.blockWord_β_listW : IsBlockWord system (β system (listW system)) := by
+  exact SeparatorThatCounts.aux_isBlockWord_β_listW system
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.ηWord_β_listW
+assumptions:
+  - Lax696206.SeparatorThatCounts.η_even
+  - Lax696206.RunningWeights.μ_listW
+---
+The completed word `β_W` swaps the two even states.
+-/
+theorem SeparatorThatCounts.ηWord_β_listW :
+    ηWord countingAutomaton completion (β system (listW system)) (1, Parity.even) =
+      (-1, Parity.even) ∧
+    ηWord countingAutomaton completion (β system (listW system)) (-1, Parity.even) =
+      (1, Parity.even) := by
+  -- paper: "Completed in this way, every block maps the two even states to even states, and
+  --   multiplies their running product by its weight."
+  have h1 : ∀ ω ∈ blocks system, ∀ g : ℤˣ,
+      η countingAutomaton completion ω (g, Parity.even) = (g * wt ω, Parity.even) :=
+    Lax696206.SeparatorThatCounts.η_even
+  -- not in the paper
+  have h2 : ∀ u : List (Block system), IsBlockWord system u → ∀ g : ℤˣ,
+      ηWord countingAutomaton completion u (g, Parity.even) =
+        (g * weight wt u, Parity.even) :=
+    SeparatorThatCounts.ηWord_even h1
+  -- not in the paper: encoding (sib(W) is a word over Ω)
+  have h3 : IsBlockWord system (β system (listW system)) := SeparatorThatCounts.blockWord_β_listW
+  -- paper: "For the certificate of Example 5.5," (wt(W) = -1)
+  have h4 : μ wt (listW system) = -1 := SeparatorThatCounts.μW
+  -- paper: "The completed word sib(W) swaps the two states,"
+  -- not in the paper
+  have h5 : (-1 : ℤˣ) * -1 = 1 := by
+    decide
+  constructor
+  · rw [h2 _ h3 1]
+    show ((1 : ℤˣ) * μ wt (listW system), Parity.even) = (-1, Parity.even)
+    rw [h4, one_mul]
+  · rw [h2 _ h3 (-1)]
+    show ((-1 : ℤˣ) * μ wt (listW system), Parity.even) = (1, Parity.even)
+    rw [h4, h5]
+
+/-- The sibling word `β_P` is a word over `Ω`.
+
+Not in the paper: encoding (the completed blocks are those of `Ω`).
+Paper uses: none -/
+theorem SeparatorThatCounts.blockWord_β_listP : IsBlockWord system (β system (listP system)) := by
+  exact SeparatorThatCounts.aux_isBlockWord_β_listP system
+
+/-- The root list `P` has the weight `1`.
+
+Paper: "For the certificate of Example 5.5," ($\mathrm{wt}(P) = 1$ in Example 5.5).
+Paper uses: Lax696206.RunningWeights.μ_listP -/
+theorem SeparatorThatCounts.μP : μ wt (listP system) = 1 := by
+  exact Lax696206.RunningWeights.μ_listP
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.ηWord_β_listP
+assumptions:
+  - Lax696206.SeparatorThatCounts.η_even
+  - Lax696206.RunningWeights.μ_listP
+---
+The completed word `β_P` fixes the two even states.
+-/
+theorem SeparatorThatCounts.ηWord_β_listP (s : ℤˣ × Parity) (hs : s ∈ evenStates) :
+    ηWord countingAutomaton completion (β system (listP system)) s = s := by
+  -- paper: "Completed in this way, every block maps the two even states to even states, and
+  --   multiplies their running product by its weight."
+  have h1 : ∀ ω ∈ blocks system, ∀ g : ℤˣ,
+      η countingAutomaton completion ω (g, Parity.even) = (g * wt ω, Parity.even) :=
+    Lax696206.SeparatorThatCounts.η_even
+  -- not in the paper
+  have h2 : ∀ u : List (Block system), IsBlockWord system u → ∀ g : ℤˣ,
+      ηWord countingAutomaton completion u (g, Parity.even) =
+        (g * weight wt u, Parity.even) :=
+    SeparatorThatCounts.ηWord_even h1
+  -- not in the paper: encoding (sib(P) is a word over Ω)
+  have h3 : IsBlockWord system (β system (listP system)) := SeparatorThatCounts.blockWord_β_listP
+  -- paper: "For the certificate of Example 5.5," (wt(P) = 1)
+  have h4 : μ wt (listP system) = 1 := SeparatorThatCounts.μP
+  -- paper: "while the completed sib(P) fixes them (Appendix G.3)."
+  -- paper: "We have recovered the certificate of Example 5.5, with the swap as -1." (no step:
+  --   `η_even`, concept notes)
+  -- not in the paper: the even states are the states (g, even)
+  have h5 : ∃ g : ℤˣ, s = (g, Parity.even) := by
+    exact (SeparatorThatCounts.aux_mem_evenStates_iff s).1 hs
+  obtain ⟨g, hg⟩ := h5
+  rw [hg, h2 _ h3 g]
+  show (g * μ wt (listP system), Parity.even) = (g, Parity.even)
+  rw [h4, mul_one]
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.isHomeStates_evenStates
+assumptions:
+  - Lax696206.SeparatorThatCounts.isCompletion_completion
+  - Lax696206.SeparatorThatCounts.not_reachedFromAll_singleton
+---
+The two even states can serve as home states.
+-/
+theorem SeparatorThatCounts.isHomeStates_evenStates (τ : DTD (Label system))
+    (hτ : IsDTDOf system τ) :
+    IsHomeStates countingAutomaton (codes τ) evenStates := by
+  -- paper: "The two even states can serve as home states in the sense of Section 3 (p. 7), with
+  --   the completions h_A for the odd states and the empty word for the even ones."
+  have h1 : IsCompletion countingAutomaton (codes τ) evenStates completion :=
+    Lax696206.SeparatorThatCounts.isCompletion_completion τ hτ
+  have h2 : ReachedFromAll countingAutomaton (codes τ) evenStates :=
+    fun q => ⟨completion q, (h1 q).1, (h1 q).2⟩
+  -- paper: "Yet a single home state would not do,"
+  have h3 : ∀ q : ℤˣ × Parity, ¬ ReachedFromAll countingAutomaton (codes τ) {q} :=
+    Lax696206.SeparatorThatCounts.not_reachedFromAll_singleton τ hτ
+  -- not in the paper: no smaller set has the
+  --   defining property (the empty set does not, as there are states; a singleton does not,
+  --   by the previous step), and there are two even states
+  have h4 : ∀ H' : Finset (ℤˣ × Parity), ReachedFromAll countingAutomaton (codes τ) H' →
+      evenStates.card ≤ H'.card := by
+    intro H' hR
+    have hc : evenStates.card = 2 := by decide
+    rw [hc]
+    by_contra hlt
+    rw [not_le] at hlt
+    rcases (by omega : H'.card = 0 ∨ H'.card = 1) with hk | hk
+    · rw [Finset.card_eq_zero] at hk
+      obtain ⟨_, _, hm⟩ := hR (1, Parity.even)
+      rw [hk] at hm
+      exact Finset.notMem_empty _ hm
+    · obtain ⟨q, rfl⟩ := Finset.card_eq_one.mp hk
+      exact h3 q hR
+  exact ⟨h2, h4⟩
+
+/-- The empty word is the code of a gadget forest.
+
+Paper: "and the empty word for the even ones"
+Paper uses: Lax696206.ForestCodes.nil_mem_codes -/
+theorem SeparatorThatCounts.nil_codes (τ : DTD (Label system)) (hτ : IsDTDOf system τ) :
+    ([] : List (Block system)) ∈ codes τ := by
+  exact Lax696206.ForestCodes.nil_mem_codes system τ hτ
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.isCompletion_completion
+assumptions:
+  - Lax696206.ForestCodes.nil_mem_codes
+  - Lax696206.RunningBodies.code_gadgetTree
+  - Lax696206.RunningDocuments.isGadgetTree_gadgetTree
+  - Lax696206.SeparatorThatCounts.evalFrom_hA
+---
+The words `h_A` for the odd states and the empty word for the even ones are completions.
+-/
+theorem SeparatorThatCounts.isCompletion_completion (τ : DTD (Label system))
+    (hτ : IsDTDOf system τ) :
+    IsCompletion countingAutomaton (codes τ) evenStates completion := by
+  -- not in the paper: encoding (every state (g, even) is one of the two even states)
+  have h0 : ∀ g : ℤˣ, (g, Parity.even) ∈ evenStates := SeparatorThatCounts.mem_evenStates
+  -- paper: "with the completions h_A for the odd states and the empty word for the even ones"
+  rintro ⟨g, p⟩
+  cases p with
+  | even =>
+    -- paper: "and the empty word for the even ones"
+    have h1 : ([] : List (Block system)) ∈ codes τ := SeparatorThatCounts.nil_codes τ hτ
+    have h2 : countingAutomaton.evalFrom (g, Parity.even) [] = (g, Parity.even) := rfl
+    show [] ∈ codes τ ∧ countingAutomaton.evalFrom (g, Parity.even) [] ∈ evenStates
+    rw [h2]
+    exact ⟨h1, h0 g⟩
+  | odd =>
+    -- paper: "with the completions h_A for the odd states"
+    have h1 : hA ∈ codes τ := SeparatorThatCounts.code_hA τ hτ
+    -- paper: "and the gadget tree coded by h_A then restores even parity."
+    have h2 : countingAutomaton.evalFrom (g, Parity.odd) hA = (g, Parity.odd.flip) :=
+      Lax696206.SeparatorThatCounts.evalFrom_hA g Parity.odd
+    show hA ∈ codes τ ∧ countingAutomaton.evalFrom (g, Parity.odd) hA ∈ evenStates
+    rw [h2]
+    exact ⟨h1, h0 g⟩
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.evalFrom_hA_ne
+assumptions:
+  - Lax696206.RunningBodies.code_gadgetTree
+  - Lax696206.RunningDocuments.isGadgetTree_gadgetTree
+  - Lax696206.SeparatorThatCounts.evalFrom_hA
+---
+With all four states as home states, `h_A` would lead from one home state to another.
+-/
+theorem SeparatorThatCounts.evalFrom_hA_ne (τ : DTD (Label system)) (hτ : IsDTDOf system τ) :
+    hA ∈ codes τ ∧ ∀ s : ℤˣ × Parity, countingAutomaton.evalFrom s hA ≠ s := by
+  -- paper: "We need as few home states as possible:" (the purpose of the clause; no step,
+  --   concept notes)
+  -- paper: "with all four states as home states, h_A would lead from one home state to another."
+  have h1 : hA ∈ codes τ := SeparatorThatCounts.code_hA τ hτ
+  have h2 : ∀ (g : ℤˣ) (p : Parity), countingAutomaton.evalFrom (g, p) hA = (g, p.flip) :=
+    Lax696206.SeparatorThatCounts.evalFrom_hA
+  -- not in the paper: a flipped parity differs from the parity
+  have h3 : ∀ p : Parity, p.flip ≠ p := by
+    intro p
+    cases p <;> decide
+  refine ⟨h1, ?_⟩
+  rintro ⟨g, p⟩ he
+  rw [h2] at he
+  exact h3 p (congrArg Prod.snd he)
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.evalFrom_code_fst
+assumptions:
+  - Lax696206.NeutralForests.weight_eq_one
+  - Lax696206.RunningWeights.isCertificate_wt
+---
+The words of `𝓕` keep the running product.
+-/
+theorem SeparatorThatCounts.evalFrom_code_fst (τ : DTD (Label system)) (hτ : IsDTDOf system τ)
+    (h : List (Block system)) (hh : h ∈ codes τ) (g : ℤˣ) (p : Parity) :
+    (countingAutomaton.evalFrom (g, p) h).1 = g := by
+  -- paper: "Let this automaton also record the parity of the number of blocks it has read"
+  have h1 : ∀ (g : ℤˣ) (p : Parity) (v : List (Block system)),
+      countingAutomaton.evalFrom (g, p) v = (g * weight wt v, Parity.flip^[v.length] p) :=
+    SeparatorThatCounts.evalFrom_counting
+  -- paper: "since the words of 𝓕 keep the running product."
+  -- not in the paper: Lemma 7.2, which the example cites earlier, for the
+  --   words of 𝓕
+  have h2 : weight wt h = 1 := SeparatorThatCounts.neutral τ hτ h hh
+  rw [h1, h2, mul_one]
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.not_reachedFromAll_singleton
+assumptions:
+  - Lax696206.SeparatorThatCounts.evalFrom_code_fst
+---
+A single home state would not do.
+-/
+theorem SeparatorThatCounts.not_reachedFromAll_singleton (τ : DTD (Label system))
+    (hτ : IsDTDOf system τ) (q : ℤˣ × Parity) :
+    ¬ ReachedFromAll countingAutomaton (codes τ) {q} := by
+  -- paper: "since the words of 𝓕 keep the running product."
+  have h1 : ∀ h ∈ codes τ, ∀ (g : ℤˣ) (p : Parity), (countingAutomaton.evalFrom (g, p) h).1 = g :=
+    Lax696206.SeparatorThatCounts.evalFrom_code_fst τ hτ
+  -- paper: "Yet a single home state would not do,"
+  -- not in the paper: the states (1, even) and
+  --   (-1, even) would both reach q, so q would have both running products
+  have h2 : (∀ h ∈ codes τ, ∀ (g : ℤˣ) (p : Parity), (countingAutomaton.evalFrom (g, p) h).1 = g) →
+      ¬ ReachedFromAll countingAutomaton (codes τ) {q} := by
+    intro hfst hR
+    obtain ⟨u, hu, hq⟩ := hR (1, Parity.even)
+    obtain ⟨u', hu', hq'⟩ := hR (-1, Parity.even)
+    rw [Finset.mem_singleton] at hq hq'
+    have a := hfst u hu 1 Parity.even
+    have b := hfst u' hu' (-1) Parity.even
+    rw [hq] at a
+    rw [hq'] at b
+    exact absurd (a.symm.trans b) (by decide)
+  exact h2 h1
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.evalFrom_code_snd
+---
+The words of `𝓕` flip the parity of all states or of none.
+-/
+theorem SeparatorThatCounts.evalFrom_code_snd (τ : DTD (Label system))
+    (_hτ : IsDTDOf system τ) (h : List (Block system)) (_hh : h ∈ codes τ) :
+    (∀ (g : ℤˣ) (p : Parity), (countingAutomaton.evalFrom (g, p) h).2 = p.flip) ∨
+    (∀ (g : ℤˣ) (p : Parity), (countingAutomaton.evalFrom (g, p) h).2 = p) := by
+  -- paper: "Let this automaton also record the parity of the number of blocks it has read"
+  have h1 : ∀ (g : ℤˣ) (p : Parity) (v : List (Block system)),
+      countingAutomaton.evalFrom (g, p) v = (g * weight wt v, Parity.flip^[v.length] p) :=
+    SeparatorThatCounts.evalFrom_counting
+  -- paper: "words of 𝓕 flip the parity of all states or of none."
+  -- not in the paper: the parity after a word depends
+  --   only on its length
+  have h2 : ∀ n : ℕ, (∀ p : Parity, Parity.flip^[n] p = p.flip) ∨
+      (∀ p : Parity, Parity.flip^[n] p = p) := by
+    intro n
+    induction n with
+    | zero => exact Or.inr fun p => rfl
+    | succ n ih =>
+      rcases ih with ih | ih
+      · right
+        intro p
+        rw [Function.iterate_succ_apply', ih]
+        cases p <;> rfl
+      · left
+        intro p
+        rw [Function.iterate_succ_apply', ih]
+  rcases h2 h.length with h3 | h3
+  · left
+    intro g p
+    rw [h1, h3]
+  · right
+    intro g p
+    rw [h1, h3]
+
+/--
+---
+conclusion: Lax696206.SeparatorThatCounts.not_isCompletion_const
+assumptions:
+  - Lax696206.SeparatorThatCounts.evalFrom_code_snd
+---
+Completions must depend on the state: no single word is a completion for all states.
+-/
+theorem SeparatorThatCounts.not_isCompletion_const (τ : DTD (Label system))
+    (hτ : IsDTDOf system τ) (h : List (Block system)) :
+    ¬ IsCompletion countingAutomaton (codes τ) evenStates fun _ => h := by
+  -- paper: "Completions must depend on the state:"
+  intro hC
+  -- paper: "words of 𝓕 flip the parity of all states or of none."
+  have h1 : (∀ (g : ℤˣ) (p : Parity), (countingAutomaton.evalFrom (g, p) h).2 = p.flip) ∨
+      (∀ (g : ℤˣ) (p : Parity), (countingAutomaton.evalFrom (g, p) h).2 = p) :=
+    Lax696206.SeparatorThatCounts.evalFrom_code_snd τ hτ h (hC (1, Parity.even)).1
+  -- not in the paper: the even states have even
+  --   parity, so the word would have to lead both (1, even) and (1, odd) to even parity
+  have h2 : ∀ s ∈ evenStates, s.2 = Parity.even := by
+    intro s hs
+    obtain ⟨g, rfl⟩ := (SeparatorThatCounts.aux_mem_evenStates_iff s).1 hs
+    rfl
+  have h3 : Parity.even.flip ≠ Parity.even ∧ Parity.odd ≠ Parity.even := by
+    decide
+  rcases h1 with h4 | h4
+  · have h5 : (countingAutomaton.evalFrom (1, Parity.even) h).2 = Parity.even :=
+      h2 _ (hC (1, Parity.even)).2
+    rw [h4] at h5
+    exact h3.1 h5
+  · have h5 : (countingAutomaton.evalFrom (1, Parity.odd) h).2 = Parity.even :=
+      h2 _ (hC (1, Parity.odd)).2
+    rw [h4] at h5
+    exact h3.2 h5
+
+end Lax696206Proofs
+import Lax696206.ShapeOfTheRootLists
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# The shape of the root lists (Appendix C, Section "The Shape of the Root Lists")
+
+The passage is the one of the concept: `paper/appendix-construction.tex`, from
+`Both root lists start with~$\slotS$ and end with~$\roleL{\marked}$, for a` to
+`must detect.` It asserts the statements of the module; the only reason it gives is the clause
+after the colon of its fifth sentence ("every sibling of W or P is also a sibling of a list that
+a gadget permits, namely ..."), for the claim that the block checks do not tell W from P.
+
+- `ShapeOfTheRootLists` (`leadsFromTo_rootLists`): the first sentence, one step with the paper's
+  claim quoted, not in the paper.
+- `ShapeOfTheRootLists.length_rootLists`: the fourth sentence, in two steps, both not in the
+  paper: the lists differ, and they have three letters.
+- `ShapeOfTheRootLists.exists_infix_of_infix`: the clause after the colon of the fifth
+  sentence. Its "namely" part is the two statements `exists_infix_cal` and `mem_lists_wiring` of
+  this module. One step is not in the paper: the siblings of W and P are the four siblings the
+  sentence names.
+- `ShapeOfTheRootLists.exists_infix_cal` and `ShapeOfTheRootLists.mem_lists_wiring`: the two
+  halves of the "namely" part, one step each, not in the paper.
+- `ShapeOfTheRootLists.passesBlockChecks_rootLists`: the fifth sentence itself. Its reason, the
+  clause after the colon, is the statement `exists_infix_of_infix`. Two steps are not in
+  the paper: the letters of `β I Z` are siblings of `Z`, and a sibling of a list that a gadget
+  permits occurs as a block in a gadget tree.
+- `ShapeOfTheRootLists.eqsPlus_marked`: the first clause of the last sentence, one step,
+  not in the paper.
+
+The second and third sentences (the tags that announce the first and the last child of the
+root, and why a list that differed from W there would be easy to reject), the remark that `S`
+provides the third letter, and the clause after the colon of the last sentence are not
+formalized (concept notes); they give no step.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Systems Lax696206.DTDs Lax696206.SlotLabels Lax696206.WiringEquations
+  Lax696206.Gadgets Lax696206.SixLists Lax696206.RootLists Lax696206.SystemDTD
+  Lax696206.SiblingPaths Lax696206.Blocks Lax696206.SiblingWords Lax696206.Wrap
+  Lax696206.BlockChecks Lax696206.SiblingGraph Lax696206.GadgetTrees
+
+open Port Slot
+
+variable {Y : Type}
+
+/--
+---
+conclusion: Lax696206.ShapeOfTheRootLists.leadsFromTo_rootLists
+---
+Both root lists start with `S` and end with `L_t`.
+-/
+theorem ShapeOfTheRootLists [Finite Y] (I : System Y) :
+    LeadsFromTo (listW I) S (L I.marked) ∧ LeadsFromTo (listP I) S (L I.marked) := by
+  -- paper: "Both root lists start with S and end with L_t, for a reason."
+  -- not in the paper
+  have h1 : LeadsFromTo (listW I) S (L I.marked) ∧ LeadsFromTo (listP I) S (L I.marked) := by
+    -- both lists are `S _ L_t` by definition
+    exact ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
+  exact h1
+
+/--
+---
+conclusion: Lax696206.ShapeOfTheRootLists.length_rootLists
+---
+The two root lists differ and have three letters.
+-/
+theorem ShapeOfTheRootLists.length_rootLists [Finite Y] (I : System Y) :
+    (listW I).length = 3 ∧ (listP I).length = 3 ∧ listW I ≠ listP I := by
+  -- paper: "The two lists differ in the middle,"
+  -- not in the paper
+  have h1 : listW I ≠ listP I := by
+    -- the second letters are the distinct ports `A` and `B`
+    intro h
+    simp only [listW, listP, List.cons.injEq, Slot.port.injEq, reduceCtorEq, false_and,
+      and_false] at h
+  -- paper: "which is why they have three letters, and the label S in front of the ports
+  --   provides the third."
+  -- not in the paper
+  have h2 : (listW I).length = 3 ∧ (listP I).length = 3 := by
+    -- both lists are `S _ L_t` by definition
+    exact ⟨rfl, rfl⟩
+  exact ⟨h2.1, h2.2, h1⟩
+
+/--
+---
+conclusion: Lax696206.ShapeOfTheRootLists.exists_infix_of_infix
+assumptions:
+  - Lax696206.ShapeOfTheRootLists.exists_infix_cal
+  - Lax696206.ShapeOfTheRootLists.mem_lists_wiring
+---
+Every sibling of `W` or `P` is an edge of the sibling graph.
+-/
+theorem ShapeOfTheRootLists.exists_infix_of_infix [Finite Y] (I : System Y) (v v' : Slot Y)
+    (h : [v, v'] <:+: listW I ∨ [v, v'] <:+: listP I) :
+    (v, v') ∈ E I := by
+  -- paper: "every sibling of W or P is also a sibling of a list that a gadget permits, namely"
+  -- not in the paper: the siblings of W and P are
+  --   the four siblings that the sentence names
+  have h0 : (v = S ∧ v' = port A) ∨ (v = S ∧ v' = port B) ∨
+      (v = port A ∧ v' = L I.marked) ∨ (v = port B ∧ v' = L I.marked) := by
+    -- a two-letter factor of a three-letter list `x y z` is `x y` or `y z`
+    have key : ∀ x y z : Slot Y, [v, v'] <:+: [x, y, z] →
+        (v = x ∧ v' = y) ∨ (v = y ∧ v' = z) := by
+      intro x y z hf
+      rcases List.infix_cons_iff.1 hf with hp | hf
+      · obtain ⟨t, ht⟩ := hp
+        simp only [List.cons_append, List.cons.injEq] at ht
+        exact Or.inl ⟨ht.1, ht.2.1⟩
+      rcases List.infix_cons_iff.1 hf with hp | hf
+      · obtain ⟨t, ht⟩ := hp
+        simp only [List.cons_append, List.cons.injEq] at ht
+        exact Or.inr ⟨ht.1, ht.2.1⟩
+      · have hl := hf.length_le
+        simp at hl
+    rcases h with hW | hP
+    · rcases key _ _ _ hW with ⟨h1, h2⟩ | ⟨h1, h2⟩
+      · exact Or.inl ⟨h1, h2⟩
+      · exact Or.inr (Or.inr (Or.inl ⟨h1, h2⟩))
+    · rcases key _ _ _ hP with ⟨h1, h2⟩ | ⟨h1, h2⟩
+      · exact Or.inr (Or.inl ⟨h1, h2⟩)
+      · exact Or.inr (Or.inr (Or.inr ⟨h1, h2⟩))
+  -- paper: "S̄ A and S̄ B of the calibration gadget,"
+  have h1 : (∃ Z ∈ lists (Gadget.cal : Gadget I), [S, port A] <:+: Z) ∧
+      (∃ Z ∈ lists (Gadget.cal : Gadget I), [S, port B] <:+: Z) :=
+    Lax696206.ShapeOfTheRootLists.exists_infix_cal I
+  -- paper: "and Ā L_t and B̄ L_t of the gadget of te = t."
+  have h2 : [port A, L I.marked] ∈
+        lists (Gadget.eqn I.marked I.unit I.marked (Or.inr ⟨I.marked, Or.inl rfl⟩) : Gadget I) ∧
+      [port B, L I.marked] ∈
+        lists (Gadget.eqn I.marked I.unit I.marked (Or.inr ⟨I.marked, Or.inl rfl⟩) : Gadget I) :=
+    Lax696206.ShapeOfTheRootLists.mem_lists_wiring I
+  rcases h0 with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · exact ⟨Gadget.cal, h1.1⟩
+  · exact ⟨Gadget.cal, h1.2⟩
+  -- not in the paper: a two-letter list is a factor of itself (`List.infix_refl`)
+  · exact ⟨_, _, h2.1, List.infix_refl _⟩
+  · exact ⟨_, _, h2.2, List.infix_refl _⟩
+
+/--
+---
+conclusion: Lax696206.ShapeOfTheRootLists.exists_infix_cal
+---
+The calibration gadget has lists with the siblings `S̄ A` and `S̄ B`.
+-/
+theorem ShapeOfTheRootLists.exists_infix_cal [Finite Y] (I : System Y) :
+    (∃ Z ∈ lists (Gadget.cal : Gadget I), [S, port A] <:+: Z) ∧
+    (∃ Z ∈ lists (Gadget.cal : Gadget I), [S, port B] <:+: Z) := by
+  -- paper: "namely S̄ A and S̄ B of the calibration gadget,"
+  -- not in the paper
+  have h1 : (∃ Z ∈ lists (Gadget.cal : Gadget I), [S, port A] <:+: Z) ∧
+      (∃ Z ∈ lists (Gadget.cal : Gadget I), [S, port B] <:+: Z) := by
+    -- the lists `S A L_e` and `S B L_e` of `S Mul(e, e, e)` start with `S A` and `S B`
+    refine ⟨⟨[S, port A, L I.unit], ?_, ⟨[], [L I.unit], rfl⟩⟩,
+      ⟨[S, port B, L I.unit], ?_, ⟨[], [L I.unit], rfl⟩⟩⟩
+    · exact Language.mem_mul.2 ⟨[S], rfl, [port A, L I.unit], Or.inl rfl, rfl⟩
+    · exact Language.mem_mul.2 ⟨[S], rfl, [port B, L I.unit], Or.inr (Or.inl rfl), rfl⟩
+  exact h1
+
+/--
+---
+conclusion: Lax696206.ShapeOfTheRootLists.mem_lists_wiring
+---
+The gadget of `te = t` permits the lists `A L_t` and `B L_t`.
+-/
+theorem ShapeOfTheRootLists.mem_lists_wiring [Finite Y] (I : System Y) :
+    [port A, L I.marked] ∈
+      lists (Gadget.eqn I.marked I.unit I.marked (Or.inr ⟨I.marked, Or.inl rfl⟩) : Gadget I) ∧
+    [port B, L I.marked] ∈
+      lists (Gadget.eqn I.marked I.unit I.marked (Or.inr ⟨I.marked, Or.inl rfl⟩) : Gadget I) := by
+  -- paper: "and Ā L_t and B̄ L_t of the gadget of te = t."
+  -- not in the paper
+  have h1 : [port A, L I.marked] ∈
+        lists (Gadget.eqn I.marked I.unit I.marked (Or.inr ⟨I.marked, Or.inl rfl⟩) : Gadget I) ∧
+      [port B, L I.marked] ∈
+        lists (Gadget.eqn I.marked I.unit I.marked (Or.inr ⟨I.marked, Or.inl rfl⟩) : Gadget I) := by
+    -- they are the first two of the six lists `Mul(t, e, t)`
+    exact ⟨Or.inl rfl, Or.inr (Or.inl rfl)⟩
+  exact h1
+
+/--
+---
+conclusion: Lax696206.ShapeOfTheRootLists.passesBlockChecks_rootLists
+assumptions:
+  - Lax696206.ShapeOfTheRootLists.exists_infix_of_infix
+---
+The words `wrap(β_W)` and `wrap(β_P)` both pass the block checks.
+-/
+theorem ShapeOfTheRootLists.passesBlockChecks_rootLists [Finite Y] (I : System Y)
+    (τ : DTD (Label I)) (hτ : IsDTDOf I τ) :
+    PassesBlockChecks τ (wrap I (β I (listW I))) ∧
+    PassesBlockChecks τ (wrap I (β I (listP I))) := by
+  -- paper: "every sibling of W or P is also a sibling of a list that a gadget permits,"
+  have h1 : ∀ v v' : Slot Y, [v, v'] <:+: listW I ∨ [v, v'] <:+: listP I → (v, v') ∈ E I :=
+    Lax696206.ShapeOfTheRootLists.exists_infix_of_infix I
+  -- not in the paper: every letter of `β I Z` is a
+  --   sibling `[v̄ v']` of a factor `v v'` of `Z`
+  have h2 : ∀ (Z : List (Slot Y)) (ω : Block I), ω ∈ β I Z →
+      ∃ v v' : Slot Y, ω = Block.sibling v v' ∧ [v, v'] <:+: Z := by
+    -- induction on `Z`, along the definition of `β`
+    intro Z
+    induction Z with
+    | nil => intro ω hω; simp [β] at hω
+    | cons x Z ih =>
+      intro ω hω
+      cases Z with
+      | nil => simp [β] at hω
+      | cons x' Z =>
+        simp only [β, List.mem_cons] at hω
+        rcases hω with rfl | hω
+        · exact ⟨x, x', rfl, ⟨[], Z, rfl⟩⟩
+        · obtain ⟨a, b, hab, hinf⟩ := ih ω hω
+          exact ⟨a, b, hab, hinf.trans (List.suffix_cons x _).isInfix⟩
+  -- not in the paper: a sibling of a list that a
+  --   gadget permits occurs as a block in a gadget tree
+  have h3 : ∀ v v' : Slot Y, (v, v') ∈ E I →
+      ∃ T, IsGadgetTree τ T ∧ OccursIn (Block.sibling v v' : Block I) T := by
+    -- the tree `d(Z)` with leaf children, for a list `Z` of `d` with the factor `v v'`
+    intro v v' hE
+    obtain ⟨d, Z, hZ, hvZ⟩ := hE
+    have hch : Lax696206.ChildLists.childList
+        (Lax696206.Trees.Tree.node (Label.gadget d)
+          (Z.map fun x => Lax696206.Trees.Tree.node (Label.slot x) [])) =
+        Z.map Label.slot := by
+      simp [Lax696206.ChildLists.childList, Lax696206.Trees.Tree.children, List.map_map,
+        Function.comp_def, Lax696206.Trees.Tree.label]
+    refine ⟨Lax696206.Trees.Tree.node (Label.gadget d)
+      (Z.map fun x => Lax696206.Trees.Tree.node (Label.slot x) []), ⟨?_, d, rfl⟩, ?_⟩
+    · intro N hN
+      rw [hτ.2]
+      cases hN with
+      | root => rw [hch]; exact ⟨Z, hZ, rfl⟩
+      | child hT hS =>
+        obtain ⟨x, -, rfl⟩ := List.mem_map.1 hT
+        cases hS with
+        | root =>
+          intro y hy
+          simp [Lax696206.ChildLists.childList, Lax696206.Trees.Tree.children] at hy
+        | child hT' _ => simp at hT'
+    · exact ⟨_, Lax696206.Trees.Subtree.root _, by rw [hch]; exact hvZ.map Label.slot⟩
+  -- paper: "The block checks do not tell W from P:"
+  refine ⟨⟨β I (listW I), rfl, ?_⟩, ⟨β I (listP I), rfl, ?_⟩⟩
+  · intro ω hω
+    obtain ⟨v, v', hω', hvv'⟩ := h2 (listW I) ω hω
+    rw [hω']
+    exact h3 v v' (h1 v v' (Or.inl hvv'))
+  · intro ω hω
+    obtain ⟨v, v', hω', hvv'⟩ := h2 (listP I) ω hω
+    rw [hω']
+    exact h3 v v' (h1 v v' (Or.inr hvv'))
+
+/--
+---
+conclusion: Lax696206.ShapeOfTheRootLists.eqsPlus_marked
+---
+The set `𝓡†` does not depend on the marked variable.
+-/
+theorem ShapeOfTheRootLists.eqsPlus_marked [Finite Y] (I : System Y) (t' : Y) :
+    eqsPlus { I with marked := t' } = eqsPlus I := by
+  -- paper: "For fixed Y and 𝓡, changing t changes only the root rule:"
+  -- not in the paper
+  have h1 : eqsPlus { I with marked := t' } = eqsPlus I := by
+    -- `𝓡†` is defined from the equations and the unit only
+    rfl
+  exact h1
+
+end Lax696206Proofs
+import Lax696206.ShortPaths
+import Lax696206.Arrows
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# Proof of "Paths in the sibling graph are short" (Appendix C.7)
+
+The skeleton follows the statement's own passage in Appendix C.7 ("Paths Are Short"), which is
+one sentence and carries its reason: "By Eq. (4), every role copy is a sink, no edge leads from
+a port to a port, and $S$ has no incoming edge, so a path in the sibling graph has at most three
+letters."
+
+The part before "so" reads three facts off Eq. (4); it is one helper (`ShortPaths.step1`,
+`Paper uses: Lax696206.Arrows.E_eq`), whose three conjuncts are the three facts. The part after
+"so" is a leaf: it derives the bound from the three facts alone, without Eq. (4) again.
+
+"`w` is a role copy" is written out as `∃ y : Y, w = L y ∨ w = R y ∨ w = O y`, as in the proof of
+Path Closure.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Systems Lax696206.SlotLabels Lax696206.SiblingGraph Lax696206.SiblingPaths
+
+open Port Slot
+
+variable {Y : Type}
+
+/-- The three facts that the passage reads off Eq. (4).
+
+Paper: "By Eq. (4), every role copy is a sink, no edge leads from a port to a port, and $S$ has
+no incoming edge"
+Paper uses: Lax696206.Arrows.E_eq -/
+theorem ShortPaths.step1 [Finite Y] (I : System Y) :
+    (∀ w w' : Slot Y, (∃ y : Y, w = L y ∨ w = R y ∨ w = O y) → (w, w') ∉ E I) ∧
+      (∀ p p' : Port, (port p, port p') ∉ E I) ∧
+      (∀ w : Slot Y, (w, S) ∉ E I) := by
+  rw [Lax696206.Arrows.E_eq I]
+  refine ⟨?_, ?_, ?_⟩
+  · rintro w w' ⟨y, rfl | rfl | rfl⟩ <;> simp
+  · intro p p'
+    simp
+  · intro w
+    simp
+
+/--
+---
+conclusion: Lax696206.ShortPaths.length_le_three
+assumptions:
+  - Lax696206.Arrows.E_eq
+---
+A path in the sibling graph has at most three letters.
+-/
+theorem ShortPaths [Finite Y] (I : System Y) (Z : List (Slot Y)) (hZ : IsPath I Z) :
+    Z.length ≤ 3 := by
+  -- paper: "By Eq. (4), every role copy is a sink, no edge leads from a port to a port, and S
+  --   has no incoming edge,"
+  obtain ⟨hsink, hport, hS⟩ := ShortPaths.step1 I
+  -- paper: "so a path in the sibling graph has at most three letters."
+  have h2 : ∀ Z' : List (Slot Y), IsPath I Z' → Z'.length ≤ 3 := by
+    intro Z' hZ'
+    obtain ⟨-, hchain⟩ := hZ'
+    match Z', hchain with
+    | [], _ => simp
+    | [_], _ => simp
+    | [_, _], _ => simp
+    | [_, _, _], _ => simp
+    | _ :: z₂ :: z₃ :: _ :: _, hchain =>
+      exfalso
+      rw [List.isChain_cons_cons, List.isChain_cons_cons, List.isChain_cons_cons] at hchain
+      obtain ⟨h12, h23, h34, -⟩ := hchain
+      cases z₂ with
+      | S => exact hS _ h12
+      | L y => exact hsink _ _ ⟨y, Or.inl rfl⟩ h23
+      | R y => exact hsink _ _ ⟨y, Or.inr (Or.inl rfl)⟩ h23
+      | O y => exact hsink _ _ ⟨y, Or.inr (Or.inr rfl)⟩ h23
+      | port p =>
+        cases z₃ with
+        | S => exact hS _ h23
+        | L y => exact hsink _ _ ⟨y, Or.inl rfl⟩ h34
+        | R y => exact hsink _ _ ⟨y, Or.inr (Or.inl rfl)⟩ h34
+        | O y => exact hsink _ _ ⟨y, Or.inr (Or.inr rfl)⟩ h34
+        | port q => exact hport p q h23
+  exact h2 Z hZ
+
+end Lax696206Proofs
+import Lax696206.SiblingWords
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# The statement of the definition "Sibling words" (Section 5)
+
+The paper calls the words `sib(Z)` block words in the sentence before the definition ("Two
+families of block words describe the lists of `τ_𝓘`") and gives no proof: the proof theorem
+`SiblingWords` is a single leaf. The paper writes `sib(Z)` for the word `β I Z`.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Systems Lax696206.SlotLabels Lax696206.SiblingPaths Lax696206.Blocks
+  Lax696206.SiblingWords
+
+variable {Y : Type}
+
+/--
+---
+conclusion: Lax696206.SiblingWords.isBlockWord_β
+---
+For a path `Z` in the sibling graph, the word of siblings of `Z` is a block word.
+-/
+theorem SiblingWords [Finite Y] (I : System Y) (Z : List (Slot Y)) (hZ : IsPath I Z) :
+    IsBlockWord I (β I Z) := by
+  -- paper: "Two families of block words describe the child lists of τ_𝓘."
+  --   (the first family: "The sibling word of a path Z = z₁ ⋯ zₘ in the sibling graph is
+  --   sib(Z) ≔ [z̄₁ z₂] ⋯ [z̄ₘ₋₁ zₘ] (empty for m = 1).")
+  -- (the paper states this without proof)
+  have hc := hZ.2
+  clear hZ
+  induction Z with
+  | nil =>
+    intro ω hω
+    simp [β] at hω
+  | cons v Z ih =>
+    cases Z with
+    | nil =>
+      intro ω hω
+      simp [β] at hω
+    | cons v' Z =>
+      rw [List.isChain_cons_cons] at hc
+      intro ω hω
+      simp only [β, List.mem_cons] at hω
+      rcases hω with rfl | hω
+      · exact hc.1
+      · exact ih hc.2 ω hω
+
+end Lax696206Proofs
+import Lax696206.SingleLabelForcesTheIdentity
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# A single label forces the identity (Appendix C.3)
+
+The skeleton follows the passage of the concept, `paper/appendix-construction.tex`, from
+`Suppose that a variable~$y$ occurs as a left factor, as a right factor, and` to
+`gives $g=\gid$: with a single label, $y$ could denote only the identity.`, sentence by
+sentence. The passage gives its own reasons: the definition of the value and a computation in the
+group. So every step quotes the paper.
+
+- The first three sentences give no step. The first sets up the variant in which `y` has a
+  single label; that variant is not formalized (concept notes), and the single label is the slot
+  label `v` of both statements. The second is the statement `isComparison_eqn` of the concept
+  `ComparisonValues`, not restated (concept notes). The third is the three hypotheses `hAB`,
+  `hBC`, `hAC` of the second statement.
+- `SingleLabelForcesTheIdentity` (statement `value_mul_value`): the fourth sentence (the value
+  of a comparison, and "that is", its form with the sibling weights), the displayed
+  cancellation, and "So the first value times the second is always the third" as the glue.
+- `SingleLabelForcesTheIdentity.eq_one_of_value_eq`: the last two sentences. "So the first value
+  times the second is always the third" is cited as the first statement of this module; then
+  `g g = g`, and multiplying by `g⁻¹` gives `g = 1`.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Systems Lax696206.SlotLabels Lax696206.Blocks Lax696206.PathWeights
+  Lax696206.ComparisonValues
+
+open Port Slot
+
+variable {Y : Type}
+
+/--
+---
+conclusion: Lax696206.SingleLabelForcesTheIdentity.value_mul_value
+---
+At a single label `v`, the value of comparing `A` with `B` times that of comparing `B` with `C`
+is that of comparing `A` with `C`.
+-/
+theorem SingleLabelForcesTheIdentity [Finite Y] (I : System Y) {G : Type} [Group G]
+    (wt : Block I → G) (v : Slot Y) :
+    value wt A B v * value wt B C v = value wt A C v := by
+  -- paper: "Suppose that a variable y occurs as a left factor, as a right factor, and as an
+  --   output, but has a single label v for all three roles."
+  -- (sets up the variant with a single label; not formalized (concept notes): the single
+  --  label is the slot label `v` of the statement)
+  -- paper: "By the definition of Mul, its roles still compare different pairs of ports: A with
+  --   B as a left factor, B with C as a right factor, and A with C as an output."
+  -- (the statement `Lax696206.ComparisonValues.isComparison_eqn`; not restated (concept notes):
+  --  the statement speaks of the values of these three comparisons directly)
+  -- paper: "Now, however, all three comparisons take place at the same label v, so the values
+  --   g^L_y, g^R_y, and g^O_y of Section 3 (p. 5) and Section 4 (p. 9) are all taken at v, and
+  --   each of them is the element g that y denotes."
+  -- (the hypotheses `hAB`, `hBC`, `hAC` of the second statement; not used for the first)
+  -- paper: "The value of comparing p with p' at v is the weight of the siblings along S p v
+  --   times the inverse of that along S p' v,"
+  have h4 : ∀ p p' : Port,
+      value wt p p' v = μ wt [S, port p, v] * (μ wt [S, port p', v])⁻¹ := by
+    intro p p'
+    rfl
+  -- paper: "that is, (M_{S,p} M_{p,v}) (M_{S,p'} M_{p',v})⁻¹."
+  have h4' : ∀ p : Port,
+      μ wt [S, port p, v] = wt (Block.sibling S (port p)) * wt (Block.sibling (port p) v) := by
+    intro p
+    simp only [μ, Lax696206.SiblingWords.β, Lax696206.Weights.weight, List.map_cons,
+      List.map_nil, List.prod_cons, List.prod_nil, mul_one]
+  -- paper: "In the product of the first two values, the weight of the siblings along S B v
+  --   cancels, whatever the weights are:
+  --   (M_{S,A} M_{A,v}) (M_{S,B} M_{B,v})⁻¹ · (M_{S,B} M_{B,v}) (M_{S,C} M_{C,v})⁻¹
+  --     = (M_{S,A} M_{A,v}) (M_{S,C} M_{C,v})⁻¹."
+  have h5 :
+      wt (Block.sibling S (port A)) * wt (Block.sibling (port A) v) *
+          (wt (Block.sibling S (port B)) * wt (Block.sibling (port B) v))⁻¹ *
+        (wt (Block.sibling S (port B)) * wt (Block.sibling (port B) v) *
+          (wt (Block.sibling S (port C)) * wt (Block.sibling (port C) v))⁻¹) =
+      wt (Block.sibling S (port A)) * wt (Block.sibling (port A) v) *
+        (wt (Block.sibling S (port C)) * wt (Block.sibling (port C) v))⁻¹ := by
+    rw [mul_assoc (wt (Block.sibling S (port A)) * wt (Block.sibling (port A) v)),
+      inv_mul_cancel_left]
+  -- paper: "So the first value times the second is always the third."
+  rw [h4 A B, h4 B C, h4 A C, h4' A, h4' B, h4' C]
+  exact h5
+
+/--
+---
+conclusion: Lax696206.SingleLabelForcesTheIdentity.eq_one_of_value_eq
+assumptions:
+  - Lax696206.SingleLabelForcesTheIdentity.value_mul_value
+---
+If all three values at a single label `v` are the same element `g`, then `g = 1`.
+-/
+theorem SingleLabelForcesTheIdentity.eq_one_of_value_eq [Finite Y] (I : System Y) {G : Type}
+    [Group G] (wt : Block I → G) (v : Slot Y) (g : G) (hAB : value wt A B v = g)
+    (hBC : value wt B C v = g) (hAC : value wt A C v = g) :
+    g = 1 := by
+  -- paper: "Now, however, all three comparisons take place at the same label v, so the values
+  --   g^L_y, g^R_y, and g^O_y of Section 3 (p. 5) and Section 4 (p. 9) are all taken at v, and
+  --   each of them is the element g that y denotes."
+  -- (the hypotheses `hAB`, `hBC`, `hAC`)
+  -- (the next two sentences of the paper, the value of a comparison and the displayed
+  --  cancellation, prove the first statement: theorem `SingleLabelForcesTheIdentity` above)
+  -- paper: "So the first value times the second is always the third."
+  have h6 : value wt A B v * value wt B C v = value wt A C v :=
+    Lax696206.SingleLabelForcesTheIdentity.value_mul_value I wt v
+  -- paper: "As all three are g, this reads g g = g,"
+  have h7 : g * g = g := by
+    rw [hAB, hBC, hAC] at h6
+    exact h6
+  -- paper: "and multiplying by g⁻¹ gives g = 1: with a single label, y could denote only the
+  --   identity."
+  have h8 : g * g = g → g = 1 := by
+    intro h
+    calc g = g⁻¹ * (g * g) := (inv_mul_cancel_left g g).symm
+      _ = g⁻¹ * g := by rw [h]
+      _ = 1 := inv_mul_cancel g
+  exact h8 h7
+
+end Lax696206Proofs
+import Lax696206.Spelling
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# The statements of the definition "The spelling of blocks" (Section 5, after the table of blocks)
+
+One sentence of the paper states the three facts: "Distinct blocks have distinct spellings of
+length two, so a word of tags has at most one decomposition into spellings." Its first half is
+stated without proof: the theorem `Spelling` (distinct spellings) and
+`Spelling.length_spelling` (length two) are single leaves. The second half ("so ...") is derived
+from the first: `Spelling.σ_injective` first states the first half for all formal blocks (two
+leaves; the statement to prove speaks of all words of formal blocks, while the two concept
+statements speak of the letters of Ω only) and then has one leaf for the "so".
+The paper writes `spell` for `σ`.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Systems Lax696206.Tags Lax696206.SystemDTD Lax696206.Blocks Lax696206.Spelling
+
+variable {Y : Type}
+
+/--
+---
+conclusion: Lax696206.Spelling.spelling_injOn
+---
+Distinct blocks have distinct spellings.
+-/
+theorem Spelling [Finite Y] (I : System Y) :
+    Set.InjOn (spelling : Block I → List (Tag (Label I))) (blocks I) := by
+  -- paper: "Distinct blocks have distinct spellings of length two,"
+  --   (the part "distinct blocks have distinct spellings")
+  -- (the paper states this without proof)
+  intro ω _ ω' _ h
+  cases ω <;> cases ω' <;> simp_all [spelling]
+
+/--
+---
+conclusion: Lax696206.Spelling.length_spelling
+---
+The spelling of a block has length two.
+-/
+theorem Spelling.length_spelling [Finite Y] (I : System Y) (ω : Block I) (hω : ω ∈ blocks I) :
+    (spelling ω).length = 2 := by
+  -- paper: "Distinct blocks have distinct spellings of length two,"
+  --   (the part "of length two")
+  -- (the paper states this without proof)
+  cases ω <;> rfl
+
+/--
+---
+conclusion: Lax696206.Spelling.σ_injective
+---
+A word of tags has at most one decomposition into spellings, since distinct blocks have
+distinct spellings of length two.
+-/
+theorem Spelling.σ_injective [Finite Y] (I : System Y) :
+    Function.Injective (σ : List (Block I) → List (Tag (Label I))) := by
+  -- paper: "Distinct blocks have distinct spellings of length two,"
+  -- not in the paper: the statement to prove speaks of all words of formal blocks (entries,
+  -- siblings and exits for arbitrary gadgets and slot labels), not only of block words, so the
+  -- first half of the sentence is read here for all formal blocks; the concept statements
+  -- `spelling_injOn` and `length_spelling` speak of the letters of Ω only and are not enough.
+  have h1 : Function.Injective (spelling : Block I → List (Tag (Label I))) := by
+    intro ω ω' h
+    cases ω <;> cases ω' <;> simp_all [spelling]
+  have h2 : ∀ ω : Block I, (spelling ω).length = 2 := by
+    intro ω
+    cases ω <;> rfl
+  -- paper: "so a word of tags has at most one decomposition into spellings."
+  have h3 : Function.Injective (σ : List (Block I) → List (Tag (Label I))) := by
+    intro u
+    induction u with
+    | nil =>
+      intro u' h
+      cases u' with
+      | nil => rfl
+      | cons ω' u' =>
+        have hl := congrArg List.length h
+        simp [σ, h2] at hl
+        omega
+    | cons ω u ih =>
+      intro u' h
+      cases u' with
+      | nil =>
+        have hl := congrArg List.length h
+        simp [σ, h2] at hl
+      | cons ω' u' =>
+        have h' : spelling ω ++ σ u = spelling ω' ++ σ u' := by
+          simpa [σ] using h
+        have hp := List.append_inj h' (by rw [h2, h2])
+        rw [h1 hp.1, ih hp.2]
+  exact h3
+
+end Lax696206Proofs
+import Lax696206.SquarePresentation
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# The presentation with one generator and its square as relator (Appendix B.1)
+
+The passage is the one of the concept: the sentence of Appendix B.1 (Finite Quotients) from
+"For instance, $\langle x\mid xx\rangle$ has one generator~$x$ and one" to "with the word $w=x$,
+into \cref{ex:system}." It gives its own reason: the presentation has one generator and one
+relator, "so" its homomorphisms are the choices of `φ(x)` with `φ(x)² = 1`.
+
+- `SquarePresentation` (statement `isHom_iff`): two steps in the paper's order. The first is the
+  clause "has one generator x and one relator xx" (a leaf: the definition of `square`); the
+  second is the conclusion after "so" (a leaf: the value of the relator `xx` is `φ(x) φ(x)`).
+  The paper gives the reason.
+- The last clause ("the construction below turns it, with the word w = x, into Example 2.2") is
+  the concept `SquareSystem` of another module (concept notes); it gives no step here.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Presentations Lax696206.PresentationHoms Lax696206.SquarePresentation
+
+/--
+---
+conclusion: Lax696206.SquarePresentation.isHom_iff
+---
+The homomorphisms from `⟨x | xx⟩` to `G` are the choices of `φ(x)` with `φ(x)² = 1`.
+-/
+theorem SquarePresentation {G : Type} [Group G] (φ : Gen → G) :
+    IsHom square φ ↔ φ Gen.x ^ 2 = 1 := by
+  -- paper: "For instance, ⟨x | xx⟩ has one generator x and one relator xx,"
+  have h1 : (∀ y : Gen, y = Gen.x) ∧ square.relators = {xx} := by
+    exact ⟨fun y => by cases y; rfl, rfl⟩
+  -- paper: "so its homomorphisms to G are the choices of φ(x) with φ(x)² = 1;"
+  have h2 : IsHom square φ ↔ φ Gen.x ^ 2 = 1 := by
+    unfold IsHom
+    rw [h1.2, pow_two]
+    simp [value, xx, letterValue]
+  -- paper: "the construction below turns it, with the word w = x, into Example 2.2."
+  -- (the concept `SquareSystem` of another module; no step here)
+  exact h2
+
+end Lax696206Proofs
+import Lax696206.SquareSystem
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# The system of the presentation `⟨x | xx⟩` and the word `w = x` (Appendix B.2)
+
+The skeleton follows the passage of the concept: the paragraph after the definition of
+`𝓘_{Γ,w}` in `paper/appendix-equations.tex`, from `For example, $\langle x\mid xx\rangle$ and
+$w=x$ provide the following` to `conditions of \cref{ex:system}, with~$x$ marked.`. It has two
+sentences, and neither gives a reason.
+
+- "For example, ⟨x | xx⟩ and w = x provide the following equations: [display]": the helper
+  `SquareSystem.step1` (`Paper uses: none`), shared by both theorems, as `Target.step1` is in
+  `Target`. Theorem `SquareSystem` is this step. Its proof, a computation from the definition of
+  `𝓘_{Γ,w}` (concept `WordSystem`), is not in the paper.
+- "Eliminating t, x⁻¹, p^{xx}_1, and p^{xx}_2 leaves the conditions of Example 2.2, with x
+  marked": one step `h2` in `SquareSystem.isSolution_runningExample_iff`, after the equations of
+  the first sentence (`h1`). Its proof is not in the paper.
+
+Steps not in the paper: the proof of `SquareSystem.step1` and the step `h2`.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Presentations Lax696206.Systems Lax696206.Solutions Lax696206.SquarePresentation
+  Lax696206.WordSystem Lax696206.SquareSystem
+
+/-- The first sentence: the equations of the system.
+
+Paper: "For example, ⟨x | xx⟩ and w = x provide the following equations:
+e x = p^{xx}_1, p^{xx}_1 x = p^{xx}_2, p^{xx}_2 e = e (the relator xx), e x = t (w),
+x x⁻¹ = e (inverse)."
+Not in the paper.
+Paper uses: none -/
+theorem SquareSystem.step1 :
+    (system square w).eqs =
+      {(e, x, pxx 1 (by decide)), (pxx 1 (by decide), x, pxx 2 (by decide)),
+        (pxx 2 (by decide), e, e), (e, x, t), (x, xinv, e)} := by
+  -- not in the paper
+  ext ⟨a, b, c⟩
+  constructor
+  · intro hE
+    change Equation square w a b c at hE
+    cases hE with
+    | inverse y =>
+      cases y
+      simp [x, xinv, e]
+    | pref π hπ k hk =>
+      rcases hπ with hπ | hπ
+      · obtain rfl : π = xx := hπ
+        rcases k with _ | _ | k
+        · simp [p, e, x, pxx, xx]
+        · simp [p, e, x, pxx, xx]
+        · simp [xx] at hk
+      · subst hπ
+        rcases k with _ | k
+        · exact Set.mem_insert_of_mem _ (Set.mem_insert_of_mem _ (Set.mem_insert_of_mem _
+            (Set.mem_insert _ _)))
+        · simp [w] at hk
+    | closing π hπ =>
+      obtain rfl : π = xx := hπ
+      simp [p, e, pxx, xx]
+  · intro hE
+    change Equation square w a b c
+    simp only [Set.mem_insert_iff, Set.mem_singleton_iff, Prod.mk.injEq] at hE
+    rcases hE with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ |
+      ⟨rfl, rfl, rfl⟩
+    · exact Equation.pref (Γ := square) (w := w) xx (Or.inl rfl) 0 (by decide)
+    · exact Equation.pref (Γ := square) (w := w) xx (Or.inl rfl) 1 (by decide)
+    · exact Equation.closing (Γ := square) (w := w) xx rfl
+    · exact Equation.pref w (Or.inr rfl) 0 (by decide)
+    · exact Equation.inverse Gen.x
+
+/--
+---
+conclusion: Lax696206.SquareSystem.eqs_eq
+---
+The equations of the system are `ex = p^{xx}_1`, `p^{xx}_1 x = p^{xx}_2`, `p^{xx}_2 e = e`,
+`ex = t` and `x x⁻¹ = e`.
+-/
+theorem SquareSystem :
+    (system square w).eqs =
+      {(e, x, pxx 1 (by decide)), (pxx 1 (by decide), x, pxx 2 (by decide)),
+        (pxx 2 (by decide), e, e), (e, x, t), (x, xinv, e)} := by
+  -- paper: "For example, ⟨x | xx⟩ and w = x provide the following equations:
+  --   e x = p^{xx}_1, p^{xx}_1 x = p^{xx}_2, p^{xx}_2 e = e (the relator xx), e x = t (w),
+  --   x x⁻¹ = e (inverse)."
+  have h1 : (system square w).eqs =
+      {(e, x, pxx 1 (by decide)), (pxx 1 (by decide), x, pxx 2 (by decide)),
+        (pxx 2 (by decide), e, e), (e, x, t), (x, xinv, e)} := SquareSystem.step1
+  exact h1
+
+/-- The assignment of the variables of `𝓘_{Γ,w}` that sends `x` to `a`, `x⁻¹` to `a⁻¹`, `e` to
+`1` and each prefix variable to the value of its prefix (helper of the hole `h2` of
+`SquareSystem.isSolution_runningExample_iff`; not in the paper). -/
+def SquareSystem.extend {G : Type} [Group G] (a : G) : Var square w → G
+  | .letter (_, true) => a
+  | .letter (_, false) => a⁻¹
+  | .unit => 1
+  | .pref π _ k => ((π.take (k.val + 1)).map fun y => if y.2 then a else a⁻¹).prod
+
+/--
+---
+conclusion: Lax696206.SquareSystem.isSolution_runningExample_iff
+---
+An assignment of `e` and `x` is a solution of the running example if and only if it extends to
+a solution of the system.
+-/
+theorem SquareSystem.isSolution_runningExample_iff {G : Type} [Group G] [Finite G]
+    (h : Lax696206.RunningExample.Var → G) :
+    IsSolution Lax696206.RunningExample.system h ↔
+      ∃ g : Var square w → G, IsSolution (system square w) g ∧
+        g e = h Lax696206.RunningExample.Var.e ∧ g x = h Lax696206.RunningExample.Var.x := by
+  -- paper: "For example, ⟨x | xx⟩ and w = x provide the following equations:
+  --   e x = p^{xx}_1, p^{xx}_1 x = p^{xx}_2, p^{xx}_2 e = e (the relator xx), e x = t (w),
+  --   x x⁻¹ = e (inverse)."
+  have h1 : (system square w).eqs =
+      {(e, x, pxx 1 (by decide)), (pxx 1 (by decide), x, pxx 2 (by decide)),
+        (pxx 2 (by decide), e, e), (e, x, t), (x, xinv, e)} := SquareSystem.step1
+  -- paper: "Eliminating t, x⁻¹, p^{xx}_1, and p^{xx}_2 leaves the conditions of Example 2.2,
+  --   with x marked."
+  -- not in the paper
+  have h2 : IsSolution Lax696206.RunningExample.system h ↔
+      ∃ g : Var square w → G, IsSolution (system square w) g ∧
+        g e = h Lax696206.RunningExample.Var.e ∧ g x = h Lax696206.RunningExample.Var.x := by
+    constructor
+    · rintro ⟨hu, he, hm⟩
+      have hsq : h Lax696206.RunningExample.Var.x * h Lax696206.RunningExample.Var.x = 1 := by
+        rw [he _ _ _ rfl]
+        exact hu
+      refine ⟨SquareSystem.extend (h Lax696206.RunningExample.Var.x), ⟨rfl, ?_, ?_⟩,
+        hu.symm, rfl⟩
+      · rw [h1]
+        intro a b c hE
+        simp only [Set.mem_insert_iff, Set.mem_singleton_iff, Prod.mk.injEq] at hE
+        rcases hE with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ |
+          ⟨rfl, rfl, rfl⟩
+        · simp [SquareSystem.extend, e, x, pxx, p, xx]
+        · simp [SquareSystem.extend, x, pxx, p, xx]
+        · simpa [SquareSystem.extend, e, x, pxx, p, xx] using hsq
+        · simp [SquareSystem.extend, e, x, t, p, system, w]
+        · simp [SquareSystem.extend, x, xinv, e]
+      · have hmk : SquareSystem.extend (h Lax696206.RunningExample.Var.x)
+            (system square w).marked = h Lax696206.RunningExample.Var.x := by
+          simp [SquareSystem.extend, system, p, w]
+        rw [hmk]
+        exact hm
+    · rintro ⟨g, ⟨gu, geq, gm⟩, hge, hgx⟩
+      rw [h1] at geq
+      have hgE : g e = 1 := gu
+      have q1 := geq _ _ _ (Set.mem_insert _ _)
+      have q2 := geq _ _ _ (Set.mem_insert_of_mem _ (Set.mem_insert _ _))
+      have q3 := geq _ _ _
+        (Set.mem_insert_of_mem _ (Set.mem_insert_of_mem _ (Set.mem_insert _ _)))
+      have q4 := geq _ _ _ (Set.mem_insert_of_mem _ (Set.mem_insert_of_mem _
+        (Set.mem_insert_of_mem _ (Set.mem_insert _ _))))
+      rw [hgE, one_mul] at q1 q4
+      rw [hgE, mul_one] at q3
+      refine ⟨?_, ?_, ?_⟩
+      · change h Lax696206.RunningExample.Var.e = 1
+        rw [← hge]
+        exact hgE
+      · intro a b c hE
+        obtain ⟨rfl, rfl, rfl⟩ : a = Lax696206.RunningExample.Var.x ∧
+            b = Lax696206.RunningExample.Var.x ∧ c = Lax696206.RunningExample.Var.e := by
+          simpa [Lax696206.RunningExample.system] using hE
+        rw [← hge, ← hgx, hgE, ← q3, ← q2, q1]
+      · change h Lax696206.RunningExample.Var.x ≠ 1
+        rw [← hgx, q4]
+        exact gm
+  exact h2
+
+end Lax696206Proofs
+import Mathlib.Computability.MyhillNerode
+import Mathlib.Data.Set.Finite.Lattice
+import Mathlib.Data.Finite.Prod
+import Lax696206.SystemDTD
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# The statement of the definition "The DTD of a system" (Section 4, "The Rules of `τ_𝓘`")
+
+The paper calls `τ_𝓘` a DTD and lists its rules; a DTD has regular content models by
+definition (Section 2, "DTDs"). That the listed content models are regular is not argued: the
+proof theorem `SystemDTD` is a single leaf.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Systems Lax696206.DTDs Lax696206.SlotLabels Lax696206.Gadgets Lax696206.SixLists
+  Lax696206.RootLists Lax696206.SystemDTD
+
+variable {Y : Type}
+
+/-- Helper, not in the paper (Lean only): a finite language is regular. Its left quotients are
+sets of suffixes of its words, so there are finitely many of them (mathlib's Myhill–Nerode
+theorem, `Language.IsRegular.of_finite_range_leftQuotient`). -/
+theorem SystemDTD.isRegular_of_finite {α : Type} (L : Language α)
+    (hL : Set.Finite (L : Set (List α))) : L.IsRegular := by
+  apply Language.IsRegular.of_finite_range_leftQuotient
+  have hS : Set.Finite (⋃ w ∈ (L : Set (List α)), {y : List α | y ∈ w.tails}) :=
+    hL.biUnion fun w _ => List.finite_toSet w.tails
+  refine hS.finite_subsets.subset ?_
+  rintro _ ⟨x, rfl⟩ y hy
+  simp only [Set.mem_iUnion, List.mem_tails]
+  exact ⟨x ++ y, hy, List.suffix_append x y⟩
+
+/-- Helper, not in the paper (Lean only): the language of the words all of whose letters
+satisfy `P` is regular. Its left quotients are the language itself and the empty language
+(mathlib's Myhill–Nerode theorem). -/
+theorem SystemDTD.isRegular_forall_mem {α : Type} (P : α → Prop) :
+    Language.IsRegular ({w : List α | ∀ x ∈ w, P x} : Language α) := by
+  apply Language.IsRegular.of_finite_range_leftQuotient
+  refine (Set.toFinite {({w : List α | ∀ x ∈ w, P x} : Language α), (∅ : Set (List α))}).subset ?_
+  rintro _ ⟨x, rfl⟩
+  by_cases hx : ∀ a ∈ x, P a
+  · left
+    ext y
+    constructor
+    · intro hy a ha
+      exact hy a (List.mem_append_right x ha)
+    · intro hy a ha
+      rcases List.mem_append.mp ha with ha | ha
+      · exact hx a ha
+      · exact hy a ha
+  · right
+    ext y
+    constructor
+    · intro hy
+      exact hx fun a ha => hy a (List.mem_append_left y ha)
+    · intro hy
+      exact hy.elim
+
+/--
+---
+conclusion: Lax696206.SystemDTD.isRegular_rules
+---
+The content models of the DTD of a system are regular.
+-/
+theorem SystemDTD [Finite Y] (I : System Y) (a : Label I) : (rules I a).IsRegular := by
+  -- paper: "The root label r is a fresh label, and the DTD τ_𝓘 has the alphabet
+  --   Σ ≔ V ∪ D ∪ {r}. [...] The rules of τ_𝓘 are as follows:
+  --   v → D* for every slot label v ∈ V, d_{ab=c} → Mul(a,b,c) for every equation ab = c of 𝓡†,
+  --   d₀ → S Mul(e,e,e) for the calibration gadget, r → W ≔ S A L_t for the root label,
+  --   and not P ≔ S B L_t."
+  -- (the paper states this without proof)
+  cases a with
+  | root =>
+    exact SystemDTD.isRegular_of_finite _ (Set.finite_singleton _)
+  | slot v =>
+    exact SystemDTD.isRegular_forall_mem _
+  | gadget d =>
+    have h6 : ∀ a b c : Y, Set.Finite (sixLists a b c : Set (List (Slot Y))) := by
+      intro a b c
+      exact (((((Set.finite_singleton _).insert _).insert _).insert _).insert _).insert _
+    have hd : Set.Finite (lists d : Set (List (Slot Y))) := by
+      cases d with
+      | eqn a b c h => exact h6 a b c
+      | cal => exact Set.Finite.image2 _ (Set.finite_singleton _) (h6 _ _ _)
+    apply SystemDTD.isRegular_of_finite
+    refine (hd.image (List.map Label.slot)).subset ?_
+    rintro w ⟨Z, hZ, rfl⟩
+    exact ⟨Z, hZ, rfl⟩
+
+end Lax696206Proofs
+import Lax696206.Target
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# Proof of Eq. (8): the root lists and the value at the marked variable (Appendix E)
+
+The skeleton follows the proof in the paper sentence by sentence. The proof has four sentences.
+The first is the first statement of Eq. (8), with its reason: two definitions (Eq. (7) and the
+root lists), so it is one step that uses no concept statement (`Target.step1`,
+`Paper uses: none`), and the theorem `Target` is this step, read from right to left. The other
+three sentences prove the second statement, `Target.μ_listW_ne_μ_listP_iff`, which uses the
+first sentence again.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Systems Lax696206.Blocks Lax696206.RootLists Lax696206.PathWeights
+  Lax696206.Values
+
+variable {Y : Type}
+
+/-- The first sentence of the proof, with its reason.
+
+Paper: "By Eq. (7) for $y=t$ and the definition of the root lists,
+$g^L_t=\mathrm{wt}(W)\,\mathrm{wt}(P)^{-1}$."
+Paper uses: none -/
+theorem Target.step1 [Finite Y] (I : System Y) {G : Type} [Group G] (wt : Block I → G) :
+    valL wt I.marked = μ wt (listW I) * (μ wt (listP I))⁻¹ := by
+  rfl
+
+/--
+---
+conclusion: Lax696206.Target.μ_listW_mul_inv_μ_listP
+---
+The first statement of Eq. (8): `wt(W) wt(P)⁻¹` is the value at `L_t`.
+-/
+theorem Target [Finite Y] (I : System Y) {G : Type} [Group G] (wt : Block I → G) :
+    μ wt (listW I) * (μ wt (listP I))⁻¹ = valL wt I.marked := by
+  -- paper: "By Eq. (7) for y = t and the definition of the root lists,
+  --   g^L_t = wt(W) wt(P)⁻¹."
+  have h1 : valL wt I.marked = μ wt (listW I) * (μ wt (listP I))⁻¹ := Target.step1 I wt
+  exact h1.symm
+
+/--
+---
+conclusion: Lax696206.Target.μ_listW_ne_μ_listP_iff
+---
+The second statement of Eq. (8): the weights distinguish the root lists exactly when the value
+at `L_t` is not `1`.
+-/
+theorem Target.μ_listW_ne_μ_listP_iff [Finite Y] (I : System Y) {G : Type} [Group G]
+    (wt : Block I → G) :
+    μ wt (listW I) ≠ μ wt (listP I) ↔ valL wt I.marked ≠ 1 := by
+  -- paper: "By Eq. (7) for y = t and the definition of the root lists,
+  --   g^L_t = wt(W) wt(P)⁻¹."
+  have h1 : valL wt I.marked = μ wt (listW I) * (μ wt (listP I))⁻¹ := Target.step1 I wt
+  -- paper: "By Definition 5.1, wt distinguishes the root lists W and P when wt(W) ≠ wt(P)."
+  -- (recalls a definition; it asserts nothing: the statement already writes "wt distinguishes
+  --  the root lists" as `μ wt (listW I) ≠ μ wt (listP I)`, the second condition of
+  --  `Lax696206.Certificate.IsCertificate`)
+  -- paper: "Group elements g and h differ exactly when g h⁻¹ ≠ 1."
+  have h3 : ∀ g h : G, g ≠ h ↔ g * h⁻¹ ≠ 1 := by
+    intro g h
+    exact not_congr mul_inv_eq_one.symm
+  -- paper: "So wt distinguishes W from P exactly when g^L_t ≠ 1."
+  rw [h1]
+  exact h3 (μ wt (listW I)) (μ wt (listP I))
+
+end Lax696206Proofs
+import Lax696206.ThreeLinks
+import Lax696206.AlgebraicEquivalence
+import Lax696206.CertSep
+import Lax696206.RegularSeparation
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# The three links (Appendix D.1)
+
+The passage is the one of the concept: the body of `\subsection{The Three Links}` in
+`paper/appendix-remarks.tex`, from `We recall why each link of our chain holds, and which
+statements prove it:` to the end of the table (`\end{center}`). It is one sentence and a table
+of three rows.
+
+- The sentence announces the table and asserts nothing.
+- Each row of the table is one link, with the statement that proves it in the third column:
+  "solution ⇔ certificate (algebra)", Lemma 5.2 (`ThreeLinks.step1`); "certificate ⇔ separator
+  (main step)", Lemma 7.1 (`ThreeLinks.step2`); "separator ⇔ XML-streamable (automata)",
+  Lemma 6.3 (`ThreeLinks.step3`). The second column (why the link holds) and the lemmata of the
+  third column, which prove the statement of the row, are not formalized (concept notes): each
+  helper cites the statement of its row.
+
+Every row names the statement that proves its link.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Systems Lax696206.Solutions Lax696206.DTDs Lax696206.StreamableDTDs
+  Lax696206.SystemDTD Lax696206.Certificate Lax696206.Separator
+
+/-- The first row of the table.
+
+Paper: "solution ⇔ certificate (algebra) | We choose the child lists of a gadget so that its
+neutrality equations hold iff the values satisfy its equation. | Lemma 5.2; Lemmata E.1, 5.3,
+and 5.4"
+(the link is the statement of Lemma 5.2, Algebraic Equivalence; Lemmata E.1, 5.3, and 5.4 are
+those of its proof)
+Paper uses: Lax696206.AlgebraicEquivalence.hasCertificate_iff_hasSolution -/
+theorem ThreeLinks.step1 {Y : Type} [Finite Y] (I : System Y) :
+    HasSolutionInFiniteGroup I ↔ HasCertificate I := by
+  exact (Lax696206.AlgebraicEquivalence.hasCertificate_iff_hasSolution I).symm
+
+/-- The second row of the table.
+
+Paper: "certificate ⇔ separator (main step) | A grautomaton that multiplies the weights of a
+certificate does not notice inserted forests. Conversely, in an automaton that accepts all
+expansions of one word and no expansion of another, the completed actions of the blocks permute
+the home states. | Lemma 7.1; Lemmata G.1, 7.2, and 7.5"
+(the link is the statement of Lemma 7.1; the lemmata are those of its proof)
+Paper uses: Lax696206.CertSep.hasCertificate_iff_hasSeparator -/
+theorem ThreeLinks.step2 {Y : Type} [Finite Y] (I : System Y) (τ : DTD (Label I))
+    (hτ : IsDTDOf I τ) :
+    HasCertificate I ↔ HasSeparator τ := by
+  exact Lax696206.CertSep.hasCertificate_iff_hasSeparator I τ hτ
+
+/-- The third row of the table.
+
+Paper: "separator ⇔ XML-streamable (automata) | Between their fixed tags, the encodings of the
+documents are exactly the spellings of the block words a separator must contain. | Lemma 6.3;
+Lemma 6.2 and Observation 4.2"
+(the link is the statement of Lemma 6.3, Regular Separation; Lemma 6.2 and Observation 4.2 are
+those of its proof)
+Paper uses: Lax696206.RegularSeparation.xmlStreamable_iff_hasSeparator -/
+theorem ThreeLinks.step3 {Y : Type} [Finite Y] (I : System Y) (τ : DTD (Label I))
+    (hτ : IsDTDOf I τ) :
+    HasSeparator τ ↔ XmlStreamableDTD τ := by
+  exact (Lax696206.RegularSeparation.xmlStreamable_iff_hasSeparator I τ hτ).symm
+
+/--
+---
+conclusion: Lax696206.ThreeLinks.three_links
+assumptions:
+  - Lax696206.AlgebraicEquivalence.hasCertificate_iff_hasSolution
+  - Lax696206.CertSep.hasCertificate_iff_hasSeparator
+  - Lax696206.RegularSeparation.xmlStreamable_iff_hasSeparator
+---
+The three links of the chain, each by the statement the table names for it.
+-/
+theorem ThreeLinks {Y : Type} [Finite Y] (I : System Y) (τ : DTD (Label I))
+    (hτ : IsDTDOf I τ) :
+    (HasSolutionInFiniteGroup I ↔ HasCertificate I) ∧
+    (HasCertificate I ↔ HasSeparator τ) ∧
+    (HasSeparator τ ↔ XmlStreamableDTD τ) := by
+  -- paper: "We recall why each link of our chain holds, and which statements prove it:"
+  -- (announces the table; it asserts nothing)
+  -- paper: "solution ⇔ certificate (algebra) | … | Lemma 5.4; Lemmata 5.2, 5.3, and E.1"
+  have h1 : HasSolutionInFiniteGroup I ↔ HasCertificate I := ThreeLinks.step1 I
+  -- paper: "certificate ⇔ separator (main step) | … | Lemma 7.1; Lemmata G.1, 7.2,
+  --   and 7.5"
+  have h2 : HasCertificate I ↔ HasSeparator τ := ThreeLinks.step2 I τ hτ
+  -- paper: "separator ⇔ XML-streamable (automata) | … | Lemma 6.3; Lemma 6.2 and
+  --   Observation 4.2"
+  have h3 : HasSeparator τ ↔ XmlStreamableDTD τ := ThreeLinks.step3 I τ hτ
+  exact ⟨h1, h2, h3⟩
+
+end Lax696206Proofs
+import Lax696206.TwoJobsOfTheCalibrationGadget
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# The two jobs of the calibration gadget (Appendix C, `app:calibration-jobs`)
+
+The skeleton follows the passage of the concept itself, in `paper/appendix-construction.tex`,
+from "The wiring equations involve the role copies ..." to "... (Section 7.2, p. 13)."
+
+The statement `μ_eq_μ` (theorem `TwoJobsOfTheCalibrationGadget`) follows the paper's computation
+sentence by sentence: all lists of the calibration gadget start at `S`, with the same entry; by
+(♧), the two neutrality equations read `ℓ M M ρ = 1 = ℓ M' M' ρ`; in these equations, the weights
+of the common entry and of the common exit cancel; so the siblings along the two lists have the
+same weight, and the comparison has the value `1`. Each of these sentences is a leaf. The first
+(`h1`) is asserted in the paper without a reason, so it is marked `-- not in the paper`. The
+cancellation has no step of its own: it is the
+proof of `h3`.
+
+The other four statements are asserted in the paper without a reason: "only its lists have the
+siblings S̄ A, S̄ B, and S̄ C" (`infix_cal` and `eq_cal_of_infix`), "the root lists W and P have
+S̄ A and S̄ B, respectively" (`infix_rootLists`), and "the calibration gadget provides such a tree"
+(`exists_mem_γ_cal`). Each is one step marked `-- not in the paper`, preceded by the paper's sentence that asserts it.
+
+The sentences of the passage that assert nothing about the five statements (the opening remark on
+the wiring equations, the contrast with the equation gadgets, the remark on what the block checks
+admit and why the root lists pass them, and the remark on the extraction) are not formalized, as
+the concept's notes say; they appear below as comments only.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Systems Lax696206.SlotLabels Lax696206.Gadgets Lax696206.SixLists
+  Lax696206.RootLists Lax696206.PortComparisons Lax696206.Blocks Lax696206.GadgetWords
+  Lax696206.PathWeights Lax696206.NeutralityEquations Lax696206.ComparisonValues
+  Lax696206.SiblingWords
+
+open Port Slot
+
+variable {Y : Type}
+
+/--
+---
+conclusion: Lax696206.TwoJobsOfTheCalibrationGadget.μ_eq_μ
+---
+The first job: for two lists `S p v` and `S p' v` of the calibration gadget whose neutrality
+equations hold, the siblings along them have the same weight, and the comparison has the value `1`.
+-/
+theorem TwoJobsOfTheCalibrationGadget [Finite Y] (I : System Y) {G : Type} [Group G]
+    (wt : Block I → G) (p p' : Port)
+    (v : Slot Y) (hd : IsComparison (Gadget.cal : Gadget I) p p' v)
+    (hp : NeutralityEq wt (Gadget.cal : Gadget I) [S, port p, v])
+    (hp' : NeutralityEq wt (Gadget.cal : Gadget I) [S, port p', v]) :
+    μ wt [S, port p, v] = μ wt [S, port p', v] ∧ value wt p p' v = 1 := by
+  -- paper: "The wiring equations involve the role copies L_e, R_e, and O_e of the unit, and no
+  --   equation gadget forces the comparisons at them to have the value 1."
+  -- (an opening remark, not formalized: see the concept's notes)
+  -- paper: "First, the calibration gadget calibrates the unit."
+  -- (announces the claim; this theorem is its precise form)
+  -- paper: "In an equation gadget, the two lists of a comparison start at different ports, with
+  --   different entries."
+  -- (a contrast with the equation gadgets, not formalized: see the concept's notes)
+  -- paper: "In the calibration gadget, all six lists start at S, with the same entry."
+  -- not in the paper
+  have h1 : ∀ Z ∈ lists (Gadget.cal : Gadget I), Z.head? = some S ∧
+      ∀ z, Z.getLast? = some z →
+        γ (Gadget.cal : Gadget I) Z = Block.entry Gadget.cal S :: β I Z ++ [Block.exit z Gadget.cal] := by
+    intro Z hZ
+    obtain ⟨a, ha, b, -, rfl⟩ := Language.mem_mul.1 hZ
+    rw [Set.mem_singleton_iff.1 ha]
+    refine ⟨rfl, fun z hz => ?_⟩
+    simp only [List.singleton_append] at hz ⊢
+    simp only [γ, List.head?_cons, hz]
+  -- paper: "Take two of its lists S p v and S p' v with the same last label."
+  -- paper: "By (♧), ℓ_{d₀,S} M_{S,p} M_{p,v} ρ_{v,d₀} = 1 = ℓ_{d₀,S} M_{S,p'} M_{p',v} ρ_{v,d₀}."
+  have h2 : wt (Block.entry Gadget.cal S) * wt (Block.sibling S (port p)) *
+        wt (Block.sibling (port p) v) * wt (Block.exit v Gadget.cal) = 1 ∧
+      1 = wt (Block.entry Gadget.cal S) * wt (Block.sibling S (port p')) *
+        wt (Block.sibling (port p') v) * wt (Block.exit v Gadget.cal) := by
+    have hm := hd.2.1
+    have hm' := hd.2.2
+    simp only [through] at hm hm'
+    have e := (h1 _ hm).2 v rfl
+    have e' := (h1 _ hm').2 v rfl
+    unfold NeutralityEq at hp hp'
+    rw [e] at hp
+    rw [e'] at hp'
+    simp only [β, Lax696206.Weights.weight, List.cons_append, List.nil_append, List.map_cons,
+      List.map_nil, List.prod_cons, List.prod_nil, mul_one] at hp hp'
+    refine ⟨?_, ?_⟩
+    · simpa only [mul_assoc] using hp
+    · simpa only [mul_assoc] using hp'.symm
+  -- paper: "In these equations, the weights of the common entry and of the common exit cancel."
+  -- (no step of its own: the cancellation is the proof of `h3`)
+  -- paper: "So the siblings along S p v and along S p' v have the same weight, and the comparison
+  --   has the value 1."
+  have h3 : μ wt [S, port p, v] = μ wt [S, port p', v] := by
+    have e := h2.1.trans h2.2
+    have e2 := mul_right_cancel e
+    rw [mul_assoc, mul_assoc] at e2
+    have e3 := mul_left_cancel e2
+    simp only [μ, β, Lax696206.Weights.weight, List.map_cons, List.map_nil, List.prod_cons,
+      List.prod_nil, mul_one]
+    exact e3
+  have h4 : value wt p p' v = 1 := by
+    unfold value
+    rw [h3]
+    exact mul_inv_cancel _
+  exact ⟨h3, h4⟩
+
+/--
+---
+conclusion: Lax696206.TwoJobsOfTheCalibrationGadget.infix_cal
+---
+The lists of the calibration gadget have the siblings `S̄ A`, `S̄ B` and `S̄ C`.
+-/
+theorem TwoJobsOfTheCalibrationGadget.infix_cal [Finite Y] (I : System Y) (p : Port) :
+    ∃ Z ∈ lists (Gadget.cal : Gadget I), [S, port p] <:+: Z := by
+  -- paper: "Second, only its lists have the siblings S̄ A, S̄ B, and S̄ C, and the root lists W
+  --   and P have S̄ A and S̄ B, respectively."
+  -- not in the paper
+  have h5 : ∃ Z ∈ lists (Gadget.cal : Gadget I), [S, port p] <:+: Z := by
+    cases p with
+    | A => exact ⟨[S, port A, L I.unit], Language.mem_mul.2 ⟨[S], rfl, [port A, L I.unit],
+        Or.inl rfl, rfl⟩, ⟨[], [L I.unit], rfl⟩⟩
+    | B => exact ⟨[S, port B, L I.unit], Language.mem_mul.2 ⟨[S], rfl, [port B, L I.unit],
+        Or.inr (Or.inl rfl), rfl⟩, ⟨[], [L I.unit], rfl⟩⟩
+    | C => exact ⟨[S, port C, R I.unit], Language.mem_mul.2 ⟨[S], rfl, [port C, R I.unit],
+        Or.inr (Or.inr (Or.inr (Or.inl rfl))), rfl⟩, ⟨[], [R I.unit], rfl⟩⟩
+  exact h5
+
+/--
+---
+conclusion: Lax696206.TwoJobsOfTheCalibrationGadget.eq_cal_of_infix
+---
+Only the lists of the calibration gadget have the siblings `S̄ A`, `S̄ B` and `S̄ C`.
+-/
+theorem TwoJobsOfTheCalibrationGadget.eq_cal_of_infix [Finite Y] (I : System Y) (d : Gadget I)
+    (Z : List (Slot Y)) (hZ : Z ∈ lists d) (p : Port) (h : [S, port p] <:+: Z) :
+    d = Gadget.cal := by
+  -- paper: "Second, only its lists have the siblings S̄ A, S̄ B, and S̄ C, and the root lists W
+  --   and P have S̄ A and S̄ B, respectively."
+  -- not in the paper
+  have h6 : d = Gadget.cal := by
+    cases d with
+    | cal => rfl
+    | eqn a b c hh =>
+      exfalso
+      have hS : (S : Slot Y) ∈ Z := h.subset (List.mem_cons_self ..)
+      simp only [lists, sixLists] at hZ
+      rcases hZ with rfl | rfl | rfl | rfl | rfl | rfl <;> simp at hS
+  exact h6
+
+/--
+---
+conclusion: Lax696206.TwoJobsOfTheCalibrationGadget.infix_rootLists
+---
+The root lists `W` and `P` have the siblings `S̄ A` and `S̄ B`, respectively.
+-/
+theorem TwoJobsOfTheCalibrationGadget.infix_rootLists [Finite Y] (I : System Y) :
+    [S, port A] <:+: listW I ∧ [S, port B] <:+: listP I := by
+  -- paper: "Second, only its lists have the siblings S̄ A, S̄ B, and S̄ C, and the root lists W
+  --   and P have S̄ A and S̄ B, respectively."
+  -- not in the paper
+  have h7 : [S, port A] <:+: listW I ∧ [S, port B] <:+: listP I := by
+    exact ⟨⟨[], [L I.marked], rfl⟩, ⟨[], [L I.marked], rfl⟩⟩
+  exact h7
+
+/--
+---
+conclusion: Lax696206.TwoJobsOfTheCalibrationGadget.exists_mem_γ_cal
+---
+The blocks `[S̄ A]` and `[S̄ B]` occur in gadget trees of the calibration gadget.
+-/
+theorem TwoJobsOfTheCalibrationGadget.exists_mem_γ_cal [Finite Y] (I : System Y) :
+    (∃ Z ∈ lists (Gadget.cal : Gadget I),
+      Block.sibling S (port A) ∈ γ (Gadget.cal : Gadget I) Z) ∧
+    (∃ Z ∈ lists (Gadget.cal : Gadget I),
+      Block.sibling S (port B) ∈ γ (Gadget.cal : Gadget I) Z) := by
+  -- paper: "The block checks of Section 3 (p. 4) admit a pair of tags only if it occurs as a
+  --   block in some gadget tree, and the root lists pass them because their siblings do (♡); for
+  --   S̄ A and S̄ B, the calibration gadget provides such a tree."
+  -- (the first two clauses are a remark on the block checks, not formalized: see the concept's
+  --  notes; the step is the last clause)
+  -- not in the paper
+  have h8 : (∃ Z ∈ lists (Gadget.cal : Gadget I),
+        Block.sibling S (port A) ∈ γ (Gadget.cal : Gadget I) Z) ∧
+      (∃ Z ∈ lists (Gadget.cal : Gadget I),
+        Block.sibling S (port B) ∈ γ (Gadget.cal : Gadget I) Z) := by
+    refine ⟨⟨[S, port A, L I.unit], Language.mem_mul.2 ⟨[S], rfl, [port A, L I.unit],
+        Or.inl rfl, rfl⟩, ?_⟩, ⟨[S, port B, L I.unit], Language.mem_mul.2 ⟨[S], rfl,
+        [port B, L I.unit], Or.inr (Or.inl rfl), rfl⟩, ?_⟩⟩
+    · simp [γ, β]
+    · simp [γ, β]
+  exact h8
+  -- paper: "Later, the extraction of a solution from a validator also needs every block to occur
+  --   in a gadget tree (Section 7.2, p. 13)."
+  -- (a remark on a later use, not formalized: see the concept's notes)
+
+end Lax696206Proofs
+import Lax696206.ValidatorAtWork
+import Lax696206.RunningBlockWords
+import Lax696206Proofs.Instances
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# The statements of Appendix G.2 (app:validator-at-work): the validator at work
+
+The skeleton follows the passage itself (`paper/appendix-certsep.tex`, the passage of
+`% lax begin Lax696206.ValidatorAtWork`), sentence by sentence; it has no proof environment.
+
+- "Since r̄ occurs in no block, ..." gives the first statement, `closing_root_not_mem_spelling`
+  (theorem `ValidatorAtWork`). The paper asserts it without a reason: one leaf.
+- "The certificate of Example 5.5 gives the blocks of the two encodings the weights ..." is the
+  shared helper `ValidatorAtWork.step1` (`wt_blocks`), citing the statements of Example 5.5
+  (concept `RunningWeights`).
+- The column "Block just read" of the table is the body of the encoding of `T_W`
+  (`ValidatorAtWork.step2`, `hA_β_listW`). The paper reads it off Eq. (5), as the passage
+  recalls ("Recall from Section 6 that the encoding of T_W in Eq. (5) is wrap(h_A sib(W))"):
+  the braces of (5) give `h_A` and `sib(W)` as these blocks, so `step2` cites
+  `RunningBlockWords.γ_d` and `RunningBlockWords.β_listW`. The first clause of "On T_P, the
+  first four rows are the same, and the last two blocks [S̄ B] and [B̄ L_t] ..." is the body of
+  the encoding of `T_P` (`ValidatorAtWork.step3`, `hA_β_listP`); Eq. (5) is about `T_W` only,
+  and the paper names these blocks without a computation.
+- The column "Running product" of the table is a leaf of `scanl_hA_β_listW`, after the body
+  (`step2`) and the weights (`step1`) are put in. Likewise, "the first four rows are the same,
+  and the last two blocks ... have the weight 1" is a leaf of `scanl_hA_β_listP`.
+
+The first sentences (what the validator reads, when it accepts and rejects, its finite control),
+the recalled encodings, the column of the open nodes, and the last sentence (acceptance and
+rejection) are not statements of this concept (see its formalization notes); they get no step.
+
+Steps not in the paper: the leaf of
+`ValidatorAtWork` (`r̄` occurs in no block) and `step3` (the body of `T_P`). The paper asserts
+them without a reason; each is a leaf. Every other step is a sentence of the passage.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Systems Lax696206.RunningExample Lax696206.Tags Lax696206.SlotLabels
+  Lax696206.RootLists Lax696206.SystemDTD Lax696206.Blocks Lax696206.Spelling
+  Lax696206.SiblingWords Lax696206.RunningDocuments Lax696206.RunningBodies
+  Lax696206.RunningWeights
+
+open Port Slot
+
+/-- The weights of the blocks of the two encodings.
+
+Paper: "The certificate of Example 5.5 gives the blocks of the two encodings the weights
+wt([d A]) = 1, wt([Ā L_x]) = -1, wt([L̄_x d̄]) = (-1)⁻¹ = -1, and wt([S̄ A]) = wt([S̄ B]) =
+wt([B̄ L_t]) = 1."
+Paper uses: Lax696206.RunningWeights.wt_entry, Lax696206.RunningWeights.wt_sibling, Lax696206.RunningWeights.wt_exit, Lax696206.RunningWeights.wt_sibling_other -/
+theorem ValidatorAtWork.step1 :
+    wt (Block.entry d (port A)) = 1 ∧ wt (Block.sibling (port A) (L Var.x)) = -1 ∧
+    wt (Block.exit (L Var.x) d) = -1 ∧ wt (Block.sibling S (port A)) = 1 ∧
+    wt (Block.sibling S (port B)) = 1 ∧ wt (Block.sibling (port B) (L Var.x)) = 1 := by
+  refine ⟨wt_entry.1, wt_sibling.1, wt_exit.1, ?_, ?_, ?_⟩ <;>
+    exact wt_sibling_other _ _ ⟨by simp, by simp, by simp⟩
+
+/-- The body of the encoding of `T_W`: the five blocks of the table, read off Eq. (5) and its
+braces.
+
+Paper: (the table, column "Block just read") "[d A], [Ā L_x], [L̄_x d̄], [S̄ A], [Ā L_t]", the
+blocks of the encoding of T_W ("Recall from Section 6 that the encoding of T_W in Eq. (5) is
+wrap(h_A sib(W))"); its last block: "As t = x, the last sibling [Ā L_t] of W is the block
+[Ā L_x], with the weight -1."
+Paper uses: Lax696206.RunningBlockWords.γ_d, Lax696206.RunningBlockWords.β_listW -/
+theorem ValidatorAtWork.step2 :
+    hA ++ β system (listW system) =
+      [Block.entry d (port A), Block.sibling (port A) (L Var.x), Block.exit (L Var.x) d,
+        Block.sibling S (port A), Block.sibling (port A) (L Var.x)] := by
+  rw [hA, Lax696206.RunningBlockWords.γ_d, Lax696206.RunningBlockWords.β_listW]
+  rfl
+
+/-- The body of the encoding of `T_P`.
+
+Paper: "On T_P, the first four rows are the same, and the last two blocks [S̄ B] and [B̄ L_t]"
+Not in the paper. The paper names the blocks without
+a computation.
+Paper uses: none -/
+theorem ValidatorAtWork.step3 :
+    hA ++ β system (listP system) =
+      [Block.entry d (port A), Block.sibling (port A) (L Var.x), Block.exit (L Var.x) d,
+        Block.sibling S (port B), Block.sibling (port B) (L Var.x)] := by
+  rfl
+
+/--
+---
+conclusion: Lax696206.ValidatorAtWork.closing_root_not_mem_spelling
+---
+The closing tag `r̄` occurs in the spelling of no block.
+-/
+theorem ValidatorAtWork {Y : Type} [Finite Y] (I : System Y) (ω : Block I) :
+    Tag.closing Label.root ∉ spelling ω := by
+  -- paper: "Since r̄ occurs in no block, the first pair that ends with r̄ is the candidate for
+  --   the last two fixed tags"
+  -- not in the paper; the paper asserts it without
+  --   a reason
+  have h1 : Tag.closing Label.root ∉ spelling ω := by
+    cases ω <;> simp [spelling]
+  exact h1
+
+/--
+---
+conclusion: Lax696206.ValidatorAtWork.wt_blocks
+assumptions:
+  - Lax696206.RunningWeights.wt_entry
+  - Lax696206.RunningWeights.wt_sibling
+  - Lax696206.RunningWeights.wt_exit
+  - Lax696206.RunningWeights.wt_sibling_other
+---
+The weights of the blocks of the two encodings.
+-/
+theorem ValidatorAtWork.wt_blocks :
+    wt (Block.entry d (port A)) = 1 ∧ wt (Block.sibling (port A) (L Var.x)) = -1 ∧
+    wt (Block.exit (L Var.x) d) = -1 ∧ wt (Block.sibling S (port A)) = 1 ∧
+    wt (Block.sibling S (port B)) = 1 ∧ wt (Block.sibling (port B) (L Var.x)) = 1 := by
+  -- paper: "The certificate of Example 5.5 gives the blocks of the two encodings the weights
+  --   wt([d A]) = 1, wt([Ā L_x]) = -1, wt([L̄_x d̄]) = (-1)⁻¹ = -1, and wt([S̄ A]) = wt([S̄ B])
+  --   = wt([B̄ L_t]) = 1."
+  have h1 : wt (Block.entry d (port A)) = 1 ∧ wt (Block.sibling (port A) (L Var.x)) = -1 ∧
+      wt (Block.exit (L Var.x) d) = -1 ∧ wt (Block.sibling S (port A)) = 1 ∧
+      wt (Block.sibling S (port B)) = 1 ∧ wt (Block.sibling (port B) (L Var.x)) = 1 :=
+    ValidatorAtWork.step1
+  exact h1
+
+/--
+---
+conclusion: Lax696206.ValidatorAtWork.hA_β_listW
+assumptions:
+  - Lax696206.RunningBlockWords.γ_d
+  - Lax696206.RunningBlockWords.β_listW
+---
+The body of the encoding of `T_W` consists of the five blocks of the table.
+-/
+theorem ValidatorAtWork.hA_β_listW :
+    hA ++ β system (listW system) =
+      [Block.entry d (port A), Block.sibling (port A) (L Var.x), Block.exit (L Var.x) d,
+        Block.sibling S (port A), Block.sibling (port A) (L Var.x)] := by
+  -- paper: (the table, column "Block just read") "[d A], [Ā L_x], [L̄_x d̄], [S̄ A], [Ā L_t]"
+  -- paper: "As t = x, the last sibling [Ā L_t] of W is the block [Ā L_x], with the weight -1."
+  have h1 : hA ++ β system (listW system) =
+      [Block.entry d (port A), Block.sibling (port A) (L Var.x), Block.exit (L Var.x) d,
+        Block.sibling S (port A), Block.sibling (port A) (L Var.x)] := ValidatorAtWork.step2
+  exact h1
+
+/--
+---
+conclusion: Lax696206.ValidatorAtWork.scanl_hA_β_listW
+assumptions:
+  - Lax696206.RunningWeights.wt_entry
+  - Lax696206.RunningWeights.wt_sibling
+  - Lax696206.RunningWeights.wt_exit
+  - Lax696206.RunningWeights.wt_sibling_other
+  - Lax696206.RunningBlockWords.γ_d
+  - Lax696206.RunningBlockWords.β_listW
+---
+The running products on the encoding of `T_W`.
+-/
+theorem ValidatorAtWork.scanl_hA_β_listW :
+    ((hA ++ β system (listW system)).map wt).scanl (· * ·) 1 = [1, 1, -1, 1, 1, -1] := by
+  -- paper: "The certificate of Example 5.5 gives the blocks of the two encodings the weights
+  --   wt([d A]) = 1, wt([Ā L_x]) = -1, wt([L̄_x d̄]) = (-1)⁻¹ = -1, and wt([S̄ A]) = wt([S̄ B])
+  --   = wt([B̄ L_t]) = 1."
+  have h1 : wt (Block.entry d (port A)) = 1 ∧ wt (Block.sibling (port A) (L Var.x)) = -1 ∧
+      wt (Block.exit (L Var.x) d) = -1 ∧ wt (Block.sibling S (port A)) = 1 ∧
+      wt (Block.sibling S (port B)) = 1 ∧ wt (Block.sibling (port B) (L Var.x)) = 1 :=
+    ValidatorAtWork.step1
+  -- paper: "The table follows the validator on the encoding of T_W."; (the table, column
+  --   "Block just read") "[d A], [Ā L_x], [L̄_x d̄], [S̄ A], [Ā L_t]"; "As t = x, the last
+  --   sibling [Ā L_t] of W is the block [Ā L_x], with the weight -1."
+  have h2 : hA ++ β system (listW system) =
+      [Block.entry d (port A), Block.sibling (port A) (L Var.x), Block.exit (L Var.x) d,
+        Block.sibling S (port A), Block.sibling (port A) (L Var.x)] := ValidatorAtWork.step2
+  -- paper: (the table, column "Running product") "1, 1, -1, 1, 1, -1"
+  have h3 : ([1, -1, -1, 1, -1] : List ℤˣ).scanl (· * ·) 1 = [1, 1, -1, 1, 1, -1] := by
+    decide
+  rw [h2]
+  simp only [List.map_cons, List.map_nil, h1.1, h1.2.1, h1.2.2.1, h1.2.2.2.1]
+  exact h3
+
+/--
+---
+conclusion: Lax696206.ValidatorAtWork.hA_β_listP
+---
+The body of the encoding of `T_P`: the first three blocks are those of `T_W`, the last two are
+`[S̄ B]` and `[B̄ L_x]`.
+-/
+theorem ValidatorAtWork.hA_β_listP :
+    hA ++ β system (listP system) =
+      [Block.entry d (port A), Block.sibling (port A) (L Var.x), Block.exit (L Var.x) d,
+        Block.sibling S (port B), Block.sibling (port B) (L Var.x)] := by
+  -- paper: "On T_P, the first four rows are the same, and the last two blocks [S̄ B] and
+  --   [B̄ L_t]"
+  -- not in the paper, in `ValidatorAtWork.step3`
+  have h1 : hA ++ β system (listP system) =
+      [Block.entry d (port A), Block.sibling (port A) (L Var.x), Block.exit (L Var.x) d,
+        Block.sibling S (port B), Block.sibling (port B) (L Var.x)] := ValidatorAtWork.step3
+  exact h1
+
+/--
+---
+conclusion: Lax696206.ValidatorAtWork.scanl_hA_β_listP
+assumptions:
+  - Lax696206.RunningWeights.wt_entry
+  - Lax696206.RunningWeights.wt_sibling
+  - Lax696206.RunningWeights.wt_exit
+  - Lax696206.RunningWeights.wt_sibling_other
+---
+The running products on the encoding of `T_P`.
+-/
+theorem ValidatorAtWork.scanl_hA_β_listP :
+    ((hA ++ β system (listP system)).map wt).scanl (· * ·) 1 = [1, 1, -1, 1, 1, 1] := by
+  -- paper: "The certificate of Example 5.5 gives the blocks of the two encodings the weights
+  --   wt([d A]) = 1, wt([Ā L_x]) = -1, wt([L̄_x d̄]) = (-1)⁻¹ = -1, and wt([S̄ A]) = wt([S̄ B])
+  --   = wt([B̄ L_t]) = 1."
+  have h1 : wt (Block.entry d (port A)) = 1 ∧ wt (Block.sibling (port A) (L Var.x)) = -1 ∧
+      wt (Block.exit (L Var.x) d) = -1 ∧ wt (Block.sibling S (port A)) = 1 ∧
+      wt (Block.sibling S (port B)) = 1 ∧ wt (Block.sibling (port B) (L Var.x)) = 1 :=
+    ValidatorAtWork.step1
+  -- paper: "On T_P, the first four rows are the same, and the last two blocks [S̄ B] and
+  --   [B̄ L_t]"
+  -- not in the paper, in `ValidatorAtWork.step3`
+  have h2 : hA ++ β system (listP system) =
+      [Block.entry d (port A), Block.sibling (port A) (L Var.x), Block.exit (L Var.x) d,
+        Block.sibling S (port B), Block.sibling (port B) (L Var.x)] := ValidatorAtWork.step3
+  -- paper: "On T_P, the first four rows are the same, and the last two blocks [S̄ B] and
+  --   [B̄ L_t] have the weight 1."
+  have h3 : ([1, -1, -1, 1, 1] : List ℤˣ).scanl (· * ·) 1 = [1, 1, -1, 1, 1, 1] := by
+    decide
+  rw [h2]
+  simp only [List.map_cons, List.map_nil, h1.1, h1.2.1, h1.2.2.1, h1.2.2.2.2.1,
+    h1.2.2.2.2.2]
+  exact h3
+
+end Lax696206Proofs
+import Lax696206.WeightValidator
+import Lax696206.RegularSeparation
+import Lax696206.NeutralForests
+import Mathlib.Data.Fintype.Option
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# The validator of a certificate (Section 7.1, after the proof of Lemma 7.1)
+
+The skeleton follows the passage of the concept itself, one sentence in `paper/certsep.tex`:
+"By the second claim of Lemma 6.3, the words wrap(u) with u ∈ K_wt form the language of a
+validator for τ_I." The sentence cites the second claim of Lemma 6.3 (helper
+`WeightValidator.step2`, `Paper uses: Lax696206.RegularSeparation.exists_isValidator_of_isSeparator`).
+
+That claim needs `K_wt` to be a separator. The passage does not say so; it is what the proof of
+Lemma 7.1, from a certificate to a separator, shows just before the passage. That fact is
+the helper `WeightValidator.step1`, marked "not in the passage"; its filling follows that proof
+(the automaton that multiplies the weights, and Lemma 7.2 on the three gaps of an expansion).
+The block-word fact `𝓕 ⊆ Ω*` is supplied as in the skeleton
+of Lemma 7.1 (encoding, not in the paper).
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Systems Lax696206.Tags Lax696206.DTDs Lax696206.StreamableDTDs
+  Lax696206.SystemDTD Lax696206.Blocks Lax696206.Certificate Lax696206.Wrap
+  Lax696206.WeightSeparator Lax696206.Separator Lax696206.ForestCodes
+
+variable {Y : Type}
+
+/-- Helper for `step1` ("`K_wt` is regular, since a finite automaton can multiply the weights of
+the blocks in `G`", proof of Lemma 7.1): the automaton. Its states are the elements of `G`
+and a sink; it multiplies the weights of the blocks of `Ω` that it reads and goes to the sink at
+a formal block outside `Ω`. (The same automaton as `CertSep.aux_isRegular_Kwt`.) -/
+theorem WeightValidator.aux_isRegular_Kwt {I : System Y} {G : Type} [Group G] [Finite G]
+    (wt : Block I → G) : (Kwt wt).IsRegular := by
+  classical
+  have : Fintype (Option G) := Fintype.ofFinite _
+  let M : DFA (Block I) (Option G) :=
+    { step := fun s ω => s.bind fun g => if ω ∈ blocks I then some (g * wt ω) else none
+      start := some 1
+      accept := {s | s = some (Lax696206.PathWeights.μ wt (Lax696206.RootLists.listW I))} }
+  have key : ∀ (u : List (Block I)) (s : Option G),
+      M.evalFrom s u = s.bind fun g =>
+        if IsBlockWord I u then some (g * Lax696206.Weights.weight wt u) else none := by
+    intro u
+    induction u with
+    | nil =>
+      intro s
+      cases s <;> simp [IsBlockWord, Lax696206.Weights.weight]
+    | cons ω u ih =>
+      intro s
+      rw [DFA.evalFrom_cons, ih]
+      cases s with
+      | none => rfl
+      | some g =>
+        by_cases hω : ω ∈ blocks I
+        · simp [M, IsBlockWord, Lax696206.Weights.weight, hω, mul_assoc]
+        · simp [M, IsBlockWord, hω]
+  refine ⟨Option G, inferInstance, M, ?_⟩
+  ext u
+  rw [DFA.mem_accepts, DFA.eval, key]
+  show (if IsBlockWord I u then some (1 * Lax696206.Weights.weight wt u) else none) =
+      some (Lax696206.PathWeights.μ wt (Lax696206.RootLists.listW I)) ↔
+    IsBlockWord I u ∧ Lax696206.Weights.weight wt u =
+      Lax696206.PathWeights.μ wt (Lax696206.RootLists.listW I)
+  by_cases hu : IsBlockWord I u
+  · simp [hu]
+  · simp [hu]
+
+/-- Helper for `step1` (proof of Lemma 7.1: "For every expansion
+`u = h₀ ω₁ h₁ ω₂ h₂` of `sib(Z)`, with `h₀, h₁, h₂ ∈ 𝓕`, Lemma 7.2 gives
+`wt(u) = wt(ω₁ω₂) = wt(Z)`"), for `Z ∈ {W, P}`. -/
+theorem WeightValidator.aux_weight_of_mem_Exp [Finite Y] (I : System Y) (τ : DTD (Label I))
+    (hτ : IsDTDOf I τ) {G : Type} [Group G] (wt : Block I → G)
+    (hN : Lax696206.NeutralityEquations.SatisfiesNeutrality wt) (Z : List (Lax696206.SlotLabels.Slot Y))
+    (hZ : Z = Lax696206.RootLists.listW I ∨ Z = Lax696206.RootLists.listP I)
+    (u : List (Block I))
+    (hu : u ∈ Lax696206.Expansions.Exp (codes τ) (Lax696206.SiblingWords.β I Z)) :
+    Lax696206.Weights.weight wt u = Lax696206.PathWeights.μ wt Z := by
+  -- sib(Z) = ω₁ω₂
+  obtain ⟨ω₁, ω₂, hβ⟩ : ∃ ω₁ ω₂ : Block I, Lax696206.SiblingWords.β I Z = [ω₁, ω₂] := by
+    rcases hZ with rfl | rfl <;> exact ⟨_, _, rfl⟩
+  rw [hβ] at hu
+  obtain ⟨h₀, hh₀, _, ⟨h₁, hh₁, h₂, hh₂, rfl⟩, rfl⟩ := hu
+  -- Lemma 7.2 on the three gaps
+  have e₀ := Lax696206.NeutralForests.weight_eq_one I τ hτ wt hN h₀ hh₀
+  have e₁ := Lax696206.NeutralForests.weight_eq_one I τ hτ wt hN h₁ hh₁
+  have e₂ := Lax696206.NeutralForests.weight_eq_one I τ hτ wt hN h₂ hh₂
+  rw [Lax696206.PathWeights.μ, hβ]
+  unfold Lax696206.Weights.weight at e₀ e₁ e₂ ⊢
+  simp only [List.map_append, List.map_cons, List.prod_append, List.prod_cons, List.map_nil,
+    List.prod_nil, e₀, e₁, e₂, one_mul, mul_one]
+
+/-- Helper for `step1` (not in the paper, as in the skeleton of Lemma 7.1): the expansions
+of a block word are block words, when the gaps are filled with block words. -/
+theorem WeightValidator.aux_isBlockWord_of_mem_Exp (I : System Y) (F : Language (Block I))
+    (hFΩ : ∀ h ∈ F, IsBlockWord I h) (u : List (Block I)) (hu : IsBlockWord I u)
+    (x : List (Block I)) (hx : x ∈ Lax696206.Expansions.Exp F u) : IsBlockWord I x := by
+  induction u generalizing x with
+  | nil => exact hFΩ x hx
+  | cons ω u ih =>
+    obtain ⟨h, hh, x', hx', rfl⟩ := hx
+    intro ω' hω'
+    rcases List.mem_append.mp hω' with hmem | hmem
+    · exact hFΩ h hh ω' hmem
+    · rcases List.mem_cons.mp hmem with rfl | hmem
+      · exact hu _ List.mem_cons_self
+      · exact ih (fun ω'' hω'' => hu ω'' (List.mem_cons_of_mem _ hω'')) x' hx' ω' hmem
+
+/-- Helper for `step1` (not in the paper, as in the skeleton of Lemma 7.1): `sib(W)` is a
+word over `Ω`, from the definitions. -/
+theorem WeightValidator.aux_isBlockWord_β_listW (I : System Y) :
+    IsBlockWord I (Lax696206.SiblingWords.β I (Lax696206.RootLists.listW I)) := by
+  intro ω hω
+  simp only [Lax696206.RootLists.listW, Lax696206.SiblingWords.β, List.mem_cons,
+    List.not_mem_nil, or_false] at hω
+  rcases hω with rfl | rfl
+  · exact ⟨Lax696206.Gadgets.Gadget.cal,
+      [Lax696206.SlotLabels.Slot.S, Lax696206.SlotLabels.Slot.port Lax696206.SlotLabels.Port.A,
+        Lax696206.SlotLabels.Slot.L I.unit],
+      ⟨[Lax696206.SlotLabels.Slot.S], rfl,
+        [Lax696206.SlotLabels.Slot.port Lax696206.SlotLabels.Port.A,
+          Lax696206.SlotLabels.Slot.L I.unit], Or.inl rfl, rfl⟩,
+      ⟨[], [Lax696206.SlotLabels.Slot.L I.unit], rfl⟩⟩
+  · exact ⟨Lax696206.Gadgets.Gadget.eqn I.marked I.unit I.marked
+        (Or.inr ⟨I.marked, Or.inl rfl⟩),
+      [Lax696206.SlotLabels.Slot.port Lax696206.SlotLabels.Port.A,
+        Lax696206.SlotLabels.Slot.L I.marked], Or.inl rfl, ⟨[], [], rfl⟩⟩
+
+/-- Not in the passage: `K_wt` is a separator. This is the conclusion of the proof of
+Lemma 7.1, from a certificate to a separator, just before the passage: `K_wt` is regular,
+"since a finite automaton can multiply the weights of the blocks in G", and it contains every
+expansion of `sib(W)` and none of `sib(P)`, by Lemma 7.2 and `wt(W) ≠ wt(P)`. The hypothesis
+`hFΩ` (`𝓕 ⊆ Ω*`) is the paper's notation, supplied by the glue.
+Paper uses: Lax696206.NeutralForests.weight_eq_one -/
+theorem WeightValidator.step1 [Finite Y] (I : System Y) (τ : DTD (Label I)) (hτ : IsDTDOf I τ)
+    {G : Type} [Group G] [Finite G] (wt : Block I → G) (hwt : IsCertificate wt)
+    (hFΩ : ∀ h ∈ codes τ, IsBlockWord I h) :
+    IsSeparator τ (Kwt wt) := by
+  -- the proof of Lemma 7.1, from a certificate to a separator, step by step
+  obtain ⟨hN, hD⟩ := hwt
+  -- "K_wt is regular, since a finite automaton can multiply the weights of the blocks in G"
+  have hreg : (Kwt wt).IsRegular := WeightValidator.aux_isRegular_Kwt wt
+  -- "the language K_wt contains every expansion of sib(W)"
+  have hW : Lax696206.Expansions.Exp (codes τ)
+      (Lax696206.SiblingWords.β I (Lax696206.RootLists.listW I)) ≤ Kwt wt := by
+    intro u hu
+    exact ⟨WeightValidator.aux_isBlockWord_of_mem_Exp I (codes τ) hFΩ _
+        (WeightValidator.aux_isBlockWord_β_listW I) u hu,
+      WeightValidator.aux_weight_of_mem_Exp I τ hτ wt hN (Lax696206.RootLists.listW I) (Or.inl rfl) u hu⟩
+  -- "Since wt(W) ≠ wt(P), ... and none of sib(P)"
+  have hP : Lax696206.Expansions.Exp (codes τ)
+      (Lax696206.SiblingWords.β I (Lax696206.RootLists.listP I)) ⊓ Kwt wt = ⊥ := by
+    refine eq_bot_iff.mpr fun u hu => ?_
+    have e := WeightValidator.aux_weight_of_mem_Exp I τ hτ wt hN (Lax696206.RootLists.listP I) (Or.inr rfl)
+      u hu.1
+    exact hD (e.symm.trans hu.2.2).symm
+  exact ⟨hreg, fun _ hu => hu.1, hW, hP⟩
+
+/-- The second claim of Lemma 6.3, applied to the separator `K_wt`.
+
+Paper: "By the second claim of Lemma 6.3, the words $\mathrm{wrap}(u)$ with $u\in K_{\mathrm{wt}}$
+form the language of a validator for $\tau_{\mathcal{I}}$."
+Paper uses: Lax696206.RegularSeparation.exists_isValidator_of_isSeparator -/
+theorem WeightValidator.step2 [Finite Y] (I : System Y) (τ : DTD (Label I)) (hτ : IsDTDOf I τ)
+    {G : Type} [Group G] (wt : Block I → G) (hK : IsSeparator τ (Kwt wt)) :
+    ∃ (Q : Type) (_ : Fintype Q) (M : DFA (Tag (Label I)) Q),
+      M.accepts = {w | ∃ u ∈ Kwt wt, wrap I u = w} ∧ IsValidatorOfDTD M τ := by
+  exact Lax696206.RegularSeparation.exists_isValidator_of_isSeparator I τ hτ (Kwt wt) hK
+
+/--
+---
+conclusion: Lax696206.WeightValidator.exists_isValidator
+assumptions:
+  - Lax696206.NeutralForests.weight_eq_one
+  - Lax696206.ForestCodes.isBlockWord_of_mem_codes
+  - Lax696206.RegularSeparation.exists_isValidator_of_isSeparator
+---
+For a certificate `wt`, the words `wrap(u)` with `u ∈ K_wt` form the language of a validator for
+the DTD of the system: `K_wt` is a separator, and the second claim of Lemma 6.3 applies to it.
+-/
+theorem WeightValidator [Finite Y] (I : System Y) (τ : DTD (Label I)) (hτ : IsDTDOf I τ)
+    {G : Type} [Group G] [Finite G] (wt : Block I → G) (hwt : IsCertificate wt) :
+    ∃ (Q : Type) (_ : Fintype Q) (M : DFA (Tag (Label I)) Q),
+      M.accepts = {w | ∃ u ∈ Kwt wt, wrap I u = w} ∧ IsValidatorOfDTD M τ := by
+  -- not in the paper: the codes of gadget forests are block words (𝓕 ⊆ Ω* in the paper's
+  -- notation), as in the skeleton of Lemma 7.1
+  have hFΩ : ∀ h ∈ codes τ, IsBlockWord I h :=
+    Lax696206.ForestCodes.isBlockWord_of_mem_codes I τ hτ
+  -- not in the passage: K_wt is a separator, as the proof of Lemma 7.1 (from a
+  -- certificate to a separator) shows just before the passage
+  have h1 : IsSeparator τ (Kwt wt) := WeightValidator.step1 I τ hτ wt hwt hFΩ
+  -- paper: "It is now easy to obtain a validator for τ_I. Indeed, by the second claim of
+  --   Lemma 6.3, the words wrap(u) with u ∈ K_wt form its language."
+  have h2 : ∃ (Q : Type) (_ : Fintype Q) (M : DFA (Tag (Label I)) Q),
+      M.accepts = {w | ∃ u ∈ Kwt wt, wrap I u = w} ∧ IsValidatorOfDTD M τ :=
+    WeightValidator.step2 I τ hτ wt h1
+  exact h2
+
+end Lax696206Proofs
+import Lax696206.WhatTheProofUses
+import Lax696206.RootBodies
+import Lax696206.PathClosure
+import Lax696206.Coverage
+import Lax696206Proofs.XmlInjective
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# What the proof uses (Appendix D.2)
+
+The passage is the one of the concept: the body of `\subsection{What the Proof Uses}` in
+`paper/appendix-remarks.tex`, from `We list five features of the construction and where the proof uses them:` to
+the end of the table (`\end{center}`). It is one sentence and a table of five rows; the first
+column states a feature, the second its use in the proof. The second column is not formalized
+(concept notes), so it gives no step.
+
+- The sentence announces the table and asserts nothing.
+- Row 1, "Entry and exit weights are private to a gadget; sibling weights are shared": stated
+  without a reason. Only its first half is formalized, as a claim about the blocks (concept
+  notes): the theorems `WhatTheProofUses` (entries) and `WhatTheProofUses.eq_of_exit_mem_γ`
+  (exits), one step each, not in the paper.
+- Row 2, "Every slot label permits D*": stated without a reason; one step, not in the paper,
+  in `WhatTheProofUses.rules_slot`.
+- Row 3, "Every gadget permits all paths in the sibling graph between its first and last
+  labels (Observation 4.2)": the paper cites Observation 4.2, so this is the helper
+  `WhatTheProofUses.step3`, in `WhatTheProofUses.mem_lists_of_isPath` (one half of the first
+  claim of Observation 4.2, concept notes).
+- Row 4, "Every block occurs in a gadget tree with leaf children (coverage, Section 5)":
+  the paper cites coverage in Section 5, so this is the helper `WhatTheProofUses.step4`, in
+  `WhatTheProofUses.exists_mem_γ`.
+- Row 5, "Block words between the fixed tags give only the root lists W and P (Lemma 6.2)":
+  the paper cites Lemma 6.2, so this is the helper `WhatTheProofUses.step5`, in
+  `WhatTheProofUses.childList_eq_of_wrap_eq_xml`. Lemma 6.2 speaks of the DTD τ_I, which the
+  statement does not mention: one step not in the paper (encoding) obtains a DTD `τ` with
+  `IsDTDOf I τ`. "and the root rule permits W": stated without a reason; one step, not in
+  the paper, in `WhatTheProofUses.listW_mem_rules_root`.
+
+Steps not in the paper: `h1` of `WhatTheProofUses`, of `eq_of_exit_mem_γ`, of `rules_slot` and of
+`listW_mem_rules_root`.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Systems Lax696206.Trees Lax696206.ChildLists Lax696206.XmlEncoding
+  Lax696206.SlotLabels Lax696206.Gadgets Lax696206.SixLists Lax696206.RootLists
+  Lax696206.SystemDTD Lax696206.SiblingPaths Lax696206.FirstLast Lax696206.Blocks
+  Lax696206.GadgetWords Lax696206.Wrap Lax696206.DTDs
+
+variable {Y : Type}
+
+/-- Helper for the filling (not a step of the paper): every block of a word `β_Z` is a
+sibling. -/
+theorem WhatTheProofUses.mem_β {I : System Y} :
+    ∀ (Z : List (Slot Y)) (ω : Block I), ω ∈ Lax696206.SiblingWords.β I Z →
+      ∃ v v' : Slot Y, ω = Block.sibling v v'
+  | v :: v' :: Z, ω, hω => by
+      simp only [Lax696206.SiblingWords.β, List.mem_cons] at hω
+      rcases hω with hω | hω
+      · exact ⟨v, v', hω⟩
+      · exact WhatTheProofUses.mem_β (v' :: Z) ω hω
+  | [], ω, hω => by simp [Lax696206.SiblingWords.β] at hω
+  | [_], ω, hω => by simp [Lax696206.SiblingWords.β] at hω
+
+/-- Helper for the filling (not a step of the paper): a block of `γ_{d,Z}` is the entry
+`[d z₁]`, a block of `β_Z`, or the exit `[z̄ₘ d̄]`. -/
+theorem WhatTheProofUses.mem_γ {I : System Y} (d : Gadget I) (Z : List (Slot Y))
+    (ω : Block I) (hω : ω ∈ γ d Z) :
+    (∃ z : Slot Y, ω = Block.entry d z) ∨ (∃ v v' : Slot Y, ω = Block.sibling v v') ∨
+      (∃ z : Slot Y, ω = Block.exit z d) := by
+  unfold γ at hω
+  split at hω
+  · rw [List.mem_append, List.mem_cons, List.mem_singleton] at hω
+    rcases hω with (hω | hω) | hω
+    · exact Or.inl ⟨_, hω⟩
+    · exact Or.inr (Or.inl (WhatTheProofUses.mem_β Z ω hω))
+    · exact Or.inr (Or.inr ⟨_, hω⟩)
+  · simp at hω
+
+/--
+---
+conclusion: Lax696206.WhatTheProofUses.eq_of_entry_mem_γ
+---
+Entries are private to a gadget: an entry that occurs in a word `γ_{d,Z}` is an entry of `d`.
+-/
+theorem WhatTheProofUses [Finite Y] (I : System Y) (d d' : Gadget I) (Z : List (Slot Y))
+    (v : Slot Y) (h : Block.entry d' v ∈ γ d Z) :
+    d' = d := by
+  -- paper: "We list five features of the construction and where the proof uses them:"
+  -- (announces the table; it asserts nothing)
+  -- paper: "Entry and exit weights are private to a gadget;"
+  --   (read for the blocks that carry the weights; the entries, concept notes)
+  -- not in the paper
+  have h1 : ∀ w : Slot Y, Block.entry d' w ∈ γ d Z → d' = d := by
+    intro w hw
+    rcases WhatTheProofUses.mem_γ d Z _ hw with ⟨z, hz⟩ | ⟨a, b, hab⟩ | ⟨z, hz⟩
+    · cases hz
+      rfl
+    · cases hab
+    · cases hz
+  exact h1 v h
+
+/--
+---
+conclusion: Lax696206.WhatTheProofUses.eq_of_exit_mem_γ
+---
+Exits are private to a gadget: an exit that occurs in a word `γ_{d,Z}` is an exit of `d`.
+-/
+theorem WhatTheProofUses.eq_of_exit_mem_γ [Finite Y] (I : System Y) (d d' : Gadget I)
+    (Z : List (Slot Y)) (v : Slot Y) (h : Block.exit v d' ∈ γ d Z) :
+    d' = d := by
+  -- paper: "Entry and exit weights are private to a gadget;"
+  --   (read for the blocks that carry the weights; the exits, concept notes)
+  -- not in the paper
+  have h1 : ∀ w : Slot Y, Block.exit w d' ∈ γ d Z → d' = d := by
+    intro w hw
+    rcases WhatTheProofUses.mem_γ d Z _ hw with ⟨z, hz⟩ | ⟨a, b, hab⟩ | ⟨z, hz⟩
+    · cases hz
+    · cases hab
+    · cases hz
+      rfl
+  exact h1 v h
+  -- paper: "sibling weights are shared."
+  -- (not formalized, concept notes: a sibling does not name a gadget by its form)
+
+/--
+---
+conclusion: Lax696206.WhatTheProofUses.rules_slot
+---
+Every slot label permits `D*`.
+-/
+theorem WhatTheProofUses.rules_slot [Finite Y] (I : System Y) (v : Slot Y) :
+    ({w | ∀ x ∈ w, ∃ d : Gadget I, x = Label.gadget d} : Language (Label I)) ≤
+      rules I (Label.slot v) := by
+  -- paper: "Every slot label permits D*."
+  -- not in the paper
+  have h1 : ({w | ∀ x ∈ w, ∃ d : Gadget I, x = Label.gadget d} : Language (Label I)) ≤
+      rules I (Label.slot v) := by
+    intro w hw
+    exact hw
+  exact h1
+
+/-- The third feature, with its citation.
+
+Paper: "Every gadget permits all paths in the sibling graph between its first and last labels
+(Observation 4.2)."
+(one half of the first claim of Observation 4.2, Path Closure, concept notes)
+Paper uses: Lax696206.PathClosure.lists_eq -/
+theorem WhatTheProofUses.step3 [Finite Y] (I : System Y) (d : Gadget I) :
+    ∀ Z' : List (Slot Y), IsPath I Z' → ∀ w ∈ First d, ∀ w' ∈ Last d,
+      LeadsFromTo Z' w w' → Z' ∈ lists d := by
+  intro Z' hZ' w hw w' hw' hl
+  rw [Lax696206.PathClosure.lists_eq I d]
+  exact ⟨hZ', w, hw, w', hw', hl⟩
+
+/--
+---
+conclusion: Lax696206.WhatTheProofUses.mem_lists_of_isPath
+assumptions:
+  - Lax696206.PathClosure.lists_eq
+---
+Every gadget permits all paths in the sibling graph between its first and last labels.
+-/
+theorem WhatTheProofUses.mem_lists_of_isPath [Finite Y] (I : System Y) (d : Gadget I)
+    (Z : List (Slot Y)) (hZ : IsPath I Z) (v v' : Slot Y) (hv : v ∈ First d)
+    (hv' : v' ∈ Last d) (h : LeadsFromTo Z v v') :
+    Z ∈ lists d := by
+  -- paper: "Every gadget permits all paths in the sibling graph between its first and last
+  --   labels (Observation 4.2)."
+  have h1 : ∀ Z' : List (Slot Y), IsPath I Z' → ∀ w ∈ First d, ∀ w' ∈ Last d,
+      LeadsFromTo Z' w w' → Z' ∈ lists d :=
+    WhatTheProofUses.step3 I d
+  exact h1 Z hZ v hv v' hv' h
+
+/-- The fourth feature, with its citation.
+
+Paper: "Every block occurs in a gadget tree with leaf children (coverage, Section 5)."
+(coverage: every block occurs in some word γ_{d,Z}, Section 5)
+Paper uses: Lax696206.Coverage.exists_mem_γ -/
+theorem WhatTheProofUses.step4 [Finite Y] (I : System Y) :
+    ∀ ω' ∈ blocks I, ∃ d : Gadget I, ∃ Z ∈ lists d, ω' ∈ γ d Z := by
+  intro ω' hω'
+  exact Lax696206.Coverage.exists_mem_γ I ω' hω'
+
+/--
+---
+conclusion: Lax696206.WhatTheProofUses.exists_mem_γ
+assumptions:
+  - Lax696206.Coverage.exists_mem_γ
+---
+Every block occurs in a gadget tree with leaf children.
+-/
+theorem WhatTheProofUses.exists_mem_γ [Finite Y] (I : System Y) (ω : Block I)
+    (hω : ω ∈ blocks I) :
+    ∃ d : Gadget I, ∃ Z ∈ lists d, ω ∈ γ d Z := by
+  -- paper: "Every block occurs in a gadget tree with leaf children (coverage, Section 5)."
+  have h1 : ∀ ω' ∈ blocks I, ∃ d : Gadget I, ∃ Z ∈ lists d, ω' ∈ γ d Z :=
+    WhatTheProofUses.step4 I
+  exact h1 ω hω
+
+/-- Helper for the filling of `step5` (not a step of the paper): one root list `Z ∈ {W, P}`
+at a time. If `u ∈ Exp(β_Z)` and `wrap(u)` encodes `T`, then the root list of `T` is `Z`. -/
+theorem WhatTheProofUses.childList_of_mem_exp [Finite Y] (I : System Y) (τ : DTD (Label I))
+    (hτ : IsDTDOf I τ) (Z : List (Slot Y)) (hZ : Z = listW I ∨ Z = listP I)
+    (u : List (Block I)) (T : Tree (Label I)) (h : wrap I u = xml T)
+    (hu : u ∈ Lax696206.Expansions.Exp (Lax696206.ForestCodes.codes τ)
+      (Lax696206.SiblingWords.β I Z)) :
+    childList T = Z.map Label.slot := by
+  have hm : wrap I u ∈ wrap I '' (Lax696206.Expansions.Exp (Lax696206.ForestCodes.codes τ)
+      (Lax696206.SiblingWords.β I Z) : Set (List (Block I))) := ⟨u, hu, rfl⟩
+  rw [Lax696206.RootBodies.wrap_exp_eq I τ hτ Z hZ] at hm
+  obtain ⟨T', ⟨_, hT', _⟩, hx⟩ := hm
+  rw [h] at hx
+  have hT : T' = T := XmlInjective.xml_injective hx
+  rw [← hT]
+  exact hT'
+
+/-- The first half of the fifth feature, with its citation.
+
+Paper: "Block words between the fixed tags give only the root lists W and P (Lemma 6.2),"
+(both claims of Lemma 6.2: the second puts `u` in `Exp(β_W) ∪ Exp(β_P)`, the first gives the
+root list of the tree `wrap(u)` encodes)
+Paper uses: Lax696206.RootBodies.wrap_exp_eq, Lax696206.RootBodies.mem_exp_of_wrap_mem_XMLS -/
+theorem WhatTheProofUses.step5 [Finite Y] (I : System Y) (τ : DTD (Label I))
+    (hτ : IsDTDOf I τ) (u : List (Block I)) (hu : IsBlockWord I u) (T : Tree (Label I))
+    (h : wrap I u = xml T) :
+    childList T = (listW I).map Label.slot ∨ childList T = (listP I).map Label.slot := by
+  have hX : wrap I u ∈ (XMLS : Language (Lax696206.Tags.Tag (Label I))) := ⟨T, h.symm⟩
+  rcases Lax696206.RootBodies.mem_exp_of_wrap_mem_XMLS I τ hτ u hu hX with hW | hP
+  · exact Or.inl (WhatTheProofUses.childList_of_mem_exp I τ hτ _ (Or.inl rfl) u T h hW)
+  · exact Or.inr (WhatTheProofUses.childList_of_mem_exp I τ hτ _ (Or.inr rfl) u T h hP)
+
+/--
+---
+conclusion: Lax696206.WhatTheProofUses.childList_eq_of_wrap_eq_xml
+assumptions:
+  - Lax696206.SystemDTD.isRegular_rules
+  - Lax696206.RootBodies.wrap_exp_eq
+  - Lax696206.RootBodies.mem_exp_of_wrap_mem_XMLS
+---
+Block words between the fixed tags give only the root lists `W` and `P`.
+-/
+theorem WhatTheProofUses.childList_eq_of_wrap_eq_xml [Finite Y] (I : System Y)
+    (u : List (Block I)) (hu : IsBlockWord I u) (T : Tree (Label I)) (h : wrap I u = xml T) :
+    childList T = (listW I).map Label.slot ∨ childList T = (listP I).map Label.slot := by
+  -- not in the paper: Lemma 6.2 speaks of the DTD τ_I, which the statement does not mention;
+  --   a DTD `τ` with `IsDTDOf I τ` exists, as the rules of τ_I are regular
+  have h0 : ∃ τ : DTD (Label I), IsDTDOf I τ := by
+    exact ⟨⟨Label.root, rules I, Lax696206.SystemDTD.isRegular_rules I⟩, rfl, rfl⟩
+  obtain ⟨τ, hτ⟩ := h0
+  -- paper: "Block words between the fixed tags give only the root lists W and P (Lemma 6.2),"
+  have h1 : childList T = (listW I).map Label.slot ∨ childList T = (listP I).map Label.slot :=
+    WhatTheProofUses.step5 I τ hτ u hu T h
+  exact h1
+
+/--
+---
+conclusion: Lax696206.WhatTheProofUses.listW_mem_rules_root
+---
+The root rule permits `W`.
+-/
+theorem WhatTheProofUses.listW_mem_rules_root [Finite Y] (I : System Y) :
+    (listW I).map Label.slot ∈ rules I Label.root := by
+  -- paper: "and the root rule permits W."
+  -- not in the paper
+  have h1 : (listW I).map Label.slot ∈ rules I Label.root := by
+    exact Set.mem_singleton _
+  exact h1
+
+end Lax696206Proofs
+import Lax696206.WiringAndCalibrationAreNeeded
+import Mathlib.Tactic.Group
+
+set_option linter.unusedVariables.analyzeTactics true
+
+/-!
+# Wiring and calibration are needed (Appendix C.4)
+
+The skeleton follows the passage of the concept: `paper/appendix-construction.tex`, subsection
+`app:wiring-needed`, from "Without the gadgets of the wiring equations, the three values" to
+"while $\valL{\marked}=\valL{\unit}\neq\gid$ distinguishes the root lists." It has two
+paragraphs, one example each. The first sentence of each paragraph states what its example
+shows; no concept statement states it, so it is no step.
+
+First example (`idempotentSystem`, the single equation `xx = x`, `t = x`):
+- theorem `WiringAndCalibrationAreNeeded` (`not_hasSolution_idempotentSystem`): the paper's
+  reason "since xx = x forces the identity" is the leaf `h1`;
+- theorem `WiringAndCalibrationAreNeeded.exists_weights_idempotentSystem`: one step per clause
+  of the last two sentences of the paragraph. "Demands only" is read as: weights that meet the
+  demand on the values can be changed at the private blocks of the gadget (its entries and
+  exits, `AgreeOff`) so that they satisfy the neutrality equations of the gadget.
+
+Second example (`unitSystem`, no equations, `t = e`): theorems
+`WiringAndCalibrationAreNeeded.not_hasSolution_unitSystem`, `.eqsPlus_unitSystem` (through the
+shared helper `WiringAndCalibrationAreNeeded.step1`, as `Target.step1` in `Target`) and
+`.exists_weights_unitSystem`.
+
+Steps not in the paper, each marked `-- not in the paper`:
+the claims the paper makes without a reason, namely the three "demands only" (`h1`, `h2`, `h4`
+of `exists_weights_idempotentSystem`, `h2` of `exists_weights_unitSystem`), "distinguishes the
+root lists" (`h5` of `exists_weights_unitSystem`), "the siblings that end with the copies of e
+occur only in the values at these copies" (`h5` of `exists_weights_idempotentSystem`), "it has
+no solution either"
+(`not_hasSolution_unitSystem`) and "its only equation gadget, that of the wiring equation ee = e"
+(`step1`); and, not in the paper at all, that some weights have the three values the paper
+names (`h0` of both `exists_weights_*`).
+
+Not in the paper, forced by the encoding: the relations `AgreeOff` and `AgreeOffCopies`, and the
+helpers `agreeOff_vals` (the values read only the weights of siblings) and
+`agreeOff_neutralityAt` (the neutrality equations of a gadget do not read the private weights of
+another gadget), with which the glue combines the demands of the two gadgets.
+-/
+
+namespace Lax696206Proofs
+
+open Lax696206.Systems Lax696206.Solutions Lax696206.RunningExample Lax696206.WiringEquations
+  Lax696206.Gadgets Lax696206.SixLists Lax696206.RootLists Lax696206.Blocks
+  Lax696206.PathWeights Lax696206.NeutralityEquations Lax696206.Values Lax696206.SlotLabels
+  Lax696206.WiringAndCalibrationAreNeeded
+
+/-- Not in the paper (encoding of "demands only"): the weights `wt` and `wt'` agree at every
+block other than the entries and the exits of the gadget `d`, the blocks private to `d`. -/
+def WiringAndCalibrationAreNeeded.AgreeOff {Y : Type} {I : System Y} {G : Type} (d : Gadget I)
+    (wt wt' : Block I → G) : Prop :=
+  ∀ ω : Block I, (∀ v, ω ≠ Block.entry d v) → (∀ v, ω ≠ Block.exit v d) → wt ω = wt' ω
+
+/-- Not in the paper (encoding of "the siblings that end with the copies of `y`"): the weights
+`wt` and `wt'` agree at every block other than the siblings `[v̄ L_y]`, `[v̄ R_y]`, `[v̄ O_y]`. -/
+def WiringAndCalibrationAreNeeded.AgreeOffCopies {Y : Type} {I : System Y} {G : Type} (y : Y)
+    (wt wt' : Block I → G) : Prop :=
+  ∀ ω : Block I, (∀ v, ω ≠ Block.sibling v (Slot.L y)) → (∀ v, ω ≠ Block.sibling v (Slot.R y)) →
+    (∀ v, ω ≠ Block.sibling v (Slot.O y)) → wt ω = wt' ω
+
+/-- Helper: weights that agree at all siblings give the same word of sibling weights. -/
+theorem WiringAndCalibrationAreNeeded.map_β_congr {Y : Type} {I : System Y} {G : Type}
+    {wt wt' : Block I → G} (hs : ∀ v v', wt (Block.sibling v v') = wt' (Block.sibling v v')) :
+    ∀ Z : List (Slot Y),
+      (Lax696206.SiblingWords.β I Z).map wt = (Lax696206.SiblingWords.β I Z).map wt'
+  | v :: v' :: Z => by
+    simp only [Lax696206.SiblingWords.β, List.map_cons, hs,
+      WiringAndCalibrationAreNeeded.map_β_congr hs (v' :: Z)]
+  | [_] => rfl
+  | [] => rfl
+
+/-- Helper: weights that agree off the private blocks of `d` agree at all siblings. -/
+theorem WiringAndCalibrationAreNeeded.agreeOff_sibling {Y : Type} {I : System Y} {G : Type}
+    {d : Gadget I} {wt wt' : Block I → G}
+    (h : WiringAndCalibrationAreNeeded.AgreeOff d wt wt') (v v' : Slot Y) :
+    wt (Block.sibling v v') = wt' (Block.sibling v v') :=
+  h _ (fun _ hu => by cases hu) (fun _ hu => by cases hu)
+
+/-- Helper: the weight `μ` of the three-letter word `v₁ v₂ v₃`. -/
+theorem WiringAndCalibrationAreNeeded.μ_three {Y : Type} {I : System Y} {G : Type} [Group G]
+    (wt : Block I → G) (v₁ v₂ v₃ : Slot Y) :
+    μ wt [v₁, v₂, v₃] = wt (Block.sibling v₁ v₂) * wt (Block.sibling v₂ v₃) := by
+  simp [μ, Lax696206.SiblingWords.β, Lax696206.Weights.weight]
+
+/-- Helper: the weight of the block word of a gadget and a two-letter list. -/
+theorem WiringAndCalibrationAreNeeded.weight_γ_two {Y : Type} {I : System Y} {G : Type}
+    [Group G] (wt : Block I → G) (d : Gadget I) (v₁ v₂ : Slot Y) :
+    Lax696206.Weights.weight wt (Lax696206.GadgetWords.γ d [v₁, v₂]) =
+      wt (Block.entry d v₁) * wt (Block.sibling v₁ v₂) * wt (Block.exit v₂ d) := by
+  simp [Lax696206.GadgetWords.γ, Lax696206.SiblingWords.β, Lax696206.Weights.weight, mul_assoc]
+
+/-- Helper: the weight of the block word of a gadget and a three-letter list. -/
+theorem WiringAndCalibrationAreNeeded.weight_γ_three {Y : Type} {I : System Y} {G : Type}
+    [Group G] (wt : Block I → G) (d : Gadget I) (v₁ v₂ v₃ : Slot Y) :
+    Lax696206.Weights.weight wt (Lax696206.GadgetWords.γ d [v₁, v₂, v₃]) =
+      wt (Block.entry d v₁) * (wt (Block.sibling v₁ v₂) * wt (Block.sibling v₂ v₃)) *
+        wt (Block.exit v₃ d) := by
+  simp [Lax696206.GadgetWords.γ, Lax696206.SiblingWords.β, Lax696206.Weights.weight, mul_assoc]
+
+/-- Not in the paper (encoding): the values at the role copies read only the weights of
+siblings, which are private to no gadget.
+
+Paper uses: none -/
+theorem WiringAndCalibrationAreNeeded.agreeOff_vals {Y : Type} {I : System Y} {G : Type}
+    [Group G] {d : Gadget I} {wt wt' : Block I → G}
+    (h : WiringAndCalibrationAreNeeded.AgreeOff d wt wt') (y : Y) :
+    valL wt y = valL wt' y ∧ valR wt y = valR wt' y ∧ valO wt y = valO wt' y := by
+  simp only [valL, valR, valO, WiringAndCalibrationAreNeeded.μ_three,
+    WiringAndCalibrationAreNeeded.agreeOff_sibling h, and_self]
+
+/-- Not in the paper (encoding): the neutrality equations of a gadget `d'` read no private
+weight of another gadget `d`.
+
+Paper uses: none -/
+theorem WiringAndCalibrationAreNeeded.agreeOff_neutralityAt {Y : Type} {I : System Y}
+    {G : Type} [Group G] {d d' : Gadget I} {wt wt' : Block I → G}
+    (h : WiringAndCalibrationAreNeeded.AgreeOff d wt wt') (hd : d' ≠ d)
+    (hN : SatisfiesNeutralityAt wt' d') :
+    SatisfiesNeutralityAt wt d' := by
+  intro Z hZ
+  have hZ' := hN Z hZ
+  unfold NeutralityEq at hZ' ⊢
+  have hβ := WiringAndCalibrationAreNeeded.map_β_congr
+    (WiringAndCalibrationAreNeeded.agreeOff_sibling h)
+  have he : ∀ v, wt (Block.entry d' v) = wt' (Block.entry d' v) := fun v =>
+    h _ (fun u hu => hd (Block.entry.inj hu).1) (fun _ hu => by cases hu)
+  have hx : ∀ v, wt (Block.exit v d') = wt' (Block.exit v d') := fun v =>
+    h _ (fun _ hu => by cases hu) (fun u hu => hd (Block.exit.inj hu).2)
+  have heq : Lax696206.Weights.weight wt (Lax696206.GadgetWords.γ d' Z) =
+      Lax696206.Weights.weight wt' (Lax696206.GadgetWords.γ d' Z) := by
+    unfold Lax696206.GadgetWords.γ
+    split
+    · simp only [Lax696206.Weights.weight, List.map_cons, List.map_append, List.map_nil, hβ,
+        he, hx]
+    · rfl
+  rw [heq]
+  exact hZ'
+
+open Classical in
+/-- Helper: the weights that keep the siblings of `wt` and give the
+gadget `d` of `ab = c` the entries `wt[S̄ A]`, `g^L_a wt[S̄ B]`, `g^L_a g^R_b wt[S̄ C]` and the
+exits `wt(S A L_a)⁻¹`, `wt(S B R_b)⁻¹ (g^L_a)⁻¹`, `wt(S A O_c)⁻¹`. -/
+noncomputable def WiringAndCalibrationAreNeeded.eqnWt {Y : Type} {I : System Y} {G : Type}
+    [Group G] (d : Gadget I) (a b c : Y) (wt : Block I → G) : Block I → G
+  | Block.entry d' v =>
+    if d' = d then
+      (match v with
+        | Slot.port Port.A => wt (Block.sibling Slot.S (Slot.port Port.A))
+        | Slot.port Port.B => valL wt a * wt (Block.sibling Slot.S (Slot.port Port.B))
+        | Slot.port Port.C =>
+          valL wt a * valR wt b * wt (Block.sibling Slot.S (Slot.port Port.C))
+        | _ => 1)
+    else wt (Block.entry d' v)
+  | Block.sibling v v' => wt (Block.sibling v v')
+  | Block.exit v d' =>
+    if d' = d then
+      (if v = Slot.L a then (μ wt [Slot.S, Slot.port Port.A, Slot.L a])⁻¹
+       else if v = Slot.R b then (μ wt [Slot.S, Slot.port Port.B, Slot.R b])⁻¹ * (valL wt a)⁻¹
+       else (μ wt [Slot.S, Slot.port Port.A, Slot.O c])⁻¹)
+    else wt (Block.exit v d')
+
+/-- Helper: the gadget of an equation `ab = c` demands only
+`g^L_a g^R_b = g^O_c`. -/
+theorem WiringAndCalibrationAreNeeded.eqn_demand {Y : Type} {I : System Y} {G : Type} [Group G]
+    (a b c : Y) (hm : (a, b, c) ∈ eqsPlus I) (wt : Block I → G)
+    (hp : valL wt a * valR wt b = valO wt c) :
+    ∃ wt' : Block I → G,
+      WiringAndCalibrationAreNeeded.AgreeOff (Gadget.eqn a b c hm) wt' wt ∧
+      SatisfiesNeutralityAt wt' (Gadget.eqn a b c hm) := by
+  refine ⟨WiringAndCalibrationAreNeeded.eqnWt (Gadget.eqn a b c hm) a b c wt, ?_, ?_⟩
+  · intro ω h1 h2
+    rcases ω with ⟨d', v⟩ | ⟨v, v'⟩ | ⟨v, d'⟩
+    · have hne : d' ≠ Gadget.eqn a b c hm := fun hh => h1 v (by rw [hh])
+      simp only [WiringAndCalibrationAreNeeded.eqnWt, hne, if_false]
+    · rfl
+    · have hne : d' ≠ Gadget.eqn a b c hm := fun hh => h2 v (by rw [hh])
+      simp only [WiringAndCalibrationAreNeeded.eqnWt, hne, if_false]
+  · intro Z hZ
+    unfold NeutralityEq
+    rcases hZ with rfl | rfl | rfl | rfl | rfl | rfl <;>
+      simp only [WiringAndCalibrationAreNeeded.weight_γ_two, WiringAndCalibrationAreNeeded.eqnWt,
+        if_true, reduceCtorEq, if_false]
+    · rw [WiringAndCalibrationAreNeeded.μ_three]
+      group
+    · rw [valL, WiringAndCalibrationAreNeeded.μ_three, WiringAndCalibrationAreNeeded.μ_three]
+      group
+    · rw [WiringAndCalibrationAreNeeded.μ_three]
+      group
+    · rw [valR, WiringAndCalibrationAreNeeded.μ_three, WiringAndCalibrationAreNeeded.μ_three]
+      group
+    · rw [WiringAndCalibrationAreNeeded.μ_three]
+      group
+    · rw [hp, valO, WiringAndCalibrationAreNeeded.μ_three, WiringAndCalibrationAreNeeded.μ_three]
+      group
+
+open Classical in
+/-- Helper: the weights that keep the siblings of `wt` and give the
+calibration gadget the entry `1` and the exits `wt(S A L_e)⁻¹`, `wt(S B R_e)⁻¹`,
+`wt(S A O_e)⁻¹`. -/
+noncomputable def WiringAndCalibrationAreNeeded.calWt {Y : Type} {I : System Y} {G : Type}
+    [Group G] (wt : Block I → G) : Block I → G
+  | Block.entry d' v => if d' = Gadget.cal then 1 else wt (Block.entry d' v)
+  | Block.sibling v v' => wt (Block.sibling v v')
+  | Block.exit v d' =>
+    if d' = Gadget.cal then
+      (if v = Slot.L I.unit then (μ wt [Slot.S, Slot.port Port.A, Slot.L I.unit])⁻¹
+       else if v = Slot.R I.unit then (μ wt [Slot.S, Slot.port Port.B, Slot.R I.unit])⁻¹
+       else (μ wt [Slot.S, Slot.port Port.A, Slot.O I.unit])⁻¹)
+    else wt (Block.exit v d')
+
+/-- Helper: the calibration gadget demands only
+`g^L_e = g^R_e = g^O_e = 1`. -/
+theorem WiringAndCalibrationAreNeeded.cal_demand {Y : Type} {I : System Y} {G : Type} [Group G]
+    (wt : Block I → G) (hL : valL wt I.unit = 1) (hR : valR wt I.unit = 1)
+    (hO : valO wt I.unit = 1) :
+    ∃ wt' : Block I → G,
+      WiringAndCalibrationAreNeeded.AgreeOff (Gadget.cal : Gadget I) wt' wt ∧
+      SatisfiesNeutralityAt wt' (Gadget.cal : Gadget I) := by
+  refine ⟨WiringAndCalibrationAreNeeded.calWt wt, ?_, ?_⟩
+  · intro ω h1 h2
+    rcases ω with ⟨d', v⟩ | ⟨v, v'⟩ | ⟨v, d'⟩
+    · have hne : d' ≠ Gadget.cal := fun hh => h1 v (by rw [hh])
+      simp only [WiringAndCalibrationAreNeeded.calWt, hne, if_false]
+    · rfl
+    · have hne : d' ≠ Gadget.cal := fun hh => h2 v (by rw [hh])
+      simp only [WiringAndCalibrationAreNeeded.calWt, hne, if_false]
+  · have hL' := mul_inv_eq_one.mp hL
+    have hR' := mul_inv_eq_one.mp hR
+    have hO' := mul_inv_eq_one.mp hO
+    intro Z hZ
+    unfold NeutralityEq
+    obtain ⟨Z₁, hZ₁, Z₂, hZ₂, rfl⟩ := Language.mem_mul.mp hZ
+    obtain rfl : Z₁ = [Slot.S] := hZ₁
+    rcases hZ₂ with rfl | rfl | rfl | rfl | rfl | rfl <;>
+      simp only [List.singleton_append, WiringAndCalibrationAreNeeded.weight_γ_three,
+        WiringAndCalibrationAreNeeded.calWt, if_true, reduceCtorEq, if_false]
+    · rw [← WiringAndCalibrationAreNeeded.μ_three]
+      group
+    · rw [hL', ← WiringAndCalibrationAreNeeded.μ_three]
+      group
+    · rw [← WiringAndCalibrationAreNeeded.μ_three]
+      group
+    · rw [← WiringAndCalibrationAreNeeded.μ_three, hR']
+      group
+    · rw [← WiringAndCalibrationAreNeeded.μ_three]
+      group
+    · rw [← WiringAndCalibrationAreNeeded.μ_three, hO']
+      group
+
+/-- Helper: the root demands only `g^L_t ≠ 1`. -/
+theorem WiringAndCalibrationAreNeeded.root_demand {Y : Type} {I : System Y} {G : Type}
+    [Group G] (wt : Block I → G) (h : valL wt I.marked ≠ 1) :
+    μ wt (listW I) ≠ μ wt (listP I) := by
+  intro heq
+  apply h
+  show μ wt (listW I) * (μ wt (listP I))⁻¹ = 1
+  rw [heq, mul_inv_cancel]
+
+open Classical in
+/-- Helper: the weights that keep `wt` except at the siblings that
+end with the copies of `y`, where `[v̄ L_y]`, `[v̄ R_y]`, `[v̄ O_y]` get `wt[S̄ v]⁻¹`. -/
+noncomputable def WiringAndCalibrationAreNeeded.copiesWt {Y : Type} {I : System Y} {G : Type}
+    [Group G] (y : Y) (wt : Block I → G) : Block I → G
+  | Block.entry d v => wt (Block.entry d v)
+  | Block.sibling v v' =>
+    if v' = Slot.L y ∨ v' = Slot.R y ∨ v' = Slot.O y then (wt (Block.sibling Slot.S v))⁻¹
+    else wt (Block.sibling v v')
+  | Block.exit v d => wt (Block.exit v d)
+
+/--
+---
+conclusion: Lax696206.WiringAndCalibrationAreNeeded.not_hasSolution_idempotentSystem
+---
+The system with the single equation `xx = x` and `t = x` has no solution.
+-/
+theorem WiringAndCalibrationAreNeeded : ¬ HasSolutionInFiniteGroup idempotentSystem := by
+  -- paper: "Without the gadgets of the wiring equations, the three values g^L_y, g^R_y, and
+  --   g^O_y of a variable y would be unrelated."
+  -- (states what the example shows; no concept statement states it, so it is no step)
+  -- paper: "Take the system with Y = {e, x}, the single equation xx = x, and t = x;"
+  -- (defines the system `idempotentSystem`; it asserts nothing)
+  -- paper: "it has no solution, since xx = x forces the identity."
+  rintro ⟨G, _, _, g, hg⟩
+  have h1 : ∀ a : G, a * a = a → a = 1 := by
+    intro a ha
+    exact mul_eq_left.mp ha
+  -- (a solution has g_x g_x = g_x by the equation xx = x, and g_t ≠ 1 with t = x)
+  exact hg.2.2 (h1 (g Var.x) (hg.2.1 Var.x Var.x Var.x rfl))
+
+/--
+---
+conclusion: Lax696206.WiringAndCalibrationAreNeeded.exists_weights_idempotentSystem
+---
+Some weights in `{1, -1}` have the values `-1`, `1`, `-1` at `L_x`, `R_x`, `O_x`, satisfy the
+neutrality equations of the gadget of `xx = x` and of the calibration gadget, and distinguish the
+root lists.
+-/
+theorem WiringAndCalibrationAreNeeded.exists_weights_idempotentSystem :
+    ∃ wt : Block idempotentSystem → ℤˣ,
+      valL wt Var.x = -1 ∧ valR wt Var.x = 1 ∧ valO wt Var.x = -1 ∧
+      SatisfiesNeutralityAt wt
+        (Gadget.eqn Var.x Var.x Var.x (Or.inl rfl) : Gadget idempotentSystem) ∧
+      SatisfiesNeutralityAt wt (Gadget.cal : Gadget idempotentSystem) ∧
+      μ wt (listW idempotentSystem) ≠ μ wt (listP idempotentSystem) := by
+  -- paper: "Yet the gadget of xx = x and the root demand only g^L_x g^R_x = g^O_x and
+  --   g^L_t ≠ 1,"
+  -- not in the paper
+  have h1 : ∀ wt : Block idempotentSystem → ℤˣ, valL wt Var.x * valR wt Var.x = valO wt Var.x →
+      ∃ wt' : Block idempotentSystem → ℤˣ,
+        WiringAndCalibrationAreNeeded.AgreeOff
+          (Gadget.eqn Var.x Var.x Var.x (Or.inl rfl) : Gadget idempotentSystem) wt' wt ∧
+        SatisfiesNeutralityAt wt'
+          (Gadget.eqn Var.x Var.x Var.x (Or.inl rfl) : Gadget idempotentSystem) := by
+    intro wt hp
+    exact WiringAndCalibrationAreNeeded.eqn_demand (I := idempotentSystem) Var.x Var.x Var.x
+      (Or.inl rfl) wt hp
+  -- not in the paper
+  have h2 : ∀ wt : Block idempotentSystem → ℤˣ, valL wt idempotentSystem.marked ≠ 1 →
+      μ wt (listW idempotentSystem) ≠ μ wt (listP idempotentSystem) := by
+    intro wt h
+    exact WiringAndCalibrationAreNeeded.root_demand wt h
+  -- paper: "and the values g^L_x = g^O_x = -1 and g^R_x = 1 in ℤ^× meet both demands."
+  have h3 : (-1 : ℤˣ) * 1 = -1 ∧ (-1 : ℤˣ) ≠ 1 := by
+    exact ⟨mul_one _, by decide⟩
+  -- not in the paper
+  have h0 : ∃ wt : Block idempotentSystem → ℤˣ,
+      valL wt Var.x = -1 ∧ valR wt Var.x = 1 ∧ valO wt Var.x = -1 := by
+    refine ⟨fun ω => match ω with
+      | Block.sibling (Slot.port Port.A) (Slot.L Var.x) => -1
+      | Block.sibling (Slot.port Port.A) (Slot.O Var.x) => -1
+      | _ => 1, ?_, ?_, ?_⟩ <;>
+      simp [valL, valR, valO, WiringAndCalibrationAreNeeded.μ_three]
+  -- paper: "The calibration gadget also demands g^L_e = g^R_e = g^O_e = 1,"
+  -- not in the paper
+  have h4 : ∀ wt : Block idempotentSystem → ℤˣ,
+      valL wt Var.e = 1 → valR wt Var.e = 1 → valO wt Var.e = 1 →
+      ∃ wt' : Block idempotentSystem → ℤˣ,
+        WiringAndCalibrationAreNeeded.AgreeOff (Gadget.cal : Gadget idempotentSystem) wt' wt ∧
+        SatisfiesNeutralityAt wt' (Gadget.cal : Gadget idempotentSystem) := by
+    intro wt hL hR hO
+    exact WiringAndCalibrationAreNeeded.cal_demand wt hL hR hO
+  -- paper: "but the siblings that end with the copies of e occur only in the values at these
+  --   copies,"
+  -- not in the paper
+  have h5 : ∀ wt wt' : Block idempotentSystem → ℤˣ,
+      WiringAndCalibrationAreNeeded.AgreeOffCopies Var.e wt' wt →
+      valL wt' Var.x = valL wt Var.x ∧ valR wt' Var.x = valR wt Var.x ∧
+        valO wt' Var.x = valO wt Var.x := by
+    intro wt wt' hag
+    have key : ∀ v v' : Slot Var, v' ≠ Slot.L Var.e → v' ≠ Slot.R Var.e → v' ≠ Slot.O Var.e →
+        wt' (Block.sibling v v') = wt (Block.sibling v v') := fun v v' hL hR hO =>
+      hag _ (fun _ hu => hL (Block.sibling.inj hu).2) (fun _ hu => hR (Block.sibling.inj hu).2)
+        (fun _ hu => hO (Block.sibling.inj hu).2)
+    simp only [valL, valR, valO, WiringAndCalibrationAreNeeded.μ_three]
+    refine ⟨?_, ?_, ?_⟩ <;>
+      rw [key _ _ (by simp) (by simp) (by simp), key _ _ (by simp) (by simp) (by simp),
+        key _ _ (by simp) (by simp) (by simp), key _ _ (by simp) (by simp) (by simp)]
+  -- paper: "so their weights are free to meet this demand."
+  have h6 : ∀ wt : Block idempotentSystem → ℤˣ, ∃ wt' : Block idempotentSystem → ℤˣ,
+      WiringAndCalibrationAreNeeded.AgreeOffCopies Var.e wt' wt ∧
+      valL wt' Var.e = 1 ∧ valR wt' Var.e = 1 ∧ valO wt' Var.e = 1 := by
+    intro wt
+    refine ⟨WiringAndCalibrationAreNeeded.copiesWt Var.e wt, ?_, ?_, ?_, ?_⟩
+    · intro ω h1 h2 h3
+      rcases ω with ⟨d, v⟩ | ⟨v, v'⟩ | ⟨v, d⟩
+      · rfl
+      · have hne : ¬ (v' = Slot.L Var.e ∨ v' = Slot.R Var.e ∨ v' = Slot.O Var.e) := by
+          rintro (hh | hh | hh)
+          · exact h1 v (by rw [hh])
+          · exact h2 v (by rw [hh])
+          · exact h3 v (by rw [hh])
+        simp only [WiringAndCalibrationAreNeeded.copiesWt, hne, if_false]
+      · rfl
+    all_goals
+      simp [valL, valR, valO, WiringAndCalibrationAreNeeded.μ_three,
+        WiringAndCalibrationAreNeeded.copiesWt]
+  -- glue: weights with the three values at the copies of x (h0); the weights of the siblings
+  -- that end with the copies of e changed to meet the demand of the calibration gadget (h6),
+  -- which keeps the values at the copies of x (h5); then the private weights of the gadget of
+  -- xx = x (h1) and of the calibration gadget (h4) chosen to meet their demands (h3); the root
+  -- (h2, h3)
+  obtain ⟨wt0, h0L, h0R, h0O⟩ := h0
+  obtain ⟨wt1, hag1, h1L, h1R, h1O⟩ := h6 wt0
+  obtain ⟨hx1L, hx1R, hx1O⟩ := h5 wt0 wt1 hag1
+  obtain ⟨wt2, hag2, hN2⟩ := h1 wt1 (by rw [hx1L, hx1R, hx1O, h0L, h0R, h0O]; exact h3.1)
+  -- not in the paper: the values read only shared weights (`agreeOff_vals`)
+  have hv2 := WiringAndCalibrationAreNeeded.agreeOff_vals hag2
+  obtain ⟨wt3, hag3, hN3⟩ := h4 wt2 ((hv2 Var.e).1.trans h1L) ((hv2 Var.e).2.1.trans h1R)
+    ((hv2 Var.e).2.2.trans h1O)
+  have hv3 := WiringAndCalibrationAreNeeded.agreeOff_vals hag3
+  refine ⟨wt3, ?_, ?_, ?_, ?_, hN3, h2 wt3 ?_⟩
+  · rw [(hv3 Var.x).1, (hv2 Var.x).1, hx1L, h0L]
+  · rw [(hv3 Var.x).2.1, (hv2 Var.x).2.1, hx1R, h0R]
+  · rw [(hv3 Var.x).2.2, (hv2 Var.x).2.2, hx1O, h0O]
+  · -- not in the paper: the private weights of the calibration gadget are not read by the
+    -- neutrality equations of the gadget of xx = x (`agreeOff_neutralityAt`)
+    exact WiringAndCalibrationAreNeeded.agreeOff_neutralityAt hag3
+      (fun hd => by cases hd) hN2
+  · show valL wt3 Var.x ≠ 1
+    rw [(hv3 Var.x).1, (hv2 Var.x).1, hx1L, h0L]
+    exact h3.2
+
+/-- The second sentence of the second example, its first clause.
+
+Paper: "Yet its only equation gadget, that of the wiring equation ee = e,"
+Not in the paper.
+Paper uses: none -/
+theorem WiringAndCalibrationAreNeeded.step1 : eqsPlus unitSystem = {((), (), ())} := by
+  -- not in the paper
+  ext q
+  constructor
+  · intro _
+    rfl
+  · intro _
+    exact Or.inr ⟨(), Or.inl rfl⟩
+
+/--
+---
+conclusion: Lax696206.WiringAndCalibrationAreNeeded.not_hasSolution_unitSystem
+---
+The system with no equations and `t = e` has no solution.
+-/
+theorem WiringAndCalibrationAreNeeded.not_hasSolution_unitSystem :
+    ¬ HasSolutionInFiniteGroup unitSystem := by
+  -- paper: "Without (♧) for the lists of the calibration gadget, the values at the copies of
+  --   the unit would not be calibrated."
+  -- (states what the example shows; no concept statement states it, so it is no step)
+  -- paper: "Take the system with Y = {e}, no equations, and t = e;"
+  -- (defines the system `unitSystem`; it asserts nothing)
+  -- paper: "it has no solution either."
+  -- not in the paper
+  have h1 : ¬ HasSolutionInFiniteGroup unitSystem := by
+    rintro ⟨G, _, _, g, hg⟩
+    exact hg.2.2 hg.1
+  exact h1
+
+/--
+---
+conclusion: Lax696206.WiringAndCalibrationAreNeeded.eqsPlus_unitSystem
+---
+The only equation of `𝓡†` is the wiring equation `ee = e`.
+-/
+theorem WiringAndCalibrationAreNeeded.eqsPlus_unitSystem :
+    eqsPlus unitSystem = {((), (), ())} := by
+  -- paper: "Yet its only equation gadget, that of the wiring equation ee = e,"
+  have h1 : eqsPlus unitSystem = {((), (), ())} := WiringAndCalibrationAreNeeded.step1
+  exact h1
+
+/--
+---
+conclusion: Lax696206.WiringAndCalibrationAreNeeded.exists_weights_unitSystem
+---
+Some weights in `{1, -1}` have the values `-1`, `1`, `-1` at `L_e`, `R_e`, `O_e`, satisfy the
+neutrality equations of every equation gadget, and distinguish the root lists.
+-/
+theorem WiringAndCalibrationAreNeeded.exists_weights_unitSystem :
+    ∃ wt : Block unitSystem → ℤˣ,
+      valL wt () = -1 ∧ valR wt () = 1 ∧ valO wt () = -1 ∧
+      (∀ (a b c : Unit) (h : (a, b, c) ∈ eqsPlus unitSystem),
+        SatisfiesNeutralityAt wt (Gadget.eqn a b c h : Gadget unitSystem)) ∧
+      μ wt (listW unitSystem) ≠ μ wt (listP unitSystem) := by
+  -- paper: "Yet its only equation gadget, that of the wiring equation ee = e,"
+  have h1 : eqsPlus unitSystem = {((), (), ())} := WiringAndCalibrationAreNeeded.step1
+  -- paper: "demands only g^L_e g^R_e = g^O_e,"
+  -- not in the paper
+  have h2 : ∀ wt : Block unitSystem → ℤˣ, valL wt () * valR wt () = valO wt () →
+      ∃ wt' : Block unitSystem → ℤˣ,
+        WiringAndCalibrationAreNeeded.AgreeOff
+          (Gadget.eqn () () () (Or.inr ⟨(), Or.inl rfl⟩) : Gadget unitSystem) wt' wt ∧
+        SatisfiesNeutralityAt wt'
+          (Gadget.eqn () () () (Or.inr ⟨(), Or.inl rfl⟩) : Gadget unitSystem) := by
+    intro wt hp
+    exact WiringAndCalibrationAreNeeded.eqn_demand (I := unitSystem) () () ()
+      (Or.inr ⟨(), Or.inl rfl⟩) wt hp
+  -- paper: "and the values g^L_e = g^O_e = -1 and g^R_e = 1 meet this demand,"
+  have h3 : (-1 : ℤˣ) * 1 = -1 := by
+    exact mul_one _
+  -- not in the paper
+  have h0 : ∃ wt : Block unitSystem → ℤˣ,
+      valL wt () = -1 ∧ valR wt () = 1 ∧ valO wt () = -1 := by
+    refine ⟨fun ω => match ω with
+      | Block.sibling (Slot.port Port.A) (Slot.L ()) => -1
+      | Block.sibling (Slot.port Port.A) (Slot.O ()) => -1
+      | _ => 1, ?_, ?_, ?_⟩ <;>
+      simp [valL, valR, valO, WiringAndCalibrationAreNeeded.μ_three]
+  -- paper: "while g^L_t = g^L_e ≠ 1 distinguishes the root lists."
+  have h4 : (-1 : ℤˣ) ≠ 1 := by
+    decide
+  -- not in the paper
+  have h5 : ∀ wt : Block unitSystem → ℤˣ, valL wt unitSystem.marked ≠ 1 →
+      μ wt (listW unitSystem) ≠ μ wt (listP unitSystem) := by
+    intro wt h
+    exact WiringAndCalibrationAreNeeded.root_demand wt h
+  -- glue: weights with the three values at the copies of e (h0); the private weights of the
+  -- gadget of ee = e chosen to meet its demand (h2, h3); it is the only equation gadget (h1);
+  -- the root (h4, h5)
+  obtain ⟨wt0, h0L, h0R, h0O⟩ := h0
+  obtain ⟨wt1, hag1, hN1⟩ := h2 wt0 (by rw [h0L, h0R, h0O]; exact h3)
+  -- not in the paper: the values read only shared weights (`agreeOff_vals`)
+  have hv1 := WiringAndCalibrationAreNeeded.agreeOff_vals hag1 ()
+  refine ⟨wt1, hv1.1.trans h0L, hv1.2.1.trans h0R, hv1.2.2.trans h0O, ?_, h5 wt1 ?_⟩
+  · intro a b c h
+    -- (in Lean the triple of elements of `Unit` is `((), (), ())` already by its type; the glue
+    -- still goes through h1, as the paper's sentence does)
+    have hq : (a, b, c) = ((), (), ()) := Set.mem_singleton_iff.mp (h1 ▸ h)
+    cases hq
+    exact hN1
+  · show valL wt1 () ≠ 1
+    rw [hv1.1, h0L]
+    exact h4
+
+end Lax696206Proofs
+import Lax696206.XmlEncoding
+
+/-!
+# The XML encoding is injective
+
+A helper for the proofs (stage 2), not a concept and not a proof of a statement of the paper:
+the paper uses this fact tacitly, whenever a word of the form `xml T` is read back as the
+tree `T`. It uses no statement of the concepts, only the definitions of `xml` and `xmlForest`.
+
+The proof is the usual one for bracketed words. We prove a cancellation property that also
+carries an arbitrary remainder of the word:
+
+* `xml_append_cancel`: if `xml T ++ r = xml T' ++ r'`, then `T = T'` and `r = r'`;
+* `xmlForest_append_cancel`: if `xmlForest F ++ ā :: r = xmlForest F' ++ ā' :: r'`, then
+  `F = F'`, `a = a'` and `r = r'`.
+
+Both are proved together, by recursion on the first tree or forest. For a tree `a(F)`, the two
+words start with the opening tags of the roots, so the roots have the same label, and what
+follows is the encoding of the forest of children, the closing tag of the root, and the
+remainder: the second property applies. For a forest, compare the first tags: an encoding of a
+non-empty forest starts with an opening tag, so it cannot be matched with the closing tag that
+follows an empty forest; two empty forests give `ā :: r = ā' :: r'`; and for two non-empty
+forests the first property removes the first tree on both sides and the recursion continues
+with the shorter forest.
+-/
+
+namespace Lax696206Proofs.XmlInjective
+
+open Lax696206.Tags Lax696206.Trees Lax696206.XmlEncoding
+
+variable {α : Type}
+
+mutual
+
+/-- Cancellation for trees: an encoding of a tree at the front of a word determines the tree
+and the rest of the word. -/
+theorem xml_append_cancel :
+    ∀ (T T' : Tree α) (r r' : List (Tag α)), xml T ++ r = xml T' ++ r' → T = T' ∧ r = r'
+  | Tree.node a F, Tree.node a' F', r, r', h => by
+      -- both words are: opening tag of the root, forest of children, closing tag, remainder
+      simp only [xml, List.append_assoc, List.cons_append, List.nil_append, List.cons.injEq,
+        Tag.opening.injEq] at h
+      obtain ⟨ha, h⟩ := h
+      obtain ⟨hF, -, hr⟩ := xmlForest_append_cancel F F' a a' r r' h
+      subst ha
+      subst hF
+      exact ⟨rfl, hr⟩
+
+-- `lax build` lists this theorem as an unused helper lemma. It is used: the theorem
+-- `xml_append_cancel` of the same mutual block calls it. Lean compiles a mutual block into one
+-- recursion, and the proof term of `xml_append_cancel` refers to that recursion, not to this name.
+/-- Cancellation for forests in front of a closing tag: the encoding of a forest followed by a
+closing tag determines the forest, the tag and the rest of the word. -/
+theorem xmlForest_append_cancel :
+    ∀ (F F' : Forest α) (a a' : α) (r r' : List (Tag α)),
+      xmlForest F ++ Tag.closing a :: r = xmlForest F' ++ Tag.closing a' :: r' →
+      F = F' ∧ a = a' ∧ r = r'
+  | [], [], a, a', r, r', h => by
+      -- two empty forests: the words are `ā :: r` and `ā' :: r'`
+      simpa [xmlForest] using h
+  | [], Tree.node b G :: F', a, a', r, r', h => by
+      -- a closing tag against the opening tag of the first tree
+      simp [xmlForest, xml] at h
+  | Tree.node b G :: F, [], a, a', r, r', h => by
+      -- the opening tag of the first tree against a closing tag
+      simp [xmlForest, xml] at h
+  | T :: F, T' :: F', a, a', r, r', h => by
+      -- remove the first tree on both sides, then continue with the shorter forests
+      simp only [xmlForest, List.append_assoc] at h
+      obtain ⟨hT, h⟩ := xml_append_cancel T T' _ _ h
+      obtain ⟨hF, ha, hr⟩ := xmlForest_append_cancel F F' a a' r r' h
+      subst hT
+      subst hF
+      exact ⟨rfl, ha, hr⟩
+
+end
+
+/-- The XML encoding of trees is injective. -/
+theorem xml_injective : Function.Injective (xml : Tree α → List (Tag α)) := by
+  intro T T' h
+  have h' : xml T ++ [] = xml T' ++ [] := by simpa using h
+  exact (xml_append_cancel T T' [] [] h').1
+
+/-- The encoding of a tree is not empty. -/
+theorem xml_ne_nil (T : Tree α) : xml T ≠ [] := by
+  cases T with
+  | node a F => simp [xml]
+
+end Lax696206Proofs.XmlInjective
