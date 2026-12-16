@@ -12950,6 +12950,450 @@
       ]
     },
     {
+      "id": "lax-428416",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Multiplicity of a zero of an analytic function on a trajectory of a vector field",
+      "concepts": [
+        {
+          "id": "Lax428416.AffineMultiplicity",
+          "title": "Finite order for an affine vector field",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.AlgebraicPolarEquations",
+          "title": "Algebraicity of the polar equations",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.AnalyticCurveSelection",
+          "title": "Analytic curve selection in resolved sign loci",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.AnalyticFlow",
+          "title": "Existence of an analytic trajectory",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.AnalyticStratification",
+          "title": "Vertical tangent fields in normal-crossings charts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.BracketFiltration",
+          "title": "Degree of nonholonomy",
+          "type": "definition"
+        },
+        {
+          "id": "Lax428416.BracketReduction",
+          "title": "Reduction of bracket length to order on a trajectory",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.CellEuler",
+          "title": "Euler characteristic of a finite cell decomposition",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.CellularHomology",
+          "title": "Cellular chains compute singular homology",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.ControlledLifts",
+          "title": "Extending controlled vector fields on an incident stratum",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.ControlledSprays",
+          "title": "Smooth sprays respecting nested control submersions",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.ControlTubes",
+          "title": "Local control tubes relative to a submersion",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.CoordinateBlowup",
+          "title": "Blow-up of a complex coordinate subspace",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.CoordinateFlows",
+          "title": "Trivialization by lifted coordinate flows",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.CrossingRepresentatives",
+          "title": "Proper transport on a selected analytic representative",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.EulerMultiplicity",
+          "title": "Multiplicity as a sum of Euler characteristics",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.FiberDescent",
+          "title": "Homotopy of fibers under a finite sequence of modifications",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.FiniteFamilyZeros",
+          "title": "Oscillation in a finite-dimensional analytic family",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.FiniteJets",
+          "title": "A finite formula for vanishing order",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax428416.FiniteMilnorFiber",
+          "title": "Stabilization of uniformly finite Milnor fibers",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.FlagCells",
+          "title": "Cells of a regular Milnor fiber along a generic flag",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.FlowJets",
+          "title": "Taylor derivatives in flow time",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.GenericDeformation",
+          "title": "A generic polynomial in a transverse coordinate",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.GraphLift",
+          "title": "Polynomial lifting to the graph of a Noetherian chain",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.HyperplaneSection",
+          "title": "Cells attached along a generic hyperplane section",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax428416.IsolatedZeros",
+          "title": "Isolated zeros tending to the origin",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.LocalBettiBound",
+          "title": "Local Betti bound for polynomial equations",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.LocalMultiplicity",
+          "title": "Local multiplicities of isolated solutions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax428416.MilnorFiber",
+          "title": "Milnor fibers of a deformation",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax428416.MilnorStratification",
+          "title": "Stratified lifts for the Milnor tube",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.MilnorTube",
+          "title": "Local product charts for Milnor tubes",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.ModificationDescent",
+          "title": "Homotopy descent through a proper modification",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.NoetherianChain",
+          "title": "Noetherian chains and functions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax428416.NoetherianMultiplicity",
+          "title": "Multiplicity of a Noetherian function on a trajectory",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.NoetherianNonholonomy",
+          "title": "Nonholonomy of Noetherian vector fields",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.NormalCrossingFlows",
+          "title": "Smooth transport preserving coordinate crossings",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.NormalIncidence",
+          "title": "Normal covectors and analytic secant defects",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.PencilTransversality",
+          "title": "Transversality for a pencil spanning the trajectory jets",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.PolarFormula",
+          "title": "The alternating sum of polar multiplicities",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.PolynomialData",
+          "title": "Polynomial vector fields and the multiplicity bound",
+          "type": "definition"
+        },
+        {
+          "id": "Lax428416.PolynomialDegreeRange",
+          "title": "The original degree range of the polynomial estimate",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.PolynomialJets",
+          "title": "Polynomial Lie derivatives and their degrees",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.PolynomialMultiplicity",
+          "title": "Multiplicity on a polynomial trajectory",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.PolynomialNonholonomy",
+          "title": "Nonholonomy of polynomial vector fields",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.PreparedProjection",
+          "title": "A prepared finite projection in flow coordinates",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.PuncturedRegularFiber",
+          "title": "Smooth noncentral Milnor fibers",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.RadialCritical",
+          "title": "Critical values of the radius in a Milnor tube",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.RationalODE",
+          "title": "Multiplicity for rational differential equations",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax428416.RefinedMultiplicity",
+          "title": "Binyamini's multiplicity estimate",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax428416.ResolvedMilnorTube",
+          "title": "Milnor tubes from resolved tangent conditions and stratum flows",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.RootCount",
+          "title": "Counting roots in derivative fibers",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.Rouche",
+          "title": "Local stability of the number of zeros",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax428416.SmoothMilnorFiber",
+          "title": "Milnor fibers at submersive zeros",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.SmoothStratumFlows",
+          "title": "Integral flows in smooth stratum coordinates",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.TangentLimits",
+          "title": "Limits of tangent spaces",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax428416.Trajectory",
+          "title": "Trajectories and multiplicity",
+          "type": "definition"
+        },
+        {
+          "id": "Lax428416.UniformZeros",
+          "title": "A common disk for isolated zeros",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax428416.WeierstrassCells",
+          "title": "Cell counts of the finite Weierstrass projection",
+          "type": "lemma"
+        }
+      ],
+      "proofs": [
+        "Lax428416Proofs.AffineMultiplicity.affineOrder",
+        "Lax428416Proofs.AlgebraicPolarEquations.polynomialEquations",
+        "Lax428416Proofs.AnalyticCurveSelection.analytic_arc_of_compact_lift",
+        "Lax428416Proofs.AnalyticCurveSelection.analytic_arc_of_homogeneous_signs",
+        "Lax428416Proofs.AnalyticCurveSelection.analytic_arc_of_independent_signs",
+        "Lax428416Proofs.AnalyticCurveSelection.analytic_arc_of_normal_crossings",
+        "Lax428416Proofs.AnalyticCurveSelection.analytic_arc_of_proper_resolution",
+        "Lax428416Proofs.AnalyticCurveSelection.analytic_arc_of_real_signs",
+        "Lax428416Proofs.AnalyticCurveSelection.whitney_planes_of_analytic_arcs",
+        "Lax428416Proofs.AnalyticCurveSelection.whitney_planes_of_resolved_signs",
+        "Lax428416Proofs.AnalyticFlow.existsTrajectory",
+        "Lax428416Proofs.AnalyticStratification.finite_stratification",
+        "Lax428416Proofs.AnalyticStratification.normal_crossings_lift",
+        "Lax428416Proofs.AnalyticStratification.proper_equidimensional_regular_values",
+        "Lax428416Proofs.AnalyticStratification.punctured_submersion_of_critical_strata",
+        "Lax428416Proofs.AnalyticStratification.thom_of_normal_crossings_resolution",
+        "Lax428416Proofs.BracketReduction.reduction",
+        "Lax428416Proofs.CellEuler.euler_eq",
+        "Lax428416Proofs.CellularHomology.computes",
+        "Lax428416Proofs.ControlledLifts.assemble_stratum_flows",
+        "Lax428416Proofs.ControlledLifts.complete_controlled_stratum",
+        "Lax428416Proofs.ControlledLifts.continue_stratum_flow",
+        "Lax428416Proofs.ControlledLifts.control_along_integral_curves",
+        "Lax428416Proofs.ControlledLifts.controlled_field_in_coordinates",
+        "Lax428416Proofs.ControlledLifts.extend_controlled_field",
+        "Lax428416Proofs.ControlledLifts.lift_controlled_translation",
+        "Lax428416Proofs.ControlledLifts.lift_of_retraction_tubes",
+        "Lax428416Proofs.ControlledLifts.retraction_tube_of_normal_chart",
+        "Lax428416Proofs.ControlledLifts.tube_differential_factors",
+        "Lax428416Proofs.ControlledSprays.compatible_sprays_on_tower",
+        "Lax428416Proofs.ControlledSprays.geodesic_preserves_controls",
+        "Lax428416Proofs.ControlledSprays.global_controlled_spray",
+        "Lax428416Proofs.ControlledSprays.spray_geodesic_in_fiber",
+        "Lax428416Proofs.ControlTubes.compact_implicit_correction",
+        "Lax428416Proofs.ControlTubes.compact_relative_retraction",
+        "Lax428416Proofs.ControlTubes.relative_tube",
+        "Lax428416Proofs.ControlTubes.relative_tube_submersion",
+        "Lax428416Proofs.CoordinateBlowup.affine_chart",
+        "Lax428416Proofs.CoordinateBlowup.analytic_transform",
+        "Lax428416Proofs.CoordinateBlowup.away_from_center",
+        "Lax428416Proofs.CoordinateBlowup.chart_cover",
+        "Lax428416Proofs.CoordinateBlowup.exceptional_fiber",
+        "Lax428416Proofs.CoordinateBlowup.holomorphic_atlas",
+        "Lax428416Proofs.CoordinateBlowup.monomial_transform",
+        "Lax428416Proofs.CoordinateBlowup.proper_projection",
+        "Lax428416Proofs.CoordinateFlows.complete_lift",
+        "Lax428416Proofs.CoordinateFlows.continuous_endpoint_of_control",
+        "Lax428416Proofs.CoordinateFlows.smooth_horizontal_field",
+        "Lax428416Proofs.CoordinateFlows.submersion_lift",
+        "Lax428416Proofs.CoordinateFlows.trivialization",
+        "Lax428416Proofs.CrossingRepresentatives.proper_capped_crossing_product",
+        "Lax428416Proofs.EulerMultiplicity.smoothDeformation",
+        "Lax428416Proofs.FiberDescent.extension_of_resolution",
+        "Lax428416Proofs.FiberDescent.inclusion_of_resolution",
+        "Lax428416Proofs.FiberDescent.stable_of_local_modifications",
+        "Lax428416Proofs.FiniteFamilyZeros.clusterToOrder",
+        "Lax428416Proofs.FiniteFamilyZeros.uniform_bound_of_order",
+        "Lax428416Proofs.FiniteMilnorFiber.stable_of_bounded_configurations",
+        "Lax428416Proofs.FlagCells.genericFlag",
+        "Lax428416Proofs.FlowJets.atOrigin",
+        "Lax428416Proofs.FlowJets.order_eq_jetOrder",
+        "Lax428416Proofs.GenericDeformation.genericRegular",
+        "Lax428416Proofs.GraphLift.degree_le",
+        "Lax428416Proofs.GraphLift.evaluates",
+        "Lax428416Proofs.GraphLift.field_degree",
+        "Lax428416Proofs.GraphLift.tangent",
+        "Lax428416Proofs.HyperplaneSection.genericSection",
+        "Lax428416Proofs.HyperplaneSection.zeroDimensional",
+        "Lax428416Proofs.IsolatedZeros.cluster_le",
+        "Lax428416Proofs.IsolatedZeros.uniform_bound",
+        "Lax428416Proofs.LocalBettiBound.milnorBound",
+        "Lax428416Proofs.MilnorFiber.stable_homotopy",
+        "Lax428416Proofs.MilnorStratification.closed_chart_of_lifts",
+        "Lax428416Proofs.MilnorStratification.stability_of_stratified_lifts",
+        "Lax428416Proofs.MilnorStratification.stability_on_proper_representative",
+        "Lax428416Proofs.MilnorTube.boundary_submersion",
+        "Lax428416Proofs.MilnorTube.chart_of_closed_chart",
+        "Lax428416Proofs.MilnorTube.charts_of_transversality",
+        "Lax428416Proofs.MilnorTube.proper_closed_projection",
+        "Lax428416Proofs.MilnorTube.stable_of_charts",
+        "Lax428416Proofs.MilnorTube.stable_of_empty_germ",
+        "Lax428416Proofs.MilnorTube.stable_of_regular_zero",
+        "Lax428416Proofs.MilnorTube.transverse_band",
+        "Lax428416Proofs.ModificationDescent.closed_union_deformation",
+        "Lax428416Proofs.ModificationDescent.compact_extension_of_local_deformations",
+        "Lax428416Proofs.ModificationDescent.coordinate_union_ndr",
+        "Lax428416Proofs.ModificationDescent.coordinate_union_pair_extension",
+        "Lax428416Proofs.ModificationDescent.coordinate_union_relative_extension",
+        "Lax428416Proofs.ModificationDescent.deformation_of_extension",
+        "Lax428416Proofs.ModificationDescent.descend_deformation",
+        "Lax428416Proofs.ModificationDescent.equivalence_of_deformation",
+        "Lax428416Proofs.ModificationDescent.extension_of_ndr_pair",
+        "Lax428416Proofs.ModificationDescent.fiber_inclusion_of_modification",
+        "Lax428416Proofs.ModificationDescent.local_deformation_of_coordinate_chart",
+        "Lax428416Proofs.ModificationDescent.proper_pushout",
+        "Lax428416Proofs.ModificationDescent.relative_extension_of_modification",
+        "Lax428416Proofs.NoetherianMultiplicity.multiplicity_le",
+        "Lax428416Proofs.NoetherianNonholonomy.bracket_bound",
+        "Lax428416Proofs.NormalCrossingFlows.coordinate_face_transport",
+        "Lax428416Proofs.NormalCrossingFlows.embedded_charts_of_adapted",
+        "Lax428416Proofs.NormalCrossingFlows.embedded_horizontal_field",
+        "Lax428416Proofs.NormalCrossingFlows.horizontal_field",
+        "Lax428416Proofs.NormalCrossingFlows.proper_coordinate_crossing_product",
+        "Lax428416Proofs.NormalIncidence.analytic_incidence_tests",
+        "Lax428416Proofs.NormalIncidence.defect_eq_projection",
+        "Lax428416Proofs.NormalIncidence.whitney_of_normal_incidence",
+        "Lax428416Proofs.PencilTransversality.regularPencil",
+        "Lax428416Proofs.PolarFormula.polarFormula",
+        "Lax428416Proofs.PolynomialDegreeRange.originalRange",
+        "Lax428416Proofs.PolynomialJets.degree_le",
+        "Lax428416Proofs.PolynomialJets.evaluates",
+        "Lax428416Proofs.PolynomialMultiplicity.multiplicity_le",
+        "Lax428416Proofs.PolynomialNonholonomy.bracket_bound",
+        "Lax428416Proofs.PreparedProjection.preparedCells",
+        "Lax428416Proofs.PreparedProjection.projectionCells",
+        "Lax428416Proofs.PuncturedRegularFiber.stable_of_regular_bands",
+        "Lax428416Proofs.RadialCritical.proper_radial_gap",
+        "Lax428416Proofs.RadialCritical.regular_radius_bands",
+        "Lax428416Proofs.RadialCritical.stability_of_radial_gap",
+        "Lax428416Proofs.RationalODE.multiplicity_le",
+        "Lax428416Proofs.RationalODE.order_eq_jetOrder",
+        "Lax428416Proofs.RationalODE.uniform_bound",
+        "Lax428416Proofs.RationalODE.vanishes_iff",
+        "Lax428416Proofs.RefinedMultiplicity.refinedBound",
+        "Lax428416Proofs.ResolvedMilnorTube.local_lifts_of_retraction_tubes",
+        "Lax428416Proofs.ResolvedMilnorTube.stability_of_resolutions",
+        "Lax428416Proofs.RootCount.integrate",
+        "Lax428416Proofs.RootCount.layers",
+        "Lax428416Proofs.Rouche.localBound",
+        "Lax428416Proofs.SmoothMilnorFiber.nearby_contractible",
+        "Lax428416Proofs.SmoothMilnorFiber.stable_of_spatial_submersion",
+        "Lax428416Proofs.SmoothStratumFlows.bounded_lipschitz_flow",
+        "Lax428416Proofs.SmoothStratumFlows.embedded_stratum_flow",
+        "Lax428416Proofs.SmoothStratumFlows.flow_of_ambient_patches",
+        "Lax428416Proofs.SmoothStratumFlows.integral_flow_in_chart",
+        "Lax428416Proofs.SmoothStratumFlows.smooth_open_stratum_flow",
+        "Lax428416Proofs.TangentLimits.analytic_arc_direction",
+        "Lax428416Proofs.TangentLimits.thom_vectors",
+        "Lax428416Proofs.TangentLimits.tube_submersion",
+        "Lax428416Proofs.TangentLimits.tube_submersion_near_stratum",
+        "Lax428416Proofs.TangentLimits.vertical_limit_at_submersion",
+        "Lax428416Proofs.TangentLimits.whitney_of_curve_selection",
+        "Lax428416Proofs.TangentLimits.whitney_secants",
+        "Lax428416Proofs.WeierstrassCount.arbitraryDeformation"
+      ]
+    },
+    {
       "id": "lax-429075",
       "state": "registered",
       "environment": "v4.33.0",
