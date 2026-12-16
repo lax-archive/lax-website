@@ -211,7 +211,9 @@ bytes therefore differ from production's, deterministically per flag set).
   axioms and gives the corresponding proved theorems their statement names
   with `alias`. The file ends with `#print axioms` for the requested statement.
   Live Lean opens the same text in `mathlib-v4.33.0`. If the proof is too
-  large for a Live Lean link, the page offers a download and waits for a click.
+  large for a Live Lean link, readers can copy the proof and paste it into
+  an empty editor. Opening Live Lean never starts a file download. A separate
+  download link saves the file on request.
   The registry blocks browser requests for pull tokens, so `lean:prepare`
   caches the original public Lean sources by digest in `data/lean-code/sources/`
   using bounded registry requests. The static site serves those verified

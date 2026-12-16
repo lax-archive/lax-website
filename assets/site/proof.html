@@ -8,7 +8,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Complete proof · Lax</title>
   <link rel="stylesheet" href="style.css">
-  <script type="module" src="proof.js"></script>
+  <script type="module" src="proof.js?v=2"></script>
 </head>
 <body>
   <main class="proof-export">
@@ -18,6 +18,12 @@
     <p id="status" role="status">Reading dependencies…</p>
     <p hidden id="detail"></p>
     <p><a hidden id="download">Download the Lean file</a></p>
+    <div hidden id="manual">
+      <p>To use Live Lean, copy the proof, open the editor, then paste it there.</p>
+      <button type="button" id="copy">Copy proof</button>
+      <a id="live" target="_blank" rel="noopener noreferrer">Open an empty Live Lean editor</a>
+      <p role="status" id="copy-status"></p>
+    </div>
     <p class="proof-note">Lax checked the submitted modules separately. Combining them in a single file can change how Lean resolves names or runs tactics. Check the file in Lean before relying on it.</p>
     <noscript>Enable JavaScript to assemble the original Lean sources.</noscript>
   </main>

@@ -4,6 +4,27 @@ const status = document.getElementById("status");
 const download = document.getElementById("download");
 const editor = "https://live.lean-lang.org/#project=mathlib-v4.33.0";
 
+function offerManualPaste(file) {
+  const copy = document.getElementById("copy");
+  const feedback = document.getElementById("copy-status");
+  // Supply a blank buffer so Live Lean doesn't load its example.
+  document.getElementById("live").href = editor + "&code=%20";
+  document.getElementById("manual").hidden = false;
+  copy.onclick = async () => {
+    try {
+      if (navigator.clipboard?.write && window.ClipboardItem) {
+        const text = file.slice(0, file.size, "text/plain");
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
+      } else {
+        await navigator.clipboard.writeText(await file.text());
+      }
+      feedback.textContent = "Proof copied. Paste it into Live Lean.";
+    } catch {
+      feedback.textContent = "Copy failed. You can download the Lean file and copy its contents.";
+    }
+  };
+}
+
 function fail(message) {
   status.textContent = "Could not assemble the proof.";
   const detail = document.getElementById("detail");
@@ -48,6 +69,7 @@ function run() {
       download.click();
     } else {
       status.textContent = "Too large for a Live Lean link.";
+      offerManualPaste(file);
     }
   };
   worker.postMessage({ statement, editor: action === "live" ? editor : null });
