@@ -22504,6 +22504,28 @@
       ]
     },
     {
+      "id": "lax-902677",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Harmonious labellings of sufficiently large trees",
+      "concepts": [
+        {
+          "id": "Lax902677.Harmonious",
+          "title": "The Graham–Sloane conjecture for sufficiently large trees",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax902677.Multiplicities",
+          "title": "Multiplicities of the vertex labels and edge sums",
+          "type": "corollary"
+        }
+      ],
+      "proofs": [
+        "Lax902677Proofs.Results.harmonious",
+        "Lax902677Proofs.Results.multiplicities"
+      ]
+    },
+    {
       "id": "lax-904597",
       "state": "registered",
       "environment": "v4.33.0",
