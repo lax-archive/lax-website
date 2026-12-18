@@ -22510,19 +22510,114 @@
       "title": "Harmonious labellings of sufficiently large trees",
       "concepts": [
         {
+          "id": "Lax902677.AtRoot",
+          "title": "Two branches at the root",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax902677.BelowRoot",
+          "title": "Two branches one step below",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax902677.Concentration",
+          "title": "A few parents carry almost all leaves",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax902677.Dense",
+          "title": "Trees with many nonleaves",
+          "type": "lemma"
+        },
+        {
           "id": "Lax902677.Harmonious",
           "title": "The Graham–Sloane conjecture for sufficiently large trees",
           "type": "theorem"
         },
         {
+          "id": "Lax902677.Hubs",
+          "title": "Completing around a fixed set of hubs",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax902677.Integer",
+          "title": "Integer labels with the root at zero",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax902677.Labels",
+          "title": "Edge sums and leaf counts",
+          "type": "definition"
+        },
+        {
+          "id": "Lax902677.ManyLeaves",
+          "title": "Restore all leaves at one root",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax902677.Modular",
+          "title": "One modulus bound for every small core",
+          "type": "lemma"
+        },
+        {
           "id": "Lax902677.Multiplicities",
           "title": "Multiplicities of the vertex labels and edge sums",
           "type": "corollary"
+        },
+        {
+          "id": "Lax902677.Parents",
+          "title": "Many leaf parents give choices",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax902677.Paths",
+          "title": "Few leaf parents give paths",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax902677.Rainbow",
+          "title": "Rainbow bijections away from stars",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax902677.RootLabels",
+          "title": "What the root must remember",
+          "type": "definition"
+        },
+        {
+          "id": "Lax902677.SingleLeaf",
+          "title": "Restore one leaf with the missing sum",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax902677.Skeleton",
+          "title": "Where do the leaves sit?",
+          "type": "definition"
+        },
+        {
+          "id": "Lax902677.Spread",
+          "title": "Leaves spread over many parents",
+          "type": "lemma"
         }
       ],
       "proofs": [
         "Lax902677Proofs.Results.harmonious",
-        "Lax902677Proofs.Results.multiplicities"
+        "Lax902677Proofs.Results.multiplicities",
+        "Lax902677Proofs.Route.atRoot",
+        "Lax902677Proofs.Route.belowRoot",
+        "Lax902677Proofs.Route.byCases",
+        "Lax902677Proofs.Route.byCounting",
+        "Lax902677Proofs.Route.concentration",
+        "Lax902677Proofs.Route.dense",
+        "Lax902677Proofs.Route.hubs",
+        "Lax902677Proofs.Route.integers",
+        "Lax902677Proofs.Route.manyLeaves",
+        "Lax902677Proofs.Route.oneLeaf",
+        "Lax902677Proofs.Route.parents",
+        "Lax902677Proofs.Route.paths",
+        "Lax902677Proofs.Route.rainbowBijection",
+        "Lax902677Proofs.Route.reduceModulo",
+        "Lax902677Proofs.Route.spread"
       ]
     },
     {

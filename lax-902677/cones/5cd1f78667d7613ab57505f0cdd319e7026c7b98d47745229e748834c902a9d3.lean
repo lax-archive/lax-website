@@ -2,8 +2,10 @@
 -- Lean: v4.33.0
 -- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
 
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Combinatorics.SimpleGraph.Acyclic
 import Mathlib.Data.ZMod.Basic
+import Mathlib.Topology.Instances.Real.Lemmas
 
 -- Lax902677.Harmonious
 section

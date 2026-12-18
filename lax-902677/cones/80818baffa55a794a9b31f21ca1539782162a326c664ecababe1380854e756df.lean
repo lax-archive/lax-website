@@ -1,0 +1,48 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Combinatorics.SimpleGraph.Acyclic
+import Mathlib.Data.ZMod.Basic
+
+-- Lax902677.Labels
+section
+namespace Lax902677.Labels
+
+variable {V A : Type*}
+
+def colour [AddCommMagma A] (f : V → A) : Sym2 V → A :=
+  Sym2.lift ⟨fun u v => f u + f v, fun u v => add_comm (f u) (f v)⟩
+
+def distinct [AddCommMagma A] (G : SimpleGraph V) (f : V → A) : Prop :=
+  Set.InjOn (colour f) G.edgeSet
+
+end Lax902677.Labels
+end
+
+-- Lax902677.RootLabels
+section
+namespace Lax902677.RootLabels
+
+open Labels
+
+def good {V : Type} (G : SimpleGraph V) (r : V) (f : V → ℤ) : Prop :=
+  f r = 0 ∧
+  (∀ u v, f u = f v → u = v ∨ f u = 0) ∧
+  (∀ u v, u ≠ r → v ≠ r → f u = 0 → f v = 0 → u = v) ∧
+  distinct G f ∧ Set.MapsTo (colour f) G.edgeSet (Set.range f)
+
+end Lax902677.RootLabels
+end
+
+-- Lax902677.Integer
+section
+namespace Lax902677.Integer
+
+open RootLabels
+
+axiom rooted_integers :
+    ∀ n, ∀ G : SimpleGraph (Fin n), G.IsTree → ∀ r, ∃ f, good G r f
+
+end Lax902677.Integer
+end
