@@ -15801,6 +15801,27 @@
       ]
     },
     {
+      "id": "lax-512824",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "PSPACE-hardness of directed Geography on planar bipartite graphs of maximum total degree three",
+      "concepts": [
+        {
+          "id": "Lax512824.Geography",
+          "title": "Directed vertex Geography and its binary encoding",
+          "type": "definition"
+        },
+        {
+          "id": "Lax512824.Hardness",
+          "title": "PSPACE-hardness of directed Geography on planar bipartite graphs",
+          "type": "theorem"
+        }
+      ],
+      "proofs": [
+        "Lax512824Proofs.geography_hard"
+      ]
+    },
+    {
       "id": "lax-512892",
       "state": "registered",
       "environment": "v4.33.0",
