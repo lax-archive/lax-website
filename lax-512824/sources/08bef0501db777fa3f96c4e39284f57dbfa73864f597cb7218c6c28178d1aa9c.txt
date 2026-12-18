@@ -1659,7 +1659,7 @@ end Lax512824Proofs.GeoRoles
 import Init
 
 /-!
-The base graph C₀ of Plan 2.1. A row is a clause. Column 4i through 4i+3
+The base graph. A row is a clause. Column 4i through 4i+3
 mean ¬xᵢ, xᵢ, ¬yᵢ, yᵢ in that order. All subscripts here start at zero.
 The incidence matrix is the only data consumed by the construction.
 -/
@@ -2231,7 +2231,7 @@ import Lax512824Proofs.GeoRoles.Drawing
 import Lax512824.Geography
 
 /-! Convert the numbered role graph to the existing Geography type.
-This module imports the game definition only. Its start is the first role. -/
+The first role in the list is the designated start. -/
 namespace Lax512824Proofs.GeoRoles
 
 private theorem base_nonempty (f : Matrix) : 0 < f.order.length := by
@@ -2302,8 +2302,8 @@ def Diagram.arcs (g : Diagram) : List (Role × Role) :=
   g.boxes.flatMap boxEdges ++
   g.links.flatMap gapEdges
 
-/-- Natural-number labels for file export. A missing endpoint would receive
-index vs.length. The driver explicitly rejects such a record. -/
+/-- Each arc becomes a pair of indices in the role list. A missing endpoint would
+receive index `vs.length`. The theorem `numbered_in_range` rules this out for `build w`. -/
 def Diagram.numbered (g : Diagram) : List (Nat × Nat) :=
   let vs := g.roles
   g.arcs.map fun (a,b) => (vs.idxOf a, vs.idxOf b)
@@ -4084,7 +4084,7 @@ end Lax512824Proofs.GeoRoles.PrinterProof
 import Lax512824Proofs.GeoRoles.Graph
 
 /-!
-Private printer review. Enumerate base vertices with counter loops.
+List specification of the base graph. Enumerate base vertices with counter loops.
 The tests below are intended for listed roles. In particular a listed
 skip, bridge, empty clause or delay already certifies its own existence.
 -/
@@ -4194,22 +4194,22 @@ import Lax512824Proofs.GeoRoles.PrinterList
 import Lax512824Proofs.GeoRoles.Ranks
 
 /-!
-Additions from Claude's review of Checkpoint 7 (17 December 2026).  For review and for use.
-Every declaration in this file is proved.  It needs the standalone library of Checkpoint 6 with
-the three Printer modules of Checkpoint 7.
+Comparison lemmas for the ordering rules of the printer, contributed by Claude.
+The test form of a rule says that a Boolean test of the printer agrees with the base order.
+The explicit form states the rule by rows, columns and parities, or by ranks of the four ends.
 
-Part 1 compares the order statements of ReviewList.lean with the statements of
-ReviewP_Additions.lean.  R0 to R3 are equivalent form by form, for every order.
+Part 1 compares the test form of the order statements R0 to R3 with their explicit form.
+R0 to R3 are equivalent form by form, for every order.
 
-Part 2 shows that R0 and S1 of ReviewList.lean follow from R1, R2 and R3 of ReviewList.lean.
-The theorems astra_R0 and astra_S1 have the types of ReviewList.lean at one matrix.
+Part 2 shows that R0 and S1 in the test form follow from R1, R2 and R3 in the test form.
+The theorems astra_R0 and astra_S1 state R0 and S1 in the test form at one matrix.
 -/
 namespace Lax512824Proofs.GeoRoles.PrinterCompare
 open Lax512824Proofs.GeoRoles Lax512824Proofs.GeoRoles.DrawingReview
 
 /-! ## Part 1.  The two forms -/
 
-/-- The earlier and the later end of a return, as in ReviewP_Additions.lean. -/
+/-- The earlier and the later end of a return, stated by the parity of the column. -/
 def lowEnd (o : Occ) : Base := if o.col % 2 = 1 then .marker o else .pick o
 def highEnd (o : Occ) : Base := if o.col % 2 = 1 then .pick o else .marker o
 
@@ -4221,7 +4221,7 @@ theorem high_eq (o : Occ) : Printer.high o = highEnd o := by
   unfold Printer.high highEnd Printer.positive
   by_cases h : o.col % 2 = 1 <;> simp [h]
 
-/-- R0.  The form of ReviewList.lean and the form of ReviewP_Additions.lean. -/
+/-- R0.  The test form and the explicit form. -/
 theorem r0 (r : Order) (o : Occ) :
     (Printer.forward o = increasing r o) ↔ (increasing r o = true ↔ o.col % 2 = 0) := by
   unfold Printer.forward
@@ -4265,7 +4265,7 @@ theorem r3 (r : Order) (o t : Occ) :
   rw [markerFirst_iff]
   exact Iff.comm
 
-/-- R1 to R3 of ReviewP_Additions.lean at one matrix. -/
+/-- R1 to R3 in the explicit form at one matrix. -/
 def MineR1 (f : Matrix) : Prop := ∀ o ∈ f.occurrences, ∀ t ∈ f.occurrences,
   (f.order.idxOf (.pick o) < f.order.idxOf (.pick t) ↔
     o.row < t.row ∨ (o.row = t.row ∧ o.col < t.col))
@@ -4279,7 +4279,7 @@ def MineR3 (f : Matrix) : Prop := ∀ o ∈ f.occurrences, ∀ t ∈ f.occurrenc
     (o.col % 2 = 1 ∧ t.col % 2 = 1 ∧ (o.col < t.col ∨ (o.col = t.col ∧ o.row < t.row))) ∨
     (o.col % 2 = 0 ∧ t.col % 2 = 0 ∧ (t.col < o.col ∨ (o.col = t.col ∧ t.row < o.row))))
 
-/-- R1 to R3 of ReviewList.lean at one matrix. -/
+/-- R1 to R3 in the test form at one matrix. -/
 def AstraR1 (f : Matrix) : Prop := ∀ o ∈ f.occurrences, ∀ t ∈ f.occurrences,
   (Printer.rowFirst o t = true ↔ f.order.idxOf (.pick o) < f.order.idxOf (.pick t))
 
@@ -4377,7 +4377,7 @@ theorem ranks_of_R2 (f : Matrix) (R2 : MineR2 f) {o : Occ} (ho : o ∈ f.occurre
     simp only [p, ↓reduceIte, decide_eq_true_eq]
     omega
 
-/-- S1 of ReviewP_Additions.lean at one matrix, from R2. -/
+/-- S1 in the explicit form at one matrix, from R2. -/
 theorem mineS1_of_R2 (f : Matrix) (R2 : MineR2 f) :
     ∀ v ∈ f.occurrences, ∀ h ∈ f.occurrences,
       (crosses f.order v h = true ↔
@@ -4390,13 +4390,13 @@ theorem mineS1_of_R2 (f : Matrix) (R2 : MineR2 f) :
   unfold crosses
   rw [decide_eq_true_iff, lv, rv, lh, rh]
 
-/-- R0 of ReviewList.lean at one matrix, from R2 of ReviewList.lean at that matrix. -/
+/-- R0 in the test form at one matrix, from R2 in the test form at that matrix. -/
 theorem astra_R0 (f : Matrix) (R2 : AstraR2 f) :
     ∀ o ∈ f.occurrences, Printer.forward o = increasing f.order o := by
   intro o ho
   exact (r0 f.order o).mpr (ranks_of_R2 f ((mineR2_iff f).mp R2) ho).2.2
 
-/-- S1 of ReviewList.lean at one matrix, from R1, R2 and R3 of ReviewList.lean at that matrix. -/
+/-- S1 in the test form at one matrix, from R1, R2 and R3 in the test form at that matrix. -/
 theorem astra_S1 (f : Matrix) (R1 : AstraR1 f) (R2 : AstraR2 f) (R3 : AstraR3 f) :
     ∀ v ∈ f.occurrences, ∀ h ∈ f.occurrences, Printer.crossing v h = crosses f.order v h := by
   intro v hv h hh
@@ -5390,8 +5390,8 @@ end Lax512824Proofs.GeoRoles.PrinterProof
 import Lax512824Proofs.GeoRoles.PrintSelectListed
 import Lax512824Proofs.GeoRoles.PrintSelectOrder
 
-/-! An outgoing base arc of a pick skips to the next occupied column.
-The return from the same pick is a gap, hence outside the base test. -/
+/-! A base arc from a pick leads to the skip vertex for the next occupied column.
+The return from that pick begins with a gap, so its first arc lies outside the base graph. -/
 namespace Lax512824Proofs.GeoRoles.PrinterProof
 open Lax512824Proofs.GeoRoles.Printer Lax512824Proofs.GeoRoles.WinnerReview
 
@@ -5475,7 +5475,7 @@ theorem select_pick {f : Matrix} {o : Occ} {y : Base}
 end Lax512824Proofs.GeoRoles.PrinterProof
 import Lax512824Proofs.GeoRoles.PrinterList
 
-/-! The two reference definitions from ReviewList, plus the base case split. -/
+/-! `rankPorts` and `byRole` are the reference lists. `variableBase` identifies variable vertices. -/
 namespace Lax512824Proofs.GeoRoles.PrinterProof
 
 def rankPorts (f : Matrix) (o : Occ) (horizontal : Bool) : List Passage :=
@@ -5698,10 +5698,10 @@ import Lax512824Proofs.GeoRoles.Degree
 import Lax512824Proofs.GeoRoles.Numbering
 import Lax512824Proofs.GeoRoles.Colors
 
-/-! Rank, leg and chord notation from the reviewed drawing statements. -/
+/-! Rank, leg and chord notation for the drawing statements. -/
 namespace Lax512824Proofs.GeoRoles.DrawingReview
 
-/- (c) The order on one leg. In either direction the pick comes first
+/- The order on one leg. In either direction the pick comes first
 on the return. For a decreasing return the vertical leg comes first. -/
 inductive Leg where
   | horizontal
@@ -5758,7 +5758,7 @@ def onLeg (r : Order) (o : Occ) (l : Leg) (p : Point) : Prop :=
 
 def grid (p : Point) : Prop := p.1 % 4 = 0 ∧ p.2 % 4 = 0
 
-/- (d) Chords. Normalize the two ranks so that arc direction does not
+/- Chords. Normalize the two ranks so that arc direction does not
 affect interval comparisons. The reversed false branch makes its first
 vertex the one with the larger rank. -/
 def low (r : Order) (e : Base × Base) : Nat := min (r.idxOf e.1) (r.idxOf e.2)
@@ -5955,7 +5955,7 @@ structure Box where
   horiz : Occ
   deriving DecidableEq, Repr
 
-/-- The nine vertices of Figure 3 of Plan 2.1, before reflections. -/
+/-- The nine vertices of a box, before reflections. -/
 inductive Part where
   | a | b | m | z | d | g | h | p | q
   deriving DecidableEq, Repr
@@ -6221,8 +6221,8 @@ end Lax512824Proofs.GeoRoles.WinnerReview
 import Lax512824Proofs.GeoRoles.Drawing
 import Lax783278Proofs.ByskovPolynomial
 
-/- The source side is kept outside the checkpoint package.
-The interface check uses the existing predicate on arbitrary binary words. -/
+/- The parser accepts exactly the words satisfying `signedHeader`,
+defined in Lax783278Proofs.ByskovPolynomial. -/
 namespace Lax512824Proofs.GeoRoles
 
 open Lax783278Proofs Byskov
@@ -6937,8 +6937,8 @@ private theorem to_fork (f : Matrix) {c : Box} (hc : c ∈ f.diagram.boxes)
     only_step f (center_arcs f hc)]
   cases l <;> simp [atFork, entry, xr, fresh]
 
-/-- Lemma 3. Wrong turns and detours lose immediately. The same player
-moves at the two successive midpoints of an uninterrupted return. -/
+/-- After a wrong turn or a detour, the opponent can win in one move.
+On an uninterrupted return the same player moves at both midpoints flanking the box. -/
 theorem lemma3 : ∀ (f : Matrix) (c : Box), c ∈ f.diagram.boxes →
   ∀ (l : Leg) (u v : Site) (s : List Role),
   (u, .box c (entry l)) ∈ f.diagram.links →
@@ -7081,7 +7081,7 @@ theorem bend_step (f : Matrix) {o : Occ} {v : Site}
 end Lax512824Proofs.GeoRoles.WinnerReview
 import Lax512824Proofs.GeoRoles.Plane
 
-/-! Role game from ReviewW, with clause and variable definitions contributed by Claude. -/
+/-! The role game, with clause and variable definitions contributed by Claude. -/
 
 namespace Lax512824Proofs.GeoRoles.WinnerReview
 open Lax512824Proofs.GeoRoles.DrawingReview
@@ -8028,8 +8028,8 @@ import Lax512824Proofs.GeoRoles.WinDefs
 namespace Lax512824Proofs.GeoRoles.WinnerReview
 open Lax512824Proofs.GeoRoles.DrawingReview
 
-/-- Every arc ends at a listed role.  True for `f.diagram` and `build w` by arc_endpoints.
-Without it the tools below are false:  see `bare` at the end of this part. -/
+/-- Every arc ends at a listed role. See `Matrix.arc_ends` for `f.diagram` and `arc_endpoints` for `build w`.
+Without it (T2) below fails:  take a diagram with one arc and no listed role. -/
 def Closed (g : Diagram) : Prop := ∀ e ∈ g.arcs, e.2 ∈ g.roles
 
 /-- The number of listed roles without a mark. -/
@@ -8514,8 +8514,8 @@ import Lax512824Proofs.GeoRoles.SignedTruth
 import Lax512824Proofs.GeoRoles.SourceCheck
 import Lax512824Proofs.GeoRoles.WinVar
 
-/-! The signed formula player has already placed the starting mark.
-On a malformed input the mover instead wins by taking the single arc. -/
+/-! The player who marks the start wins exactly when the signed formula is true.
+On malformed input the next player wins by taking the only arc. -/
 namespace Lax512824Proofs.GeoRoles.WinnerReview
 open Lax512824Proofs.GeoRoles.DrawingReview
 open Lax512824.Geography
@@ -8744,7 +8744,7 @@ import Lax512824Proofs.Program
 import Lax512824Proofs.GeoRoles.PrintFinal
 
 /-! Interfaces for the closed printer. Fields specify only the data actually read.
-The two parts and the continuation law follow Claude's Checkpoint 9 review. -/
+The two parts and the continuation law were suggested by Claude. -/
 namespace Lax512824Proofs.GeoStream
 open Lax512824Proofs.GeoRoles Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
 variable {I J : Type}
@@ -9019,7 +9019,7 @@ import Lax512824Proofs.GT.EdgeFields
 import Lax512824Proofs.GT.EdgeMerge
 
 /-! The symbolic adjacency predicates on base roles evaluate to the
-approved tests. Only fork and merge need a bound on the variable index. -/
+tests of the list specification. Only fork and merge need a bound on the variable index. -/
 namespace Lax512824Proofs.GeoStream
 open Lax512824Proofs.GeoRoles Lax434930Proofs.InclusionAux.TimeHelpers.Streaming
 
@@ -10163,7 +10163,7 @@ end Lax512824Proofs.PrinterReview
 import Lax434930Proofs.InclusionAux.TimeHelpers.BoundedCode
 
 /-!
-Checkpoint 9. A closed streaming program for the Checkpoint 8 printer.
+A closed streaming program that computes the word specified by `GeoRoles.Printer.word`.
 The only input of the running program is a word. The functions here build
 one finite Code tree. A continuation describes what to emit for a visited
 item, with the variables of its caller renamed past the new counters.
