@@ -23795,6 +23795,157 @@
       ]
     },
     {
+      "id": "lax-983985",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Hamilton cycles in vertex-transitive graphs of large degree",
+      "concepts": [
+        {
+          "id": "Lax983985.Alternating",
+          "title": "One alternating matching per cycle",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax983985.AnyPairing",
+          "title": "Any pairing of the roots suffices",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax983985.Choices",
+          "title": "Avoiding bad events with independent choices",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax983985.Construction",
+          "title": "Building the switch network",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax983985.Degree",
+          "title": "Every choice of switch states gives a spanning 2-factor",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax983985.Exchange",
+          "title": "Spanning sets with bounded conflicts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax983985.ExitTree",
+          "title": "Joining the groups without reusing an exit",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax983985.FixedPaths",
+          "title": "Fixed paths act as a partial permutation",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax983985.Flip",
+          "title": "Changing one switch merges two components",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax983985.Flow",
+          "title": "Signed flow from cut inequalities",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax983985.Hamilton",
+          "title": "Hamilton cycles in vertex-transitive graphs of large degree",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax983985.Joining",
+          "title": "Merging cycles by changing switch states",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax983985.Links",
+          "title": "From joined sites to a connected factor",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax983985.Marking",
+          "title": "Marking links without competing for roots",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax983985.PathCover",
+          "title": "Opening the cycles into paths between roots",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax983985.Positions",
+          "title": "Positions, links and the two alternating matchings",
+          "type": "definition"
+        },
+        {
+          "id": "Lax983985.ReturnTree",
+          "title": "Excluding short returns gives the tree condition",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax983985.RootedCover",
+          "title": "Choosing the roots, reaching the switches and covering the rest",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax983985.Roots",
+          "title": "The fixed network and the roots of the remaining paths",
+          "type": "definition"
+        },
+        {
+          "id": "Lax983985.ShortSwitch",
+          "title": "A short switch in a dense bipartite graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax983985.Switching",
+          "title": "Switches and their exterior paths",
+          "type": "definition"
+        },
+        {
+          "id": "Lax983985.Transfer",
+          "title": "Transferring paths through a layer",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax983985.TwoFactor",
+          "title": "A connected 2-factor yields a Hamilton cycle",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax983985.Weights",
+          "title": "An invariant weighting with small edge differences",
+          "type": "lemma"
+        }
+      ],
+      "proofs": [
+        "Lax983985Proofs.Results.build_frame",
+        "Lax983985Proofs.Results.build_network",
+        "Lax983985Proofs.Results.change_one_switch",
+        "Lax983985Proofs.Results.complete_exterior",
+        "Lax983985Proofs.Results.degree_count",
+        "Lax983985Proofs.Results.distinct_branches",
+        "Lax983985Proofs.Results.exit_tree",
+        "Lax983985Proofs.Results.extract_cycle",
+        "Lax983985Proofs.Results.fixed_endpoint",
+        "Lax983985Proofs.Results.independent_choices",
+        "Lax983985Proofs.Results.invariant_weight",
+        "Lax983985Proofs.Results.matching_choices",
+        "Lax983985Proofs.Results.merge_cycles",
+        "Lax983985Proofs.Results.open_cycles",
+        "Lax983985Proofs.Results.select_spanning",
+        "Lax983985Proofs.Results.separated_marks",
+        "Lax983985Proofs.Results.short_switch",
+        "Lax983985Proofs.Results.signed_flow",
+        "Lax983985Proofs.Results.through_layer",
+        "Lax983985Proofs.Results.use_links",
+        "Lax983985Proofs.Results.via_switches"
+      ]
+    },
+    {
       "id": "lax-988886",
       "state": "registered",
       "environment": "v4.33.0",
