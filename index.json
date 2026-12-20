@@ -23979,6 +23979,116 @@
         "Lax988886Proofs.Fagin.npDefinable",
         "Lax988886Proofs.Isomorphism.satisfiesInvariant"
       ]
+    },
+    {
+      "id": "lax-998107",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Polynomial diameter of alternating and symmetric groups",
+      "concepts": [
+        {
+          "id": "Lax998107.BoundedOrder",
+          "title": "Growth when orders are bounded",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax998107.Comparison",
+          "title": "Changing the law after observing an overlap",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax998107.Diameter",
+          "title": "Polynomial diameter of alternating and symmetric groups",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax998107.Extension",
+          "title": "Precision on longer tuples",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax998107.FixedPoints",
+          "title": "A word fixing many points gives coverage",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax998107.GroupOrder",
+          "title": "A polylogarithmic bound in the group order",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax998107.InitialMixing",
+          "title": "Mixing on logarithmic tuples",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax998107.LargeOrder",
+          "title": "Routing tuples from a large order",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax998107.LastRange",
+          "title": "Iteration at polynomial cost",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax998107.Setup",
+          "title": "Word balls, tuples and accuracy",
+          "type": "definition"
+        },
+        {
+          "id": "Lax998107.ShortLists",
+          "title": "Short lists of possible images",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax998107.SignedWords",
+          "title": "Signed words with an integer exponent",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax998107.SmallerDegree",
+          "title": "Growth or a smaller action",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax998107.SmallSupport",
+          "title": "Reducing support by commutators",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax998107.Stage",
+          "title": "The last range of the iteration",
+          "type": "definition"
+        },
+        {
+          "id": "Lax998107.Volume",
+          "title": "From volume to diameter",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax998107.WordBound",
+          "title": "A uniform word bound for the alternating group",
+          "type": "proposition"
+        }
+      ],
+      "proofs": [
+        "Lax998107Proofs.Assembly.bounded_order",
+        "Lax998107Proofs.Assembly.diameter_bound",
+        "Lax998107Proofs.Assembly.large_order",
+        "Lax998107Proofs.Assembly.signed_words",
+        "Lax998107Proofs.Assembly.small_support",
+        "Lax998107Proofs.Assembly.word_bound",
+        "Lax998107Proofs.Endgame.compare_observations",
+        "Lax998107Proofs.Endgame.extend_precision",
+        "Lax998107Proofs.Endgame.iterate",
+        "Lax998107Proofs.Endgame.many_fixed_points",
+        "Lax998107Proofs.Endgame.restrict_images",
+        "Lax998107Proofs.Growth.initial_mixing",
+        "Lax998107Proofs.Growth.smaller_degree",
+        "Lax998107Proofs.Growth.volume",
+        "Lax998107Proofs.PolyDiam.order_diameter"
+      ]
     }
   ]
 }
