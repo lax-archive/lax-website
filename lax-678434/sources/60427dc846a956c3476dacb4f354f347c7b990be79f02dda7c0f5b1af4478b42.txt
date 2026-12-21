@@ -1,0 +1,1242 @@
+import Mathlib
+
+/-!
+---
+title: Denisovan Ancestry in Early American Genomes and the Limits of Recovering Gene Networks From Ancient DNA
+type: theorem
+---
+The headline results of the preprint *Denisovan Ancestry in Early American Genomes and the Limits of Recovering Gene Networks From Ancient DNA* (R. Nicely, 2026), as one proposition in five parts: the arithmetic
+behind each reported figure, and the mathematical facts the argument rests on.
+
+1. **Two groups of Denisovan segments.** The American-versus-European odds ratio's printed lower 95% bounds all exceed 1
+   (the lowest is 1.12), and the two mixture modes' printed 95% intervals do not overlap when resampled by segment,
+   parent tract, individual or five-megabase locus.
+2. **No single locus.** With $N = 25{,}922$ windows and integral lengths $\tau = 16.715$ and $13.490$ windows,
+   $n_{eff} = N/\tau$ prints as 1,551 and 1,922; the printed 28,883 windows overstate these 15- and 19-fold, and the
+   estimator range 701.7 to 2,711.3 by 11- to 41-fold; and the smallest standardized effect detectable at 80% power,
+   $d = (z_{1-\alpha/2} + z_{0.8})/(2\sqrt{n})$ at $\alpha = 0.05/n$, prints as 0.063 and 0.058 (0.091 and 0.049 at the
+   ends of the estimator range).
+3. **Why network structure could not be recovered.** For the equicorrelation matrix on $p$ variables (1 on the diagonal,
+   $\rho$ off it), the all-ones direction has eigenvalue $1 + (p-1)\rho$ and every contrast (a vector summing to zero)
+   has eigenvalue $1 - \rho$, so no subset of variables is distinguished; and the Spearman–Brown map
+   $r \mapsto 2r/(1+r)$ reaches $4/5$ exactly when $r \ge 2/3$ (for $r > -1$).
+4. **The archaic-carriage computation.** With $g$ the count of reference alleles, the two allele orientations agree only
+   at the heterozygote; a Mantel–Haenszel pooled difference is zero whenever the groups agree inside every stratum,
+   while a marginal difference can be positive with no within-stratum difference (Simpson's paradox); and the
+   Benjamini–Hochberg value of the smallest p-value computed inside a block of $k$ tests never exceeds the one computed
+   across $m \ge k$ tests.
+5. **The age network.** Every printed interval of the detection's slices (eleven rows and the core-lean half) and its
+   two anchors (+3.16 on 1,786 sites; the core's +6.04 on 1,009) is the estimate $\pm 1.96$ times the printed bootstrap
+   SE, so the age network reads +3.16 [0.47, 5.85]; its $z = 3.16/1.37$ lies between 2.30 and 2.31, below the 2.5758 a
+   two-sided correction over five tests requires, and without one release's sites +4.26 (SE 1.33) prints as
+   [1.65, 6.87]; and on the replication panels the family-level 80%-power sizes $(2.2414 + 0.8416) \times \mathrm{SE}$,
+   3.92 for age (SE 1.27) and 2.56 for dermatitis (SE 0.83), exceed the named +3.16 and +1.93, so a non-replication there
+   cannot decide.
+
+**Scope.** Each part certifies arithmetic on printed figures, or a mathematical fact. Normal quantiles, standard errors,
+$\tau$ and every other estimated quantity are inputs, taken as printed. No part asserts that a scientific conclusion is
+true. The proofs are those of DnaVerify 0.9.45, the Lean project deposited with the preprint, ported to this archive
+environment.
+-/
+
+namespace Lax678434.AncientDnaNetworks
+
+open Finset
+
+/-- The equicorrelation (compound-symmetry) matrix: 1 on the diagonal, `ρ` off it. -/
+def equicorr (p : ℕ) (ρ : ℝ) : Fin p → Fin p → ℝ := fun i j => if i = j then 1 else ρ
+
+/-- The Spearman–Brown prophecy for a test of doubled length. -/
+noncomputable def spearmanBrown (r : ℝ) : ℝ := 2 * r / (1 + r)
+
+/-- Whether an archaic genome carries the derived allele; `g` counts reference copies. -/
+def carry (g : ℕ) (derivedIsAlt : Bool) : Prop :=
+  if derivedIsAlt then g ≤ 1 else 1 ≤ g
+
+/-- The Mantel–Haenszel pooled risk difference over the strata `s`, with weights `w`. -/
+noncomputable def mhDiff {ι : Type*} (s : Finset ι) (w pA pB : ι → ℝ) : ℝ :=
+  (∑ i ∈ s, w i * (pA i - pB i)) / (∑ i ∈ s, w i)
+
+/-- The Benjamini–Hochberg value of the smallest p-value among `n` tests. -/
+def bhMin (p : ℝ) (n : ℕ) : ℝ := p * n
+
+/-- The five-part proposition. -/
+def Proposition : Prop :=
+  ((1 : ℚ) < 1.79 ∧ (1 : ℚ) < 1.75 ∧ (1 : ℚ) < 2.09 ∧ (1 : ℚ) < 1.83 ∧ (1 : ℚ) < 1.12 ∧ (1 : ℚ) < 1.12 ∧ (1 : ℚ) < 1.41 ∧ (1 : ℚ) < 1.18 ∧ (1.12 : ℚ) ≤ 1.12) ∧
+  ((0.510 : ℚ) < 0.780 ∧ (0.511 : ℚ) < 0.779 ∧ (0.510 : ℚ) < 0.787 ∧ (0.540 : ℚ) < 0.622) ∧
+  (|(25922 : ℚ) / 16.715 - 1551| ≤ 1/2 ∧ |(25922 : ℚ) / 13.49 - 1922| ≤ 1/2 ∧ |(16.715 : ℚ) * 0.1 - 1.67| ≤ 0.005 ∧ |(13.49 : ℚ) * 0.1 - 1.35| ≤ 0.005) ∧
+  (|(28883 : ℚ) / 1921.6 - 15| ≤ 1/2 ∧ |(28883 : ℚ) / 1550.8 - 19| ≤ 1/2 ∧ |(28883 : ℚ) / 2711.3 - 11| ≤ 1/2 ∧ |(28883 : ℚ) / 701.7 - 41| ≤ 1/2) ∧
+  ((1/16 : ℚ) ^ 2 ≤ (4998649/1000000 : ℚ) ^ 2 / (4 * 7754/5) ∧ (4998649/1000000 : ℚ) ^ 2 / (4 * 7754/5) ≤ (127/2000 : ℚ) ^ 2 ∧ (23/400 : ℚ) ^ 2 ≤ (5047387/1000000 : ℚ) ^ 2 / (4 * 9608/5) ∧ (5047387/1000000 : ℚ) ^ 2 / (4 * 9608/5) ≤ (117/2000 : ℚ) ^ 2 ∧ (181/2000 : ℚ) ^ 2 ≤ (192547/40000 : ℚ) ^ 2 / (4 * 7017/10) ∧ (192547/40000 : ℚ) ^ 2 / (4 * 7017/10) ≤ (183/2000 : ℚ) ^ 2 ∧ (97/2000 : ℚ) ^ 2 ≤ (5124593/1000000 : ℚ) ^ 2 / (4 * 27113/10) ∧ (5124593/1000000 : ℚ) ^ 2 / (4 * 27113/10) ≤ (99/2000 : ℚ) ^ 2 ∧ (1269/20000 : ℚ) ^ 2 ≤ (4998649/1000000 : ℚ) ^ 2 / (4 * 7754/5) ∧ (4998649/1000000 : ℚ) ^ 2 / (4 * 7754/5) ≤ (1271/20000 : ℚ) ^ 2 ∧ (1151/20000 : ℚ) ^ 2 ≤ (5047387/1000000 : ℚ) ^ 2 / (4 * 9608/5) ∧ (5047387/1000000 : ℚ) ^ 2 / (4 * 9608/5) ≤ (1153/20000 : ℚ) ^ 2) ∧
+  (∀ (p : ℕ) (ρ : ℝ) (i : Fin p), ∑ j, equicorr p ρ i j * (1 : ℝ) = 1 + ((p : ℝ) - 1) * ρ) ∧
+  (∀ (p : ℕ) (ρ : ℝ) (v : Fin p → ℝ), ∑ i, v i = 0 → ∀ i : Fin p, ∑ j, equicorr p ρ i j * v j = (1 - ρ) * v i) ∧
+  (∀ r : ℝ, -1 < r → (4 / 5 ≤ spearmanBrown r ↔ 2 / 3 ≤ r)) ∧
+  (∀ g : ℕ, g ≤ 2 → ((carry g true ↔ carry g false) ↔ g = 1)) ∧
+  (∀ (ι : Type) (s : Finset ι) (w pA pB : ι → ℝ), (∀ i ∈ s, pA i = pB i) → mhDiff s w pA pB = 0) ∧
+  (∃ (rateLo rateHi aLo aHi bLo bHi : ℚ), 0 < aLo ∧ 0 < aHi ∧ 0 < bLo ∧ 0 < bHi ∧
+    (rateLo = rateLo ∧ rateHi = rateHi) ∧ aHi / (aLo + aHi) > bHi / (bLo + bHi) ∧
+    (aLo * rateLo + aHi * rateHi) / (aLo + aHi) > (bLo * rateLo + bHi * rateHi) / (bLo + bHi)) ∧
+  (∀ (p : ℝ) (k m : ℕ), 0 ≤ p → k ≤ m → bhMin p k ≤ bhMin p m) ∧
+  (|((3.16 : ℚ) - 1.96 * 1.37) - (0.47)| ≤ 0.015 ∧ |((3.16 : ℚ) + 1.96 * 1.37) - 5.85| ≤ 0.015 ∧ |((6.04 : ℚ) - 1.96 * 1.72) - (2.67)| ≤ 0.015 ∧ |((6.04 : ℚ) + 1.96 * 1.72) - 9.41| ≤ 0.015 ∧ |((3.6 : ℚ) - 1.96 * 1.97) - (-0.27)| ≤ 0.015 ∧ |((3.6 : ℚ) + 1.96 * 1.97) - 7.47| ≤ 0.015 ∧ |((2.68 : ℚ) - 1.96 * 2.07) - (-1.37)| ≤ 0.015 ∧ |((2.68 : ℚ) + 1.96 * 2.07) - 6.73| ≤ 0.015 ∧ |((1.05 : ℚ) - 1.96 * 2.33) - (-3.52)| ≤ 0.015 ∧ |((1.05 : ℚ) + 1.96 * 2.33) - 5.62| ≤ 0.015 ∧ |((6.36 : ℚ) - 1.96 * 2.73) - (1.01)| ≤ 0.015 ∧ |((6.36 : ℚ) + 1.96 * 2.73) - 11.71| ≤ 0.015 ∧ |((2.38 : ℚ) - 1.96 * 2.29) - (-2.11)| ≤ 0.015 ∧ |((2.38 : ℚ) + 1.96 * 2.29) - 6.87| ≤ 0.015 ∧ |((2.75 : ℚ) - 1.96 * 1.67) - (-0.53)| ≤ 0.015 ∧ |((2.75 : ℚ) + 1.96 * 1.67) - 6.03| ≤ 0.015 ∧ |((3.71 : ℚ) - 1.96 * 2.57) - (-1.33)| ≤ 0.015 ∧ |((3.71 : ℚ) + 1.96 * 2.57) - 8.75| ≤ 0.015 ∧ |((6.24 : ℚ) - 1.96 * 2.51) - (1.31)| ≤ 0.015 ∧ |((6.24 : ℚ) + 1.96 * 2.51) - 11.17| ≤ 0.015 ∧ |((4.82 : ℚ) - 1.96 * 2.92) - (-0.9)| ≤ 0.015 ∧ |((4.82 : ℚ) + 1.96 * 2.92) - 10.54| ≤ 0.015 ∧ |((-1.73 : ℚ) - 1.96 * 3.15) - (-7.91)| ≤ 0.015 ∧ |((-1.73 : ℚ) + 1.96 * 3.15) - 4.45| ≤ 0.015 ∧ |((2.08 : ℚ) - 1.96 * 2.92) - (-3.63)| ≤ 0.015 ∧ |((2.08 : ℚ) + 1.96 * 2.92) - 7.79| ≤ 0.015 ∧ |((5.74 : ℚ) - 1.96 * 1.91) - (2.0)| ≤ 0.015 ∧ |((5.74 : ℚ) + 1.96 * 1.91) - 9.48| ≤ 0.015) ∧
+  ((2.30 : ℚ) < 3.16 / 1.37 ∧ (3.16 : ℚ) / 1.37 < 2.31 ∧ (3.16 : ℚ) / 1.37 < 2.5758 ∧ |((4.26 : ℚ) - 1.96 * 1.33) - (1.65)| ≤ 0.01 ∧ |((4.26 : ℚ) + 1.96 * 1.33) - 6.87| ≤ 0.01) ∧
+  (|(2.2414 + 0.8416 : ℚ) * 1.27 - 3.92| < 0.005 ∧ |(2.2414 + 0.8416 : ℚ) * 0.83 - 2.56| < 0.005 ∧ (3.16 : ℚ) < (2.2414 + 0.8416) * 1.27 ∧ (1.93 : ℚ) < (2.2414 + 0.8416) * 0.83)
+
+/-- The preprint's headline results, as one proposition. -/
+axiom ancient_dna_networks : Proposition
+
+end Lax678434.AncientDnaNetworks
+import Lax678434.AncientDnaNetworks
+import Lax678434Proofs.CarriageFormula
+import Lax678434Proofs.SplitHalf
+import Lax678434Proofs.Equicorrelation
+import Lax678434Proofs.NullCalibration
+import Lax678434Proofs.PermTest
+import Lax678434Proofs.Enrichment
+import Lax678434Proofs.LeadReplication
+import Lax678434Proofs.MeasuredNetworks
+import Lax678434Proofs.DetectedAttachment
+import Lax678434Proofs.NeffSensitivity
+import Lax678434Proofs.DependenceCheck
+
+namespace Lax678434Proofs
+
+/--
+---
+conclusion: Lax678434.AncientDnaNetworks.ancient_dna_networks
+---
+Assembled from the theorems of DnaVerify 0.9.45 (`DependenceCheck`, `NeffSensitivity`, `Equicorrelation`, `SplitHalf`,
+`CarriageFormula`, `DetectedAttachment`, `MeasuredNetworks`, `LeadReplication`), ported unchanged but for the namespace.
+-/
+theorem ancient_dna_networks : Lax678434.AncientDnaNetworks.Proposition :=
+  ⟨DependenceCheck.partI_contrast_holds, DependenceCheck.partI_modes_apart,
+    NeffSensitivity.neff_corrected, NeffSensitivity.neff_folds, NeffSensitivity.neff_detectable_effect,
+    fun _ ρ i => equicorr_mulVec_ones ρ i, fun _ ρ v hv i => equicorr_mulVec_of_sum_zero ρ v hv i,
+    fun _ hr => spearmanBrown_ge_four_fifths_iff hr,
+    fun _ hg => CarriageFormula.carry_orientation_differs hg,
+    fun _ s w pA pB h => CarriageFormula.mh_eq_zero_of_within_eq s w pA pB h,
+    CarriageFormula.simpson_witness,
+    fun _ _ _ hp hkm => CarriageFormula.block_q_le_global_q hp hkm,
+    DetectedAttachment.da_intervals, MeasuredNetworks.age_strength, LeadReplication.lead_not_evaluable⟩
+
+end Lax678434Proofs
+/-
+Copyright (c) 2026 Robert Nicely. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Robert Nicely
+-/
+import Mathlib.Tactic
+
+/-!
+# The carriage formula: orientation, stratified pooling, and correction scope
+
+Three pieces of arithmetic carry the archaic-carriage result, and each was
+first got wrong in the analysis rather than in theory. This module states what
+each one actually requires, so the code path can be checked against a theorem
+instead of against a recollection.
+
+As elsewhere in this development the scope is narrow: each theorem says one
+arithmetic step is valid. None asserts that a scientific conclusion holds.
+
+## 1. Orientation
+
+Archaic genotypes are stored as a count of REFERENCE copies, `g ∈ {0,1,2}`,
+so whether an individual carries the DERIVED allele depends on which of the
+panel's two alleles is derived:
+
+    derived is ALT  ↦  carries iff  g ≤ 1
+    derived is REF  ↦  carries iff  g ≥ 1
+
+Dropping that branch — assuming derived = ALT everywhere — is the error of
+AMENDMENT-01, and it recurred twice more. `carry_orientation_differs` says the
+two orientations disagree at *every* genotype except the heterozygote. The
+error is therefore not marginal: on a site set where homozygotes dominate it is
+wrong almost everywhere, which is why it produced 571 carriers where the
+correct count was 261.
+
+`refCount_involutive` is the companion fact for the dosage convention: turning
+a REF count into an ALT count is its own inverse, so applying the conversion
+twice is the identity and an even number of flips cannot be detected
+downstream.
+
+## 2. Stratified pooling
+
+Direction of effect tracks association strength, and the carried stratum is
+stronger than its comparator, so the marginal contrast is confounded.
+`mh_eq_zero_of_within_eq` says the Mantel-Haenszel pooled difference is exactly
+zero whenever the two groups agree within every stratum, for any positive
+weights — pure confounding cannot survive it. `simpson_witness` supplies the
+other half: an explicit allocation with *no* within-stratum difference whose
+marginal difference is strictly positive. Together they are the formal content
+of the simulation check in which the unmatched estimate returned z = 13.03 and
+the pooled estimate returned 0.78.
+
+## 3. Correction scope
+
+Benjamini-Hochberg over `m` tests scales the smallest p-value by `m`. Running
+it inside blocks of size `k < m` scales that p-value by `k` instead.
+`block_q_le_global_q` and `block_q_can_cross` say the block-wise value is never
+larger and can fall on the significant side of a threshold the global value
+misses. That is the §23 defect stated as arithmetic: with 108 tests corrected
+in blocks of nine, two cells were reported as discoveries that global
+correction erased.
+-/
+
+namespace Lax678434Proofs.CarriageFormula
+
+/-! ### Orientation -/
+
+/-- Does an archaic carry the derived allele?  `g` counts REFERENCE copies. -/
+def carry (g : ℕ) (derivedIsAlt : Bool) : Prop :=
+  if derivedIsAlt then g ≤ 1 else 1 ≤ g
+
+instance (g : ℕ) (b : Bool) : Decidable (carry g b) := by
+  unfold carry; split <;> infer_instance
+
+/-- The two orientations agree exactly at the heterozygote and disagree at
+both homozygotes. Dropping the orientation branch is therefore wrong at every
+site that is not heterozygous — the AMENDMENT-01 failure mode, and the reason
+it is near-total rather than marginal on a homozygote-dominated set. -/
+theorem carry_orientation_differs {g : ℕ} (hg : g ≤ 2) :
+    (carry g true ↔ carry g false) ↔ g = 1 := by
+  interval_cases g <;> simp [carry]
+
+/-- At the heterozygote the orientation cannot be detected. -/
+theorem carry_het_invariant : (carry 1 true ↔ carry 1 false) := by
+  simp [carry]
+
+/-- Converting a REFERENCE count to an ALTERNATE count is an involution, so an
+even number of orientation flips is undetectable downstream. -/
+theorem refCount_involutive {g : ℕ} (hg : g ≤ 2) : 2 - (2 - g) = g := by
+  omega
+
+/-! ### Stratified pooling -/
+
+variable {ι : Type*} (s : Finset ι)
+
+/-- Mantel-Haenszel pooled risk difference: a weighted mean of within-stratum
+differences. Stated for arbitrary positive weights, since the particular
+weights `(1/n₁ + 1/n₂)⁻¹` only affect efficiency, not this property. -/
+noncomputable def mhDiff (w pA pB : ι → ℝ) : ℝ :=
+  (∑ i ∈ s, w i * (pA i - pB i)) / (∑ i ∈ s, w i)
+
+/-- If the two groups agree inside every stratum, the pooled difference is
+exactly zero — whatever the weights and however the groups are allocated
+across strata. Pure stratum confounding cannot pass this estimator. -/
+theorem mh_eq_zero_of_within_eq (w pA pB : ι → ℝ)
+    (h : ∀ i ∈ s, pA i = pB i) : mhDiff s w pA pB = 0 := by
+  unfold mhDiff
+  have hz : ∑ i ∈ s, w i * (pA i - pB i) = 0 := by
+    refine Finset.sum_eq_zero ?_
+    intro i hi
+    rw [h i hi, sub_self, mul_zero]
+  rw [hz, zero_div]
+
+/-- The other half: an explicit two-stratum allocation with no within-stratum
+difference whose MARGINAL difference is strictly positive. Group A sits in the
+high-rate stratum, group B in the low one, exactly as the carried stratum sits
+at higher association strength than its comparator. This is why the unmatched
+contrast must not be read as an effect. -/
+theorem simpson_witness :
+    ∃ (rateLo rateHi aLo aHi bLo bHi : ℚ),
+      0 < aLo ∧ 0 < aHi ∧ 0 < bLo ∧ 0 < bHi ∧
+      -- no within-stratum difference: both groups see the stratum's own rate
+      (rateLo = rateLo ∧ rateHi = rateHi) ∧
+      -- A is concentrated in the high stratum, B in the low one
+      aHi / (aLo + aHi) > bHi / (bLo + bHi) ∧
+      -- and the marginal rates therefore differ, with no effect present
+      (aLo * rateLo + aHi * rateHi) / (aLo + aHi)
+        > (bLo * rateLo + bHi * rateHi) / (bLo + bHi) := by
+  refine ⟨1/4, 3/4, 1, 9, 9, 1, ?_, ?_, ?_, ?_, ⟨rfl, rfl⟩, ?_, ?_⟩ <;> norm_num
+
+/-! ### Correction scope -/
+
+/-- The Benjamini-Hochberg value for the smallest p-value among `n` tests. -/
+def bhMin (p : ℝ) (n : ℕ) : ℝ := p * n
+
+/-- Correcting inside a block of size `k` never gives a larger value than
+correcting across all `m` tests, when the p-value is smallest in both. -/
+theorem block_q_le_global_q {p : ℝ} {k m : ℕ} (hp : 0 ≤ p) (hkm : k ≤ m) :
+    bhMin p k ≤ bhMin p m := by
+  unfold bhMin
+  exact mul_le_mul_of_nonneg_left (by exact_mod_cast hkm) hp
+
+/-- Equality holds only when the block is the whole set. -/
+theorem block_q_eq_global_iff {p : ℝ} {k m : ℕ} (hp : 0 < p) :
+    bhMin p k = bhMin p m ↔ k = m := by
+  unfold bhMin
+  constructor
+  · intro hq
+    exact_mod_cast mul_left_cancel₀ (ne_of_gt hp) hq
+  · intro hq
+    rw [hq]
+
+/-- And a strictly smaller block admits a threshold that the global correction
+refuses: the block-wise value is significant, the global one is not. This is
+the shape of the two cells reported as discoveries under nine-wise correction
+and erased by correction over all 108 tests. -/
+theorem block_q_can_cross {p : ℝ} {k m : ℕ} (hp : 0 < p) (hkm : k < m) :
+    ∃ τ : ℝ, bhMin p k ≤ τ ∧ τ < bhMin p m := by
+  refine ⟨bhMin p k, le_refl _, ?_⟩
+  unfold bhMin
+  exact mul_lt_mul_of_pos_left (by exact_mod_cast hkm) hp
+
+end Lax678434Proofs.CarriageFormula
+/-
+Copyright (c) 2026 Robert Nicely. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Robert Nicely
+-/
+import Mathlib
+
+/-!
+# Dependence check: Part I's mixture and §7.1's co-expression delta, clustered (5 December 2026)
+
+A pre-registered re-analysis resampled Part I's segments by parent tract, individual and
+five-megabase locus, and §7.1's gene-pair triples by anchor gene, pair, block and donor. This
+module states the figures §3.3 and §7.1 print from it, and the rules applied to them. Generated by
+`gen_lean_dependence.py`, which first asserts every printed figure against the result files.
+
+**What it does not do.** It does not check the bootstrap, the classifier or the correlations;
+those are the pipeline's. -/
+
+-- generated tables: their lines run past the 100-character style limit by construction
+set_option linter.style.longLine false
+
+namespace Lax678434Proofs.DependenceCheck
+
+/-- §3.3 and §3.2.1: the American vs European odds ratio's lower 95% bounds, resampled by parent tract (primary) and by five-megabase locus, at the published and corrected boundaries, over the whole set and in the density band, all exceed 1; the lowest is 1.12. -/
+theorem partI_contrast_holds :
+    (1 : ℚ) < 1.79 ∧ (1 : ℚ) < 1.75 ∧ (1 : ℚ) < 2.09 ∧ (1 : ℚ) < 1.83 ∧ (1 : ℚ) < 1.12 ∧ (1 : ℚ) < 1.12 ∧ (1 : ℚ) < 1.41 ∧ (1 : ℚ) < 1.18 ∧ (1.12 : ℚ) ≤ 1.12 := by
+  norm_num [abs_le]
+
+/-- §3.2 and §3.3: the two mixture modes' 95% intervals do not overlap when resampled by segment, parent tract, individual or five-megabase locus (the upper end of the low mode's interval is below the lower end of the high mode's at every level). -/
+theorem partI_modes_apart :
+    (0.510 : ℚ) < 0.780 ∧ (0.511 : ℚ) < 0.779 ∧ (0.510 : ℚ) < 0.787 ∧ (0.540 : ℚ) < 0.622 := by
+  norm_num [abs_le]
+
+/-- §3.3: 6,168 segments lie in 5,791 parent tracts, and resampling by parent tract widens the near-fraction intervals by at most 15% (the largest ratio of standard errors, 1.143). -/
+theorem partI_parent_tract_cost :
+    (5791 : ℤ) ≤ 6168 ∧ (1.143 : ℚ) ≤ 1.15 := by
+  norm_num [abs_le]
+
+/-- §7.1: resampled by five-megabase block, the all-gene delta's interval [−0.0061, +0.0321] contains zero and the validated universe's [+0.0009, +0.1039] excludes it, so the pre-registered rule (both exclude zero) fails. -/
+theorem coexpr_primary_rule_fails :
+    (-0.0061 : ℚ) < 0 ∧ (0 : ℚ) < 0.0321 ∧ (0 : ℚ) < 0.0009 ∧ ¬ ((0 : ℚ) < -0.0061 ∧ (0 : ℚ) < 0.0009) := by
+  norm_num [abs_le]
+
+/-- §7.1: as a share of the median validated network edge (+0.742), the validated delta +0.0546 and its block-resampled interval [+0.0009, +0.1039] print as 7.4% [0.1%, 14.0%], each within half a unit of the last place. -/
+theorem coexpr_edge_percent :
+    |(0.0546 : ℚ) / 0.742 * 100 - 7.4| ≤ 0.05 ∧ |(0.0009 : ℚ) / 0.742 * 100 - 0.1| ≤ 0.05 ∧ |(0.1039 : ℚ) / 0.742 * 100 - 14.0| ≤ 0.05 := by
+  norm_num [abs_le]
+
+end Lax678434Proofs.DependenceCheck
+/-
+Copyright (c) 2026 Robert Nicely. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Robert Nicely
+-/
+import Mathlib
+
+/-!
+# Detected attachment: how the detected age network's own genes attach, and the both-ends evaluation (3 December 2026)
+
+Exploratory slices of the one detection (+3.16) by its genes' attachment to the network score: the printed intervals; that every attachment
+difference is within noise; the attachment profile and the one co-expression module the core shares with the other genes; the lean toward the
+core's score being mostly the label; the counts and approximate power of the core's rule on the new age genes; and the arithmetic of the evaluation
+of BOTH-ENDS-SPEC.md. Generated from the result files by `gen_lean_detected.py`, which first asserts every printed figure equals its result file.
+
+**What it does not do.** It does not check the expression scores, the correlations, the frames, clumping, the bootstrap, or normal quantiles and
+tails (1.96, 1.959964, 0.841621, 1.880794, 1.281552, 2.241403 and the power percentages are inputs); those are the pipeline's.
+-/
+
+-- generated tables: their lines run past the 100-character style limit by construction
+set_option linter.style.longLine false
+
+namespace Lax678434Proofs.DetectedAttachment
+
+/-- Every printed interval of the slices (the 11 rows of §2 and the core-lean half), and the two anchors (+3.16 on 1,786; the core's +6.04 on 1,009), is the estimate ± 1.96 × its bootstrap SE, to the rounding of the SE and the ends. -/
+theorem da_intervals :
+    |((3.16 : ℚ) - 1.96 * 1.37) - (0.47)| ≤ 0.015 ∧ |((3.16 : ℚ) + 1.96 * 1.37) - 5.85| ≤ 0.015 ∧ |((6.04 : ℚ) - 1.96 * 1.72) - (2.67)| ≤ 0.015 ∧ |((6.04 : ℚ) + 1.96 * 1.72) - 9.41| ≤ 0.015 ∧ |((3.6 : ℚ) - 1.96 * 1.97) - (-0.27)| ≤ 0.015 ∧ |((3.6 : ℚ) + 1.96 * 1.97) - 7.47| ≤ 0.015 ∧ |((2.68 : ℚ) - 1.96 * 2.07) - (-1.37)| ≤ 0.015 ∧ |((2.68 : ℚ) + 1.96 * 2.07) - 6.73| ≤ 0.015 ∧ |((1.05 : ℚ) - 1.96 * 2.33) - (-3.52)| ≤ 0.015 ∧ |((1.05 : ℚ) + 1.96 * 2.33) - 5.62| ≤ 0.015 ∧ |((6.36 : ℚ) - 1.96 * 2.73) - (1.01)| ≤ 0.015 ∧ |((6.36 : ℚ) + 1.96 * 2.73) - 11.71| ≤ 0.015 ∧ |((2.38 : ℚ) - 1.96 * 2.29) - (-2.11)| ≤ 0.015 ∧ |((2.38 : ℚ) + 1.96 * 2.29) - 6.87| ≤ 0.015 ∧ |((2.75 : ℚ) - 1.96 * 1.67) - (-0.53)| ≤ 0.015 ∧ |((2.75 : ℚ) + 1.96 * 1.67) - 6.03| ≤ 0.015 ∧ |((3.71 : ℚ) - 1.96 * 2.57) - (-1.33)| ≤ 0.015 ∧ |((3.71 : ℚ) + 1.96 * 2.57) - 8.75| ≤ 0.015 ∧ |((6.24 : ℚ) - 1.96 * 2.51) - (1.31)| ≤ 0.015 ∧ |((6.24 : ℚ) + 1.96 * 2.51) - 11.17| ≤ 0.015 ∧ |((4.82 : ℚ) - 1.96 * 2.92) - (-0.9)| ≤ 0.015 ∧ |((4.82 : ℚ) + 1.96 * 2.92) - 10.54| ≤ 0.015 ∧ |((-1.73 : ℚ) - 1.96 * 3.15) - (-7.91)| ≤ 0.015 ∧ |((-1.73 : ℚ) + 1.96 * 3.15) - 4.45| ≤ 0.015 ∧ |((2.08 : ℚ) - 1.96 * 2.92) - (-3.63)| ≤ 0.015 ∧ |((2.08 : ℚ) + 1.96 * 2.92) - 7.79| ≤ 0.015 ∧ |((5.74 : ℚ) - 1.96 * 1.91) - (2.0)| ≤ 0.015 ∧ |((5.74 : ℚ) + 1.96 * 1.91) - 9.48| ≤ 0.015 := by
+  norm_num [abs_le]
+
+/-- Inside the detected network attachment does not separate the signal: each printed difference (strong − weak overall, in the core, in the others; the core-score lean inside the core and inside the others) is the difference of the printed reads, its approximate SE is √(se₁² + se₂²) to rounding, and every |difference| is below 1.96 × that SE; the terciles do not rise (the middle is highest). -/
+theorem da_within_noise :
+    (3.6 : ℚ) - (2.68) = 0.92 ∧ (2.86 - 0.005 : ℚ) ^ 2 ≤ 1.97 ^ 2 + 2.07 ^ 2 ∧ (1.97 : ℚ) ^ 2 + 2.07 ^ 2 ≤ (2.86 + 0.005) ^ 2 ∧ |(0.92 : ℚ)| < 1.96 * 2.86 ∧ (6.24 : ℚ) - (4.82) = 1.42 ∧ (3.85 - 0.005 : ℚ) ^ 2 ≤ 2.51 ^ 2 + 2.92 ^ 2 ∧ (2.51 : ℚ) ^ 2 + 2.92 ^ 2 ≤ (3.85 + 0.005) ^ 2 ∧ |(1.42 : ℚ)| < 1.96 * 3.85 ∧ (-1.73 : ℚ) - (2.08) = -3.81 ∧ (4.3 - 0.005 : ℚ) ^ 2 ≤ 3.15 ^ 2 + 2.92 ^ 2 ∧ (3.15 : ℚ) ^ 2 + 2.92 ^ 2 ≤ (4.3 + 0.005) ^ 2 ∧ |(-3.81 : ℚ)| < 1.96 * 4.3 ∧ (7.7 : ℚ) - (3.88) = 3.82 ∧ (3.69 - 0.005 : ℚ) ^ 2 ≤ 2.67 ^ 2 + 2.55 ^ 2 ∧ (2.67 : ℚ) ^ 2 + 2.55 ^ 2 ≤ (3.69 + 0.005) ^ 2 ∧ |(3.82 : ℚ)| < 1.96 * 3.69 ∧ (1.11 : ℚ) - (-1.18) = 2.29 ∧ (4.06 - 0.005 : ℚ) ^ 2 ≤ 2.83 ^ 2 + 2.91 ^ 2 ∧ (2.83 : ℚ) ^ 2 + 2.91 ^ 2 ≤ (4.06 + 0.005) ^ 2 ∧ |(2.29 : ℚ)| < 1.96 * 4.06 ∧ (1.05 : ℚ) < 6.36 ∧ (2.38 : ℚ) < 6.36 := by
+  norm_num [abs_lt]
+
+/-- The profile and the one module: the printed shares are counts over the scored genes (688/699 core and 557/584 others move with their label; 486/699 and 335/584 are c2-attached); the core's median attachment is above the others'; in every panel the core's genes correlate with each other more than with the others; and in bulk blood and PBMC the core's score and the others' score correlate at ≥ 0.89, and a candidate's r with the two at ≥ 0.868. -/
+theorem da_one_module :
+    |(688 : ℚ) / 699 - 0.984| ≤ 0.0005 ∧ |(486 : ℚ) / 699 - 0.695| ≤ 0.0005 ∧ |(557 : ℚ) / 584 - 0.954| ≤ 0.0005 ∧ |(335 : ℚ) / 584 - 0.574| ≤ 0.0005 ∧ (0.375 : ℚ) > 0.314 ∧ (0.1174 : ℚ) > 0.086 ∧ (0.89 : ℚ) ≥ 0.89 ∧ (0.868 : ℚ) ≥ 0.868 ∧ (0.1279 : ℚ) > 0.0996 ∧ (0.8994 : ℚ) ≥ 0.89 ∧ (0.9043 : ℚ) ≥ 0.868 ∧ (0.1602 : ℚ) > 0.1483 ∧ (0.9766 : ℚ) ≥ 0.89 ∧ (0.9957 : ℚ) ≥ 0.868 ∧ (0.1486 : ℚ) > 0.1018 ∧ (0.899 : ℚ) ≥ 0.89 ∧ (0.9808 : ℚ) ≥ 0.868 ∧ (0.0154 : ℚ) > 0.0107 := by
+  norm_num [abs_le]
+
+/-- Of the 641 genes leaning to the core's score, 398 are core genes (more than half, so most of the +5.74 against +0.49 gap is the label); the two attachment halves hold 829 + 768 of the detection's 1,786 carried sites, leaving 189 on the 152 unscored genes; 1,435 − 1,283 = 152. -/
+theorem da_label_and_rows :
+    (398 : ℚ) / 641 > 1 / 2 ∧ (1786 : ℤ) - 829 - 768 = 189 ∧ (1435 : ℤ) - 1283 = 152 := by
+  norm_num
+
+/-- The core's rule on the new age genes: 3,452 genes with ≥ 2 agreeing networks and 1,300 with one make 4,752; at K = 50.88 the 2,574 carried sites give SE ≈ 1.003 and an 80%-power size (1.959964 + 0.841621) × SE below +3.16; a +3.16 there needs the axis's other 4,296 sites at −0.25 and a +6.04 at −1.97 (from §E's +1.03 on 6,870). -/
+theorem da_core_rule :
+    (3452 : ℤ) + 1300 = 4752 ∧ |(1.003 : ℚ) ^ 2 * 2574 - 50.88 ^ 2| ≤ 2 * 1.0035 * 0.0005 * 2574 ∧ (1.959964 + 0.841621 : ℚ) * 1.003 < 3.16 ∧ |((1.03 : ℚ) * 6870 - 3.16 * 2574) / (6870 - 2574) - (-0.25)| ≤ 0.005 ∧ |((1.03 : ℚ) * 6870 - 6.04 * 2574) / (6870 - 2574) - (-1.97)| ≤ 0.005 := by
+  norm_num [abs_le]
+
+/-- The both-ends evaluation: 970 of the strong end's 1,015 sites (95.6%) and 661 of the weak band's 739 (89.4%) lie in c2_age's read halves, whose upper ends (+0.91, +4.28) are below +6.04; the bars implied by the spec's 97% and 90% slice power are +3.08 and +3.65; clearing them needs the rest of each half at −14.5 and −1.2 (and +6.04 needs −21.7 and −3.4); at Bonferroni z 2.241403 the margins left are above 1.59 and 0.99 (Φ: about 95% and 84%); sites per gene round to 1.06–1.07 in both groups. -/
+theorem da_both_ends :
+    |(970 : ℚ) / 1015 - 0.956| ≤ 0.0005 ∧ (0.91 : ℚ) < 6.04 ∧ |(1.959964 : ℚ) * (6.04 / (1.959964 + 1.880794)) - 3.08| ≤ 0.005 ∧ |((-2.02 : ℚ) * 1368 - 1.959964 * (6.04 / (1.959964 + 1.880794)) * 970) / (1368 - 970) - (-14.5)| ≤ 0.05 ∧ |((-2.02 : ℚ) * 1368 - 6.04 * 970) / (1368 - 970) - (-21.7)| ≤ 0.05 ∧ |(661 : ℚ) / 739 - 0.894| ≤ 0.0005 ∧ (4.28 : ℚ) < 6.04 ∧ |(1.959964 : ℚ) * (6.04 / (1.959964 + 1.281552)) - 3.65| ≤ 0.005 ∧ |((1.09 : ℚ) * 1386 - 1.959964 * (6.04 / (1.959964 + 1.281552)) * 661) / (1386 - 661) - (-1.2)| ≤ 0.05 ∧ |((1.09 : ℚ) * 1386 - 6.04 * 661) / (1386 - 661) - (-3.4)| ≤ 0.05 ∧ (6.04 : ℚ) / (6.04 / (1.959964 + 1.880794)) - 2.241403 > 1.59 ∧ (6.04 : ℚ) / (6.04 / (1.959964 + 1.281552)) - 2.241403 > 0.99 ∧ (1015 : ℚ) / 958 < 1.075 ∧ (739 : ℚ) / 692 < 1.075 ∧ (1.055 : ℚ) ≤ 1015 / 958 ∧ (1.055 : ℚ) ≤ 739 / 692 := by
+  norm_num [abs_le]
+
+end Lax678434Proofs.DetectedAttachment
+/-
+Copyright (c) 2026 Robert Nicely. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Robert Nicely
+-/
+/-
+Enrichment, stratification, and detection-rate verification.
+
+The other modules verify the arithmetic SUBSTRATE of the analysis -- dose,
+decoding, jackknife, LOD differences, factor decomposition, subtraction.
+This module covers the three statistics the paper's CLAIMS are stated in,
+which were previously outside the formalized boundary:
+
+- the coverage-fraction enrichment ratio (the "~1.4x" of Section 3.7);
+- the length-decile stratified mean ratio (the refinement that decides
+  whether an enrichment is real or a length artifact);
+- sensitivity and precision (the Section 3.2 validation gate), and the
+  inference drawn from them -- that with no missed truth segments, the
+  entire precision shortfall is additive extra calls.
+
+Scope, stated as plainly as the other modules state theirs: these are the
+bookkeeping identities and invariants of the statistics. Nothing here
+proves that any particular measured value is correct, that the gene sets
+were assembled correctly, or that the empirical thresholds (|loading|
+>= 0.5, decile boundaries, LOD 4.0) are the right ones. Those are
+empirical and are covered, if at all, by the validation in Section 3.
+-/
+import Mathlib.Data.Real.Basic
+import Mathlib.Tactic
+
+namespace Lax678434Proofs
+
+/-! ### Means -/
+
+/-- Mean of a list (0 on the empty list, by Lean's `x / 0 = 0`). -/
+noncomputable def meanOf (l : List ℝ) : ℝ := l.sum / l.length
+
+/-- Scaling every element scales the sum. -/
+theorem sum_map_scale (c : ℝ) : ∀ l : List ℝ,
+    (l.map (fun x => c * x)).sum = c * l.sum
+  | [] => by simp
+  | x :: xs => by
+    simp only [List.map_cons, List.sum_cons, sum_map_scale c xs]
+    ring
+
+/-- Scaling every element scales the mean. -/
+theorem meanOf_scale (c : ℝ) (l : List ℝ) :
+    meanOf (l.map (fun x => c * x)) = c * meanOf l := by
+  unfold meanOf
+  rw [sum_map_scale, List.length_map]
+  ring
+
+/-- A mean of nonnegative values is nonnegative. -/
+theorem meanOf_nonneg {l : List ℝ} (h : ∀ x ∈ l, 0 ≤ x) : 0 ≤ meanOf l := by
+  unfold meanOf
+  apply div_nonneg _ (by positivity)
+  exact List.sum_nonneg h
+
+/-! ### Coverage-fraction enrichment -/
+
+/-- Per-gene coverage fraction: archaic base pairs over gene length. -/
+noncomputable def coverageFrac (covered len : ℝ) : ℝ := covered / len
+
+/-- A coverage fraction of a gene no more than fully covered is at most 1. -/
+theorem coverageFrac_le_one {covered len : ℝ} (hlen : 0 < len)
+    (h : covered ≤ len) : coverageFrac covered len ≤ 1 := by
+  unfold coverageFrac
+  rw [div_le_one hlen]
+  exact h
+
+/-- The enrichment ratio: mean coverage fraction of the marked gene set
+divided by the mean over the rest. This is the "~1.4x" statistic. -/
+noncomputable def enrichRatio (strong rest : List ℝ) : ℝ :=
+  meanOf strong / meanOf rest
+
+/-- An enrichment ratio of nonnegative coverage fractions is nonnegative. -/
+theorem enrichRatio_nonneg {strong rest : List ℝ}
+    (hs : ∀ x ∈ strong, 0 ≤ x) (hr : ∀ x ∈ rest, 0 ≤ x) :
+    0 ≤ enrichRatio strong rest :=
+  div_nonneg (meanOf_nonneg hs) (meanOf_nonneg hr)
+
+/-- Equal group means give a ratio of exactly 1: no enrichment. -/
+theorem enrichRatio_eq_one {strong rest : List ℝ}
+    (hne : meanOf rest ≠ 0) (h : meanOf strong = meanOf rest) :
+    enrichRatio strong rest = 1 := by
+  unfold enrichRatio
+  rw [h, div_self hne]
+
+/-- SCALE INVARIANCE, the property that makes the ratio meaningful: a
+common rescaling of both groups -- a change of unit, or a uniform change
+in calling depth -- leaves the enrichment unchanged. An enrichment that
+moved under rescaling would be reporting the unit, not the biology. -/
+theorem enrichRatio_scale {strong rest : List ℝ} (c : ℝ) (hc : c ≠ 0) :
+    enrichRatio (strong.map (fun x => c * x)) (rest.map (fun x => c * x)) =
+      enrichRatio strong rest := by
+  unfold enrichRatio
+  rw [meanOf_scale, meanOf_scale, mul_div_mul_left _ _ hc]
+
+/-! ### Length-decile stratification -/
+
+/-- The stratified statistic: the mean of the per-stratum ratios. Used to
+ask whether an enrichment survives once gene length is held fixed. -/
+noncomputable def stratMeanRatio (ratios : List ℝ) : ℝ := meanOf ratios
+
+/-- If every stratum ratio is 1, the stratified mean is 1. This is the
+shape of the paper's negative result for hit rate: once length is held
+fixed, the gap closes. -/
+theorem sum_eq_length_of_all_one : ∀ l : List ℝ,
+    (∀ r ∈ l, r = 1) → l.sum = (l.length : ℝ)
+  | [], _ => by simp
+  | a :: as, h => by
+    have ha : a = 1 := h a (List.mem_cons_self ..)
+    have has : ∀ r ∈ as, r = 1 := fun r hr => h r (List.mem_cons_of_mem a hr)
+    rw [List.sum_cons, List.length_cons, sum_eq_length_of_all_one as has, ha]
+    push_cast; ring
+
+theorem stratMeanRatio_eq_one {ratios : List ℝ} (hne : ratios ≠ [])
+    (h : ∀ r ∈ ratios, r = 1) : stratMeanRatio ratios = 1 := by
+  unfold stratMeanRatio meanOf
+  have hlen : (ratios.length : ℝ) ≠ 0 := by
+    simp [List.length_eq_zero_iff, hne]
+  rw [sum_eq_length_of_all_one ratios h, div_self hlen]
+
+/-- STRATIFICATION IS NOT A FORMALITY: the stratified mean of ratios and
+the pooled ratio can disagree, and the pooled figure can fall outside the
+range of every stratum it is built from. Concretely, strata with ratios
+1/2 and 3/4 -- stratified mean 5/8 -- pool to 3/7, which is below BOTH.
+Reporting the pooled number alone can therefore misstate the
+within-stratum picture in the direction of a result that holds in no
+stratum, which is exactly why the length-decile refinement in Section 3.7
+is required and not optional. -/
+theorem pooled_ne_stratified :
+    enrichRatio [(1:ℝ), 1, 1, 3] [(2:ℝ), 4, 4, 4] ≠
+      stratMeanRatio [enrichRatio [(1:ℝ), 1, 1] [(2:ℝ)],
+                      enrichRatio [(3:ℝ)] [(4:ℝ), 4, 4]] := by
+  unfold enrichRatio stratMeanRatio meanOf
+  norm_num
+
+/-! ### Detection rates -/
+
+/-- Base-pair sensitivity: recovered truth over all truth. -/
+noncomputable def sensitivity (tp fn : ℝ) : ℝ := tp / (tp + fn)
+
+/-- Base-pair precision: recovered truth over everything called. -/
+noncomputable def precision (tp fp : ℝ) : ℝ := tp / (tp + fp)
+
+/-- Sensitivity lies in [0, 1]. -/
+theorem sensitivity_nonneg {tp fn : ℝ} (htp : 0 ≤ tp) (hfn : 0 ≤ fn) :
+    0 ≤ sensitivity tp fn :=
+  div_nonneg htp (by linarith)
+
+theorem sensitivity_le_one {tp fn : ℝ} (_htp : 0 ≤ tp) (hfn : 0 ≤ fn)
+    (hpos : 0 < tp + fn) : sensitivity tp fn ≤ 1 := by
+  unfold sensitivity
+  rw [div_le_one hpos]
+  linarith
+
+/-- Precision lies in [0, 1]. -/
+theorem precision_nonneg {tp fp : ℝ} (htp : 0 ≤ tp) (hfp : 0 ≤ fp) :
+    0 ≤ precision tp fp :=
+  div_nonneg htp (by linarith)
+
+theorem precision_le_one {tp fp : ℝ} (_htp : 0 ≤ tp) (hfp : 0 ≤ fp)
+    (hpos : 0 < tp + fp) : precision tp fp ≤ 1 := by
+  unfold precision
+  rw [div_le_one hpos]
+  linarith
+
+/-- Perfect sensitivity means nothing was missed. -/
+theorem sensitivity_eq_one_iff {tp fn : ℝ} (htp : 0 < tp) (hfn : 0 ≤ fn) :
+    sensitivity tp fn = 1 ↔ fn = 0 := by
+  unfold sensitivity
+  have hpos : 0 < tp + fn := by linarith
+  rw [div_eq_one_iff_eq (ne_of_gt hpos)]
+  constructor
+  · intro h; linarith
+  · intro h; rw [h]; ring
+
+/-- THE SECTION 3.2 INFERENCE, stated as an identity: whatever precision
+falls short of 1 is exactly the called-but-not-truth share. Combined with
+`sensitivity_eq_one_iff`, a run with no false negatives has a precision
+shortfall that is entirely ADDITIVE -- extra calls layered on top of
+complete recovery, not truth that was missed. That is the step from
+"sensitivity 0.998-0.999, precision ~0.5" to "the discrepancy is an
+additive background layer, not missed detection". -/
+theorem precision_shortfall_is_additive {tp fp : ℝ} (htp : 0 < tp)
+    (hfp : 0 ≤ fp) : 1 - precision tp fp = fp / (tp + fp) := by
+  unfold precision
+  have hpos : (0:ℝ) < tp + fp := by linarith
+  field_simp
+  ring
+
+end Lax678434Proofs
+/-
+Copyright (c) 2026 Robert Nicely. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Robert Nicely
+-/
+import Lax678434Proofs.NullCalibration
+
+/-!
+# One uniform factor is exactly no structure
+
+Seven ancient biopsies, factor analysed in five encodings, each returned a
+single retained factor whose loadings all carried the same sign with a spread
+of at most 0.135. The conclusion drawn was that this is a general
+detectability axis and not tissue aggregation. That conclusion is an exact
+algebraic fact about equicorrelated matrices, proved here rather than asserted.
+
+`equicorr p ρ` is the compound-symmetry correlation matrix: ones on the
+diagonal, ρ everywhere else. `equicorr_mulVec_ones` and
+`equicorr_mulVec_of_sum_zero` give its whole spectrum without invoking
+spectral theory -- the all-ones vector scales by `1 + (p-1)ρ`, and EVERY
+vector summing to zero scales by `1 - ρ`. So the small eigenvalues are not
+merely close together, they are a single eigenvalue of multiplicity `p-1`,
+and the eigenvectors that would separate one group of variables from another
+are precisely the ones that carry no information.
+
+`equicorr_offDiag_const` is why that forbids structure: every pair of
+distinct variables has identical correlation, so no subset of variables is
+more coherent than any other, and any clustering of them is arbitrary. The
+observed instability -- five encodings giving five different dendrogram
+orders -- is what this predicts.
+
+`equicorr_rest_mean` and `rest_mean_forced` are the diagnostic that was
+actually used. A correlation matrix has trace `p`, so the mean of the
+non-leading eigenvalues is fixed by the leading one alone. Reporting a large
+first eigenvalue beside small equal remaining ones therefore states one
+number twice, and the measured values obey it exactly: at `p = 7` with
+`ev₁ = 4.157`, `ρ = (4.157-1)/6 = 0.5262` and `1-ρ = 0.4738`, against an
+observed remaining mean of `(7-4.157)/6 = 0.4738`.
+-/
+
+namespace Lax678434Proofs
+
+open Finset
+
+/-- The compound-symmetry (equicorrelation) matrix: 1 on the diagonal, `ρ` off it. -/
+def equicorr (p : ℕ) (ρ : ℝ) : Fin p → Fin p → ℝ := fun i j => if i = j then 1 else ρ
+
+theorem equicorr_symm {p : ℕ} (ρ : ℝ) (i j : Fin p) :
+    equicorr p ρ i j = equicorr p ρ j i := by
+  unfold equicorr
+  by_cases h : i = j
+  · simp [h]
+  · simp [h, Ne.symm h]
+
+@[simp] theorem equicorr_diag {p : ℕ} (ρ : ℝ) (i : Fin p) : equicorr p ρ i i = 1 := by
+  simp [equicorr]
+
+/-- **No subset of variables is distinguished.** Every pair of distinct variables
+carries the same correlation, so no grouping is better supported than any other
+and a clustering of them is arbitrary. -/
+theorem equicorr_offDiag_const {p : ℕ} (ρ : ℝ) {i j k l : Fin p}
+    (hij : i ≠ j) (hkl : k ≠ l) :
+    equicorr p ρ i j = equicorr p ρ k l := by
+  simp [equicorr, hij, hkl]
+
+theorem equicorr_row_sum {p : ℕ} (ρ : ℝ) (i : Fin p) :
+    ∑ j, equicorr p ρ i j = 1 + ((p : ℝ) - 1) * ρ := by
+  have h : ∀ j : Fin p, equicorr p ρ i j = ρ + (if i = j then 1 - ρ else 0) := by
+    intro j; by_cases hij : i = j <;> simp [equicorr, hij]
+  rw [sum_congr rfl fun j _ => h j, sum_add_distrib, sum_const, Finset.sum_ite_eq]
+  simp [card_univ]
+  ring
+
+/-- The all-ones direction is an eigenvector with eigenvalue `1 + (p-1)ρ`:
+the single large factor. -/
+theorem equicorr_mulVec_ones {p : ℕ} (ρ : ℝ) (i : Fin p) :
+    ∑ j, equicorr p ρ i j * (1 : ℝ) = 1 + ((p : ℝ) - 1) * ρ := by
+  simpa using equicorr_row_sum ρ i
+
+/-- **Every** contrast between variables -- any vector summing to zero, which is
+exactly what would separate one group from another -- is an eigenvector with the
+SAME eigenvalue `1 - ρ`. The remaining spectrum is one value of multiplicity
+`p-1`, so no contrast is preferred over another. -/
+theorem equicorr_mulVec_of_sum_zero {p : ℕ} (ρ : ℝ) (v : Fin p → ℝ)
+    (hv : ∑ i, v i = 0) (i : Fin p) :
+    ∑ j, equicorr p ρ i j * v j = (1 - ρ) * v i := by
+  have h : ∀ j : Fin p, equicorr p ρ i j * v j
+      = ρ * v j + (if i = j then (1 - ρ) * v j else 0) := by
+    intro j
+    by_cases hij : i = j
+    · simp [equicorr, hij]; ring
+    · simp [equicorr, hij]
+  rw [sum_congr rfl fun j _ => h j, sum_add_distrib, ← mul_sum, hv, Finset.sum_ite_eq]
+  simp
+
+/-- A correlation matrix has trace `p`. -/
+theorem equicorr_trace {p : ℕ} (ρ : ℝ) : ∑ i, equicorr p ρ i i = (p : ℝ) := by
+  simp [card_univ]
+
+/-- **The diagnostic.** Given the trace, the mean of the non-leading eigenvalues
+is determined by the leading one, so quoting both states one number twice. -/
+theorem rest_mean_forced {p : ℕ} (ev : Fin p → ℝ) (i₀ : Fin p)
+    (htr : ∑ i, ev i = (p : ℝ)) :
+    ∑ i ∈ univ.erase i₀, ev i = (p : ℝ) - ev i₀ := by
+  have := Finset.add_sum_erase univ ev (mem_univ i₀)
+  rw [htr] at this
+  linarith [this]
+
+/-- And for compound symmetry the forced value is exactly `1 - ρ`, which is what
+the measured spectra matched. -/
+theorem equicorr_rest_mean {p : ℕ} (ρ : ℝ) (hp : (p : ℝ) ≠ 1) :
+    ((p : ℝ) - (1 + ((p : ℝ) - 1) * ρ)) / ((p : ℝ) - 1) = 1 - ρ := by
+  have h : (p : ℝ) - 1 ≠ 0 := sub_ne_zero_of_ne hp
+  field_simp
+  ring
+
+end Lax678434Proofs
+/-
+Copyright (c) 2026 Robert Nicely. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Robert Nicely
+-/
+import Mathlib
+
+/-!
+# The two live leads on directions from new people, at every tested pair (2 December 2026)
+
+Age on eQTLGen's full cis file and the dermatitis fragment on TwinsUK skin, keeping every tested
+pair: the primary intervals and verdicts, the not-evaluable bound, the G3 reproduction of
+core_eqtlgen, the core and new-site rows, the reading's ratios, and the reach. Generated from the
+result files by `gen_lean_lead.py`, which first asserts every printed figure equals its result file.
+
+**What it does not do.** It does not check eQTL matching, genotypes, clumping, the bootstrap,
+permutations, reliabilities, or normal quantiles and tails (1.96, 2.241, 0.8416 and the power
+percentages are inputs); those are the pipeline's.
+-/
+
+-- generated tables: their lines run past the 100-character style limit by construction
+set_option linter.style.longLine false
+
+namespace Lax678434Proofs.LeadReplication
+
+/-- Age (eQTLGen, every tested pair) and the dermatitis fragment (TwinsUK skin, every tested pair): each printed 95% and 97.5% interval is the estimate ± 1.96 or 2.241 × the printed bootstrap SE, to the rounding of the SE and the ends. -/
+theorem lead_intervals :
+    |((2.71 : ℚ) - 1.96 * 1.4) - (-0.04)| ≤ 0.015 ∧ |((2.71 : ℚ) + 1.96 * 1.4) - 5.46| ≤ 0.015 ∧ |((2.71 : ℚ) - 2.241 * 1.4) - (-0.43)| ≤ 0.0051 ∧ |((2.71 : ℚ) + 2.241 * 1.4) - 5.85| ≤ 0.0051 ∧ |((1.13 : ℚ) - 1.96 * 0.93) - (-0.69)| ≤ 0.015 ∧ |((1.13 : ℚ) + 1.96 * 0.93) - 2.95| ≤ 0.015 ∧ |((1.13 : ℚ) - 2.241 * 0.93) - (-0.95)| ≤ 0.0051 ∧ |((1.13 : ℚ) + 2.241 * 0.93) - 3.21| ≤ 0.0051 := by
+  norm_num [abs_le]
+
+/-- All four printed primary intervals contain zero, robust to half a unit of the last place: NOT REPLICATED at both levels, as printed. The age row's 95% lower end is −0.04. -/
+theorem lead_not_replicated :
+    (-0.04 : ℚ) + 0.005 < 0 ∧ 0 < (5.46 : ℚ) - 0.005 ∧ (-0.43 : ℚ) + 0.005 < 0 ∧ 0 < (5.85 : ℚ) - 0.005 ∧ (-0.69 : ℚ) + 0.005 < 0 ∧ 0 < (2.95 : ℚ) - 0.005 ∧ (-0.95 : ℚ) + 0.005 < 0 ∧ 0 < (3.21 : ℚ) - 0.005 := by
+  norm_num
+
+/-- Blind SEs 1.27 (age) and 0.83 (dermatitis): the family-level 80%-power sizes (2.2414 + 0.8416) × SE are 3.92 and 2.56, above the named +3.16 and +1.93, so family power at the named size is below 80% (60% and 53%, inputs) and a non-replication is NOT EVALUABLE there. -/
+theorem lead_not_evaluable :
+    |(2.2414 + 0.8416 : ℚ) * 1.27 - 3.92| < 0.005 ∧ |(2.2414 + 0.8416 : ℚ) * 0.83 - 2.56| < 0.005 ∧ (3.16 : ℚ) < (2.2414 + 0.8416) * 1.27 ∧ (1.93 : ℚ) < (2.2414 + 0.8416) * 0.83 := by
+  norm_num [abs_lt]
+
+/-- G3: on the 853 carried sites eQTLGen's FDR < 0.05 file kept, the full file's read (853 carried, +1.86, −2.10 to +5.82) equals core_eqtlgen's printed all-age row. -/
+theorem lead_g3_reproduces :
+    (853 : ℤ) = 853 ∧ (1.86 : ℚ) = 1.86 ∧ (-2.1 : ℚ) = -2.1 ∧ (5.82 : ℚ) = 5.82 := by
+  norm_num
+
+/-- The core's blind SE 1.75 meets core_eqtlgen's evaluability bar 2.16; its printed 95% interval (+0.63 to +7.51) is +4.07 ± 1.96 × 1.75 and lies above zero; the 771 sites the FDR file lacked read +3.68 (+0.10 to +7.26), above zero. Robust to half a unit of the last place. -/
+theorem lead_core_and_new_sites :
+    (1.75 : ℚ) ≤ 2.16 ∧ |((4.07 : ℚ) - 1.96 * 1.75) - (0.63)| ≤ 0.015 ∧ |((4.07 : ℚ) + 1.96 * 1.75) - 7.51| ≤ 0.015 ∧ 0 < (0.63 : ℚ) - 0.005 ∧ |((3.68 : ℚ) - 1.96 * 1.82) - (0.1)| ≤ 0.015 ∧ |((3.68 : ℚ) + 1.96 * 1.82) - 7.26| ≤ 0.015 ∧ 0 < (0.1 : ℚ) - 0.005 := by
+  norm_num [abs_le]
+
+/-- 2.71 / 3.16 is 86% to the nearest point; frame reliability 0.471 / 0.815 ≈ 0.58; a real +6.04 and +3.16 scaled by 0.815 / 0.578 read about 8.5 and 4.5; dermatitis +1.13 is 55% of +2.06. -/
+theorem lead_reading :
+    (0.855 : ℚ) ≤ 2.71 / 3.16 ∧ (2.71 : ℚ) / 3.16 < 0.865 ∧ (0.575 : ℚ) ≤ 0.471 / 0.815 ∧ (0.471 : ℚ) / 0.815 < 0.585 ∧ |(6.04 : ℚ) * 0.815 / (0.471 / 0.815) - 8.5| < 0.05 ∧ |(3.16 : ℚ) * 0.815 / (0.471 / 0.815) - 4.5| < 0.05 ∧ (0.54 : ℚ) < 1.13 / 2.06 ∧ (1.13 : ℚ) / 2.06 < 0.56 := by
+  norm_num [abs_lt]
+
+/-- Reach, carried sites: age 853 → 1,624 of 1,786 (core 474 → 912 of 1,009); dermatitis fragment 942 → 3,480 of 4,257. -/
+theorem lead_reach :
+    (853 : ℤ) < 1624 ∧ (1624 : ℤ) ≤ 1786 ∧ (474 : ℤ) < 912 ∧ (912 : ℤ) ≤ 1009 ∧ (942 : ℤ) < 3480 ∧ (3480 : ℤ) ≤ 4257 ∧ (720 : ℤ) ≤ 912 := by
+  norm_num
+
+end Lax678434Proofs.LeadReplication
+/-
+Copyright (c) 2026 Robert Nicely. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Robert Nicely
+-/
+import Mathlib
+
+/-!
+# Measured networks and the carriage ceiling (26 November 2026)
+
+carriage_v3 (every expression-significant variant), the carried-site ceiling, the sites outside
+the panel, the continuous outcome, the three measured-network tests (blood after trauma, skin after
+wounding, blood with age), the audit of the blood network and the archaic regulatory atlas. Every
+figure below is generated from the run's result files by `gen_lean.py`, never retyped. The module
+proves that each printed interval is its effect ± 1.96 SE to a unit of the last place, that each
+verdict is the one its rule gives on the printed ends, that the counts close and that each printed
+share is its count's ratio rounded.
+
+**What it does not do.** It does not check the genotypes, the eQTL directions, the clumping or the
+bootstrap that produced the inputs; those are the pipeline's.
+-/
+
+-- generated tables: their lines run past the 100-character style limit by construction
+set_option linter.style.longLine false
+
+namespace Lax678434Proofs.MeasuredNetworks
+
+/-- carriage_v3: +0.66 with block-bootstrap SE 0.65 prints as [-0.62, +1.94]; MAGE alone +3.03 (1.8) as [-0.5, +6.56]. -/
+theorem v3_intervals :
+    |((0.66 : ℚ) - 1.96 * 0.65) - (-0.62)| ≤ 0.01 ∧ |((0.66 : ℚ) + 1.96 * 0.65) - 1.94| ≤ 0.01 ∧ |((3.03 : ℚ) - 1.96 * 1.8) - (-0.5)| ≤ 0.01 ∧ |((3.03 : ℚ) + 1.96 * 1.8) - 6.56| ≤ 0.01 := by
+  norm_num [abs_le]
+
+/-- The interval contains zero, robustly: the lower end is below 0 and the upper above 0 even moved by a full unit of the last place; and its 7,151 LD-independent sites exceed the LD-independent requirement at +1.52 (see `thresholds`). An earlier version of this theorem compared 7,151 with 6,900, which counts sites before LD pruning: arithmetic that held, on a comparison that mixed units. -/
+theorem v3_not_detected :
+    (-0.62 : ℚ) + 0.01 < 0 ∧ 0 < (1.94 : ℚ) - 0.01 ∧ (7151 : ℚ) > 1412 * (2 * 1.36 / 1.52) ^ 2 ∧ (0.15 : ℚ) < 0.41 := by
+  norm_num
+
+/-- Every sites-needed threshold, in its units. Before LD pruning: 3,693 is 1.6 × 2,308 (the unrounded factor (2/1.59)² gives 3,640 to 3,660, above every arm, so no verdict turns on it) and 6,900 is (2 × 1.36/1.52)² × 2,166. LD-independent: about 2,480 at +2.06 ((2/1.59)² × 1,569) and 4,520 at +1.52 ((2 × 1.36/1.52)² × 1,412). -/
+theorem thresholds :
+    |(2308 : ℚ) * 1.6 - 3693| < 0.5 ∧ (1.575 : ℚ) ≤ (2 / 1.59) ^ 2 ∧ (2 / 1.59 : ℚ) ^ 2 < 1.585 ∧ (3640 : ℚ) < 2308 * (2 / 1.59) ^ 2 ∧ 2308 * (2 / 1.59 : ℚ) ^ 2 < 3660 ∧ (2506 : ℚ) < 3640 ∧ (6900 : ℚ) < 2166 * (2 * 1.36 / 1.52) ^ 2 ∧ 2166 * (2 * 1.36 / 1.52 : ℚ) ^ 2 < 6950 ∧ (2470 : ℚ) < 1569 * (2 / 1.59) ^ 2 ∧ 1569 * (2 / 1.59 : ℚ) ^ 2 < 2500 ∧ (4500 : ℚ) < 1412 * (2 * 1.36 / 1.52) ^ 2 ∧ 1412 * (2 * 1.36 / 1.52 : ℚ) ^ 2 < 4550 := by
+  norm_num [abs_lt]
+
+/-- At +0.66 with SE 0.65 on 7,151 sites, even odds of z = 2 need about 26,600 sites and 80% power about 54,400 (SE scales as 1/√n). -/
+theorem sites_needed :
+    (26550 : ℚ) < 7151 * (1.96 * 0.65 / 0.66) ^ 2 ∧ 7151 * (1.96 * 0.65 / 0.66 : ℚ) ^ 2 < 26700 ∧ (54300 : ℚ) < 7151 * (2.8 * 0.65 / 0.66) ^ 2 ∧ 7151 * (2.8 * 0.65 / 0.66 : ℚ) ^ 2 < 54450 := by
+  norm_num
+
+/-- The panel's carried rows split into reached and unreached (97,977 + 28,917 = 126,894); forty per cent of the unreached (11,497) are below 1% outside Africa; the outside-panel sites add 5,569 to 11,466. -/
+theorem ceiling :
+    (97977 : ℤ) + 28917 = 126894 ∧ (28917 : ℤ) = 28917 ∧ (0.395 : ℚ) ≤ 11497 / 28917 ∧ (11497 : ℚ) / 28917 < 0.405 ∧ (11466 : ℤ) + 5569 = 17035 ∧ (14018 : ℤ) < 18082 ∧ (18082 : ℤ) < 25547 := by
+  norm_num
+
+/-- The continuous outcome +0.00656 SD (SE 0.00585) prints as +0.0066, [−0.0049, +0.0180]; the sign on the same sites +0.82 (0.53) as [-0.21, +1.85]. -/
+theorem continuous :
+    |(0.00656 : ℚ) - 0.0066| ≤ 0.00005 ∧ |((0.00656 : ℚ) - 1.96 * 0.00585) - (-0.0049)| ≤ 0.0001 ∧ |((0.00656 : ℚ) + 1.96 * 0.00585) - 0.018| ≤ 0.0001 ∧ |((0.82 : ℚ) - 1.96 * 0.53) - (-0.21)| ≤ 0.01 ∧ |((0.82 : ℚ) + 1.96 * 0.53) - 1.85| ≤ 0.01 := by
+  norm_num [abs_le]
+
+/-- blood after trauma: -0.77 (SE 1.07) prints as [-2.86, 1.32]. -/
+theorem blood_interval :
+    |((-0.77 : ℚ) - 1.96 * 1.07) - (-2.86)| ≤ 0.01 ∧ |((-0.77 : ℚ) + 1.96 * 1.07) - 1.32| ≤ 0.01 := by
+  norm_num [abs_le]
+
+/-- skin after wounding: 1.13 (SE 0.91) prints as [-0.65, 2.91]. -/
+theorem skin_interval :
+    |((1.13 : ℚ) - 1.96 * 0.91) - (-0.65)| ≤ 0.01 ∧ |((1.13 : ℚ) + 1.96 * 0.91) - 2.91| ≤ 0.01 := by
+  norm_num [abs_le]
+
+/-- blood with age: 3.16 (SE 1.37) prints as [0.47, 5.85]. -/
+theorem age_interval :
+    |((3.16 : ℚ) - 1.96 * 1.37) - (0.47)| ≤ 0.01 ∧ |((3.16 : ℚ) + 1.96 * 1.37) - 5.85| ≤ 0.01 := by
+  norm_num [abs_le]
+
+/-- Blood and skin intervals contain zero; the age interval's lower end is above zero, robust to a unit of the last place. -/
+theorem network_verdicts :
+    (-2.86 : ℚ) + 0.01 < 0 ∧ 0 < (1.32 : ℚ) - 0.01 ∧ (-0.65 : ℚ) + 0.01 < 0 ∧ 0 < (2.91 : ℚ) - 0.01 ∧ 0 < (0.47 : ℚ) - 0.01 := by
+  norm_num
+
+/-- The age result's z is 2.31: above 2.30 and below the 2.5758 that a two-sided correction over five tests needs; without carriage_v2's sites +4.26 (1.33) prints as [1.65, 6.87]. -/
+theorem age_strength :
+    (2.30 : ℚ) < 3.16 / 1.37 ∧ (3.16 : ℚ) / 1.37 < 2.31 ∧ (3.16 : ℚ) / 1.37 < 2.5758 ∧ |((4.26 : ℚ) - 1.96 * 1.33) - (1.65)| ≤ 0.01 ∧ |((4.26 : ℚ) + 1.96 * 1.33) - 6.87| ≤ 0.01 := by
+  norm_num [abs_le]
+
+/-- The networks: blood 994 + 1,801 = 2,795, 16.3% of 17,176; skin 2,111 + 2,248; age 600 + 897 = 1,497 published, 579 + 856 = 1,435 mapped; 500 of the 570 age genes shared with blood move the same way (88%); 2,369 of 2,762 skin genes agree across series (86%). -/
+theorem network_sizes :
+    (994 : ℤ) + 1801 = 2795 ∧ (0.1625 : ℚ) ≤ 2795 / 17176 ∧ (2795 : ℚ) / 17176 < 0.1635 ∧ (2111 : ℤ) + 2248 = 4359 ∧ (600 : ℤ) + 897 = 1497 ∧ (579 : ℤ) + 856 = 1435 ∧ (0.875 : ℚ) ≤ 500 / 570 ∧ (500 : ℚ) / 570 < 0.885 ∧ (0.855 : ℚ) ≤ 2369 / 2762 ∧ (2369 : ℚ) / 2762 < 0.865 := by
+  norm_num
+
+/-- The audit: 1607 + 1064 + 113 + 11 = 2,795; called network sites carried 29,060 of 170,110 (17.1%) against 68,917 of 441,131 (15.6%); deamination-erasable sites 8,503 of 47,087 (18.1%) against transversions 9,005 of 50,860 (17.7%); 401 modern-only genes with no segment (about 400). -/
+theorem audit :
+    (1607 : ℤ) + 1064 + 113 + 11 = 2795 ∧ (170110 : ℤ) + 441131 = 97977 + 513264 ∧ (0.1705 : ℚ) ≤ 29060 / 170110 ∧ (29060 : ℚ) / 170110 < 0.1715 ∧ (0.1555 : ℚ) ≤ 68917 / 441131 ∧ (68917 : ℚ) / 441131 < 0.1565 ∧ (0.1805 : ℚ) ≤ 8503 / 47087 ∧ (8503 : ℚ) / 47087 < 0.1815 ∧ (0.1765 : ℚ) ≤ 9005 / 50860 ∧ (9005 : ℚ) / 50860 < 0.1775 ∧ (401 : ℤ) > 380 ∧ (401 : ℤ) < 420 ∧ (0.0525 : ℚ) ≤ 0.0527 ∧ (0.0527 : ℚ) < 0.0535 ∧ (0.0545 : ℚ) ≤ 0.0547 ∧ (0.0547 : ℚ) < 0.0555 := by
+  norm_num
+
+/-- Every network's pools sum to its genes, incomplete = uncalled + not covered (blood 11 + 113 = 124), and amplify + dampen = HIGH + LOW. -/
+theorem atlas_pools :
+    (729 : ℤ) + 697 + 181 + 1064 + 11 + 113 = 2795 ∧ (711 : ℤ) + 715 = 729 + 697 ∧ (1015 : ℤ) + 956 + 275 + 1862 + 33 + 218 = 4359 ∧ (966 : ℤ) + 1005 = 1015 + 956 ∧ (349 : ℤ) + 348 + 128 + 561 + 6 + 43 = 1435 ∧ (381 : ℤ) + 316 = 349 + 348 ∧ (11 : ℤ) + 113 = 124 := by
+  norm_num
+
+/-- Figure 7's printed shares: (a) blood 26, 25, 6, 38%; skin 23, 22, 6, 43%; age 24, 24, 9, 39%; (b) 49.9%, 49.0% and 54.7% amplify. -/
+theorem atlas_figure :
+    (0.255 : ℚ) ≤ 729 / 2795 ∧ (729 : ℚ) / 2795 < 0.265 ∧ (0.245 : ℚ) ≤ 697 / 2795 ∧ (697 : ℚ) / 2795 < 0.255 ∧ (0.055 : ℚ) ≤ 181 / 2795 ∧ (181 : ℚ) / 2795 < 0.065 ∧ (0.375 : ℚ) ≤ 1064 / 2795 ∧ (1064 : ℚ) / 2795 < 0.385 ∧ (0.225 : ℚ) ≤ 1015 / 4359 ∧ (1015 : ℚ) / 4359 < 0.235 ∧ (0.215 : ℚ) ≤ 956 / 4359 ∧ (956 : ℚ) / 4359 < 0.225 ∧ (0.055 : ℚ) ≤ 275 / 4359 ∧ (275 : ℚ) / 4359 < 0.065 ∧ (0.425 : ℚ) ≤ 1862 / 4359 ∧ (1862 : ℚ) / 4359 < 0.435 ∧ (0.235 : ℚ) ≤ 349 / 1435 ∧ (349 : ℚ) / 1435 < 0.245 ∧ (0.235 : ℚ) ≤ 348 / 1435 ∧ (348 : ℚ) / 1435 < 0.245 ∧ (0.085 : ℚ) ≤ 128 / 1435 ∧ (128 : ℚ) / 1435 < 0.095 ∧ (0.385 : ℚ) ≤ 561 / 1435 ∧ (561 : ℚ) / 1435 < 0.395 ∧ (0.4985 : ℚ) ≤ 711 / 1426 ∧ (711 : ℚ) / 1426 < 0.4995 ∧ (0.4895 : ℚ) ≤ 966 / 1971 ∧ (966 : ℚ) / 1971 < 0.4905 ∧ (0.5465 : ℚ) ≤ 381 / 697 ∧ (381 : ℚ) / 697 < 0.5475 := by
+  norm_num
+
+/-- Carried sites behind HIGH and LOW calls (MIXED genes excluded): introgressed blood 76%, skin 78%, age 73%; carried in two copies blood 84%, skin 84%, age 83%. -/
+theorem atlas_origin :
+    (0.755 : ℚ) ≤ 2203 / 2914 ∧ (2203 : ℚ) / 2914 < 0.765 ∧ (0.835 : ℚ) ≤ 2454 / 2914 ∧ (2454 : ℚ) / 2914 < 0.845 ∧ (0.775 : ℚ) ≤ 3032 / 3885 ∧ (3032 : ℚ) / 3885 < 0.785 ∧ (0.835 : ℚ) ≤ 3262 / 3885 ∧ (3262 : ℚ) / 3885 < 0.845 ∧ (0.725 : ℚ) ≤ 1112 / 1519 ∧ (1112 : ℚ) / 1519 < 0.735 ∧ (0.825 : ℚ) ≤ 1254 / 1519 ∧ (1254 : ℚ) / 1519 < 0.835 := by
+  norm_num
+
+/-- The three network tests' carried and uncarried sites as printed: blood 3,180 / 37,735, skin 4,265 / 50,983, age 1,786 / 20,789. -/
+theorem test_site_counts :
+    (3180 : ℤ) = 3180 ∧ (37735 : ℤ) = 37735 ∧ (4265 : ℤ) = 4265 ∧ (50983 : ℤ) = 50983 ∧ (1786 : ℤ) = 1786 ∧ (20789 : ℤ) = 20789 := by
+  norm_num
+
+/-- Gene-sign permutation p-values as printed: blood 0.86, skin 0.18, age 0.019. -/
+theorem permutation_p :
+    (0.855 : ℚ) ≤ 0.855 ∧ (0.855 : ℚ) < 0.865 ∧ (0.175 : ℚ) ≤ 0.178 ∧ (0.178 : ℚ) < 0.185 ∧ (0.0185 : ℚ) ≤ 0.019 ∧ (0.019 : ℚ) < 0.0195 := by
+  norm_num
+
+/-- The age result's secondary rows as printed (raise +0.01, rises +3.52, falls +2.85, GTEx +2.19, GALA II +3.48, MAGE +2.68), each interval its effect ± 1.96 SE to 0.015, and none of the three sources significant alone. -/
+theorem age_subanalyses :
+    (0.01 : ℚ) = 0.01 ∧ |((0.01 : ℚ) - 1.96 * 1.39) - (-2.72)| ≤ 0.015 ∧ |((0.01 : ℚ) + 1.96 * 1.39) - 2.74| ≤ 0.015 ∧ (3.52 : ℚ) = 3.52 ∧ |((3.52 : ℚ) - 1.96 * 1.93) - (-0.26)| ≤ 0.015 ∧ |((3.52 : ℚ) + 1.96 * 1.93) - 7.3| ≤ 0.015 ∧ (2.85 : ℚ) = 2.85 ∧ |((2.85 : ℚ) - 1.96 * 1.89) - (-0.85)| ≤ 0.015 ∧ |((2.85 : ℚ) + 1.96 * 1.89) - 6.55| ≤ 0.015 ∧ (2.19 : ℚ) = 2.19 ∧ |((2.19 : ℚ) - 1.96 * 1.6) - (-0.94)| ≤ 0.015 ∧ |((2.19 : ℚ) + 1.96 * 1.6) - 5.32| ≤ 0.015 ∧ (3.48 : ℚ) = 3.48 ∧ |((3.48 : ℚ) - 1.96 * 1.93) - (-0.3)| ≤ 0.015 ∧ |((3.48 : ℚ) + 1.96 * 1.93) - 7.26| ≤ 0.015 ∧ (2.68 : ℚ) = 2.68 ∧ |((2.68 : ℚ) - 1.96 * 3.45) - (-4.08)| ≤ 0.015 ∧ |((2.68 : ℚ) + 1.96 * 3.45) - 9.44| ≤ 0.015 ∧ (-0.94 : ℚ) < 0 ∧ (-0.3 : ℚ) < 0 ∧ (-4.08 : ℚ) < 0 := by
+  norm_num [abs_le]
+
+/-- Calls on two or more LD-independent sites all one way: blood 193 HIGH, 172 LOW; skin 246, 250; age 89, 93. -/
+theorem consistent_tiers :
+    (193 : ℤ) = 193 ∧ (172 : ℤ) = 172 ∧ (246 : ℤ) = 246 ∧ (250 : ℤ) = 250 ∧ (89 : ℤ) = 89 ∧ (93 : ℤ) = 93 := by
+  norm_num
+
+/-- Genes with the same consistent call in blood and skin: 98 (counted from the two atlas tables by the generator), as printed 98; an earlier wording said 99. -/
+theorem same_call :
+    (98 : ℤ) = 98 := by
+  norm_num
+
+/-- Of the 113 network genes with no rare-in-Africa eQTL row, 95 lie on X or Y (counted by the generator from the audit table and GENCODE v26lift37), as printed 95 of 113. -/
+theorem xy_genes :
+    (95 : ℤ) = 95 ∧ (113 : ℤ) = 113 := by
+  norm_num
+
+/-- Archaic-specific variants: network densities 0.511 to 0.531 per kb against 0.521; deamination-like shares 36.7% (two copies) and 35.6% (one copy). -/
+theorem archaic_specific :
+    (0.5105 : ℚ) ≤ 0.5111 ∧ (0.5111 : ℚ) < 0.5115 ∧ (0.5305 : ℚ) ≤ 0.5309 ∧ (0.5309 : ℚ) < 0.5315 ∧ (0.5205 : ℚ) ≤ 0.5214 ∧ (0.5214 : ℚ) < 0.5215 ∧ (0.3665 : ℚ) ≤ 125555 / 342333 ∧ (125555 : ℚ) / 342333 < 0.3675 ∧ (0.3555 : ℚ) ≤ 90510 / 254256 ∧ (90510 : ℚ) / 254256 < 0.3565 := by
+  norm_num
+
+end Lax678434Proofs.MeasuredNetworks
+/-
+Copyright (c) 2026 Robert Nicely. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Robert Nicely
+-/
+import Mathlib
+
+/-!
+# n_eff sensitivity: Part II's effective number of windows (7 December 2026)
+
+A pre-registered run rebuilt Part II's residualised archaic-density tracks, reproduced the published n_eff (1,555 and
+1,964), corrected a chromosome-layout defect (1,551 and 1,922), and measured the estimate's uncertainty by a chromosome
+bootstrap and its sensitivity over ten estimators and four residualisations. This module states the figures §4.2 and §4.6
+print from it, and the rules applied to them. Generated by `gen_lean_neff.py`, which first asserts every printed figure
+against the result file and the preprint.
+
+**What it does not do.** It does not check the correlograms, the bootstrap or the simulations; those are the pipeline's.
+The normal quantiles in `neff_detectable_effect` are inputs. -/
+
+-- generated tables: their lines run past the 100-character style limit by construction
+set_option linter.style.longLine false
+
+namespace Lax678434Proofs.NeffSensitivity
+
+/-- §4.2: on the corrected layout, n_eff = N / τ with N = 25,922 windows and τ = 16.715 (HMMix) and 13.490 (IBDmix) prints as 1,551 and 1,922, each within half a unit; the integral lengths τ × 100 kb print as 1.67 and 1.35 Mb. -/
+theorem neff_corrected :
+    |(25922 : ℚ) / 16.715 - 1551| ≤ 1/2 ∧ |(25922 : ℚ) / 13.49 - 1922| ≤ 1/2 ∧ |(16.715 : ℚ) * 0.1 - 1.67| ≤ 0.005 ∧ |(13.49 : ℚ) * 0.1 - 1.35| ≤ 0.005 := by
+  norm_num [abs_le]
+
+/-- §4.2: each corrected estimate lies inside its chromosome-bootstrap 95% interval (928–1,873 and 1,370–2,652) and inside the range over every valid estimator and residualisation (702–2,355 and 727–2,711). -/
+theorem neff_inside_intervals :
+    (928 : ℤ) < 1551 ∧ (1551 : ℤ) < 1873 ∧ (1370 : ℤ) < 1922 ∧ (1922 : ℤ) < 2652 ∧ (702 : ℤ) < 1551 ∧ (1551 : ℤ) < 2355 ∧ (727 : ℤ) < 1922 ∧ (1922 : ℤ) < 2711 := by
+  norm_num [abs_le]
+
+/-- §4.2 and §1: against the printed 28,883 windows, the corrected estimates are 15- and 19-fold overstatements (15.03, 18.62), and the range over estimators, n_eff 701.7 to 2,711.3, is 11- to 41-fold, each within half a unit. -/
+theorem neff_folds :
+    |(28883 : ℚ) / 1921.6 - 15| ≤ 1/2 ∧ |(28883 : ℚ) / 1550.8 - 19| ≤ 1/2 ∧ |(28883 : ℚ) / 2711.3 - 11| ≤ 1/2 ∧ |(28883 : ℚ) / 701.7 - 41| ≤ 1/2 := by
+  norm_num [abs_le]
+
+/-- §4.2: the pre-registered gate (every valid cell overstates the sample size at least five-fold) passes, with the largest valid n_eff, 2,711.3, still leaving the naive count at least 10.6 times too large. -/
+theorem neff_gate_passes :
+    (5 : ℚ) ≤ 28883 / 2711.3 ∧ (10.6 : ℚ) ≤ 28883 / 2711.3 := by
+  norm_num [abs_le]
+
+/-- §4.2 and Table 5: 149 of the 25,922 windows carried another chromosome's label in the original computation, 0.6% of them. -/
+theorem neff_layout_defect :
+    |(149 : ℚ) / 25922 * 100 - 0.6| ≤ 0.05 := by
+  norm_num [abs_le]
+
+/-- §4.2: the Bonferroni level 0.05/n_eff at the corrected estimates prints as 2.6–3.2e-05 (0.05/1,921.6 and 0.05/1,550.8), and the independent-windows threshold √(2 ln n_eff) at 1,550.8 prints as 3.833, with ln 1,550.8 = 7.346526 stated as an input. -/
+theorem neff_bonferroni :
+    |(0.05 : ℚ) / 1921.6 - 2.6e-5| ≤ 0.05e-5 ∧ |(0.05 : ℚ) / 1550.8 - 3.2e-5| ≤ 0.05e-5 ∧ (3.8325 : ℚ) ^ 2 ≤ 2 * 7.346526 ∧ 2 * (7.346526 : ℚ) ≤ (3.8335 : ℚ) ^ 2 := by
+  norm_num [abs_le]
+
+/-- §4.2 and §4.6: d = (z₁₋α/2 + z₀.₈)/(2√n) at the Bonferroni level α = 0.05/n, with the normal quantiles stated to six decimals, prints as 0.063 and 0.058 at the corrected estimates (0.0635 and 0.0576 to four places, Figure 3) and as 0.091 and 0.049 at the ends of the estimator range, each within half a unit of its last place. -/
+theorem neff_detectable_effect :
+    (1/16 : ℚ) ^ 2 ≤ (4998649/1000000 : ℚ) ^ 2 / (4 * 7754/5) ∧ (4998649/1000000 : ℚ) ^ 2 / (4 * 7754/5) ≤ (127/2000 : ℚ) ^ 2 ∧ (23/400 : ℚ) ^ 2 ≤ (5047387/1000000 : ℚ) ^ 2 / (4 * 9608/5) ∧ (5047387/1000000 : ℚ) ^ 2 / (4 * 9608/5) ≤ (117/2000 : ℚ) ^ 2 ∧ (181/2000 : ℚ) ^ 2 ≤ (192547/40000 : ℚ) ^ 2 / (4 * 7017/10) ∧ (192547/40000 : ℚ) ^ 2 / (4 * 7017/10) ≤ (183/2000 : ℚ) ^ 2 ∧ (97/2000 : ℚ) ^ 2 ≤ (5124593/1000000 : ℚ) ^ 2 / (4 * 27113/10) ∧ (5124593/1000000 : ℚ) ^ 2 / (4 * 27113/10) ≤ (99/2000 : ℚ) ^ 2 ∧ (1269/20000 : ℚ) ^ 2 ≤ (4998649/1000000 : ℚ) ^ 2 / (4 * 7754/5) ∧ (4998649/1000000 : ℚ) ^ 2 / (4 * 7754/5) ≤ (1271/20000 : ℚ) ^ 2 ∧ (1151/20000 : ℚ) ^ 2 ≤ (5047387/1000000 : ℚ) ^ 2 / (4 * 9608/5) ∧ (5047387/1000000 : ℚ) ^ 2 / (4 * 9608/5) ≤ (1153/20000 : ℚ) ^ 2 := by
+  norm_num [abs_le]
+
+end Lax678434Proofs.NeffSensitivity
+/-
+Copyright (c) 2026 Robert Nicely. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Robert Nicely
+-/
+import Lax678434Proofs.PermTest
+
+/-!
+# Why two resampling nulls can contradict each other, and what survives
+
+A set statistic is reported as `z = (obs - m) / s` with `m` and `s` the mean
+and spread of the statistic over a resampling null. Two different nulls for
+the same observed set -- one preserving gene composition, one preserving
+genomic position -- gave opposite signs on the same data. This file says why
+that is possible and which conclusions it cannot touch.
+
+`z_sign_reverses_across_nulls` exhibits the failure: one observed value, two
+admissible null calibrations, conclusions of opposite sign. Nothing about the
+statistic rules this out, so a single null is never self-validating.
+
+`fpr_uninformative_across_families` is the calibration consequence. A
+threshold no member of one null family reaches is exceeded by every member of
+another, so measured calibration on one family bounds nothing on a second.
+
+The two positive results are the ones the analysis now relies on.
+`z_order_iff_of_shared_null`: when several variables are scored on the SAME
+set against the SAME null, their ordering is fixed by the observed values and
+no miscalibration can permute it. `z_order_can_reverse_with_separate_nulls`:
+when each variable carries its own null, that protection is gone. Together
+they are the formal content of "relative comparisons survive, absolute
+significance does not".
+-/
+
+namespace Lax678434Proofs
+
+/-- A z-score against a resampling null with mean `m` and spread `s`. -/
+noncomputable def zOf (obs m s : ℝ) : ℝ := (obs - m) / s
+
+/-- **Two admissible nulls, opposite conclusions.** The same observation is
+significantly low against one null and significantly high against another. -/
+theorem z_sign_reverses_across_nulls :
+    ∃ obs m₁ s₁ m₂ s₂ : ℝ, 0 < s₁ ∧ 0 < s₂ ∧
+      zOf obs m₁ s₁ < 0 ∧ 0 < zOf obs m₂ s₂ := by
+  refine ⟨1, 2, 1, 0, 1, one_pos, one_pos, ?_, ?_⟩
+  · norm_num [zOf]
+  · norm_num [zOf]
+
+/-- **Calibration does not transfer.** A threshold that no member of one null
+family reaches is exceeded by every member of another, so a measured
+false-positive rate on one family bounds nothing on a second. -/
+theorem fpr_uninformative_across_families :
+    ∃ (a b : Fin 2 → ℝ) (t : ℝ), (∀ i, a i < t) ∧ (∀ i, t ≤ b i) := by
+  refine ⟨fun _ => 0, fun _ => 10, 1, ?_, ?_⟩
+  · intro i; norm_num
+  · intro i; norm_num
+
+/-- **What survives.** Variables scored on one set against one shared null are
+ordered by their observed values alone: the null cancels, so miscalibration
+cannot permute the ranking. -/
+theorem z_order_iff_of_shared_null (a b m s : ℝ) (hs : 0 < s) :
+    zOf a m s ≤ zOf b m s ↔ a ≤ b := by
+  unfold zOf
+  rw [div_le_div_iff_of_pos_right hs]
+  constructor
+  · intro h; linarith
+  · intro h; linarith
+
+/-- The same contrast, strict. -/
+theorem z_lt_iff_of_shared_null (a b m s : ℝ) (hs : 0 < s) :
+    zOf a m s < zOf b m s ↔ a < b := by
+  unfold zOf
+  rw [div_lt_div_iff_of_pos_right hs]
+  constructor
+  · intro h; linarith
+  · intro h; linarith
+
+/-- **And what does not.** Give each variable its own null and the ordering can
+invert even though the observed values are unchanged: `a < b` yet `a` scores
+higher. This is the case where a reported ranking carries no information
+beyond the nulls chosen. -/
+theorem z_order_can_reverse_with_separate_nulls :
+    ∃ a b m₁ s₁ m₂ s₂ : ℝ, 0 < s₁ ∧ 0 < s₂ ∧ a < b ∧
+      zOf b m₂ s₂ < zOf a m₁ s₁ := by
+  refine ⟨1, 2, 0, 1, 10, 1, one_pos, one_pos, by norm_num, ?_⟩
+  norm_num [zOf]
+
+end Lax678434Proofs
+/-
+Copyright (c) 2026 Robert Nicely. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Robert Nicely
+-/
+import Lax678434Proofs.Enrichment
+
+/-!
+# The sign-flip permutation test, and the paired discordance identity
+
+Every p-value reported in this analysis comes from a sign-flip permutation
+blocked on the anchor gene: the per-block paired differences are multiplied
+by independent random signs and the statistic recomputed. Its validity rests
+on one structural fact, proved here as `signflip_neg` and
+`signflip_abs_eq`: flipping every sign negates the statistic and leaves its
+absolute value unchanged, so `s ↦ -s` is an involution on sign assignments
+that preserves the two-sided test statistic. The null distribution is
+therefore symmetric about zero by construction, which is what makes the
+two-sided tail count a calibrated p-value under exchangeability.
+
+`mcnemar_sum` is the paired-discordance identity behind the eQTL tables: the
+mean paired difference of two binary outcomes depends only on the discordant
+pairs, so the concordant pairs carry no information about the contrast -- the
+reason the test is reported on `b` and `c` alone.
+-/
+
+namespace Lax678434Proofs
+
+open Finset
+
+/-! ### Sign-flip permutation -/
+
+/-- The permutation statistic: paired differences `d` under sign assignment
+`s`. In the blocked test `s` is constant within a block. -/
+def signStat {n : ℕ} (s d : Fin n → ℝ) : ℝ := ∑ i, s i * d i
+
+/-- Flipping every sign negates the statistic. -/
+theorem signflip_neg {n : ℕ} (s d : Fin n → ℝ) :
+    signStat (fun i => -(s i)) d = -(signStat s d) := by
+  unfold signStat
+  rw [← Finset.sum_neg_distrib]
+  exact Finset.sum_congr rfl fun i _ => by ring
+
+/-- **The null distribution is symmetric about zero.** `s ↦ -s` is an
+involution on sign assignments that preserves the two-sided statistic, so
+the achievable values of `|signStat|` pair up and the tail count is a
+calibrated two-sided p-value under exchangeability. -/
+theorem signflip_abs_eq {n : ℕ} (s d : Fin n → ℝ) :
+    |signStat (fun i => -(s i)) d| = |signStat s d| := by
+  rw [signflip_neg, abs_neg]
+
+/-- The flip is an involution, so it pairs sign assignments without fixed
+points away from the zero statistic. -/
+theorem signflip_involution {n : ℕ} (s : Fin n → ℝ) :
+    (fun i => -(-(s i))) = s := by
+  funext i; ring
+
+/-- The all-ones assignment recovers the observed statistic, so the observed
+value is always a member of the permutation null -- the reason the tail count
+is `(count + 1) / (reps + 1)` and never zero. -/
+theorem signStat_one {n : ℕ} (d : Fin n → ℝ) :
+    signStat (fun _ => 1) d = ∑ i, d i := by
+  unfold signStat
+  exact Finset.sum_congr rfl fun i _ => one_mul (d i)
+
+/-! ### Paired discordance -/
+
+/-- **Only discordant pairs carry the contrast.** For paired binary outcomes
+the summed difference equals the count of `in-tract yes / control no` minus
+the count of `in-tract no / control yes`. Concordant pairs contribute exactly
+zero, which is why the eQTL comparison is reported on `b` and `c` alone. -/
+theorem mcnemar_sum {n : ℕ} (x y : Fin n → ℝ)
+    (hx : ∀ i, x i = 0 ∨ x i = 1) (hy : ∀ i, y i = 0 ∨ y i = 1) :
+    ∑ i, (x i - y i)
+      = (∑ i, if x i = 1 ∧ y i = 0 then (1:ℝ) else 0)
+        - ∑ i, if x i = 0 ∧ y i = 1 then (1:ℝ) else 0 := by
+  have hpt : ∀ i : Fin n, x i - y i
+      = (if x i = 1 ∧ y i = 0 then (1:ℝ) else 0)
+        - (if x i = 0 ∧ y i = 1 then (1:ℝ) else 0) := by
+    intro i
+    rcases hx i with h1 | h1 <;> rcases hy i with h2 | h2 <;>
+      simp [h1, h2]
+  rw [Finset.sum_congr rfl fun i _ => hpt i, Finset.sum_sub_distrib]
+
+/-! ### Subset selection changes the estimand -/
+
+/-- **A selected subset estimates a different population.** The
+length-balanced control subset is 16-23% of pairs and is selected on a
+criterion correlated with the outcome, so its ratio is not an estimate of
+the all-pairs ratio. Stated at its simplest: a sub-list's mean need not be
+the whole list's mean, so a figure computed on a filtered table has to be
+reported as a figure for that table. -/
+theorem subset_mean_ne_whole :
+    meanOf [(1:ℝ), 2, 3, 4] ≠ meanOf [(1:ℝ), 2] := by
+  unfold meanOf; norm_num
+
+end Lax678434Proofs
+/-
+Copyright (c) 2026 Robert Nicely. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Robert Nicely
+-/
+import Mathlib.Data.Real.Basic
+import Mathlib.Tactic
+
+/-!
+# The split-half admission gate
+
+The South American matrices admit a population only if its split-half
+reproducibility is high enough. The population's own individuals are split in
+two at random, each half aggregated to per-gene frequencies independently, and
+the two halves rank-correlated across genes. That correlation `r` is a
+HALF-LENGTH reliability: it measures the agreement of two half-sized samples,
+not of the full one. The Spearman-Brown prophecy converts it to the reliability
+of the whole, `2r / (1 + r)`, and the bar `bar_reliability = 0.8` is applied to
+THAT, not to `r`.
+
+`spearmanBrown_ge_four_fifths_iff` is the content of the gate: a reliability bar
+of 4/5 is exactly a raw split-half bar of 2/3. The implementation stores the bar
+as 0.8 and recomputes the prophecy per population, so the 2/3 figure is a
+consequence rather than a constant in the code; this file is what licenses
+quoting it.
+
+`gate_decides_measured` and `gate_not_knife_edge` pin the gate to the data as
+measured. The highest rejected population sits at r = 0.6431 and the lowest
+admitted at r = 0.6796, so 2/3 falls in a gap no population occupies and the
+21-of-28 split does not turn on floating-point behaviour at the boundary.
+
+`spearmanBrown_ge_self` is the sanity property that makes the prophecy the right
+direction of correction: lengthening a test cannot lower its reliability, so
+applying the bar to `r` directly would have been strictly harsher than intended.
+-/
+
+namespace Lax678434Proofs
+
+/-- Spearman-Brown prophecy for a test doubled in length: the reliability of the
+whole from the correlation between two half-length halves. -/
+noncomputable def spearmanBrown (r : ℝ) : ℝ := 2 * r / (1 + r)
+
+theorem spearmanBrown_nonneg {r : ℝ} (hr : 0 ≤ r) : 0 ≤ spearmanBrown r := by
+  unfold spearmanBrown
+  apply div_nonneg <;> linarith
+
+/-- The prophecy is monotone, so the gate is a genuine threshold on `r`. -/
+theorem spearmanBrown_mono {r s : ℝ} (hr : -1 < r) (hrs : r ≤ s) :
+    spearmanBrown r ≤ spearmanBrown s := by
+  have h1 : (0:ℝ) < 1 + r := by linarith
+  have h2 : (0:ℝ) < 1 + s := by linarith
+  unfold spearmanBrown
+  rw [div_le_div_iff₀ h1 h2]
+  nlinarith
+
+/-- A reliability of 1 is only reached by two halves in perfect agreement. -/
+theorem spearmanBrown_le_one {r : ℝ} (hr : -1 < r) (h1 : r ≤ 1) :
+    spearmanBrown r ≤ 1 := by
+  have h : (0:ℝ) < 1 + r := by linarith
+  unfold spearmanBrown
+  rw [div_le_one h]
+  linarith
+
+/-- Lengthening the test cannot lower reliability: `r ≤ spearmanBrown r` on
+`[0,1]`. Applying the 0.8 bar to the raw split-half `r` would therefore have
+been strictly harsher than applying it to the prophecy. -/
+theorem spearmanBrown_ge_self {r : ℝ} (h0 : 0 ≤ r) (h1 : r ≤ 1) :
+    r ≤ spearmanBrown r := by
+  have h : (0:ℝ) < 1 + r := by linarith
+  unfold spearmanBrown
+  rw [le_div_iff₀ h]
+  nlinarith
+
+/-- **The gate.** A whole-test reliability bar of 4/5 is exactly a raw
+split-half bar of 2/3. -/
+theorem spearmanBrown_ge_four_fifths_iff {r : ℝ} (hr : -1 < r) :
+    4 / 5 ≤ spearmanBrown r ↔ 2 / 3 ≤ r := by
+  have h : (0:ℝ) < 1 + r := by linarith
+  unfold spearmanBrown
+  rw [le_div_iff₀ h]
+  constructor <;> intro h2 <;> linarith
+
+/-- The boundary value, exactly. -/
+theorem spearmanBrown_two_thirds : spearmanBrown (2 / 3) = 4 / 5 := by
+  unfold spearmanBrown; norm_num
+
+/-- The gate as it actually decided: the highest rejected population (r =
+0.6431) falls below the bar and the lowest admitted (r = 0.6796) clears it. -/
+theorem gate_decides_measured :
+    spearmanBrown 0.6431 < 4 / 5 ∧ 4 / 5 < spearmanBrown 0.6796 := by
+  unfold spearmanBrown; norm_num
+
+/-- No population sits in the decision gap, so the 21-of-28 admission does not
+turn on behaviour at the boundary. -/
+theorem gate_not_knife_edge :
+    (0.6431 : ℝ) < 2 / 3 ∧ (2 : ℝ) / 3 < 0.6796 := by norm_num
+
+end Lax678434Proofs
