@@ -18,6 +18,11 @@ interface SubmissionLibraryOptions {
   standalone?: boolean;
 }
 
+/** Rows the landing page shows before it hands over to `/submissions/`. */
+export const LIBRARY_PREVIEW_SIZE = 10;
+/** Rows per page of the standalone library. */
+export const LIBRARY_PAGE_SIZE = 50;
+
 /** The searchable, faceted submission library shared by the landing page and
  * `/submissions/`. Keeping one renderer makes their ordering and metadata
  * identical; only links and standalone layout differ. */
@@ -79,16 +84,28 @@ ${facetButtons.join("\n")}
 </section>` : "";
 
   const standalone = options.standalone ? " submissions-page-library" : "";
+  // Every row is in the HTML either way, so search, topics, and browser Find
+  // cover the whole archive and the page still lists everything without
+  // JavaScript; sidebar.js shows one page of the filtered rows at a time.
+  // The landing page ends in a plain link to the standalone library, which
+  // pages through the rest with a numbered navigation.
+  const pageSize = options.standalone ? LIBRARY_PAGE_SIZE : LIBRARY_PREVIEW_SIZE;
+  const after = options.standalone
+    ? `<div class="submissions-pager" id="submissions-pager" hidden>
+<p class="submissions-pager-range" id="submissions-pager-range"></p>
+<nav class="pagination" id="submissions-pagination" aria-label="Pagination"></nav>
+</div>`
+    : `<p class="submissions-all"><a class="submissions-all-link" id="submissions-all-link" href="${attr(`${options.rootRel}submissions/`)}" data-total="${listed.length}">All ${plural(listed.length, "submission")} <b aria-hidden="true">→</b></a></p>`;
   return `<section class="landing-action-panel submissions-library${standalone}" id="${attr(options.id)}" aria-labelledby="${attr(options.labelledBy)}">
 <div class="landing-action-panel-heading">
 <p class="stats-line">${plural(listed.length, "submission")} · ${plural(concepts.length, "concept")} · ${plural(statements.length, "statement")}, ${provenStatements} proven · ${plural(withAnnotatedPdf.size, "annotated PDF")}</p>
 <input id="submissions-search" class="filter-input submissions-library-search" type="search" placeholder="Search titles and concepts" aria-label="Search submissions" aria-controls="submissions-list">
 </div>
 ${tagBrowser}
-<ul class="submissions-list" id="submissions-list">
+<ul class="submissions-list" id="submissions-list" data-page-size="${pageSize}"${options.standalone ? ' tabindex="-1"' : ""}>
 ${rows.join("\n")}
 <li id="submissions-list-empty" class="submissions-list-empty" hidden>No submissions match.</li>
 </ul>
-<button class="submissions-load-more" id="submissions-load-more" type="button" aria-controls="submissions-list" hidden>Load more <b aria-hidden="true">↓</b></button>
+${after}
 </section>`;
 }

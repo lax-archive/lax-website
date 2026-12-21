@@ -1,15 +1,16 @@
 // Sidebar behavior: mobile drawer toggle and entry filtering. All data is in
 // the DOM (data-search / data-type / data-env attributes); nothing is fetched.
 (() => {
-  const SUBMISSION_PAGE_SIZE = 10;
   const SIDEBAR_DEFAULT_WIDTH = 285;
   const SIDEBAR_MIN_WIDTH = 220;
   const SIDEBAR_MAX_WIDTH = 520;
   const SIDEBAR_WIDTH_STORAGE_KEY = 'lax-sidebar-width';
   let searchHasSelectedRead = false;
   let selectedTag = '';
-  let submissionFilterKey;
-  let submissionVisibleLimit = SUBMISSION_PAGE_SIZE;
+  // The standalone library's page, 1-based; the landing page always shows
+  // its first page and links to the standalone library for the rest.
+  let submissionPage = 1;
+  let syncTagFromUrl = () => {};
 
   function isMobile() {
     return window.matchMedia('(max-width: 900px)').matches;
@@ -78,14 +79,50 @@
     return visible;
   }
 
-  function updateTagStatus(total, shown) {
+  function submissionSearchInput() {
+    return document.getElementById('filter-search') || document.getElementById('submissions-search');
+  }
+
+  // Only the standalone library pages; the landing page shows a preview.
+  function pagedLibrary() {
+    return Boolean(document.getElementById('submissions-pagination'));
+  }
+
+  function urlPage() {
+    const value = Number.parseInt(new URLSearchParams(window.location.search).get('page') ?? '', 10);
+    return Number.isFinite(value) && value > 1 ? value : 1;
+  }
+
+  // The standalone library's address for a page of the current search and
+  // topic: `?page=N`, with page 1 carrying no parameter.
+  function libraryUrl(page) {
+    const url = new URL(window.location.href);
+    const search = submissionSearchInput()?.value.trim() ?? '';
+    if (search) url.searchParams.set('q', search);
+    else url.searchParams.delete('q');
+    if (page > 1) url.searchParams.set('page', String(page));
+    else url.searchParams.delete('page');
+    return url;
+  }
+
+  function syncLibraryUrl(push) {
+    if (!pagedLibrary()) return;
+    const url = libraryUrl(submissionPage);
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    if (next === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
+    if (push) window.history.pushState(null, '', next);
+    else window.history.replaceState(null, '', next);
+  }
+
+  function updateTagStatus(total, start, end) {
     const status = document.getElementById('tag-results-status');
     if (!status) return;
     const active = document.querySelector(`[data-tag-filter="${CSS.escape(selectedTag)}"]`);
     const label = active?.querySelector('span')?.textContent ?? selectedTag;
-    const search = (document.getElementById('filter-search') || document.getElementById('submissions-search'))?.value.trim();
+    const search = submissionSearchInput()?.value.trim();
     const suffix = search ? ' matching your search' : '';
-    const count = total === shown ? `${total}` : `${shown} of ${total}`;
+    const shown = end - start;
+    const count = total === shown ? `${total}` : start > 0 || pagedLibrary() ? `${start + 1}–${end} of ${total}` : `${shown} of ${total}`;
     status.textContent = selectedTag
       ? `Showing ${count} ${total === 1 ? 'submission' : 'submissions'} tagged “${label}”${suffix}.`
       : `Showing ${count} ${total === 1 ? 'submission' : 'submissions'}${suffix}.`;
@@ -108,28 +145,133 @@
     });
   }
 
+  // Rows past the current page stay findable with the browser's Find
+  // (hidden="until-found"); rows the search or topic excludes do not.
   function applySubmissionPagination(list, total) {
+    const size = Number(list.dataset.pageSize) || Math.max(total, 1);
+    const pages = Math.max(1, Math.ceil(total / size));
+    submissionPage = pagedLibrary() ? Math.min(Math.max(submissionPage, 1), pages) : 1;
+    const start = Math.min((submissionPage - 1) * size, total);
+    const end = Math.min(start + size, total);
     const rows = [...list.querySelectorAll('li[data-search-title]')].filter((row) => !row.hidden);
     rows.forEach((row, index) => {
-      if (index < submissionVisibleLimit) {
-        delete row.dataset.paginationHidden;
+      if (index < start || index >= end) row.setAttribute('hidden', 'until-found');
+    });
+    renderPager(total, start, end, pages);
+    updateAllLink(total, end);
+    return { start, end };
+  }
+
+  // Previous, the first and last page, the current page with its
+  // neighbours, and an ellipsis for each longer run left out.
+  function pageWindow(page, pages) {
+    if (pages <= 7) return Array.from({ length: pages }, (_, index) => index + 1);
+    const shown = new Set([1, pages, page - 1, page, page + 1]);
+    if (page <= 4) [2, 3, 4, 5].forEach((value) => shown.add(value));
+    if (page >= pages - 3) [pages - 4, pages - 3, pages - 2, pages - 1].forEach((value) => shown.add(value));
+    const sorted = [...shown].filter((value) => value >= 1 && value <= pages).sort((a, b) => a - b);
+    const items = [];
+    sorted.forEach((value, index) => {
+      const previous = sorted[index - 1];
+      if (previous !== undefined && value - previous === 2) items.push(previous + 1);
+      else if (previous !== undefined && value - previous > 2) items.push(null);
+      items.push(value);
+    });
+    return items;
+  }
+
+  function renderPager(total, start, end, pages) {
+    const pager = document.getElementById('submissions-pager');
+    const nav = document.getElementById('submissions-pagination');
+    if (!pager || !nav) return;
+    pager.hidden = pages <= 1;
+    const range = document.getElementById('submissions-pager-range');
+    if (range) range.textContent = total ? `Showing ${start + 1}–${end} of ${total}` : '';
+    if (pages <= 1) {
+      nav.replaceChildren();
+      return;
+    }
+
+    const list = document.createElement('ul');
+    list.className = 'pagination-list';
+    const add = (node, className = '') => {
+      const item = document.createElement('li');
+      if (className) item.className = className;
+      item.append(node);
+      list.append(item);
+    };
+    const pageLink = (page) => {
+      const link = document.createElement('a');
+      link.className = 'pagination-link';
+      const url = libraryUrl(page);
+      link.href = `${url.pathname}${url.search}`;
+      link.dataset.page = String(page);
+      return link;
+    };
+    // Previous/Next keep their place at the ends; an end with no page
+    // behind it is plain text, not a link, so it is never focusable.
+    const step = (page, label, rel) => {
+      const arrow = document.createElement('span');
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.textContent = rel === 'prev' ? '‹' : '›';
+      let node;
+      if (page) {
+        node = pageLink(page);
+        node.rel = rel;
+      } else {
+        node = document.createElement('span');
+        node.className = 'pagination-link';
+        node.setAttribute('aria-disabled', 'true');
+      }
+      node.classList.add(`pagination-${rel}`);
+      if (rel === 'prev') node.append(arrow, ` ${label}`);
+      else node.append(`${label} `, arrow);
+      add(node, 'pagination-step');
+    };
+
+    step(submissionPage > 1 ? submissionPage - 1 : 0, 'Previous', 'prev');
+    pageWindow(submissionPage, pages).forEach((page) => {
+      if (page === null) {
+        const gap = document.createElement('span');
+        gap.className = 'pagination-gap';
+        gap.textContent = '…';
+        add(gap);
         return;
       }
-      row.dataset.paginationHidden = 'true';
-      row.setAttribute('hidden', 'until-found');
+      const link = pageLink(page);
+      link.textContent = String(page);
+      link.setAttribute('aria-label', `Page ${page}`);
+      if (page === submissionPage) link.setAttribute('aria-current', 'page');
+      add(link);
     });
+    step(submissionPage < pages ? submissionPage + 1 : 0, 'Next', 'next');
+    nav.replaceChildren(list);
+  }
 
-    const shown = Math.min(submissionVisibleLimit, total);
-    const button = document.getElementById('submissions-load-more');
-    if (button) {
-      const remaining = Math.max(0, total - shown);
-      button.hidden = remaining === 0;
-      const next = Math.min(SUBMISSION_PAGE_SIZE, remaining);
-      const label = `Load ${next} more ${next === 1 ? 'submission' : 'submissions'}`;
-      button.setAttribute('aria-label', label);
-      if (button.firstChild && button.firstChild.nodeType === 3) button.firstChild.textContent = `${label} `;
+  // The landing page's way into the standalone library: all of it, or,
+  // while a search or topic leaves more rows than the preview shows, the
+  // same filtered result there.
+  function updateAllLink(total, shown) {
+    const link = document.getElementById('submissions-all-link');
+    if (!link) return;
+    if (link.dataset.base === undefined) link.dataset.base = link.getAttribute('href');
+    const base = link.dataset.base;
+    const search = submissionSearchInput()?.value.trim() ?? '';
+    const noun = (count) => (count === 1 ? 'submission' : 'submissions');
+    let href = base;
+    let label;
+    if ((search || selectedTag) && total > shown) {
+      const params = new URLSearchParams();
+      if (search) params.set('q', search);
+      if (selectedTag) params.set('tag', selectedTag);
+      href = `${base}?${params}`;
+      label = `All ${total} matching ${noun(total)}`;
+    } else {
+      const all = Number(link.dataset.total) || total;
+      label = `All ${all} ${noun(all)}`;
     }
-    return shown;
+    link.setAttribute('href', href);
+    if (link.firstChild && link.firstChild.nodeType === 3) link.firstChild.textContent = `${label} `;
   }
 
   function applySidebarFilters() {
@@ -163,19 +305,17 @@
   function applySubmissionFilters() {
     const submissions = document.getElementById('submissions-list');
     if (!submissions) return;
-    const searchEl = document.getElementById('filter-search') || document.getElementById('submissions-search');
+    const searchEl = submissionSearchInput();
     const search = searchEl?.value.trim().toLowerCase() ?? '';
-    const filterKey = `${search}\u0000${selectedTag}`;
-    if (filterKey !== submissionFilterKey) {
-      submissionFilterKey = filterKey;
-      submissionVisibleLimit = SUBMISSION_PAGE_SIZE;
-    }
     const randomSubmission = document.querySelector('.random-submission');
     if (randomSubmission) randomSubmission.hidden = Boolean(searchEl?.value.length);
     updateTagCounts(submissions, search);
     const total = filterList(submissions, search, 'all', 'submissions-list-empty', selectedTag);
-    const shown = applySubmissionPagination(submissions, total);
-    updateTagStatus(total, shown);
+    const { start, end } = applySubmissionPagination(submissions, total);
+    updateTagStatus(total, start, end);
+    // Normalise the address: drop an out-of-range or redundant page, and
+    // keep the standalone search in it so a result can be shared.
+    syncLibraryUrl(false);
     // Search results live in the always-visible Read section. Move there
     // once when a visitor begins a new search, not on every keystroke.
     const readAction = document.querySelector('[data-landing-action="read"]');
@@ -201,6 +341,7 @@
       if (!source) return;
       source.addEventListener('input', () => {
         if (mirror) mirror.value = source.value;
+        submissionPage = 1;
         applyFilters();
       });
     }
@@ -219,12 +360,53 @@
     link.replaceChildren(...[...selected.childNodes].map((node) => node.cloneNode(true)));
   }
 
-  function setupSubmissionPagination() {
-    const button = document.getElementById('submissions-load-more');
-    if (!button) return;
-    button.addEventListener('click', () => {
-      submissionVisibleLimit += SUBMISSION_PAGE_SIZE;
+  function setupSubmissionPages() {
+    const list = document.getElementById('submissions-list');
+    const nav = document.getElementById('submissions-pagination');
+    if (!list || !nav) return;
+    submissionPage = urlPage();
+    const search = document.getElementById('submissions-search');
+    const query = new URLSearchParams(window.location.search).get('q');
+    if (search && query) search.value = query;
+
+    nav.addEventListener('click', (event) => {
+      const link = event.target.closest?.('a[data-page]');
+      if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      submissionPage = Number(link.dataset.page);
+      syncLibraryUrl(true);
       applySubmissionFilters();
+      // Start the new page at its first row, for the eye and for the
+      // keyboard: the next Tab reaches the first submission.
+      list.scrollIntoView({ block: 'start' });
+      list.focus({ preventScroll: true });
+    });
+
+    // Browser Find may reveal a row of another page; show that page.
+    list.querySelectorAll('li[data-search-title]').forEach((row) => {
+      row.addEventListener('beforematch', () => {
+        const candidates = [...list.querySelectorAll('li[data-search-title]')]
+          .filter((candidate) => !candidate.hasAttribute('hidden') || candidate.getAttribute('hidden') === 'until-found');
+        const index = candidates.indexOf(row);
+        const size = Number(list.dataset.pageSize);
+        if (index < 0 || !size) return;
+        submissionPage = Math.floor(index / size) + 1;
+        syncLibraryUrl(true);
+        applySubmissionFilters();
+      });
+    });
+  }
+
+  function setupLibraryHistory() {
+    if (!document.getElementById('submissions-list')) return;
+    window.addEventListener('popstate', () => {
+      syncTagFromUrl();
+      if (pagedLibrary()) {
+        submissionPage = urlPage();
+        const search = document.getElementById('submissions-search');
+        if (search) search.value = new URLSearchParams(window.location.search).get('q') ?? '';
+      }
+      applyFilters();
     });
   }
 
@@ -286,6 +468,7 @@
       else url.searchParams.delete('tag');
       if (document.getElementById('landing-panel-read')) url.searchParams.set('view', 'read');
       else url.searchParams.delete('view');
+      url.searchParams.delete('page');
       window.history.pushState(null, '', `${url.pathname}${url.search}${url.hash}`);
     }
 
@@ -294,6 +477,7 @@
       buttons.forEach((button) => {
         button.setAttribute('aria-pressed', button.dataset.tagFilter === selectedTag ? 'true' : 'false');
       });
+      submissionPage = 1;
       if (updateHistory) updateUrl(selectedTag);
       applySubmissionFilters();
     }
@@ -304,11 +488,13 @@
         selectTag(tag === selectedTag ? '' : tag, true);
       });
     });
-    window.addEventListener('popstate', () => selectTag(urlTag(), false));
-    selectedTag = urlTag();
-    buttons.forEach((button) => {
-      button.setAttribute('aria-pressed', button.dataset.tagFilter === selectedTag ? 'true' : 'false');
-    });
+    syncTagFromUrl = () => {
+      selectedTag = urlTag();
+      buttons.forEach((button) => {
+        button.setAttribute('aria-pressed', button.dataset.tagFilter === selectedTag ? 'true' : 'false');
+      });
+    };
+    syncTagFromUrl();
     fitTagRows();
     window.addEventListener('resize', queueTagFit);
     document.fonts?.ready.then(queueTagFit);
@@ -489,9 +675,10 @@
 
   function init() {
     setupRandomSubmission();
-    setupSubmissionPagination();
+    setupSubmissionPages();
     setupFilters();
     setupTagFilters();
+    setupLibraryHistory();
     setupNativeSubmissionFind();
     applyFilters();
     setupEntryTooltips();

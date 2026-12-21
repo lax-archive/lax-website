@@ -2,8 +2,8 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 
-describe("submission library pagination", () => {
-  it("uses the standalone search to show ten rows at a time and update topic counts", () => {
+describe("landing page submission preview", () => {
+  it("shows the first ten matching rows and links the rest to the standalone library", () => {
     const rows = Array.from({ length: 25 }, (_, index) => ({
       dataset: {
         searchTitle: `submission needle${index}`,
@@ -21,6 +21,7 @@ describe("submission library pagination", () => {
     const empty = { hidden: true };
     const children: any[] = [...rows, empty];
     const submissions = {
+      dataset: { pageSize: "10" },
       querySelectorAll(selector: string) {
         if (selector === "li[data-search], li[data-search-title]" || selector === "li[data-search-title]") return rows;
         return [];
@@ -37,13 +38,12 @@ describe("submission library pagination", () => {
       value: "",
       addEventListener(name: string, listener: () => void) { searchListeners.set(name, listener); },
     };
-    const buttonListeners = new Map<string, () => void>();
-    const buttonAttributes = new Map<string, string>();
-    const button = {
-      hidden: true,
-      firstChild: { nodeType: 3, textContent: "Load more " },
-      addEventListener(name: string, listener: () => void) { buttonListeners.set(name, listener); },
-      setAttribute(name: string, value: string) { buttonAttributes.set(name, value); },
+    const linkAttributes = new Map<string, string>([["href", "submissions/"]]);
+    const allLink = {
+      dataset: { total: "25" } as Record<string, string | undefined>,
+      firstChild: { nodeType: 3, textContent: "All 25 submissions " },
+      getAttribute: (name: string) => linkAttributes.get(name) ?? null,
+      setAttribute: (name: string, value: string) => linkAttributes.set(name, value),
     };
     const status = { textContent: "" };
     const tagButton = (tag: string, label: string) => {
@@ -69,7 +69,7 @@ describe("submission library pagination", () => {
     const byId = new Map<string, any>([
       ["submissions-list", submissions],
       ["submissions-list-empty", empty],
-      ["submissions-load-more", button],
+      ["submissions-all-link", allLink],
       ["tag-results-status", status],
       ["submissions-search", search],
     ]);
@@ -103,36 +103,33 @@ describe("submission library pagination", () => {
 
     const visibleCount = () => rows.filter((row) => !row.hidden).length;
     expect(visibleCount()).toBe(10);
-    expect(button.hidden).toBe(false);
-    expect(button.firstChild.textContent).toBe("Load 10 more submissions ");
-    expect(buttonAttributes.get("aria-label")).toBe("Load 10 more submissions");
     expect(status.textContent).toBe("Showing 10 of 25 submissions.");
     expect(tagButtons.map((tag) => tag.badge.textContent)).toEqual(["25", "1", "24"]);
+    expect(linkAttributes.get("href")).toBe("submissions/");
+    expect(allLink.firstChild.textContent).toBe("All 25 submissions ");
 
-    buttonListeners.get("click")!();
-    expect(visibleCount()).toBe(20);
-    expect(button.hidden).toBe(false);
-    expect(buttonAttributes.get("aria-label")).toBe("Load 5 more submissions");
-    expect(status.textContent).toBe("Showing 20 of 25 submissions.");
-
-    buttonListeners.get("click")!();
-    expect(visibleCount()).toBe(25);
-    expect(button.hidden).toBe(true);
-    expect(status.textContent).toBe("Showing 25 submissions.");
+    // A search with more matches than the preview shows hands its result
+    // over to the standalone library.
+    search.value = "needle1";
+    searchListeners.get("input")!();
+    expect(visibleCount()).toBe(10);
+    expect(status.textContent).toBe("Showing 10 of 11 submissions matching your search.");
+    expect(linkAttributes.get("href")).toBe("submissions/?q=needle1");
+    expect(allLink.firstChild.textContent).toBe("All 11 matching submissions ");
 
     search.value = "needle24";
     searchListeners.get("input")!();
     expect(visibleCount()).toBe(1);
-    expect(button.hidden).toBe(true);
     expect(status.textContent).toBe("Showing 1 submission matching your search.");
     expect(tagButtons.map((tag) => tag.badge.textContent)).toEqual(["1", "1", "0"]);
     expect(tagButtons[0]!.attributes.get("aria-label")).toBe("All, 1 submission");
     expect(tagButtons[2]!.attributes.get("aria-label")).toBe("Algebra, 0 submissions");
+    expect(linkAttributes.get("href")).toBe("submissions/");
+    expect(allLink.firstChild.textContent).toBe("All 25 submissions ");
 
     search.value = "";
     searchListeners.get("input")!();
     expect(visibleCount()).toBe(10);
-    expect(button.hidden).toBe(false);
-    expect(buttonAttributes.get("aria-label")).toBe("Load 10 more submissions");
+    expect(linkAttributes.get("href")).toBe("submissions/");
   });
 });
