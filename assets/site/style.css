@@ -1788,13 +1788,13 @@ a.submission-meta-id:is(:hover, :focus-visible),
 }
 
 @media (min-width: 641px){
-  .submissions-page-library .submissions-list-link{
+  .submissions-page-library .submissions-list-item{
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: 1.5rem;
     align-items: center;
   }
-  .submissions-page-library .submissions-list-title,
+  .submissions-page-library .submissions-list-link,
   .submissions-page-library .submissions-list-meta{ grid-column: 1; }
   .submissions-page-library .submissions-list-counts{
     grid-column: 2;
@@ -3228,20 +3228,31 @@ html:not(.graphs-interactive) .landing-network-figure .graph-expand{ visibility:
    hidden boxes do not push the pagination control downward. */
 .submissions-list > li + li:not([hidden]){ margin-top: 0.5rem; }
 
-.submissions-list-link{
+/* A row is one card. The title link stretches an overlay across the whole
+   card, so the card stays clickable as a whole; links inside the row (the
+   paper badge) sit above that overlay instead of nesting in the anchor. */
+.submissions-list-item{
+  position: relative;
   display: block;
   padding: 0.85rem 1rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--panel-bg);
-  text-decoration: none;
   color: var(--text);
   transition: border-color 120ms ease, background 120ms ease;
 }
 
-.submissions-list-link:hover{ border-color: var(--accent); background: var(--accent-light); }
+/* A row hidden="until-found" keeps its box (empty) so Find can reach it. */
+.submissions-list-item[hidden]{ padding: 0; border: 0; }
 
-.submissions-list > li[data-state="draft"] .submissions-list-link{
+.submissions-list-link{ display: block; text-decoration: none; color: inherit; }
+.submissions-list-link::after{ content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.submissions-list-link:focus-visible{ outline: none; }
+
+.submissions-list-item:has(.submissions-list-link:hover){ border-color: var(--accent); background: var(--accent-light); }
+.submissions-list-item:has(.submissions-list-link:focus-visible){ outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.submissions-list > li[data-state="draft"]{
   border-color: var(--none-border);
   background: var(--none-bg);
   color: var(--none-fg);
@@ -3265,14 +3276,26 @@ html:not(.graphs-interactive) .landing-network-figure .graph-expand{ visibility:
   border-color: var(--none-border);
 }
 
-.submissions-list > li[data-state="draft"] .submissions-list-link:hover{
+.submissions-list > li[data-state="draft"]:has(.submissions-list-link:hover){
   border-color: var(--neutral-stroke);
   background: var(--panel-bg);
 }
 
-.submissions-list-link.outputless{ opacity: 0.6; }
+/* "with paper": a pill beside the state pill, in the link colors because it
+   is a link (to the paper page), not a status. */
+.state-paper{
+  position: relative;
+  z-index: 1;
+  background: var(--accent-light); color: var(--link); border-color: #b3c8dc;
+  text-decoration: none;
+  transition: background 120ms ease, border-color 120ms ease;
+}
 
-.submissions-list-link.native-find-match .submissions-list-title{
+.state-paper:hover,
+.state-paper:focus-visible{ background: #d9e6f2; border-color: var(--accent); }
+.state-paper:focus-visible{ outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.submissions-list-item.native-find-match .submissions-list-title{
   background: var(--accent-light);
   box-shadow: 0 0 0 0.22rem var(--accent-light);
   border-radius: 2px;

@@ -13,8 +13,8 @@ function classList(...initial: string[]) {
 
 describe("native front-page submission find", () => {
   it("marks and scrolls to the visible title when a hidden id matches", () => {
-    const linkClasses = classList("submissions-list-link");
-    const previousClasses = classList("submissions-list-link", "native-find-match");
+    const linkClasses = classList("submissions-list-item");
+    const previousClasses = classList("submissions-list-item", "native-find-match");
     const previous = { classList: previousClasses };
     let scrollOptions: unknown;
     const link = {
@@ -25,7 +25,7 @@ describe("native front-page submission find", () => {
     const attributes = new Map<string, string>();
     const marker = {
       addEventListener: (name: string, listener: () => void) => markerListeners.set(name, listener),
-      closest: (selector: string) => selector === ".submissions-list-link" ? link : null,
+      closest: (selector: string) => selector === ".submissions-list-item" ? link : null,
       setAttribute: (name: string, value: string) => attributes.set(name, value),
     };
     const timers: Array<{ callback: () => void; delay: number; cleared: boolean }> = [];
@@ -42,7 +42,7 @@ describe("native front-page submission find", () => {
       querySelector: () => null,
       querySelectorAll: (selector: string) => {
         if (selector === "[data-submission-find-alias]") return [marker];
-        if (selector === ".submissions-list-link.native-find-match") return [previous];
+        if (selector === ".submissions-list-item.native-find-match") return [previous];
         return [];
       },
       addEventListener: () => undefined,

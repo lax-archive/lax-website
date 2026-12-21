@@ -755,7 +755,7 @@ After the formula.`, "");
     expect(css).toContain(".landing-foundation{");
     expect(css).toContain(".detail-landing .landing-action-panels{ max-width: 60em;");
     expect(css).toContain(".submissions-library-search{");
-    expect(css).toContain('.submissions-list > li[data-state="draft"] .submissions-list-link{');
+    expect(css).toContain('.submissions-list > li[data-state="draft"]{');
     expect(css).toContain('.submissions-list > li[data-state="draft"] .submissions-list-title{');
     expect(css).toContain('.submissions-list > li[data-state="draft"] .state-draft{');
     expect(css).not.toContain("landing-carousel-count");

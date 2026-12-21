@@ -164,6 +164,17 @@ describe("paper pages", () => {
     const marked = fs.readFileSync(path.join(root, "lax-3", "index.html"), "utf8");
     expect(marked).not.toContain('paper-cta');
     expect(marked).toContain('<a href="../lax-7/paper.html#m4">page 2</a> of the paper of');
+    // Both library listings badge the row whose submission has a paper page,
+    // as a sibling link of the row's own link, never nested inside it.
+    for (const [file, rootRel] of [["index.html", ""], [path.join("submissions", "index.html"), "../"]] as const) {
+      const html = fs.readFileSync(path.join(root, file), "utf8");
+      const list = html.slice(html.indexOf('<ul class="submissions-list"'), html.indexOf("</ul>", html.indexOf('<ul class="submissions-list"')));
+      const badges = [...list.matchAll(/<a class="status-pill state-paper submissions-list-paper" href="([^"]+)" aria-label="([^"]+)">with paper<\/a>/g)];
+      expect(badges.map((match) => match[1])).toEqual([`${rootRel}lax-7/paper.html`]);
+      expect(badges[0]![2]).toBe("Paper of A Spike Paper");
+      const rows = list.split("<li ").slice(1);
+      for (const row of rows) expect(row).not.toMatch(/<a [^>]*>(?:(?!<\/a>)[\s\S])*<a /);
+    }
   });
 
   it("links repeated concept cards to canonical declaration anchors without duplicate source ids", async () => {
@@ -199,6 +210,11 @@ describe("paper pages", () => {
     const submission = fs.readFileSync(path.join(root, "lax-7", "index.html"), "utf8");
     expect(submission).toContain("2 pages · 4 marked passages</p>");
     expect(submission).not.toContain('href="paper.pdf"');
+    // Without the PDF the paper page shows only its cards, so the library
+    // neither badges the row nor counts an annotated PDF.
+    const index = fs.readFileSync(path.join(root, "index.html"), "utf8");
+    expect(index).not.toContain("submissions-list-paper");
+    expect(index).toContain("0 annotated PDFs</p>");
   });
 
   it("attaches cached PDFs by digest when loading the database and names what is missing", async () => {

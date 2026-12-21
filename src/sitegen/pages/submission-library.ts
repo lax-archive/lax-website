@@ -1,4 +1,5 @@
 import { attr, esc, formatDate, plural, statePill } from "../html.js";
+import { plainAuthorTitle } from "../markdown.js";
 import { submissionTagIndex } from "../tags.js";
 import {
   anonymityPlaceholder,
@@ -36,13 +37,19 @@ export function submissionLibrary(ctx: PageContext, options: SubmissionLibraryOp
     const authors = output!.manifest.anonymous === true && output!.manifest.authors.length
       ? anonymityPlaceholder("withheld during anonymous review", "anonymity-placeholder-inline")
       : output!.manifest.authors.map((author) => esc(author.name)).join(", ");
-    const counts = [plural(output!.concepts.length, "concept"), plural(output!.proofs.length, "proof")];
-    if (withAnnotatedPdf.has(submission)) counts.push("annotated PDF");
-    return `<li ${submissionSearchAttributes(submission, order, tagIndex.bySubmission.get(record.id))}><a class="submissions-list-link" href="${attr(`${options.rootRel}${record.id}/index.html`)}">
-<span class="submissions-list-title"><span class="submission-find-alias" hidden="until-found" aria-hidden="true" data-submission-find-alias>${esc(record.id)}</span>${markdown.renderAuthorInline(output!.manifest.title, options.rootRel)}<span class="submissions-list-date">(${date})</span></span>
+    const counts = `${plural(output!.concepts.length, "concept")}, ${plural(output!.proofs.length, "proof")}`;
+    // The row is one card, clickable as a whole through the title link's
+    // stretched overlay; the paper badge is its own link above that overlay,
+    // so no anchor nests inside another. The badge stands for the annotated
+    // PDF: a declared paper's page shows the paper only when the build holds
+    // its PDF (previews built with --no-papers keep just the card list).
+    const paperBadge = withAnnotatedPdf.has(submission)
+      ? ` <a class="status-pill state-paper submissions-list-paper" href="${attr(`${options.rootRel}${record.id}/paper.html`)}" aria-label="${attr(`Paper of ${plainAuthorTitle(output!.manifest.title)}`)}">with paper</a>`
+      : "";
+    return `<li class="submissions-list-item" ${submissionSearchAttributes(submission, order, tagIndex.bySubmission.get(record.id))}><a class="submissions-list-link" href="${attr(`${options.rootRel}${record.id}/index.html`)}"><span class="submissions-list-title"><span class="submission-find-alias" hidden="until-found" aria-hidden="true" data-submission-find-alias>${esc(record.id)}</span>${markdown.renderAuthorInline(output!.manifest.title, options.rootRel)}<span class="submissions-list-date">(${date})</span></span></a>
 ${authors ? `<span class="submissions-list-meta"><span class="formalized-label">formalized by</span> ${authors}</span>` : ""}
-<span class="submissions-list-counts">${counts.join(", ")} ${statePill(record.state)}</span>
-</a></li>`;
+<span class="submissions-list-counts">${counts} ${statePill(record.state)}${paperBadge}</span>
+</li>`;
   });
 
   const chip = (key: string, label: string, count: number, extraClass = ""): string =>

@@ -238,14 +238,14 @@
 
     markers.forEach((marker) => {
       marker.addEventListener('beforematch', () => {
-        const link = marker.closest('.submissions-list-link');
-        if (!link) return;
+        const row = marker.closest('.submissions-list-item');
+        if (!row) return;
         clearTimeout(resetTimer);
-        document.querySelectorAll('.submissions-list-link.native-find-match')
+        document.querySelectorAll('.submissions-list-item.native-find-match')
           .forEach((previous) => previous.classList.remove('native-find-match'));
-        link.classList.add('native-find-match');
-        link.scrollIntoView({ block: 'center' });
-        resetTimer = setTimeout(() => link.classList.remove('native-find-match'), 8000);
+        row.classList.add('native-find-match');
+        row.scrollIntoView({ block: 'center' });
+        resetTimer = setTimeout(() => row.classList.remove('native-find-match'), 8000);
 
         // The browser removes hidden after beforematch. Restore it on the
         // next task so the same id can be found again without reloading.

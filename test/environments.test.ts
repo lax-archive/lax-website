@@ -58,7 +58,7 @@ function archive(): SiteSubmission[] {
 /** Row order of the landing page's library, by archive id. */
 const listed = (html: string): string[] => {
   const library = html.slice(html.indexOf('<ul class="submissions-list" id="submissions-list">'));
-  return [...library.matchAll(/<li data-search-title="([a-z0-9-]+) /g)].map((match) => match[1]!);
+  return [...library.matchAll(/<li class="submissions-list-item" data-search-title="([a-z0-9-]+) /g)].map((match) => match[1]!);
 };
 
 describe("archive environments on the site", () => {
