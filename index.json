@@ -7144,6 +7144,27 @@
       "proofs": []
     },
     {
+      "id": "lax-334601",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "A reduction from unary 3-partition to clique-width at most 17",
+      "concepts": [
+        {
+          "id": "Lax334601.CliqueWidth17Hard",
+          "title": "A polynomial-time reduction to clique-width at most seventeen",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax334601.ThreePartition",
+          "title": "Unary 3-partition (decision problem definition).",
+          "type": "definition"
+        }
+      ],
+      "proofs": [
+        "Lax334601Proofs.reduction"
+      ]
+    },
+    {
       "id": "lax-342547",
       "state": "registered",
       "environment": "v4.33.0",
