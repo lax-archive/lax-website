@@ -1736,7 +1736,17 @@ a.submission-meta-id:is(:hover, :focus-visible),
   hyphens: none;
 }
 
-.landing-manifesto{ text-align: center; }
+.landing-manifesto{ text-align: center; text-wrap: pretty; container-type: inline-size; }
+
+/* A hard line break in the manifesto (a trailing backslash in landing.md)
+   sets its sentence on a line of its own, which only reads as intended
+   where that line is wide enough to hold the sentence whole. Narrower, the
+   break would leave a stub line behind the wrapped sentence, so the text
+   flows on instead. The sentence is about 32em long at the manifesto's
+   own size; 33em leaves it a little air. */
+@container (max-width: 33em){
+  .landing-manifesto br{ display: none; }
+}
 
 .landing-manifesto p + p,
 .landing-section-copy p + p{ margin-top: 0.75rem; }

@@ -627,6 +627,14 @@ ${proofNetworkLegend(data)}
 ${graphDataScript({ proofs: data })}`;
 }
 
+/** The manifesto's hard line breaks give way to the flow of the text on
+ * narrow screens (the stylesheet hides them there). Marked writes `<br>`
+ * straight against the next word; whitespace after it keeps the words apart
+ * once the break is gone and collapses where the break stands. */
+function manifesto(html: string): string {
+  return html.replace(/<br>(?!\s)/g, "<br>\n");
+}
+
 /** The landing page: the manifesto from content/landing.md, then "How it
  * works" — its prose leading into the examples box — and "Proof network"
  * — its prose leading into a submission's network — each box captioned by
@@ -653,7 +661,7 @@ export async function indexPage(ctx: PageContext): Promise<string> {
   const content = `<section class="landing-hero" aria-labelledby="landing-title">
 <h1 class="landing-title" id="landing-title">${esc(landing.title)}</h1>
 <div class="landing-manifesto latex-content">
-${markdown.render(landing.intro, "")}
+${manifesto(markdown.render(landing.intro, ""))}
 </div>
 </section>
 <section class="landing-section landing-how" aria-labelledby="landing-how-heading">
