@@ -3,9 +3,30 @@
 -- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
 
 import Mathlib.Combinatorics.SimpleGraph.Basic
-import Mathlib.Data.List.Basic
-import Mathlib.Data.Nat.Basic
-import Mathlib.Data.Set.Basic
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.Fintype.Card
+import Mathlib.Data.List.FinRange
+import Mathlib.Data.Nat.Bits
+import Mathlib.Order.Interval.Set.Basic
+
+-- Lax434930.PolynomialTime
+section
+namespace Lax434930.PolynomialTime
+
+/-- A finite binary string. -/
+abbrev Word := List Bool
+
+/-- A language of finite binary strings. -/
+abbrev Language := Set Word
+
+end Lax434930.PolynomialTime
+end
+
+-- Lax117284.Problems
+section
+namespace Lax117284.Problems
+end Lax117284.Problems
+end
 
 -- Lax271696.CliqueExpr
 section
@@ -128,55 +149,37 @@ structure EncodesGraph (x : List ℕ) (n : ℕ) (G : SimpleGraph (Fin n)) :
 end Lax271696.GraphEncoding
 end
 
--- Lax334601.ThreePartition
+-- Lax429075.CNF
 section
-namespace Lax334601.ThreePartition
-
-structure Instance where
-  m : Nat
-  b : Nat
-  a : Nat → Nat
-  positive : 0 < m
-  bounds : ∀ i, i < 3*m → b < 4*a i ∧ 2*a i < b
-  -- List.range lists the indices from 0 to 3m − 1. Replace each by its weight (map), then require their sum to be mb.
-  total : ((List.range (3*m)).map a).sum = m*b
-
-def Solves (A : Instance) : Prop :=
-  ∃ f : Nat → Nat, (∀ j, j < 3*A.m → f j < A.m) ∧
-    ∀ q, q < A.m →
-      -- Call the list of indices assigned to q “bin”. The filter keeps j exactly when the test f j == q succeeds.
-      let bin := (List.range (3*A.m)).filter fun j => f j == q
-      bin.length = 3 ∧ (bin.map A.a).sum = A.b
-
-end Lax334601.ThreePartition
+namespace Lax429075.CNF
+end Lax429075.CNF
 end
 
--- Lax808846.Ram
+-- Lax429075.Encoding
 section
-namespace Lax808846.Ram
-end Lax808846.Ram
+namespace Lax429075.Encoding
+
+open CNF Lax434930.PolynomialTime
+
+def encodeNat (n : ℕ) : Word := List.replicate n true ++ [false]
+
+end Lax429075.Encoding
 end
 
--- Lax808846.RamComputes
+-- Lax334601.Hardness
 section
-namespace Lax808846.RamComputes
-end Lax808846.RamComputes
-end
+namespace Lax334601.Hardness
 
--- Lax334601.CliqueWidth17Hard
-section
-namespace Lax334601.CliqueWidth17Hard
+open Lax434930.PolynomialTime Lax117284.Problems
 
-open ThreePartition Lax271696.CliqueExpr Lax271696.GraphEncoding
+open Lax271696.CliqueExpr Lax271696.GraphEncoding
 
-open Lax808846.Ram Lax808846.RamComputes
+/-- The language of graphs of clique-width at most 17. The empty graph
+has clique-width zero. Words that fail to encode a graph are rejected. -/
+def CliqueWidthAtMost17 : Language :=
+  {x | ∃ (y : List ℕ) (n : ℕ) (G : SimpleGraph (Fin n)),
+    x = y.flatMap Lax429075.Encoding.encodeNat ∧ EncodesGraph y n G ∧
+      (n = 0 ∨ ∃ e : Expr n 17, ValidFor e G)}
 
-/-- Correct A y states that the output y is a correct result of the reduction applied to instance A. -/
-def Correct (A : Instance) (y : List ℕ) : Prop :=
-  ∃ (n : ℕ) (G : SimpleGraph (Fin n)),
-    EncodesGraph y n G ∧
-    -- A valid 17-expression for G exists if and only if (↔) A has a solution.
-    ((∃ e : Expr n 17, ValidFor e G) ↔ Solves A)
-
-end Lax334601.CliqueWidth17Hard
+end Lax334601.Hardness
 end

@@ -3,10 +3,10 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; frame-src https://comments.laxarchive.org; connect-src https://comments.laxarchive.org">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="For a solution, order the item paths by bins and construct an expression using eleven base colors and six temporary colors. Conversely, follow a path through a putative expression. The clock forces each item into one bin, with enough distinct occupied positions to recover a solution. The same graph…">
+<meta name="description" content="The unary 3-Partition hardness theorem supplies a polynomial-time transducer whose output always encodes a valid instance. Compose it with the simulation of the graph construction. A partition yields an expression using eleven base colors and six temporary colors. Conversely, counting the occupied…">
 
-<title>Lax334601Proofs.reduction — lax-334601</title>
-<link rel="canonical" href="https://laxarchive.org/lax-334601/Lax334601Proofs.reduction.html">
+<title>Lax334601Proofs.hardness — lax-334601</title>
+<link rel="canonical" href="https://laxarchive.org/lax-334601/Lax334601Proofs.hardness.html">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%232a7f8f'/%3E%3Cpath d='M18 14v36h29v-8H27V14z' fill='%23fff'/%3E%3C/svg%3E" type="image/svg+xml">
 <link rel="stylesheet" href="../assets/katex.css?v=0fb711c9c74c">
 <link rel="stylesheet" href="../assets/style.css?v=8610a470ae85">
@@ -175,27 +175,26 @@
 <section id="main"><div id="detail">
 <p class="draft-banner">While this submission is a draft, it cannot be used by other submissions.</p>
 <div class="detail-heading concept-heading proof-heading">
-<div class="proof-heading-content"><h1 class="concept-title">Proof of <span class="proof-concept-title">`A polynomial-time reduction to clique-width at most seventeen`</span></h1>
-<p class="concept-microline proof-microline"><span class="status-pills"><span class="status-pill pill-proven" tabindex="0" data-tooltip="No open assumptions remain in the archive: every dependency is backed by a checked proof, ultimately reducing to Lean and Mathlib." aria-label="Grounded. No open assumptions remain in the archive: every dependency is backed by a checked proof, ultimately reducing to Lean and Mathlib.">grounded</span></span><span><a href="https://github.com/bonborec/Lax/blob/fa76dc878e13b00187a7c33a7dcac9c3f7f004fa/proofs/Lax334601Proofs/Main.lean"><code>proofs/Lax334601Proofs/Main.lean</code></a> · <a href="index.html">lax-334601</a></span></p></div>
+<div class="proof-heading-content"><h1 class="concept-title">Proof of <span class="proof-concept-title">`NP-hardness of deciding clique-width at most 17`</span></h1>
+<p class="concept-microline proof-microline"><span class="status-pills"><span class="status-pill pill-proven" tabindex="0" data-tooltip="No open assumptions remain in the archive: every dependency is backed by a checked proof, ultimately reducing to Lean and Mathlib." aria-label="Grounded. No open assumptions remain in the archive: every dependency is backed by a checked proof, ultimately reducing to Lean and Mathlib.">grounded</span></span><span><a href="https://github.com/bonborec/Lax/blob/383ce8801d7092ae46174563a40c412b8ccb4ebb/proofs/Lax334601Proofs/Main.lean"><code>proofs/Lax334601Proofs/Main.lean</code></a> · <a href="index.html">lax-334601</a></span></p></div>
 </div>
 <div class="block block-evidence"><h3>What this proof establishes</h3>
 <div class="judgment">
-<div class="judgment-assumptions"><p class="judgment-unconditional">no assumptions</p></div>
+<div class="judgment-assumptions"><ul><li><span class="claim-entry"><span class="type-badge proven">thm✓</span><a href="../lax-759944/Lax759944.RamToTuringGenericTime.html" title="Lax759944.RamToTuringGenericTime.ramInTime_to_turingInPolynomialOverhead"><code>Lax759944.RamToTuringGenericTime</code></a></span></li>
+<li><span class="claim-entry"><span class="type-badge proven">thm✓</span><a href="../lax-833301/Lax833301.ThreePartition.html" title="Lax833301.ThreePartition.hardness"><code>Lax833301.ThreePartition</code></a></span></li></ul></div>
 <span class="judgment-arrow" aria-hidden="true">→</span>
-<div class="judgment-conclusion"><span class="claim-entry"><span class="type-badge proven">thm✓</span><a href="../lax-334601/Lax334601.CliqueWidth17Hard.html" title="Lax334601.CliqueWidth17Hard.reduction"><code>Lax334601.CliqueWidth17Hard</code></a></span></div>
+<div class="judgment-conclusion"><span class="claim-entry"><span class="type-badge proven">thm✓</span><a href="../lax-334601/Lax334601.Hardness.html" title="Lax334601.Hardness.hardness"><code>Lax334601.Hardness</code></a></span></div>
 </div>
 <p class="honesty-note">Assuming the claims on the left, the claim on the right holds — checked by the archive's pipeline. Proof code is not displayed here.</p>
 
-<p class="source-action"><a class="source-button" href="https://github.com/bonborec/Lax/blob/fa76dc878e13b00187a7c33a7dcac9c3f7f004fa/proofs/Lax334601Proofs/Main.lean"><svg class="source-mark" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="currentColor" d="M5.22 3.22a.75.75 0 0 1 1.06 1.06L2.56 8l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06Zm5.56 0 4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 1 1-1.06-1.06L13.44 8 9.72 4.28a.75.75 0 1 1 1.06-1.06Z"/></svg><span>Read the Lean proof on GitHub</span></a></p>
+<p class="source-action"><a class="source-button" href="https://github.com/bonborec/Lax/blob/383ce8801d7092ae46174563a40c412b8ccb4ebb/proofs/Lax334601Proofs/Main.lean"><svg class="source-mark" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="currentColor" d="M5.22 3.22a.75.75 0 0 1 1.06 1.06L2.56 8l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06Zm5.56 0 4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 1 1-1.06-1.06L13.44 8 9.72 4.28a.75.75 0 1 1 1.06-1.06Z"/></svg><span>Read the Lean proof on GitHub</span></a></p>
 </div>
 
-<div class="block block-statement"><h3>Description</h3><div class="latex-content"><p>For a solution, order the item paths by bins and construct an expression
-using eleven base colors and six temporary colors. Conversely, follow a
-path through a putative expression. The clock forces each item into one
-bin, with enough distinct occupied positions to recover a solution.
-The same graph is enumerated from the unary input by bounded RAM loops
-that write its compressed sparse rows. The loop proofs give a common
-polynomial bound for time, register addresses and stored values.</p>
+<div class="block block-statement"><h3>Description</h3><div class="latex-content"><p>The unary 3-Partition hardness theorem supplies a polynomial-time
+transducer whose output always encodes a valid instance. Compose it with
+the simulation of the graph construction. A partition yields an expression
+using eleven base colors and six temporary colors. Conversely, counting
+the occupied colors along a path in any such expression recovers a partition.</p>
 </div></div>
 
 </div>

@@ -7147,21 +7147,16 @@
       "id": "lax-334601",
       "state": "draft",
       "environment": "v4.33.0",
-      "title": "Deciding clique-width at most 17 is NP-complete",
+      "title": "Deciding clique-width at most 17 is NP-hard",
       "concepts": [
         {
-          "id": "Lax334601.CliqueWidth17Hard",
-          "title": "A polynomial-time reduction to clique-width at most seventeen",
+          "id": "Lax334601.Hardness",
+          "title": "NP-hardness of deciding clique-width at most 17",
           "type": "theorem"
-        },
-        {
-          "id": "Lax334601.ThreePartition",
-          "title": "Unary 3-partition (decision problem definition).",
-          "type": "definition"
         }
       ],
       "proofs": [
-        "Lax334601Proofs.reduction"
+        "Lax334601Proofs.hardness"
       ]
     },
     {

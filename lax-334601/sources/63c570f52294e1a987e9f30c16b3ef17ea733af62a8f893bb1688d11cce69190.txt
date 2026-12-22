@@ -1,80 +1,36 @@
-import Lax334601.ThreePartition
+import Lax429075.Encoding
+import Lax117284.Problems
 import Lax271696.CliqueExpr
 import Lax271696.GraphEncoding
-import Lax808846.RamComputes
 
 /-!
 ---
-title: A polynomial-time reduction to clique-width at most seventeen
+title: NP-hardness of deciding clique-width at most 17
 type: theorem
 ---
-On a unary input, one word RAM program outputs a graph in polynomial time.
-Its clique-width is at most 17 exactly when the instance has a solution.
-The output is
-independent of the word length once the polynomial bound fits in a word.
+Recognizing graphs of clique-width at most 17 is NP-hard.
 -/
 
-namespace Lax334601.CliqueWidth17Hard
-open ThreePartition Lax271696.CliqueExpr Lax271696.GraphEncoding
-open Lax808846.Ram Lax808846.RamComputes
+namespace Lax334601.Hardness
 
--- unary encodes a 3-Partition instance as a list of zeros and ones.
-def unary (A : Instance) : List ℕ :=
-  (A.m :: A.b :: (List.range (3*A.m)).map A.a).flatMap
-    fun n => List.replicate n 1 ++ [0]
+open Lax434930.PolynomialTime Lax117284.Problems
+open Lax271696.CliqueExpr Lax271696.GraphEncoding
 
-/-- Correct A y states that the output y is a correct result of the reduction applied to instance A. -/
-def Correct (A : Instance) (y : List ℕ) : Prop :=
-  ∃ (n : ℕ) (G : SimpleGraph (Fin n)),
-    EncodesGraph y n G ∧
-    -- A valid 17-expression for G exists if and only if (↔) A has a solution.
-    ((∃ e : Expr n 17, ValidFor e G) ↔ Solves A)
+/-- The language of graphs of clique-width at most 17. The empty graph
+has clique-width zero. Words that fail to encode a graph are rejected. -/
+def CliqueWidthAtMost17 : Language :=
+  {x | ∃ (y : List ℕ) (n : ℕ) (G : SimpleGraph (Fin n)),
+    x = y.flatMap Lax429075.Encoding.encodeNat ∧ EncodesGraph y n G ∧
+      (n = 0 ∨ ∃ e : Expr n 17, ValidFor e G)}
 
-/-- There exists a polynomial-time RAM program p that, given a unary 3-Partition instance, outputs a graph G, such that cw(G)≤17 if and only if the instance has a solution. -/
-axiom reduction :
-  ∃ (p : Program) (c d : ℕ) (out : Instance → List ℕ), 0 < c ∧
-    ∀ A : Instance, Correct A (out A) ∧
-      ∀ w : ℕ, c * ((unary A).length + 1)^d ≤ 2^w →
-        -- Run p with w-bit words on the single input unary A. The underscore ignores the argument because the expected output is fixed as out A.
-        ComputesInTime w p {unary A} (fun _ => out A)
-          -- The running time
-          (fun x => c * (x.length + 1)^d)
+/-- Recognition is NP-hard under polynomial-time many-one reductions. -/
+axiom hardness : NPHard CliqueWidthAtMost17
 
-end Lax334601.CliqueWidth17Hard
-import Mathlib.Data.Nat.Basic
-
-/-!
----
-title: Unary 3-partition (decision problem definition).
-type: definition
----
-The $3m$ indexed items have total weight $mb$. Each bin must contain
-three indices of total weight $b$. Items and bins are numbered from zero.
--/
-namespace Lax334601.ThreePartition
-
-structure Instance where
-  m : Nat
-  b : Nat
-  a : Nat → Nat
-  positive : 0 < m
-  bounds : ∀ i, i < 3*m → b < 4*a i ∧ 2*a i < b
-  -- List.range lists the indices from 0 to 3m − 1. Replace each by its weight (map), then require their sum to be mb.
-  total : ((List.range (3*m)).map a).sum = m*b
-
--- Define YES-instances.
-def Solves (A : Instance) : Prop :=
-  ∃ f : Nat → Nat, (∀ j, j < 3*A.m → f j < A.m) ∧
-    ∀ q, q < A.m →
-      -- Call the list of indices assigned to q “bin”. The filter keeps j exactly when the test f j == q succeeds.
-      let bin := (List.range (3*A.m)).filter fun j => f j == q
-      bin.length = 3 ∧ (bin.map A.a).sum = A.b
-
-end Lax334601.ThreePartition
+end Lax334601.Hardness
 import Lax334601Proofs.Values
 
 namespace Lax334601Proofs.Machine
-open Lax334601.ThreePartition Lax334601.CliqueWidth17Hard
+open Lax334601Proofs.Indexing
 variable {α β γ : Type} {X : Context α} {Y : Context β} {Z : Context γ}
   {a : α → Instance} {f g : α → ℕ} {π : β → α}
 open Body Vertex Role Reduction Atom
@@ -212,7 +168,7 @@ theorem Calc.emit (hf : Calc X f) : Print X (fun a => [f a]) := by
 theorem Calc.input (hf : Calc X f) :
     Calc X (fun a => word (X.input a) (f a)) := by
   intro r hr
-  obtain ⟨B,q,hq⟩ := hf r hr
+  obtain ⟨B,q,hq⟩ := (hf.add (Calc.const X 1)) r hr
   refine ⟨B +ᵇ num (r+1),fun pc => q pc ++ [.inputLoad r r],⟨?_,?_⟩⟩
   · intro a
     have := X.bit a (f a)
@@ -232,13 +188,13 @@ theorem Calc.input (hf : Calc X f) :
     (show word (X.input a) (f a) < 2^w by omega)
   unfold word at hc ⊢
   simp [Instr.effect,state,Nat.mod_eq_of_lt (show r < 2^w by omega),eq,
-    Nat.mod_eq_of_lt (show f a < 2^w by omega),hc]
+    Nat.mod_eq_of_lt (show f a + 1 < 2^w by omega),hc]
 
 end Lax334601Proofs.Machine
 import Lax334601Proofs.Palette
 
 namespace Lax334601Proofs.Upper
-open Lax334601.ThreePartition Body Role Vertex Reduction Atom Build Chain
+open Lax334601Proofs.Indexing Body Role Vertex Reduction Atom Build Chain
 open Scene
 open Shade
 variable {A : Instance} {o : Order A} {a b : Piece A} {i j k r c : ℕ} {x y : Name}
@@ -440,7 +396,7 @@ end Lax334601Proofs.Upper
 import Lax334601Proofs.Scene
 
 namespace Lax334601Proofs.Scene
-open Lax334601.ThreePartition Body Role Vertex
+open Lax334601Proofs.Indexing Body Role Vertex
 variable {A : Instance} {s : Scene A} {t : ℕ} {x y z : Vertex}
 
 structure Bill (s : Scene A) (t : ℕ) (l : List Vertex) : Prop where
@@ -533,7 +489,7 @@ theorem Bill.two (hx : s.Extra t x) (hy : s.Extra t y)
   Bill.of_roles (by simp [hx,hy]) (by simp [hn])
 
 end Lax334601Proofs.Scene
-import Lax334601.ThreePartition
+import Lax334601Proofs.Indexing
 
 /-!
 The clock order is $X_0,Y_1,X_1,\ldots,Y_n,X_n$ with $n=14mb$.
@@ -545,7 +501,7 @@ namespace Lax334601Proofs.Body
 
 set_option genSizeOfSpec false
 
-open Lax334601.ThreePartition
+open Lax334601Proofs.Indexing
 
 def slots (A : Instance) := 14 * (A.m * A.b)
 
@@ -1197,13 +1153,12 @@ theorem Print.congr (h : Print X u) (e : ∀ a, u a = v a) : Print X v := funext
 theorem finish {inp : α → List ℕ} {bit : ∀ a i, word (inp a) i ≤ 1}
     (h : Print (Context.root inp bit) u) :
     ∃ (p : Program) (c d : ℕ), 0 < c ∧ ∀ a w, c * ((inp a).length+1)^d ≤ 2^w →
-      ComputesInTime w p {inp a} (fun _ => u a) (fun x => c * (x.length+1)^d) := by
+      ∃ t ≤ c * ((inp a).length+1)^d, RunsTo w p ((inp a).length :: inp a) (u a) t := by
   obtain ⟨f,h⟩ := h
   obtain ⟨B,q,hq⟩ := h 0 le_rfl
   obtain ⟨c,d,hc,bd⟩ := B.majorant
   refine ⟨q 0,c,d,hc,?_⟩
-  intro a w hw x hx
-  obtain rfl : x = inp a := hx
+  intro a w hw
   have placement : Placed (q 0) 0 (q 0) := ⟨[],[],by simp,rfl⟩
   obtain ⟨m,⟨k,le,run⟩,_⟩ := hq.run a w ((bd _).trans_le hw) _ _ placement (fun _ => 0) [] trivial
   let s := state (inp a) (0+(q 0).length) m ([] ++ u a)
@@ -1222,16 +1177,19 @@ theorem Calc.const (X : Context α) (k : ℕ) : Calc X (fun _ => k) := by
 
 theorem Calc.length (X : Context α) : Calc X X.size := by
   intro r _
-  refine ⟨num (r+1) +ᵇ len,fun _ => [.inputLength r],⟨fun _ => by simp [plus,num,len],?_⟩⟩
+  refine ⟨num (r+2) +ᵇ len,fun _ => [.set r 0,.inputLoad r r],⟨fun _ => by simp [plus,num,len],?_⟩⟩
   intro a w hw p pc atq m y _
   simp only [plus,num,len,id_eq] at hw ⊢
-  refine ⟨put m r (X.size a),?_,put_here _ _ _,preserves_put _ _ _⟩
+  let z := put m r 0
+  refine ⟨put z r (X.size a),?_,put_here _ _ _,(preserves_put _ _ _).trans (preserves_put _ _ _)⟩
   rw [List.append_nil]
-  apply Travel.weaken (i := 1) _ (by omega)
-  apply tick atq.head
-  have hm := storeWord m (show r < 2^w by omega) (show X.size a < 2^w by omega)
-  simpa only [Instr.effect,state,Context.size,List.length_cons,List.length_nil] using
-    congrArg (fun m' => some (state (X.input a) (pc+1) m' y)) hm
+  apply Travel.weaken (i := 1+1) _ (by omega)
+  apply (literal (x := X.input a) (m := m) (y := y) atq.head
+    (show r < 2^w by omega) (by omega)).thenDo
+  apply tick atq.tail.head
+  simp [Instr.effect,state,Nat.mod_eq_of_lt (show r < 2^w by omega),
+    storeWord (put m r 0) (show r < 2^w by omega)
+      (show (X.input a).length < 2^w from show X.size a < _ by omega),z,Context.size]
 
 theorem Calc.reg (idx : ℕ) (hi : idx < X.span) (B : Budget) (bound : ∀ a, f a ≤ B.val (X.size a))
     (ok : ∀ a m, X.holds a m → m idx = f a) : Calc X f := by
@@ -1255,7 +1213,7 @@ end Lax334601Proofs.Machine
 import Lax334601Proofs.Batches
 
 namespace Lax334601Proofs.Upper
-open Lax334601.ThreePartition Body Role Vertex Reduction Atom Build Chain
+open Lax334601Proofs.Indexing Body Role Vertex Reduction Atom Build Chain
 open Scene
 open Shade
 variable {A : Instance} {o : Order A} {a b : Piece A} {i j k r c : ℕ} {x y : Name}
@@ -1375,7 +1333,7 @@ import Mathlib.Data.Fintype.EquivFin
 import Mathlib.Data.Finset.Sort
 
 namespace Lax334601Proofs.Chain
-open Lax334601.ThreePartition Lax271696.CliqueExpr Body Reduction Expression Copies
+open Lax334601Proofs.Indexing Lax271696.CliqueExpr Body Reduction Expression Copies
 open Role Atom
 variable {A : Instance}
 
@@ -1606,7 +1564,7 @@ end Lax334601Proofs.Chain
 import Lax334601Proofs.Sync
 
 namespace Lax334601Proofs.Scene
-open Lax334601.ThreePartition Body Role Vertex
+open Lax334601Proofs.Indexing Body Role Vertex
 variable {A : Instance} {s : Scene A} {t : ℕ} {x y z : Vertex}
 
 noncomputable section
@@ -1854,7 +1812,7 @@ end Lax334601Proofs.Scene
 import Lax334601Proofs.Center
 
 namespace Lax334601Proofs.Upper
-open Lax334601.ThreePartition Body Role Vertex Reduction Atom Build Chain
+open Lax334601Proofs.Indexing Body Role Vertex Reduction Atom Build Chain
 open Scene
 open Shade
 variable {A : Instance} {o : Order A} {a b : Piece A} {i j k r c : ℕ} {x y : Name}
@@ -2099,11 +2057,76 @@ theorem split_bound (h : Context G e) (p x : Fin m → Fin n)
       (le_of_not_gt fun lt => strict i j lt eq)
   simpa using Fintype.card_le_of_injective tag inj
 end Lax334601Proofs.Copies
+import Lax334601.Hardness
+import Lax334601Proofs.Upper
+import Lax334601Proofs.Writer
+
+namespace Lax334601Proofs
+
+open Indexing Lax334601.Hardness Lax271696.GraphEncoding
+open Lax429075.Encoding Lax434930.PolynomialTime
+
+attribute [local irreducible] Reduction.output
+
+theorem encoded (A : Instance) :
+    EncodesGraph (Machine.result A) (Reduction.output A).length (Reduction.graph A) :=
+  CSR.valid _ (Reduction.adjacent A) (Reduction.adjacent_symm A)
+    (Upper.world A).irrefl (Reduction.graph A) (fun _ _ => Iff.rfl)
+
+theorem encoding_bits (y : List ℕ) :
+    (y.flatMap encodeNat).map Bool.toNat = Machine.encode y := by
+  simp [Machine.encode,List.map_flatMap,encodeNat]
+
+/-- Every entry can be read back. The two headers fix the length, so
+padding by zeros outside the list cannot introduce ambiguity. -/
+theorem same_graph {x y : List ℕ} {n : ℕ} {G H : SimpleGraph (Fin n)}
+    (hx : EncodesGraph x n G) (hy : EncodesGraph y n H)
+    (read : ∀ i, Machine.word x i = Machine.word y i) : G = H := by
+  have eq : x = y := by
+    have e : edgeCount x = edgeCount y := by
+      simpa [edgeCount,List.getD,Machine.word] using read 1
+    apply List.ext_getElem
+    · rw [hx.length_eq,hy.length_eq,e]
+    · intro i hi hj
+      simpa [Machine.word,List.getElem?_eq_getElem hi,List.getElem?_eq_getElem hj] using read i
+  subst y
+  ext i j
+  rw [hx.adj_iff,hy.adj_iff]
+
+noncomputable def answer (A : Instance) : Word := (Machine.result A).flatMap encodeNat
+
+/-- The vertex count is linear in the length of the unary input. -/
+theorem correct_with_size (A : Instance) :
+    (Reduction.output A).length ≤ 137 * (44 + 504*(unary A).length) ∧
+    (answer A ∈ CliqueWidthAtMost17 ↔ A.Positive) := by
+  refine ⟨Size.output_size A, ?_⟩
+  have h := encoded A
+  constructor
+  · rintro ⟨y,n,G,eq,hy,yes⟩
+    have read (i : ℕ) : Machine.word (Machine.result A) i = Machine.word y i := by
+      rw [← Machine.decode_encode,← Machine.decode_encode,← encoding_bits,← encoding_bits]
+      unfold answer at eq
+      rw [eq]
+    have hn : (Reduction.output A).length = n := by
+      rw [← h.vertexCount_eq,← hy.vertexCount_eq]
+      simpa [vertexCount,List.getD,Machine.word] using read 0
+    subst n
+    have same := same_graph h hy read
+    subst G
+    rcases yes with empty|e
+    · have pos := (Chain.ix A 0 Reduction.Atom.universal).isLt
+      unfold Chain.N at pos
+      omega
+    · exact (Upper.specification A).mp e
+  · intro yes
+    exact ⟨_,_,_,rfl,h,Or.inr ((Upper.specification A).mpr yes)⟩
+
+end Lax334601Proofs
 import Lax334601Proofs.Middle
 import Lax334601Proofs.Close
 
 namespace Lax334601Proofs.Upper
-open Lax334601.ThreePartition Body Role Vertex Reduction Atom Build Chain
+open Lax334601Proofs.Indexing Body Role Vertex Reduction Atom Build Chain
 open Scene
 open Shade
 variable {A : Instance} {o : Order A} {a b : Piece A} {i j k r c : ℕ} {x y : Name}
@@ -2290,7 +2313,7 @@ import Lax334601Proofs.Scan
 import Lax334601Proofs.Reduction
 
 namespace Lax334601Proofs.Machine
-open Lax334601.ThreePartition Lax334601.CliqueWidth17Hard
+open Lax334601Proofs.Indexing
 variable {α β γ : Type} {X : Context α} {Y : Context β} {Z : Context γ}
   {a : α → Instance} {f g : α → ℕ} {π : β → α}
 open Body Vertex Role Reduction Atom
@@ -2592,7 +2615,7 @@ import Lax334601Proofs.Body
 /-! Names and membership tests used in both directions of the reduction. -/
 
 namespace Lax334601Proofs.Scene
-open Lax334601.ThreePartition Body Role Vertex
+open Lax334601Proofs.Indexing Body Role Vertex
 variable {A : Instance} {x : Vertex}
 
 set_option genSizeOfSpec false
@@ -2601,7 +2624,7 @@ set_option genInjectivity false
 def width (A : Instance) := 14 * A.b
 
 theorem width_pos (A : Instance) : 0 < width A := by
-  have := A.bounds 0 (by have := A.positive; omega)
+  have := A.bounds 0 (by have := A.nonempty; omega)
   unfold width
   omega
 
@@ -2611,7 +2634,7 @@ theorem slots_width (A : Instance) : slots A = A.m * width A := by
 
 theorem mem_clock {r : ℕ} {w' : Clock} :
     clock r w' ∈ vertices A ↔ r ≤ 2*slots A ∧ w' ∈ clockGroup A r := by
-  simp [vertices, List.mem_flatMap, List.mem_map, Nat.lt_succ_iff]
+  simp [vertices, List.mem_flatMap, List.mem_map]
 
 theorem mem_item {j k : ℕ} {g : Role} :
     item j k g ∈ vertices A ↔ j < 3*A.m ∧ 0 < k ∧ k ≤ 14*A.a j ∧ g ∈ itemRoles := by
@@ -2635,7 +2658,7 @@ def H₀ (A : Instance) := clock (2*slots A) (.guard .h)
 variable {i r : ℕ}
 
 theorem slots_pos (A : Instance) : 0 < slots A := by
-  have hm := A.positive
+  have hm := A.nonempty
   have hi := A.bounds 0 (by omega)
   exact Nat.mul_pos (by decide) (Nat.mul_pos hm (by omega))
 
@@ -2994,10 +3017,82 @@ theorem stream_map (l : List V) (f : V → U) (g : U → ℕ → List ℕ) :
   rw [stream,List.zipIdx_map,List.flatMap_map]; rfl
 
 end Lax334601Proofs.Machine
+import Lax833301.ThreePartition
+import Mathlib.Data.List.FinRange
+
+/-! Natural-number indices for the item paths and the RAM input. -/
+namespace Lax334601Proofs.Indexing
+
+abbrev Instance := Lax833301.ThreePartition.Instance
+abbrev Solves := Lax833301.ThreePartition.Instance.Positive
+
+def Instance.a (A : Instance) (i : ℕ) :=
+  if h : i < 3*A.m then A.size ⟨i,h⟩ else 0
+
+theorem Instance.bounds (A : Instance) (i : ℕ) (h : i < 3*A.m) :
+    A.b < 4*A.a i ∧ 2*A.a i < A.b := by
+  rw [Instance.a, dif_pos h]
+  exact ⟨A.large _, A.small _⟩
+
+theorem indices (n : ℕ) : List.range n = (List.finRange n).map Fin.val := by
+  apply List.ext_getElem <;> simp
+
+theorem weights (A : Instance) :
+    (List.range (3*A.m)).map A.a = (List.finRange (3*A.m)).map A.size := by
+  rw [indices, List.map_map]
+  simp [Function.comp_def, Instance.a]
+
+theorem Instance.sum_weights (A : Instance) :
+    ((List.range (3*A.m)).map A.a).sum = A.m*A.b := by
+  rw [weights, ← List.sum_toFinset _ (List.nodup_finRange _)]
+  simpa using A.total
+
+def unary (A : Instance) : List ℕ :=
+  (A.m :: A.b :: (List.range (3*A.m)).map A.a).flatMap
+    fun n => List.replicate n 1 ++ [0]
+
+theorem bits (A : Instance) : A.bits.map Bool.toNat = unary A := by
+  unfold unary
+  rw [weights]
+  simp [Lax833301.ThreePartition.Instance.bits, Lax429075.Encoding.encodeNat,
+    List.ofFn_eq_map, List.flatMap_def, Function.comp_def]
+
+theorem indexed (A : Instance) : Solves A ↔
+    ∃ f : ℕ → ℕ, (∀ j, j < 3*A.m → f j < A.m) ∧
+      ∀ q, q < A.m →
+        let l := (List.range (3*A.m)).filter fun j => f j == q
+        l.length = 3 ∧ (l.map A.a).sum = A.b := by
+  have conv (f : ℕ → ℕ) (g : Fin (3*A.m) → Fin A.m)
+      (agree : ∀ i, f i.val = (g i).val) (q : Fin A.m) :
+      let l := (List.range (3*A.m)).filter fun j => f j == q.val
+      let S := Finset.univ.filter fun i => g i = q
+      l.length = S.card ∧ (l.map A.a).sum = S.sum A.size := by
+    let t := (List.finRange (3*A.m)).filter fun i => f i.val == q.val
+    have e : t.toFinset = Finset.univ.filter fun i => g i = q := by
+      ext i
+      simp [t, agree, Fin.ext_iff]
+    have nd : t.Nodup := (List.nodup_finRange _).filter _
+    dsimp only
+    rw [indices,List.filter_map,← e,List.toFinset_card_of_nodup nd,List.sum_toFinset _ nd,
+      List.length_map,List.map_map]
+    simp [Function.comp_def,Instance.a,t]
+  constructor
+  · rintro ⟨g,hg⟩
+    let f (i : ℕ) := if h : i < 3*A.m then (g ⟨i,h⟩).val else 0
+    refine ⟨f, fun j h => by simp [f,h], fun q h => ?_⟩
+    have e := conv f g (by simp [f]) ⟨q,h⟩
+    exact ⟨e.1.trans (hg _).1,e.2.trans (hg _).2⟩
+  · rintro ⟨f,hf,h⟩
+    let g (i : Fin (3*A.m)) : Fin A.m := ⟨f i, hf i i.isLt⟩
+    refine ⟨g,fun q => ?_⟩
+    have e := conv f g (fun _ => rfl) q
+    exact ⟨e.1.symm.trans (h q q.isLt).1,e.2.symm.trans (h q q.isLt).2⟩
+
+end Lax334601Proofs.Indexing
 import Lax334601Proofs.Batches
 
 namespace Lax334601Proofs.Upper
-open Lax334601.ThreePartition Body Role Vertex Reduction Atom Build Chain
+open Lax334601Proofs.Indexing Body Role Vertex Reduction Atom Build Chain
 open Scene
 open Shade
 variable {A : Instance} {o : Order A} {a b : Piece A} {i j k r c : ℕ} {x y : Name}
@@ -3113,11 +3208,11 @@ theorem initial (o : Order A) (h : Can (world A) (beforeCopy A c) (basic A)) :
       · exact .inr (.inl ⟨0,le_rfl,hx⟩)
 
 end Lax334601Proofs.Upper
+import Lax334601Proofs.Indexing
 import Lax334601Proofs.Bounded
-import Lax334601.CliqueWidth17Hard
 
 namespace Lax334601Proofs.Machine
-open Lax334601.ThreePartition Lax334601.CliqueWidth17Hard
+open Lax334601Proofs.Indexing
 variable {α β γ : Type} {X : Context α} {Y : Context β} {Z : Context γ}
   {a : α → Instance} {f g : α → ℕ} {π : β → α}
 
@@ -3244,7 +3339,7 @@ end Lax334601Proofs.Machine
 import Lax334601Proofs.Clock
 
 namespace Lax334601Proofs.Scene
-open Lax334601.ThreePartition Body Role Vertex
+open Lax334601Proofs.Indexing Body Role Vertex
 variable {A : Instance} {s : Scene A} {t : ℕ} {x y z : Vertex}
 
 variable {a b c : Piece A} {i j : ℕ} {g : Role}
@@ -3678,7 +3773,7 @@ def Placed (p : Program) (pc : ℕ) (q : Program) :=
   ∃ l r, p = l ++ q ++ r ∧ l.length = pc
 
 def state (x : List ℕ) (pc : ℕ) (m : Mem) (y : List ℕ) : State :=
-  ⟨pc,m,x,x,y⟩
+  ⟨pc,m,x.length :: x,x.length :: x,y⟩
 
 /-- The input tape is immutable and we never consume it. -/
 def Travel (w : ℕ) (p : Program) (x : List ℕ)
@@ -3805,59 +3900,60 @@ theorem arith_eq (op : Op) (fetch : p[pc]? = some (op.instr r i j))
   exact arith op fetch hr hi hj hb
 
 end Lax334601Proofs.Machine
-import Lax334601Proofs.Upper
-import Lax334601Proofs.Writer
+import Lax334601Proofs.Correctness
+import Lax334601Proofs.Simulation
 
 namespace Lax334601Proofs
 
-open Lax334601.ThreePartition Lax334601.CliqueWidth17Hard
-open Lax808846.Ram Lax808846.RamComputes
-open Lax271696.GraphEncoding
+open Indexing Lax334601.Hardness Lax117284.Problems
+open Lax334601Proofs.Transfer.Bits
+open Turing Lax434930.PolynomialTime
 
-attribute [local irreducible] Reduction.output
+theorem natBits_eq (x : Word) : natBits x = x.map Bool.toNat := by
+  unfold natBits
+  apply List.map_congr_left
+  intro b _
+  cases b <;> rfl
 
-theorem encoded (A : Instance) :
-    EncodesGraph (Machine.result A) (Reduction.output A).length (Reduction.graph A) :=
-  CSR.valid _ (Reduction.adjacent A) (Reduction.adjacent_symm A)
-    (Upper.world A).irrefl (Reduction.graph A) (fun _ _ => Iff.rfl)
-
-/-- The vertex count is linear in the length of the unary input. -/
-theorem correct_with_size (A : Instance) :
-    ∃ (n : ℕ) (G : SimpleGraph (Fin n)),
-      n ≤ 137 * (44 + 504*(unary A).length) ∧ EncodesGraph (Machine.result A) n G ∧
-      ((∃ e : Lax271696.CliqueExpr.Expr n 17, Lax271696.CliqueExpr.ValidFor e G) ↔ Solves A) :=
-  ⟨_,Reduction.graph A,Size.output_size A,encoded A,Upper.specification A⟩
-
-theorem correct (A : Instance) : Correct A (Machine.result A) := by
-  obtain ⟨n,G,_,enc,spec⟩ := correct_with_size A
-  exact ⟨n,G,enc,spec⟩
+/-- The RAM computes the binary encoding of the graph on every valid
+unary input. Simulating it gives the second polynomial-time transducer. -/
+theorem reduction :
+    Nonempty (TM2ComputableInPolyTime Lax833301.ThreePartition.Instance.bits id answer) := by
+  obtain ⟨p,c,d,_,run⟩ := Machine.polynomial
+  apply Simulation.simulate _ _ p c d
+  intro A w
+  simp only [natBits_eq,bits,answer,encoding_bits]
+  exact run A w
 
 /--
 ---
-conclusion: Lax334601.CliqueWidth17Hard.reduction
+conclusion: Lax334601.Hardness.hardness
 ---
-For a solution, order the item paths by bins and construct an expression
-using eleven base colors and six temporary colors. Conversely, follow a
-path through a putative expression. The clock forces each item into one
-bin, with enough distinct occupied positions to recover a solution.
-The same graph is enumerated from the unary input by bounded RAM loops
-that write its compressed sparse rows. The loop proofs give a common
-polynomial bound for time, register addresses and stored values.
+The unary 3-Partition hardness theorem supplies a polynomial-time
+transducer whose output always encodes a valid instance. Compose it with
+the simulation of the graph construction. A partition yields an expression
+using eleven base colors and six temporary colors. Conversely, counting
+the occupied colors along a path in any such expression recovers a partition.
 -/
-theorem reduction :
-    ∃ (p : Program) (c d : ℕ) (out : Instance → List ℕ), 0 < c ∧
-      ∀ A : Instance, Correct A (out A) ∧
-        ∀ w : ℕ, c * ((unary A).length + 1)^d ≤ 2^w →
-          ComputesInTime w p {unary A} (fun _ => out A)
-            (fun x => c * (x.length + 1)^d) := by
-  obtain ⟨p,c,d,hc,run⟩ := Machine.polynomial
-  exact ⟨p,c,d,Machine.result,hc,fun A => ⟨correct A,run A⟩⟩
+theorem hardness : NPHard CliqueWidthAtMost17 := by
+  intro A hA
+  obtain ⟨f,⟨first⟩,hs⟩ := Lax833301.ThreePartition.hardness A hA
+  choose I enc yes using hs
+  let pre : TM2ComputableInPolyTime id Lax833301.ThreePartition.Instance.bits I :=
+    { toTM2ComputableAux := first.toTM2ComputableAux
+      time := first.time
+      outputsFun := fun x => by
+        rw [← enc x]
+        exact first.outputsFun x }
+  obtain ⟨second⟩ := reduction
+  exact ⟨answer ∘ I, Lax334601Proofs.Transfer.TMCompose.comp pre second,
+    fun x => (yes x).trans (correct_with_size (I x)).2.symm⟩
 
 end Lax334601Proofs
 import Lax334601Proofs.Center
 
 namespace Lax334601Proofs.Upper
-open Lax334601.ThreePartition Body Role Vertex Reduction Atom Build Chain
+open Lax334601Proofs.Indexing Body Role Vertex Reduction Atom Build Chain
 open Scene
 open Shade
 variable {A : Instance} {o : Order A} {a b : Piece A} {i j k r c : ℕ} {x y : Name}
@@ -4058,7 +4154,7 @@ namespace Lax334601Proofs
 set_option genSizeOfSpec false
 set_option genInjectivity false
 
-open Lax334601.ThreePartition Body Role Vertex Scene Packing
+open Lax334601Proofs.Indexing Body Role Vertex Scene Packing
 variable {A : Instance} {a b : Piece A} {i j k : ℕ}
 
 /-- The first piece of item j occupies position start j + 1. -/
@@ -4117,7 +4213,7 @@ theorem before_cover (A : Instance) {l : List ℕ} (nd : l.Nodup)
 
 
 theorem of_solution (h : Solves A) : Nonempty (Order A) := by
-  obtain ⟨f,hf,hs⟩ := h
+  obtain ⟨f,hf,hs⟩ := (indexed A).mp h
   let l q := bin f (List.range (3*A.m)) q
   have mem (q j) : j ∈ l q ↔ j < 3*A.m ∧ f j = q := by simp [l,bin]
   have nd (q) : (l q).Nodup := List.nodup_range.filter _
@@ -4187,9 +4283,9 @@ theorem of_solution (h : Solves A) : Nonempty (Order A) := by
 
 end Order
 end Lax334601Proofs
-import Lax334601.ThreePartition
+import Lax334601Proofs.Indexing
 namespace Lax334601Proofs.Packing
-open Lax334601.ThreePartition
+open Lax334601Proofs.Indexing
 
 def cost (A : Instance) (j : Nat) := 14 * A.a j - 3
 
@@ -4218,7 +4314,7 @@ theorem capacity (A : Instance) (xs : List Nat)
     intro hbig
     have := Nat.mul_le_mul_left A.b (show 4 ≤ xs.length by omega)
     omega
-  have pos := A.bounds 0 (by have := A.positive; omega)
+  have pos := A.bounds 0 (by have := A.nonempty; omega)
   refine ⟨by omega, fun he => ?_⟩
   apply Classical.byContradiction
   intro hne
@@ -4236,9 +4332,6 @@ theorem split_sum (a f : Nat → Nat) (xs : List Nat) (m : Nat) :
   induction m with
   | zero =>
     simp
-    induction xs with
-    | nil => simp
-    | cons j xs ih => simpa using ih
   | succ m ih =>
     rw [List.range_succ, List.map_append, List.sum_append, ih]
     simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, bin]
@@ -4246,9 +4339,12 @@ theorem split_sum (a f : Nat → Nat) (xs : List Nat) (m : Nat) :
     induction xs with
     | nil => simp
     | cons j xs ih =>
+      simp only [List.filter_cons]
       rcases Nat.lt_trichotomy (f j) m with h|h|h
-      · simp [h, Nat.ne_of_lt h, Nat.lt_succ_of_lt h, ← ih, Nat.add_assoc]
-      · simp [h, ← ih, Nat.add_left_comm]
+      · simp [h, Nat.ne_of_lt h, Nat.lt_succ_of_lt h, Nat.add_assoc]
+        simpa using ih
+      · simp [h, Nat.add_left_comm]
+        simpa using ih
       · simp [Nat.not_lt.mpr (Nat.le_of_lt h), Nat.ne_of_gt h, Nat.not_lt.mpr h, ih]
 
 theorem tight (xs : List Nat) (b : Nat) (cap : ∀ i ∈ xs, i ≤ b)
@@ -4275,6 +4371,7 @@ theorem recover (A : Instance) (f : Nat → Nat)
     (cap : ∀ q, q < A.m →
       ((bin f (List.range (3*A.m)) q).map (cost A)).sum ≤ 14*A.b) :
     Solves A := by
+  apply (indexed A).mpr
   let xs := List.range (3*A.m)
   let load := fun q => ((bin f xs q).map A.a).sum
   have hc (q) (hq : q < A.m) := capacity A (bin f xs q)
@@ -4284,7 +4381,7 @@ theorem recover (A : Instance) (f : Nat → Nat)
   have hs : ((List.range A.m).map load).sum = ((List.range A.m).map load).length*A.b := by
     unfold load
     rw [split_sum, he, List.length_map, List.length_range]
-    exact A.total
+    exact A.sum_weights
   have ht := tight _ A.b (by
     intro i hi
     obtain ⟨q,hq,rfl⟩ := List.mem_map.mp hi
@@ -4304,7 +4401,7 @@ namespace Lax334601Proofs.Upper
 set_option genSizeOfSpec false
 set_option genInjectivity false
 
-open Lax334601.ThreePartition Body Role Vertex Reduction Atom Build Chain
+open Lax334601Proofs.Indexing Body Role Vertex Reduction Atom Build Chain
 open Scene
 variable {A : Instance} {o : Order A} {a b : Piece A} {i j k r c : ℕ} {x y : Name}
 
@@ -4408,7 +4505,7 @@ end Lax334601Proofs.Upper
 import Lax334601Proofs.Items
 
 namespace Lax334601Proofs.Scene
-open Lax334601.ThreePartition Body Role Vertex
+open Lax334601Proofs.Indexing Body Role Vertex
 variable {A : Instance} {s : Scene A} {t : ℕ} {x y z : Vertex}
 variable {a b c : Piece A} {i j : ℕ} {g : Role}
 
@@ -4742,7 +4839,7 @@ namespace Lax334601Proofs.Reduction
 
 set_option genSizeOfSpec false
 
-open Lax334601.ThreePartition Body Role
+open Lax334601Proofs.Indexing Body Role
 
 def tests : List (List Role) :=
   (roles.tail.map fun r => [r]) ++
@@ -5179,7 +5276,7 @@ namespace Lax334601Proofs
 set_option genSizeOfSpec false
 set_option genInjectivity false
 
-open Lax334601.ThreePartition Lax271696.CliqueExpr Body Reduction Chain History
+open Lax334601Proofs.Indexing Lax271696.CliqueExpr Body Reduction Chain History
 open Role Atom
 
 attribute [local irreducible] Reduction.output
@@ -5365,11 +5462,93 @@ theorem new_extra (hx : s.Here t x) (hy : s.Here t y) (lt : s.time x < t)
 
 end Scene
 end Lax334601Proofs
+import Lax334601Proofs.Transfer
+import Lax759944.RamToTuringGenericTime
+
+namespace Lax334601Proofs.Simulation
+
+open Turing Polynomial Lax434930.PolynomialTime Lax808846.Ram
+open Lax759944.BinaryWordEncoding Lax759944.RamPolytime
+open Lax334601Proofs.Transfer Lax334601Proofs.Transfer.Bits
+
+/-- Each bit occupies one RAM cell. The physical tape also carries its length. -/
+theorem fit (x y : Word) (w : ℕ) (hw : (natBits x).length + 1 ≤ w) :
+    FitsInWords w (((natBits x).length :: natBits x) ++ natBits y) := by
+  have pow := Nat.lt_two_pow_self (n := w)
+  intro v hv
+  have bit (l : Word) (h : v ∈ natBits l) : v ≤ 1 := by
+    obtain ⟨b,_,rfl⟩ := List.mem_map.mp h
+    cases b <;> decide
+  rcases List.mem_append.mp hv with h|h
+  · rcases List.mem_cons.mp h with rfl|h
+    · omega
+    · have := bit x h
+      omega
+  · have := bit y h
+    omega
+
+/-- Simulate on the image of the input encoding. No runtime guarantee on
+malformed 3-Partition words is needed because the first reduction always
+outputs a valid instance. -/
+theorem simulate {α : Type} (inp out : α → Word) (p : Program) (c d : ℕ)
+    (run : ∀ a w, c * ((natBits (inp a)).length+1)^d ≤ 2^w →
+      ∃ t ≤ c * ((natBits (inp a)).length+1)^d,
+        RunsTo w p ((natBits (inp a)).length :: natBits (inp a)) (natBits (out a)) t) :
+    Nonempty (TM2ComputableInPolyTime inp id out) := by
+  let B : Polynomial ℕ := C c * (X + 1)^d
+  let W : Polynomial ℕ := X + 1 + B
+  obtain ⟨H,width,time,hwidth,sim⟩ :=
+    Lax759944.RamToTuringGenericTime.ramInTime_to_turingInPolynomialOverhead p W
+  have middle : Nonempty (TM2ComputableInPolyTime (encode ∘ natBits ∘ inp)
+      encode (natBits ∘ out)) := by
+    refine ⟨{ toTM2ComputableAux := H, time := time.comp (X+B), outputsFun := ?_ }⟩
+    intro a
+    let x := natBits (inp a)
+    let n := bitSize x
+    have le : x.length ≤ n := by
+      change x.length ≤ bitSize x
+      suffices ∀ l : List ℕ, l.length ≤ bitSize l from this x
+      intro l
+      induction l with
+      | nil => simp
+      | cons a l ih =>
+        simp only [bitSize,encode,List.flatMap_cons,encodeNat,List.length_append,
+          List.length_cons,List.length_map] at ih ⊢
+        omega
+    have bd : c * (x.length+1)^d ≤ B.eval n := by
+      simp only [B,eval_mul,eval_C,eval_pow,eval_add,eval_X,eval_one]
+      exact Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (by omega) _)
+    have ew : W.eval n = n + 1 + B.eval n := by simp [W]
+    have fits := fit (inp a) (out a) (W.eval n) (by change x.length + 1 ≤ _; omega)
+    have lim : c * (x.length+1)^d ≤ 2 ^ width.eval n := by
+      have := hwidth n
+      have := Nat.lt_two_pow_self (n := width.eval n)
+      omega
+    apply Classical.choice
+    obtain ⟨t,ht,hr⟩ := run a (width.eval n) lim
+    obtain ⟨h⟩ := sim x (natBits (out a)) t fits hr
+    refine ⟨⟨h.toEvalsTo,h.steps_le_m.trans ?_⟩⟩
+    rw [eval_comp,eval_add,eval_X]
+    exact TMCompose.eval_mono time (Nat.add_le_add_left (ht.trans bd) n)
+  obtain ⟨first⟩ := TMToNats.toNats
+  let pre : TM2ComputableInPolyTime inp (encode ∘ natBits ∘ inp) (@id α) :=
+    { toTM2ComputableAux := first.toTM2ComputableAux
+      time := first.time
+      outputsFun := fun a => first.outputsFun (inp a) }
+  obtain ⟨mid⟩ := middle
+  obtain ⟨post⟩ := TMToBits.toBits
+  obtain ⟨both⟩ := TMCompose.comp pre mid
+  obtain ⟨last⟩ := TMCompose.comp both post
+  refine ⟨{ toTM2ComputableAux := last.toTM2ComputableAux
+            time := last.time, outputsFun := ?_ }⟩
+  intro a
+  simpa only [Function.comp_apply,id_eq,bitsOf_natBits] using last.outputsFun a
+
+end Lax334601Proofs.Simulation
 import Lax334601Proofs.Reduction
-import Lax334601.CliqueWidth17Hard
 
 namespace Lax334601Proofs.Size
-open Lax334601.ThreePartition Lax334601.CliqueWidth17Hard Body Reduction
+open Lax334601Proofs.Indexing Body Reduction
 
 theorem unary_size (A : Instance) :
     (unary A).length = A.m + A.b + 2 + A.m*A.b + 3*A.m := by
@@ -5384,7 +5563,7 @@ theorem unary_size (A : Instance) :
       omega
   unfold unary
   rw [aux]
-  simp only [List.sum_cons, A.total, List.length_cons, List.length_map, List.length_range]
+  simp only [List.sum_cons, A.sum_weights, List.length_cons, List.length_map, List.length_range]
   omega
 
 theorem flat_bound {α β : Type} (xs : List α) (f : α → List β) (n : ℕ)
@@ -5420,7 +5599,7 @@ theorem body_size (A : Instance) : (vertices A).length ≤ 15 + 36 * slots A := 
       rw [List.flatMap_cons, List.length_append, List.map_cons, List.sum_cons]
       omega
   specialize hi (List.range (3*A.m))
-  rw [A.total] at hi
+  rw [A.sum_weights] at hi
   unfold vertices
   rw [List.length_append]
   unfold slots at *
@@ -5445,7 +5624,7 @@ import Lax334601Proofs.Packing
 import Mathlib.Order.Interval.Finset.Nat
 
 namespace Lax334601Proofs.Scene
-open Lax334601.ThreePartition Body Role Vertex
+open Lax334601Proofs.Indexing Body Role Vertex
 variable {A : Instance} {s : Scene A} {t : ℕ} {x y z : Vertex}
 variable {a b c : Piece A} {i j : ℕ} {g : Role}
 open Packing
@@ -5583,7 +5762,7 @@ import Lax334601Proofs.Groups
 import Lax334601Proofs.Bill
 
 namespace Lax334601Proofs.Scene
-open Lax334601.ThreePartition Body Role Vertex
+open Lax334601Proofs.Indexing Body Role Vertex
 variable {A : Instance} {s : Scene A} {t : ℕ} {x y z : Vertex}
 
 theorem max_time (s : Scene A) {l : List Vertex} (hn : l ≠ []) :
@@ -5722,12 +5901,906 @@ theorem sync {r : ℕ} {v : Clock} (s : Scene A) (hv : clock r v ∈ vertices A)
   omega
 
 end Lax334601Proofs.Scene
+/-
+Adapted from Machine/Bits.lean and Machine/RamToTuring.lean in Lax117284
+by Yuval Itzhaki and Claude, Apache-2.0, see LICENSE.
+https://github.com/yuvalyitz/fairris-lax/tree/b4de5da23cb7666dbeb3b1b332b35eefa090a330
+Changes: isolate the alphabet conversions and composition, omit the total
+RAM equivalence, and use the local namespace and imports.
+-/
+import Lax117284.Problems
+import Mathlib.Data.Nat.Size
+import Lax434930Proofs.PolynomialComposition
+import Lax434930Proofs.InclusionAux.TimeCompiler.StackProgram
+import Lax759944.BinaryWordEncoding
+
+
+/-!
+Binary words as lists of zeros and ones, the form in which a word RAM is handed them.
+-/
+
+namespace Lax334601Proofs.Transfer.Bits
+
+open Lax434930.PolynomialTime Lax117284.Problems
+
+/-- A binary word as a list of zeros and ones. -/
+def natBits (w : Word) : List ℕ := w.map fun b => if b then 1 else 0
+
+/-- A list of numbers as a binary word: which entries are nonzero. -/
+def bitsOf (l : List ℕ) : Word := l.map fun n => decide (n ≠ 0)
+
+@[simp] lemma bitsOf_natBits (w : Word) : bitsOf (natBits w) = w := by
+  induction w with
+  | nil => rfl
+  | cons b t ih =>
+      simp only [natBits, bitsOf, List.map_cons, List.map_map] at ih ⊢
+      rw [ih]; cases b <;> simp
+
+
+end Lax334601Proofs.Transfer.Bits
+
+/-! ### `Lax334601Proofs.Transfer.TMCompose` -/
+
+section
+set_option backward.isDefEq.respectTransparency false
+
+/-!
+Sequential composition of two polynomial-time Turing machines through an intermediate
+word over an arbitrary finite alphabet.
+
+The archive's composition theorem asks for a binary intermediate encoding, because that
+is what the complexity classes it was written for use. The equivalence between word RAMs
+and Turing machines speaks a three-letter alphabet — a separator and two digits — so a
+reduction computed on a word RAM cannot be composed with a binary one as it stands. This
+file is that theorem with the alphabet of the transfer stack made a parameter; the
+construction and its proof are otherwise the archive's.
+-/
+
+namespace Lax334601Proofs.Transfer.TMCompose
+
+open Turing Lax434930Proofs Lax434930Proofs.TM2Bounds Polynomial
+
+attribute [local instance] FinTM2.kFin FinTM2.ΛFin FinTM2.σFin FinTM2.Γk₀Fin
+
+
+variable (M N : FinTM2) (Γm : Type) [Fintype Γm] [Inhabited Γm]
+
+abbrev Key := M.K ⊕ (N.K ⊕ Unit)
+abbrev Label := M.Λ ⊕ (Bool ⊕ N.Λ)
+abbrev State := M.σ × (N.σ × Option Γm)
+
+def Alphabet : Key M N → Type
+  | .inl k => M.Γ k
+  | .inr (.inl k) => N.Γ k
+  | .inr (.inr _) => Γm
+
+abbrev Cfg := TM2.Cfg (Alphabet M N Γm) (Label M N) (State M N Γm)
+abbrev Stmt := TM2.Stmt (Alphabet M N Γm) (Label M N) (State M N Γm)
+
+def joinedStacks (s : (k : M.K) → List (M.Γ k)) (t : (k : N.K) → List (N.Γ k))
+    (tmp : List Γm) : (k : Key M N) → List (Alphabet M N Γm k)
+  | .inl k => s k
+  | .inr (.inl k) => t k
+  | .inr (.inr _) => tmp
+
+omit [Fintype Γm] [Inhabited Γm] in
+theorem update_left (s : (k : M.K) → List (M.Γ k)) (t : (k : N.K) → List (N.Γ k))
+    (tmp : List Γm) (k : M.K) (xs : List (M.Γ k)) :
+    Function.update (joinedStacks M N Γm s t tmp) (.inl k) xs =
+      joinedStacks M N Γm (Function.update s k xs) t tmp := by
+  funext j
+  cases j with
+  | inl j => by_cases hj : j = k <;> simp_all [joinedStacks]
+  | inr j => cases j <;> simp [joinedStacks]
+
+omit [Fintype Γm] [Inhabited Γm] in
+theorem update_right (s : (k : M.K) → List (M.Γ k)) (t : (k : N.K) → List (N.Γ k))
+    (tmp : List Γm) (k : N.K) (xs : List (N.Γ k)) :
+    Function.update (joinedStacks M N Γm s t tmp) (.inr (.inl k)) xs =
+      joinedStacks M N Γm s (Function.update t k xs) tmp := by
+  funext j
+  cases j with
+  | inl j => simp [joinedStacks]
+  | inr j =>
+      cases j with
+      | inl j => by_cases hj : j = k <;> simp_all [joinedStacks]
+      | inr j => simp [joinedStacks]
+
+omit [Fintype Γm] [Inhabited Γm] in
+theorem update_tmp (s : (k : M.K) → List (M.Γ k)) (t : (k : N.K) → List (N.Γ k))
+    (tmp xs : List Γm) :
+    Function.update (joinedStacks M N Γm s t tmp) (.inr (.inr ())) xs = joinedStacks M N Γm s t xs := by
+  funext j
+  cases j with
+  | inl j => simp [joinedStacks]
+  | inr j => cases j <;> simp [joinedStacks]
+
+def leftStmt : M.Stmt → Stmt M N Γm
+  | .push k f q => .push (.inl k) (fun v => f v.1) (leftStmt q)
+  | .pop k f q => .pop (.inl k) (fun v b => (f v.1 b, v.2)) (leftStmt q)
+  | .peek k f q => .peek (.inl k) (fun v b => (f v.1 b, v.2)) (leftStmt q)
+  | .load f q => .load (fun v => (f v.1, v.2)) (leftStmt q)
+  | .branch f p q => .branch (fun v => f v.1) (leftStmt p) (leftStmt q)
+  | .goto f => .goto (fun v => .inl (f v.1))
+  | .halt => .goto (fun _ => .inr (.inl false))
+
+def rightStmt : N.Stmt → Stmt M N Γm
+  | .push k f q => .push (.inr (.inl k)) (fun v => f v.2.1) (rightStmt q)
+  | .pop k f q => .pop (.inr (.inl k)) (fun v b => (v.1, f v.2.1 b, v.2.2)) (rightStmt q)
+  | .peek k f q => .peek (.inr (.inl k)) (fun v b => (v.1, f v.2.1 b, v.2.2)) (rightStmt q)
+  | .load f q => .load (fun v => (v.1, f v.2.1, v.2.2)) (rightStmt q)
+  | .branch f p q => .branch (fun v => f v.2.1) (rightStmt p) (rightStmt q)
+  | .goto f => .goto (fun v => .inr (.inr (f v.2.1)))
+  | .halt => .halt
+
+def leftCfg (c : M.Cfg) : Cfg M N Γm where
+  l := some (c.l.elim (.inr (.inl false)) Sum.inl)
+  var := (c.var, N.initialState, none)
+  stk := joinedStacks M N Γm c.stk (fun _ => []) []
+
+def rightCfg (c : N.Cfg) : Cfg M N Γm where
+  l := c.l.map (fun l => .inr (.inr l))
+  var := (M.initialState, c.var, none)
+  stk := joinedStacks M N Γm (fun _ => []) c.stk []
+
+theorem left_stepAux (q : M.Stmt) (v : M.σ) (s : (k : M.K) → List (M.Γ k)) :
+    TM2.stepAux (leftStmt M N Γm q) (v, N.initialState, none)
+      (joinedStacks M N Γm s (fun _ => []) []) = leftCfg M N Γm (TM2.stepAux q v s) := by
+  induction q generalizing v s with
+  | push k f q ih => simpa only [leftStmt, TM2.stepAux, update_left] using! ih v _
+  | pop k f q ih =>
+      simpa only [leftStmt, TM2.stepAux, joinedStacks, update_left] using! ih (f v (s k).head?) _
+  | peek k f q ih => exact ih _ _
+  | load f q ih => exact ih _ _
+  | branch f p q ihp ihq => cases hf : f v <;> simp [leftStmt, TM2.stepAux, hf, ihp, ihq]
+  | goto f => rfl
+  | halt => rfl
+
+theorem right_stepAux (q : N.Stmt) (v : N.σ) (s : (k : N.K) → List (N.Γ k)) :
+    TM2.stepAux (rightStmt M N Γm q) (M.initialState, v, none)
+      (joinedStacks M N Γm (fun _ => []) s []) = rightCfg M N Γm (TM2.stepAux q v s) := by
+  induction q generalizing v s with
+  | push k f q ih => simpa only [rightStmt, TM2.stepAux, update_right] using! ih v _
+  | pop k f q ih =>
+      simpa only [rightStmt, TM2.stepAux, joinedStacks, update_right] using! ih (f v (s k).head?) _
+  | peek k f q ih => exact ih _ _
+  | load f q ih => exact ih _ _
+  | branch f p q ihp ihq => cases hf : f v <;> simp [rightStmt, TM2.stepAux, hf, ihp, ihq]
+  | goto f => rfl
+  | halt => rfl
+
+variable (out : M.Γ M.k₁ ≃ Γm) (inp : N.Γ N.k₀ ≃ Γm)
+
+def firstTransfer : Stmt M N Γm :=
+  .pop (.inl M.k₁) (fun v b => (v.1, v.2.1, b.map out))
+    (.branch (fun v => v.2.2.isSome)
+      (.push (.inr (.inr ())) (fun v => v.2.2.getD default)
+        (.load (fun v => (v.1, v.2.1, none)) (.goto (fun _ => .inr (.inl false)))))
+      (.goto (fun _ => .inr (.inl true))))
+
+def secondTransfer : Stmt M N Γm :=
+  .pop (.inr (.inr ())) (fun v b => (v.1, v.2.1, b))
+    (.branch (fun v => v.2.2.isSome)
+      (.push (.inr (.inl N.k₀)) (fun v => inp.symm (v.2.2.getD default))
+        (.load (fun v => (v.1, v.2.1, none)) (.goto (fun _ => .inr (.inl true)))))
+      (.goto (fun _ => .inr (.inr N.main))))
+
+def code : Label M N → Stmt M N Γm
+  | .inl l => leftStmt M N Γm (M.m l)
+  | .inr (.inl false) => firstTransfer M N Γm out
+  | .inr (.inl true) => secondTransfer M N Γm inp
+  | .inr (.inr l) => rightStmt M N Γm (N.m l)
+
+def machine : FinTM2 where
+  K := Key M N
+  k₀ := .inl M.k₀
+  k₁ := .inr (.inl N.k₁)
+  Γ := Alphabet M N Γm
+  Γk₀Fin := M.Γk₀Fin
+  Λ := Label M N
+  main := .inl M.main
+  σ := State M N Γm
+  initialState := (M.initialState, N.initialState, none)
+  m := code M N Γm out inp
+
+theorem left_step {c d : M.Cfg} (h : M.step c = some d) :
+    (machine M N Γm out inp).step (leftCfg M N Γm c) = some (leftCfg M N Γm d) := by
+  cases c with
+  | mk l v s =>
+      cases l with
+      | none => simp [FinTM2.step, TM2.step] at h
+      | some l =>
+          have hd : TM2.stepAux (M.m l) v s = d := Option.some.inj h
+          rw [← hd]
+          exact congrArg some (left_stepAux M N Γm (M.m l) v s)
+
+theorem right_step {c d : N.Cfg} (h : N.step c = some d) :
+    (machine M N Γm out inp).step (rightCfg M N Γm c) = some (rightCfg M N Γm d) := by
+  cases c with
+  | mk l v s =>
+      cases l with
+      | none => simp [FinTM2.step, TM2.step] at h
+      | some l =>
+          have hd : TM2.stepAux (N.m l) v s = d := Option.some.inj h
+          rw [← hd]
+          exact congrArg some (right_stepAux M N Γm (N.m l) v s)
+
+
+def single {K : Type} [DecidableEq K] (Γ : K → Type) (port : K) (xs : List (Γ port)) :
+    (k : K) → List (Γ k) := Function.update (fun _ => []) port xs
+
+def firstCfg (xs : List (M.Γ M.k₁)) (tmp : List Γm) : Cfg M N Γm where
+  l := some (.inr (.inl false))
+  var := (M.initialState, N.initialState, none)
+  stk := joinedStacks M N Γm (single M.Γ M.k₁ xs) (fun _ => []) tmp
+
+def secondCfg (tmp : List Γm) (ys : List (N.Γ N.k₀)) : Cfg M N Γm where
+  l := some (.inr (.inl true))
+  var := (M.initialState, N.initialState, none)
+  stk := joinedStacks M N Γm (fun _ => []) (single N.Γ N.k₀ ys) tmp
+
+theorem first_cons (x : M.Γ M.k₁) (xs : List (M.Γ M.k₁)) (tmp : List Γm) :
+    (machine M N Γm out inp).step (firstCfg M N Γm (x :: xs) tmp) =
+      some (firstCfg M N Γm xs (out x :: tmp)) := by
+  simp [FinTM2.step, machine, code, firstTransfer, firstCfg, TM2.step, TM2.stepAux,
+    update_left, update_tmp, joinedStacks, single, List.head?, List.tail]
+
+theorem first_nil (tmp : List Γm) :
+    (machine M N Γm out inp).step (firstCfg M N Γm [] tmp) = some (secondCfg M N Γm tmp []) := by
+  simp [FinTM2.step, machine, code, firstTransfer, firstCfg, secondCfg, TM2.step, TM2.stepAux,
+    update_left, joinedStacks, single, List.head?, List.tail]
+
+theorem second_cons (b : Γm) (tmp : List Γm) (ys : List (N.Γ N.k₀)) :
+    (machine M N Γm out inp).step (secondCfg M N Γm (b :: tmp) ys) =
+      some (secondCfg M N Γm tmp (inp.symm b :: ys)) := by
+  simp [FinTM2.step, machine, code, secondTransfer, secondCfg, TM2.step, TM2.stepAux,
+    update_right, update_tmp, joinedStacks, single, List.head?, List.tail]
+
+theorem second_nil (ys : List (N.Γ N.k₀)) :
+    (machine M N Γm out inp).step (secondCfg M N Γm [] ys) = some (rightCfg M N Γm (initList N ys)) := by
+  simp [FinTM2.step, machine, code, secondTransfer, secondCfg, rightCfg,
+    TM2.step, TM2.stepAux, update_tmp, joinedStacks, single, initList, Function.update,
+    List.head?, List.tail]
+  congr 2
+  funext k
+  by_cases hk : k = N.k₀
+  · subst k; simp
+  · simp [hk]
+
+theorem first_run (xs : List (M.Γ M.k₁)) (tmp : List Γm) :
+    (fun c : Option (Cfg M N Γm) => c.bind (machine M N Γm out inp).step)^[xs.length + 1]
+      (some (firstCfg M N Γm xs tmp)) =
+      some (secondCfg M N Γm ((xs.map out).reverse ++ tmp) []) := by
+  induction xs generalizing tmp with
+  | nil => simpa using first_nil M N Γm out inp tmp
+  | cons x xs ih =>
+      rw [List.length_cons, Nat.add_assoc, Function.iterate_succ_apply, Option.bind_some,
+        first_cons, ih]
+      simp
+
+theorem second_run (tmp : List Γm) (ys : List (N.Γ N.k₀)) :
+    (fun c : Option (Cfg M N Γm) => c.bind (machine M N Γm out inp).step)^[tmp.length + 1]
+      (some (secondCfg M N Γm tmp ys)) =
+      some (rightCfg M N Γm (initList N (tmp.reverse.map inp.symm ++ ys))) := by
+  induction tmp generalizing ys with
+  | nil => simpa using second_nil M N Γm out inp ys
+  | cons b tmp ih =>
+      rw [List.length_cons, Nat.add_assoc, Function.iterate_succ_apply, Option.bind_some,
+        second_cons, ih]
+      simp
+
+omit [Fintype Γm] [Inhabited Γm] in
+theorem left_halt (xs : List (M.Γ M.k₁)) : leftCfg M N Γm (haltList M xs) = firstCfg M N Γm xs [] := by
+  simp [leftCfg, haltList, firstCfg, single]
+  congr 1
+  funext k
+  by_cases hk : k = M.k₁
+  · subst k; simp
+  · simp [hk]
+
+/-- Exactly two linear transfers, including their end-of-stack tests. -/
+theorem transfer_run (xs : List (M.Γ M.k₁)) :
+    (fun c : Option (Cfg M N Γm) => c.bind (machine M N Γm out inp).step)^[2 * xs.length + 2]
+      (some (leftCfg M N Γm (haltList M xs))) =
+      some (rightCfg M N Γm (initList N ((xs.map out).map inp.symm))) := by
+  have h₁ := first_run M N Γm out inp xs []
+  have h₂ := second_run M N Γm out inp (xs.map out).reverse []
+  simp only [List.append_nil] at h₁
+  simp only [List.length_reverse, List.length_map, List.reverse_reverse, List.append_nil] at h₂
+  have h := append_run (machine M N Γm out inp).step h₁ h₂
+  rw [left_halt]
+  simpa only [show xs.length + 1 + (xs.length + 1) = 2 * xs.length + 2 by omega] using! h
+
+theorem initial_eq (xs : List (M.Γ M.k₀)) :
+    initList (machine M N Γm out inp) xs = leftCfg M N Γm (initList M xs) := by
+  apply cfg_ext
+  · rfl
+  · rfl
+  funext k
+  cases k with
+  | inl k =>
+      by_cases hk : k = M.k₀
+      · subst k; simp [initList, machine, leftCfg, joinedStacks]
+      · simp [initList, machine, leftCfg, joinedStacks, hk]
+  | inr k => cases k <;> simp [initList, machine, leftCfg, joinedStacks]
+
+theorem terminal_eq (ys : List (N.Γ N.k₁)) :
+    rightCfg M N Γm (haltList N ys) = haltList (machine M N Γm out inp) ys := by
+  apply cfg_ext
+  · rfl
+  · rfl
+  funext k
+  cases k with
+  | inl k => simp [haltList, machine, rightCfg, joinedStacks]
+  | inr k =>
+      cases k with
+      | inl k =>
+          by_cases hk : k = N.k₁
+          · subst k; simp [haltList, machine, rightCfg, joinedStacks]
+          · simp [haltList, machine, rightCfg, joinedStacks, hk]
+      | inr k => simp [haltList, machine, rightCfg, joinedStacks]
+
+
+theorem eval_mono (p : Polynomial ℕ) {m n : ℕ} (h : m ≤ n) : p.eval m ≤ p.eval n := by
+  induction p using Polynomial.induction_on' with
+  | add p q hp hq => simpa only [eval_add] using Nat.add_le_add hp hq
+  | monomial k c =>
+      simp only [eval_monomial]
+      exact Nat.mul_le_mul_left c (Nat.pow_le_pow_left h k)
+
+/-- Composition of polynomial-time functions with a binary intermediate encoding. -/
+theorem comp {α β γ αΓ γΓ : Type} {eα : α → List αΓ} {Γm : Type} [Fintype Γm] [Inhabited Γm] {eβ : β → List Γm}
+    {eγ : γ → List γΓ} {f : α → β} {g : β → γ}
+    (h₁ : TM2ComputableInPolyTime eα eβ f) (h₂ : TM2ComputableInPolyTime eβ eγ g) :
+    Nonempty (TM2ComputableInPolyTime eα eγ (g ∘ f)) := by
+  classical
+  let q : Polynomial ℕ := X + C (factor h₁.tm) * h₁.time
+  let p : Polynomial ℕ := h₁.time + 2 * q + 2 + h₂.time.comp q
+  let T := machine h₁.tm h₂.tm Γm h₁.outputAlphabet h₂.inputAlphabet
+  refine ⟨{ tm := T
+            inputAlphabet := h₁.inputAlphabet
+            outputAlphabet := h₂.outputAlphabet
+            time := p
+            outputsFun := ?_ }⟩
+  intro a
+  let r₁ := h₁.outputsFun a
+  let r₂ := h₂.outputsFun (f a)
+  have hl : (eβ (f a)).length ≤ q.eval (eα a).length := by
+    have h := output_length h₁.tm r₁
+    simpa [q] using h
+  have ht₂ : h₂.time.eval (eβ (f a)).length ≤ h₂.time.eval (q.eval (eα a).length) :=
+    eval_mono h₂.time hl
+  have hfirst := lift_run h₁.tm.step T.step (leftCfg h₁.tm h₂.tm Γm)
+    (fun _ _ h => left_step h₁.tm h₂.tm Γm h₁.outputAlphabet h₂.inputAlphabet h)
+    r₁.steps r₁.evals_in_steps
+  have hcopy := transfer_run h₁.tm h₂.tm Γm h₁.outputAlphabet h₂.inputAlphabet
+    ((eβ (f a)).map h₁.outputAlphabet.invFun)
+  have hmiddle :
+      (((eβ (f a)).map h₁.outputAlphabet.invFun).map h₁.outputAlphabet).map
+        h₂.inputAlphabet.symm = (eβ (f a)).map h₂.inputAlphabet.invFun := by
+    simp [List.map_map, Function.comp_def]
+  rw [hmiddle] at hcopy
+  have hsecond := lift_run h₂.tm.step T.step (rightCfg h₁.tm h₂.tm Γm)
+    (fun _ _ h => right_step h₁.tm h₂.tm Γm h₁.outputAlphabet h₂.inputAlphabet h)
+    r₂.steps r₂.evals_in_steps
+  have hfull := append_run T.step (append_run T.step hfirst hcopy) hsecond
+  refine ⟨⟨r₁.steps + (2 * (eβ (f a)).length + 2) + r₂.steps, ?_⟩, ?_⟩
+  · simpa only [List.length_map, initial_eq,
+      terminal_eq h₁.tm h₂.tm Γm h₁.outputAlphabet h₂.inputAlphabet, Function.comp_apply, T,
+      Option.map_some] using! hfull
+  · have hb₁ := r₁.steps_le_m
+    have hb₂ := r₂.steps_le_m
+    change r₁.steps ≤ h₁.time.eval (eα a).length at hb₁
+    change r₂.steps ≤ h₂.time.eval (eβ (f a)).length at hb₂
+    dsimp only [p]
+    simp only [eval_add, eval_mul, eval_ofNat, eval_comp]
+    omega
+
+
+end Lax334601Proofs.Transfer.TMCompose
+
+end
+
+/-! ### `Lax334601Proofs.Transfer.TMToNats` -/
+
+section
+set_option backward.isDefEq.respectTransparency false
+
+/-!
+From a binary word to the encoding of its bits, on a Turing machine.
+
+A bit becomes a number, and a number is written as a separator followed by its binary
+digits; so `true` becomes a separator and a one, and `false` a separator alone. The
+machine pops the word off its input stack writing those symbols to a work stack, which
+reverses them, and then moves the work stack to the output stack, which reverses them
+back. Both loops are linear.
+-/
+
+namespace Lax334601Proofs.Transfer.TMToNats
+
+open Turing Lax759944.BinaryWordEncoding Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeCompiler.StackProgram
+open Lax334601Proofs.Transfer.Bits
+
+set_option genSizeOfSpec false in
+/-- The three stacks. -/
+inductive Key | inp | tmp | out
+  deriving DecidableEq, Fintype
+
+/-- The input is bits; the other two hold symbols. -/
+def Γ : Key → Type
+  | .inp => Bool
+  | .tmp => Symbol
+  | .out => Symbol
+
+instance : Fintype (Γ .inp) := inferInstanceAs (Fintype Bool)
+
+/-- Two registers: the bit and the symbol last popped. -/
+abbrev Reg := Option Bool × Option Symbol
+
+abbrev Prog := Program Γ Reg
+abbrev St := Store Γ Reg
+
+/-- A store, by its three stacks and its registers. -/
+def st (i : List Bool) (t o : List Symbol) (r : Reg) : St where
+  state := r
+  stk := fun k => match k with
+    | .inp => i
+    | .tmp => t
+    | .out => o
+
+def rdI : Prog := .atom (.pop .inp (fun s b => (b, s.2)))
+def rdT : Prog := .atom (.pop .tmp (fun s b => (s.1, b)))
+
+def body1 : Prog :=
+  .seq (.atom (.push .tmp (fun _ => Symbol.separator)))
+    (.seq (.branch (fun s => s.1 == some true) (.atom (.push .tmp (fun _ => Symbol.one)))
+        (.atom (.load id))) rdI)
+
+abbrev loop1 : Prog := .loop (fun s => s.1.isSome) body1
+
+def body2 : Prog := .seq (.atom (.push .out (fun s => s.2.getD Symbol.separator))) rdT
+
+abbrev loop2 : Prog := .loop (fun s => s.2.isSome) body2
+
+abbrev prog : Prog := .seq (.seq rdI loop1) (.seq rdT loop2)
+
+/-- The symbols of one bit. -/
+def enc (b : Bool) : List Symbol := if b then [.separator, .one] else [.separator]
+
+lemma stk_ext {s t : St} (hs : s.state = t.state) (h : ∀ k, s.stk k = t.stk k) : s = t :=
+  Store.ext _ _ hs (funext h)
+
+lemma rdI_exec (i : List Bool) (t o : List Symbol) (r : Reg) :
+    Executes rdI (st i t o r) (st i.tail t o (i.head?, r.2)) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg) (.pop .inp (fun s b => (b, s.2))) (st i t o r)
+  have he : Op.apply (.pop .inp (fun (s : Reg) b => (b, s.2))) (st i t o r)
+      = st i.tail t o (i.head?, r.2) := by
+    refine stk_ext rfl fun k => ?_
+    cases k <;> simp [Op.apply, st]
+  rw [he] at h; exact h
+
+lemma rdT_exec (i : List Bool) (t o : List Symbol) (r : Reg) :
+    Executes rdT (st i t o r) (st i t.tail o (r.1, t.head?)) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg) (.pop .tmp (fun s b => (s.1, b))) (st i t o r)
+  have he : Op.apply (.pop .tmp (fun (s : Reg) b => (s.1, b))) (st i t o r)
+      = st i t.tail o (r.1, t.head?) := by
+    refine stk_ext rfl fun k => ?_
+    cases k <;> simp [Op.apply, st]
+  rw [he] at h; exact h
+
+lemma pushT_exec (i : List Bool) (t o : List Symbol) (r : Reg) (a : Symbol) :
+    Executes (.atom (.push .tmp (fun _ => a))) (st i t o r) (st i (a :: t) o r) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg) (.push .tmp (fun _ => a)) (st i t o r)
+  have he : Op.apply (.push .tmp (fun (_ : Reg) => a)) (st i t o r) = st i (a :: t) o r := by
+    refine stk_ext rfl fun k => ?_
+    cases k <;> simp [Op.apply, st]
+  rw [he] at h; exact h
+
+lemma pushO_exec (i : List Bool) (t o : List Symbol) (r : Reg) :
+    Executes (.atom (.push .out (fun s : Reg => s.2.getD Symbol.separator)))
+      (st i t o r) (st i t (r.2.getD Symbol.separator :: o) r) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg)
+    (.push .out (fun s : Reg => s.2.getD Symbol.separator)) (st i t o r)
+  have he : Op.apply (.push .out (fun s : Reg => s.2.getD Symbol.separator)) (st i t o r)
+      = st i t (r.2.getD Symbol.separator :: o) r := by
+    refine stk_ext rfl fun k => ?_
+    cases k <;> simp [Op.apply, st]
+  rw [he] at h; exact h
+
+/-- The first loop writes the symbols of the word, reversed, onto the work stack. -/
+lemma loop1_exec (bs : List Bool) (t o : List Symbol) (r2 : Option Symbol) :
+    ∃ c ≤ 6 * bs.length + 1,
+      Executes loop1 (st bs.tail t o (bs.head?, r2))
+        (st [] ((bs.flatMap enc).reverse ++ t) o (none, r2)) c := by
+  induction bs generalizing t with
+  | nil => exact ⟨1, by simp, Executes.loop_false rfl⟩
+  | cons b rest ih =>
+      obtain ⟨c, hc, hrest⟩ := ih (t := (enc b).reverse ++ t)
+      have hsep := pushT_exec rest t o (some b, r2) Symbol.separator
+      cases b with
+      | true =>
+          have hone := pushT_exec rest (Symbol.separator :: t) o (some true, r2) Symbol.one
+          have hrd := rdI_exec rest (Symbol.one :: Symbol.separator :: t) o (some true, r2)
+          have hbody : Executes body1 (st rest t o (some true, r2))
+              (st rest.tail (Symbol.one :: Symbol.separator :: t) o (rest.head?, r2)) _ :=
+            .seq hsep (.seq (.branch_true (by rfl) hone) hrd)
+          refine ⟨_, ?_, Executes.loop_true (b := fun s : Reg => s.1.isSome) rfl hbody
+            (by simpa [enc] using hrest)⟩
+          simp only [List.length_cons]; omega
+      | false =>
+          have hskip := Executes.atom (Γ := Γ) (σ := Reg) (.load id)
+            (st rest (Symbol.separator :: t) o (some false, r2))
+          have hrd := rdI_exec rest (Symbol.separator :: t) o (some false, r2)
+          have hbody : Executes body1 (st rest t o (some false, r2))
+              (st rest.tail (Symbol.separator :: t) o (rest.head?, r2)) _ :=
+            .seq hsep (.seq (.branch_false (by rfl) hskip) hrd)
+          refine ⟨_, ?_, Executes.loop_true (b := fun s : Reg => s.1.isSome) rfl hbody
+            (by simpa [enc] using hrest)⟩
+          simp only [List.length_cons]; omega
+
+/-- The second loop moves the work stack to the output, reversing it again. -/
+lemma loop2_exec (ts o : List Symbol) :
+    ∃ c ≤ 3 * ts.length + 1,
+      Executes loop2 (st [] ts.tail o (none, ts.head?)) (st [] [] (ts.reverse ++ o) (none, none)) c := by
+  induction ts generalizing o with
+  | nil => exact ⟨1, by simp, Executes.loop_false rfl⟩
+  | cons a rest ih =>
+      obtain ⟨c, hc, hrest⟩ := ih (o := a :: o)
+      have hp := pushO_exec [] rest o (none, some a)
+      have hrd := rdT_exec [] rest (a :: o) (none, some a)
+      refine ⟨_, ?_, Executes.loop_true (b := fun s : Reg => s.2.isSome) rfl (.seq hp hrd)
+        (by simpa using hrest)⟩
+      simp only [List.length_cons]; omega
+
+lemma enc_length (w : Word) : (w.flatMap enc).length ≤ 2 * w.length := by
+  induction w with
+  | nil => simp
+  | cons b t ih => cases b <;> simp [enc] at ih ⊢ <;> omega
+
+lemma encode_natBits (w : Word) : encode (natBits w) = w.flatMap enc := by
+  induction w with
+  | nil => rfl
+  | cons b t ih =>
+      simp only [natBits, List.map_cons, encode, List.flatMap_cons] at ih ⊢
+      rw [ih]
+      cases b <;> simp [enc, encodeNat]
+
+lemma ioStore_inp (w : Word) : ioStore (Γ := Γ) Key.inp ((none, none) : Reg) w = st w [] [] (none, none) := by
+  refine stk_ext rfl fun k => ?_
+  cases k <;> simp [ioStore, st]
+
+lemma ioStore_out (o : List Symbol) :
+    ioStore (Γ := Γ) Key.out ((none, none) : Reg) o = st [] [] o (none, none) := by
+  refine stk_ext rfl fun k => ?_
+  cases k <;> simp [ioStore, st]
+
+/-- **A binary word becomes the encoding of its bits in linear time.** -/
+theorem toNats : Nonempty (TM2ComputableInPolyTime id encode natBits) := by
+  refine program_polytime prog Key.inp Key.out ((none, none) : Reg) id encode natBits
+    (Polynomial.C 18 * Polynomial.X + Polynomial.C 8) fun w => ?_
+  obtain ⟨c1, hc1, h1⟩ := loop1_exec w [] [] none
+  obtain ⟨c2, hc2, h2⟩ := loop2_exec ((w.flatMap enc).reverse ++ []) []
+  have hr1 := rdI_exec w [] [] (none, none)
+  have hr2 := rdT_exec [] ((w.flatMap enc).reverse ++ []) [] (none, none)
+  have hlen := enc_length w
+  refine ⟨1 + c1 + (1 + c2), ?_, ?_⟩
+  · simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_X,
+      id]
+    simp only [List.append_nil, List.length_reverse] at hc2
+    omega
+  · rw [ioStore_inp, ioStore_out, encode_natBits]
+    have := Executes.seq (Executes.seq hr1 h1) (Executes.seq hr2 h2)
+    simpa using this
+
+end Lax334601Proofs.Transfer.TMToNats
+
+end
+
+/-! ### `Lax334601Proofs.Transfer.TMToBits` -/
+
+section
+set_option backward.isDefEq.respectTransparency false
+
+/-!
+From the encoding of a list of numbers to the binary word saying which are nonzero, on a
+Turing machine.
+
+A number is written as a separator followed by its binary digits, and zero has none; so a
+number is nonzero exactly when a digit follows its separator. The machine reads the
+symbols once, remembering for the number in progress whether a digit has been seen, and
+writes that bit to a work stack when the next separator or the end of the input arrives.
+A second loop moves the work stack to the output, restoring the order.
+-/
+
+namespace Lax334601Proofs.Transfer.TMToBits
+
+open Turing Lax759944.BinaryWordEncoding Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeCompiler.StackProgram
+open Lax334601Proofs.Transfer.Bits
+
+set_option genSizeOfSpec false in
+inductive Key | inp | tmp | out
+  deriving DecidableEq, Fintype
+
+def Γ : Key → Type
+  | .inp => Symbol
+  | .tmp => Bool
+  | .out => Bool
+
+instance : Fintype (Γ .inp) := inferInstanceAs (Fintype Symbol)
+
+/-- The symbol last read, the bit of the number in progress, and the bit last popped. -/
+abbrev Reg := Option Symbol × Option Bool × Option Bool
+
+abbrev Prog := Program Γ Reg
+abbrev St := Store Γ Reg
+
+def st (i : List Symbol) (t o : List Bool) (r : Reg) : St where
+  state := r
+  stk := fun k => match k with
+    | .inp => i
+    | .tmp => t
+    | .out => o
+
+lemma stk_ext {s t : St} (hs : s.state = t.state) (h : ∀ k, s.stk k = t.stk k) : s = t :=
+  Store.ext _ _ hs (funext h)
+
+abbrev rdI : Prog := .atom (.pop .inp (fun s b => (b, s.2.1, s.2.2)))
+abbrev rdT : Prog := .atom (.pop .tmp (fun s b => (s.1, s.2.1, b)))
+abbrev flush : Prog :=
+  .branch (fun s => s.2.1.isSome) (.atom (.push .tmp (fun s => s.2.1.getD false)))
+    (.atom (.load id))
+abbrev setP (b : Option Bool) : Prog := .atom (.load (fun s => (s.1, b, s.2.2)))
+
+abbrev body1 : Prog :=
+  .seq (.branch (fun s => s.1 == some Symbol.separator) (.seq flush (setP (some false)))
+      (setP (some true))) rdI
+
+abbrev loop1 : Prog := .loop (fun s => s.1.isSome) body1
+abbrev body2 : Prog := .seq (.atom (.push .out (fun s => s.2.2.getD false))) rdT
+abbrev loop2 : Prog := .loop (fun s => s.2.2.isSome) body2
+abbrev prog : Prog :=
+  .seq (.seq rdI loop1) (.seq (.seq flush (setP none)) (.seq rdT loop2))
+
+/-- The bits the first loop has pushed, in order, from pending bit `p` on symbols `l`. -/
+def emitted : Option Bool → List Symbol → List Bool
+  | _, [] => []
+  | p, .separator :: r => p.toList ++ emitted (some false) r
+  | _, _ :: r => emitted (some true) r
+
+/-- The pending bit when the symbols run out. -/
+def pendAfter : Option Bool → List Symbol → Option Bool
+  | p, [] => p
+  | _, .separator :: r => pendAfter (some false) r
+  | _, _ :: r => pendAfter (some true) r
+
+lemma rdI_exec (i : List Symbol) (t o : List Bool) (r : Reg) :
+    Executes rdI (st i t o r) (st i.tail t o (i.head?, r.2.1, r.2.2)) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg) (.pop .inp (fun s b => (b, s.2.1, s.2.2)))
+    (st i t o r)
+  have he : Op.apply (.pop .inp (fun (s : Reg) b => (b, s.2.1, s.2.2))) (st i t o r)
+      = st i.tail t o (i.head?, r.2.1, r.2.2) := by
+    refine stk_ext rfl fun k => ?_
+    cases k <;> simp [Op.apply, st]
+  rw [he] at h; exact h
+
+lemma rdT_exec (i : List Symbol) (t o : List Bool) (r : Reg) :
+    Executes rdT (st i t o r) (st i t.tail o (r.1, r.2.1, t.head?)) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg) (.pop .tmp (fun s b => (s.1, s.2.1, b)))
+    (st i t o r)
+  have he : Op.apply (.pop .tmp (fun (s : Reg) b => (s.1, s.2.1, b))) (st i t o r)
+      = st i t.tail o (r.1, r.2.1, t.head?) := by
+    refine stk_ext rfl fun k => ?_
+    cases k <;> simp [Op.apply, st]
+  rw [he] at h; exact h
+
+lemma setP_exec (i : List Symbol) (t o : List Bool) (r : Reg) (b : Option Bool) :
+    Executes (setP b) (st i t o r) (st i t o (r.1, b, r.2.2)) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg) (.load (fun s => (s.1, b, s.2.2))) (st i t o r)
+  exact h
+
+/-- Flushing pushes the pending bit, if there is one. -/
+lemma flush_exec (i : List Symbol) (t o : List Bool) (r : Reg) :
+    Executes flush (st i t o r) (st i (r.2.1.toList.reverse ++ t) o r) 2 := by
+  rcases hp : r.2.1 with _ | b
+  · have h := Executes.atom (Γ := Γ) (σ := Reg) (.load id) (st i t o r)
+    have he : Op.apply (.load id) (st i t o r) = st i t o r := rfl
+    rw [he] at h
+    have := Executes.branch_false (p := .atom (.push .tmp (fun s : Reg => s.2.1.getD false)))
+      (b := fun s : Reg => s.2.1.isSome) (by simp [st, hp]) h
+    simpa using this
+  · have h := Executes.atom (Γ := Γ) (σ := Reg) (.push .tmp (fun s : Reg => s.2.1.getD false))
+      (st i t o r)
+    have he : Op.apply (.push .tmp (fun s : Reg => s.2.1.getD false)) (st i t o r)
+        = st i (b :: t) o r := by
+      refine stk_ext rfl fun k => ?_
+      cases k <;> simp [Op.apply, st, hp]
+    rw [he] at h
+    have := Executes.branch_true (q := .atom (.load id))
+      (b := fun s : Reg => s.2.1.isSome) (by simp [st, hp]) h
+    simpa using this
+
+lemma pushO_exec (i : List Symbol) (t o : List Bool) (r : Reg) :
+    Executes (.atom (.push .out (fun s : Reg => s.2.2.getD false)))
+      (st i t o r) (st i t (r.2.2.getD false :: o) r) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg)
+    (.push .out (fun s : Reg => s.2.2.getD false)) (st i t o r)
+  have he : Op.apply (.push .out (fun s : Reg => s.2.2.getD false)) (st i t o r)
+      = st i t (r.2.2.getD false :: o) r := by
+    refine stk_ext rfl fun k => ?_
+    cases k <;> simp [Op.apply, st]
+  rw [he] at h; exact h
+
+lemma loop1_exec (l : List Symbol) (p : Option Bool) (t o : List Bool) (r3 : Option Bool) :
+    ∃ c ≤ 6 * l.length + 1,
+      Executes loop1 (st l.tail t o (l.head?, p, r3))
+        (st [] ((emitted p l).reverse ++ t) o (none, pendAfter p l, r3)) c := by
+  induction l generalizing p t with
+  | nil => exact ⟨1, by simp, by simpa [emitted, pendAfter] using Executes.loop_false rfl⟩
+  | cons a rest ih =>
+      cases a with
+      | separator =>
+          obtain ⟨c, hc, hrest⟩ := ih (p := some false) (t := p.toList.reverse ++ t)
+          have hf := flush_exec rest t o (some Symbol.separator, p, r3)
+          have hs := setP_exec rest (p.toList.reverse ++ t) o (some Symbol.separator, p, r3)
+            (some false)
+          have hrd := rdI_exec rest (p.toList.reverse ++ t) o
+            (some Symbol.separator, some false, r3)
+          have hbody : Executes body1 (st rest t o (some Symbol.separator, p, r3))
+              (st rest.tail (p.toList.reverse ++ t) o (rest.head?, some false, r3)) _ :=
+            .seq (.branch_true (by rfl) (.seq hf hs)) hrd
+          refine ⟨_, ?_, Executes.loop_true (b := fun s : Reg => s.1.isSome) rfl hbody
+            (by simpa [emitted, pendAfter] using hrest)⟩
+          simp only [List.length_cons]; omega
+      | zero =>
+          obtain ⟨c, hc, hrest⟩ := ih (p := some true) (t := t)
+          have hs := setP_exec rest t o (some Symbol.zero, p, r3) (some true)
+          have hrd := rdI_exec rest t o (some Symbol.zero, some true, r3)
+          have hbody : Executes body1 (st rest t o (some Symbol.zero, p, r3))
+              (st rest.tail t o (rest.head?, some true, r3)) _ :=
+            .seq (.branch_false (by rfl) hs) hrd
+          refine ⟨_, ?_, Executes.loop_true (b := fun s : Reg => s.1.isSome) rfl hbody
+            (by simpa [emitted, pendAfter] using hrest)⟩
+          simp only [List.length_cons]; omega
+      | one =>
+          obtain ⟨c, hc, hrest⟩ := ih (p := some true) (t := t)
+          have hs := setP_exec rest t o (some Symbol.one, p, r3) (some true)
+          have hrd := rdI_exec rest t o (some Symbol.one, some true, r3)
+          have hbody : Executes body1 (st rest t o (some Symbol.one, p, r3))
+              (st rest.tail t o (rest.head?, some true, r3)) _ :=
+            .seq (.branch_false (by rfl) hs) hrd
+          refine ⟨_, ?_, Executes.loop_true (b := fun s : Reg => s.1.isSome) rfl hbody
+            (by simpa [emitted, pendAfter] using hrest)⟩
+          simp only [List.length_cons]; omega
+
+lemma loop2_exec (ts o : List Bool) :
+    ∃ c ≤ 3 * ts.length + 1,
+      Executes loop2 (st [] ts.tail o (none, none, ts.head?))
+        (st [] [] (ts.reverse ++ o) (none, none, none)) c := by
+  induction ts generalizing o with
+  | nil => exact ⟨1, by simp, Executes.loop_false rfl⟩
+  | cons a rest ih =>
+      obtain ⟨c, hc, hrest⟩ := ih (o := a :: o)
+      have hp := pushO_exec [] rest o (none, none, some a)
+      have hrd := rdT_exec [] rest (a :: o) (none, none, some a)
+      refine ⟨_, ?_, Executes.loop_true (b := fun s : Reg => s.2.2.isSome) rfl (.seq hp hrd)
+        (by simpa using hrest)⟩
+      simp only [List.length_cons]; omega
+
+/-! ### What the loop computes -/
+
+/-- Everything the machine writes: the bits pushed, then the pending one. -/
+def total (p : Option Bool) (l : List Symbol) : List Bool :=
+  emitted p l ++ (pendAfter p l).toList
+
+lemma total_sep (p : Option Bool) (r : List Symbol) :
+    total p (Symbol.separator :: r) = p.toList ++ total (some false) r := by
+  simp [total, emitted, pendAfter]
+
+lemma total_digits (p : Option Bool) (ds r : List Symbol)
+    (hds : ∀ s ∈ ds, s ≠ Symbol.separator) :
+    total p (ds ++ r) = total (if ds = [] then p else some true) r := by
+  induction ds generalizing p with
+  | nil => simp
+  | cons a ds ih =>
+      have ha : a ≠ Symbol.separator := hds a (by simp)
+      have hstep : total p (a :: (ds ++ r)) = total (some true) (ds ++ r) := by
+        cases a <;> simp_all [total, emitted, pendAfter]
+      rw [List.cons_append, hstep, ih _ (fun s hs => hds s (by simp [hs]))]
+      by_cases h : ds = [] <;> simp [h]
+
+lemma bits_eq_nil_iff (n : ℕ) : n.bits = [] ↔ n = 0 := by
+  constructor
+  · intro h
+    by_contra hn
+    have h1 : n.bits.length = n.size := Nat.size_eq_bits_len n
+    have h2 : 0 < n.size := Nat.size_pos.mpr (Nat.pos_of_ne_zero hn)
+    rw [h] at h1; simp at h1; omega
+  · rintro rfl; simp
+
+lemma total_encodeNat (p : Option Bool) (n : ℕ) (r : List Symbol) :
+    total p (encodeNat n ++ r) = p.toList ++ total (some (decide (n ≠ 0))) r := by
+  rw [encodeNat, List.cons_append, total_sep, total_digits _ _ _ (by
+    intro s hs
+    obtain ⟨b, -, rfl⟩ := List.mem_map.mp hs
+    cases b <;> simp)]
+  congr 2
+  by_cases hn : n = 0
+  · subst hn; simp
+  · have : n.bits ≠ [] := fun h => hn ((bits_eq_nil_iff n).mp h)
+    simp [this, hn]
+
+lemma total_encode (p : Option Bool) (l : List ℕ) :
+    total p (encode l) = p.toList ++ bitsOf l := by
+  induction l generalizing p with
+  | nil => simp [total, encode, emitted, pendAfter, bitsOf]
+  | cons n l ih =>
+      rw [show encode (n :: l) = encodeNat n ++ encode l by simp [encode], total_encodeNat, ih]
+      simp [bitsOf]
+
+lemma ioStore_inp (w : List Symbol) :
+    ioStore (Γ := Γ) Key.inp ((none, none, none) : Reg) w = st w [] [] (none, none, none) := by
+  refine stk_ext rfl fun k => ?_
+  cases k <;> simp [ioStore, st]
+
+lemma ioStore_out (o : List Bool) :
+    ioStore (Γ := Γ) Key.out ((none, none, none) : Reg) o = st [] [] o (none, none, none) := by
+  refine stk_ext rfl fun k => ?_
+  cases k <;> simp [ioStore, st]
+
+lemma emitted_length (p : Option Bool) (l : List Symbol) :
+    (emitted p l).length + (pendAfter p l).toList.length ≤ l.length + 1 := by
+  induction l generalizing p with
+  | nil => cases p <;> simp [emitted, pendAfter]
+  | cons a r ih =>
+      cases a
+      · have := ih (some false)
+        cases p <;> simp [emitted, pendAfter] at this ⊢ <;> omega
+      · have := ih (some true); simp [emitted, pendAfter] at this ⊢; omega
+      · have := ih (some true); simp [emitted, pendAfter] at this ⊢; omega
+
+/-- **The encoding of a list of numbers becomes its word of nonzero flags in linear
+time.** -/
+theorem toBits : Nonempty (TM2ComputableInPolyTime encode id bitsOf) := by
+  refine program_polytime prog Key.inp Key.out ((none, none, none) : Reg) encode id bitsOf
+    (Polynomial.C 12 * Polynomial.X + Polynomial.C 12) fun l => ?_
+  set w := encode l with hw
+  obtain ⟨c1, hc1, h1⟩ := loop1_exec w none [] [] none
+  have hr1 := rdI_exec w [] [] (none, none, none)
+  have hf := flush_exec [] ((emitted none w).reverse ++ []) [] (none, pendAfter none w, none)
+  have hs := setP_exec [] ((pendAfter none w).toList.reverse ++ ((emitted none w).reverse ++ []))
+    [] (none, pendAfter none w, none) none
+  have htot : (pendAfter none w).toList.reverse ++ ((emitted none w).reverse ++ [])
+      = (bitsOf l).reverse := by
+    have := total_encode none l
+    simp only [total, Option.toList_none, List.nil_append] at this
+    rw [← this, ← hw]; simp
+  rw [htot] at hs hf
+  obtain ⟨c2, hc2, h2⟩ := loop2_exec (bitsOf l).reverse []
+  have hr2 := rdT_exec [] (bitsOf l).reverse [] (none, none, none)
+  have hlen := emitted_length none w
+  have hbl : (bitsOf l).length ≤ w.length + 1 := by
+    have := congrArg List.length htot
+    simp at this; omega
+  refine ⟨1 + c1 + (2 + 1 + (1 + c2)), ?_, ?_⟩
+  · simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_X]
+    simp only [List.length_reverse] at hc2
+    omega
+  · rw [ioStore_inp, ioStore_out]
+    have := Executes.seq (Executes.seq hr1 h1) (Executes.seq (Executes.seq hf hs)
+      (Executes.seq hr2 h2))
+    simpa using this
+
+end Lax334601Proofs.Transfer.TMToBits
+
+end
 import Lax334601Proofs.Soundness
 import Lax334601Proofs.Initial
 import Lax334601Proofs.EndStep
 
 namespace Lax334601Proofs.Upper
-open Lax334601.ThreePartition Body Role Vertex Reduction Atom Build Chain
+open Lax334601Proofs.Indexing Body Role Vertex Reduction Atom Build Chain
 open Scene hiding base
 open Shade
 variable {A : Instance} {o : Order A} {a b : Piece A} {i j k r c : ℕ} {x y : Name}
@@ -5861,7 +6934,7 @@ end Lax334601Proofs.Upper
 import Lax334601Proofs.Enumerate
 
 namespace Lax334601Proofs.Machine
-open Lax334601.ThreePartition Lax334601.CliqueWidth17Hard
+open Lax334601Proofs.Indexing
 variable {α β γ : Type} {X : Context α} {Y : Context β} {Z : Context γ}
   {a : α → Instance} {f g : α → ℕ} {π : β → α}
 open Body Vertex Role Reduction Atom
@@ -5956,7 +7029,7 @@ import Lax334601Proofs.Adjacency
 import Lax334601Proofs.Rows
 
 namespace Lax334601Proofs.Machine
-open Lax334601.ThreePartition Lax334601.CliqueWidth17Hard
+open Lax334601Proofs.Indexing
 variable {α β γ : Type} {X : Context α} {Y : Context β} {Z : Context γ}
   {a : α → Instance} {f g : α → ℕ} {π : β → α}
 open Body Vertex Role Reduction Atom
@@ -5982,16 +7055,36 @@ theorem Input.cut (ha : Input X a) (hi : Calc X f) :
   intro β Y π e w j hw hj _
   exact (hj.lt (hi.lift e)).ite ((ha.lift e).rowLength hw) (Calc.const Y 0)
 
+theorem Calc.emitUnary (h : Calc X f) : Print X (fun b => Machine.encode [f b]) := by
+  have t := Print.loop h (fun _ _ => [1]) (fun _ _ _ _ => (Calc.const _ 1).emit)
+  apply (t.append (Calc.const X 0).emit).congr
+  intro b
+  have aux (n : ℕ) : prints (fun _ => [1]) n = List.replicate n 1 := by
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      unfold prints at *
+      rw [List.range_succ,List.flatMap_append,ih]
+      simp [List.replicate_succ']
+  simp [aux,Machine.encode]
+
 theorem print_entry {p : α → Prop} (hp : Test X p) (hi : Calc X f) :
-    Print X (fun b => entry (p b) (f b)) := by
+    Print X (fun b => Machine.encode (entry (p b) (f b))) := by
   classical
-  exact Print.mask (u := fun b => [f b]) hp ((hi.lift (on_subset X p)).emit)
+  apply (Print.mask (u := fun b => Machine.encode [f b]) hp
+    ((hi.lift (on_subset X p)).emitUnary)).congr
+  intro b
+  by_cases h : p b <;> simp [h,entry,Machine.encode]
 
 theorem Input.row (ha : Input X a) {v} (hv : KnownName X v) :
-    Print X (fun b => CSR.row (Reduction.output (a b)) (Reduction.adjacent (a b)) (v b)) := by
-  apply ha.output.print (fun b y j => entry (Reduction.adjacent (a b) (v b) y) j)
-  intro β Y π e w j hw hj _
-  exact print_entry ((ha.lift e).adjacent (hv.lift e) hw) hj
+    Print X (fun b => Machine.encode
+      (CSR.row (Reduction.output (a b)) (Reduction.adjacent (a b)) (v b))) := by
+  refine (ha.output.print (fun b y j => Machine.encode
+    (entry (Reduction.adjacent (a b) (v b) y) j)) ?_).congr ?_
+  · intro β Y π e w j hw hj _
+    exact print_entry ((ha.lift e).adjacent (hv.lift e) hw) hj
+  · intro b
+    simp [Machine.encode,CSR.row,stream,List.flatMap_assoc]
 
 theorem stream_ignore {V : Type} (l : List V) (f : V → List ℕ) :
     stream l (fun v _ => f v) = l.flatMap f := by
@@ -6000,38 +7093,40 @@ theorem stream_ignore {V : Type} (l : List V) (f : V → List ℕ) :
   | cons v l ih => simp [stream_cons,ih]
 
 theorem Input.targets (ha : Input X a) :
-    Print X (fun b => CSR.targets (Reduction.output (a b)) (Reduction.adjacent (a b))) := by
-  refine (ha.output.print (fun b v _ =>
-    CSR.row (Reduction.output (a b)) (Reduction.adjacent (a b)) v) ?_).congr
-    (fun _ => stream_ignore _ _)
-  intro β Y π e w j hw _ _
-  exact (ha.lift e).row hw
+    Print X (fun b => Machine.encode
+      (CSR.targets (Reduction.output (a b)) (Reduction.adjacent (a b)))) := by
+  refine (ha.output.print (fun b v _ => Machine.encode
+    (CSR.row (Reduction.output (a b)) (Reduction.adjacent (a b)) v)) ?_).congr ?_
+  · intro β Y π e w j hw _ _
+    exact (ha.lift e).row hw
+  · intro b
+    rw [stream_ignore]
+    simp [Machine.encode,CSR.targets,List.flatMap_assoc]
 
 theorem Input.offsets (ha : Input X a) :
-    Print X (fun b => CSR.offsets (Reduction.output (a b)) (Reduction.adjacent (a b))) := by
+    Print X (fun b => Machine.encode
+      (CSR.offsets (Reduction.output (a b)) (Reduction.adjacent (a b)))) := by
   have n := ha.output.length.add (Calc.const X 1)
   let d b := CSR.cut (Reduction.output (a b)) (Reduction.adjacent (a b))
-  have hk : Print X (fun b => prints (fun i => [d b i]) ((Reduction.output (a b)).length+1)) := by
-    apply Print.loop n (fun b i => [d b i])
-    intro β Y π e i hi _
-    exact ((ha.lift e).cut hi).emit
-  apply hk.congr
-  intro b
-  have aux (l : List ℕ) : l.flatMap (fun i => [d b i]) = l.map (d b) := by
-    induction l <;> simp_all only [List.flatMap_cons,List.map_cons,List.singleton_append,
-      List.flatMap_nil,List.map_nil]
-  exact aux _
+  refine (Print.loop n (fun b i => Machine.encode [d b i]) ?_).congr ?_
+  · intro β Y π e i hi _
+    exact ((ha.lift e).cut hi).emitUnary
+  · intro b
+    simp [prints,Machine.encode,CSR.offsets,List.flatMap_map,d]
 
-theorem Input.write (ha : Input X a) : Print X (fun b => result (a b)) := by
+theorem Input.write (ha : Input X a) : Print X (fun b => Machine.encode (result (a b))) := by
   have n := ha.output.length
   have m := (ha.cut n).div (Calc.const X 2)
-  exact (n.emit.append m.emit).append (ha.offsets.append ha.targets)
+  apply ((n.emitUnary.append m.emitUnary).append (ha.offsets.append ha.targets)).congr
+  intro b
+  simp [Machine.encode,result,CSR.encode]
 
 open Lax808846.Ram Lax808846.RamComputes
 
 theorem polynomial :
     ∃ (p : Program) (c d : ℕ), 0 < c ∧ ∀ A w, c * ((unary A).length+1)^d ≤ 2^w →
-      ComputesInTime w p {unary A} (fun _ => result A) (fun x => c * (x.length+1)^d) := by
+      ∃ t ≤ c * ((unary A).length+1)^d,
+        RunsTo w p ((unary A).length :: unary A) (Machine.encode (result A)) t := by
   have ha : Input (Context.root unary input_bits) id := fun _ => rfl
   exact finish ha.write
 
