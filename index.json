@@ -12928,6 +12928,227 @@
       ]
     },
     {
+      "id": "lax-382186",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Weighted Homomorphism Counts and Semiring Semantics: What Makes a Count Count? (Stage 1)",
+      "concepts": [
+        {
+          "id": "Lax382186.CancellativityNecessary",
+          "title": "Cancellativity is necessary",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax382186.ConnectedPatterns",
+          "title": "Connected pattern graphs suffice",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax382186.ConstructibleWidthDepth",
+          "title": "Constructible pattern graphs have bounded treewidth and treedepth",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax382186.ConstructionTrees",
+          "title": "Construction trees and the classes T^k_q",
+          "type": "definition"
+        },
+        {
+          "id": "Lax382186.CountingLogic",
+          "title": "Counting logic",
+          "type": "definition"
+        },
+        {
+          "id": "Lax382186.CountingLogicComparison",
+          "title": "Counting logic and first-order logic with natural-number semantics",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax382186.EmbeddingCharacterisations",
+          "title": "Characterisations by embeddings",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax382186.Embeddings",
+          "title": "Embeddings of semirings into rings, Q-algebras and fields",
+          "type": "definition"
+        },
+        {
+          "id": "Lax382186.ExistentialPositiveToHomCounts",
+          "title": "Existential positive sentences are linear combinations of homomorphism counts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax382186.ExistentialToHomCounts",
+          "title": "Existential sentences are integer combinations of homomorphism counts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax382186.FirstOrderLogic",
+          "title": "First-order logic with semiring semantics",
+          "type": "definition"
+        },
+        {
+          "id": "Lax382186.FullLogicToHomCounts",
+          "title": "First-order sentences are rational combinations of homomorphism counts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax382186.GluingProducts",
+          "title": "Gluing products multiply labelled homomorphism counts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax382186.HomCountsAsFormulas",
+          "title": "Homomorphism counts are primitive positive sentences",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax382186.HomCountsCommute",
+          "title": "Homomorphism counts commute with semiring homomorphisms",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax382186.HomomorphismCounts",
+          "title": "Semiring-weighted homomorphism counts and indistinguishability",
+          "type": "definition"
+        },
+        {
+          "id": "Lax382186.Interpretations",
+          "title": "Semiring interpretations of relational vocabularies",
+          "type": "definition"
+        },
+        {
+          "id": "Lax382186.InterpretationsIsomorphism",
+          "title": "First-order equivalence versus isomorphism of semiring interpretations",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax382186.IsomorphismVsEquivalence",
+          "title": "First-order equivalence versus isomorphism of semiring-annotated graphs",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax382186.LogicHomCountTranslation",
+          "title": "Translating between logic and homomorphism counts",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax382186.LovaszTheorem",
+          "title": "Lovász' theorem over semirings",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax382186.LowWidthForests",
+          "title": "Pattern graphs of treewidth at most 1 or treedepth at most 2 are forests",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax382186.MainTheorem",
+          "title": "When do semiring homomorphism counts count?",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax382186.PartitionInversion",
+          "title": "Möbius inversion over the partition lattice",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax382186.Patterns",
+          "title": "Pattern graphs, labels and gluing products",
+          "type": "definition"
+        },
+        {
+          "id": "Lax382186.PowerPropagation",
+          "title": "Torsion and failures of cancellation propagate to powers",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax382186.PowerSumImpliesCancellative",
+          "title": "The multiset power sum property implies cancellativity and torsion-freeness",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax382186.PropertyIndependence",
+          "title": "Cancellativity and torsion-freeness are independent",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax382186.SemiringProperties",
+          "title": "Cancellativity, torsion-freeness and the multiset power sum property",
+          "type": "definition"
+        },
+        {
+          "id": "Lax382186.SGraphs",
+          "title": "Semiring-annotated graphs",
+          "type": "definition"
+        },
+        {
+          "id": "Lax382186.TorsionFreenessNecessary",
+          "title": "Torsion-freeness is necessary",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax382186.TrioCounterexample",
+          "title": "Cancellativity and torsion-freeness do not imply the multiset power sum property",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax382186.TwoElementWitness",
+          "title": "Two-element witnesses for the failure of the multiset power sum property",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax382186.UniversalQuantifierProducts",
+          "title": "Products over a vertex are linear combinations of homomorphism counts",
+          "type": "lemma"
+        }
+      ],
+      "proofs": [
+        "Lax382186Proofs.CancellativityNecessary.cancellative",
+        "Lax382186Proofs.ConnectedPatterns.exists_connected",
+        "Lax382186Proofs.ConnectedPatterns.exists_connected_td",
+        "Lax382186Proofs.ConnectedPatterns.exists_connected_tw",
+        "Lax382186Proofs.ConstructibleWidthDepth.tw_le_and_td_le",
+        "Lax382186Proofs.CountingLogicComparison.counting_iff_nat",
+        "Lax382186Proofs.EmbeddingCharacterisations.cancellative_iff",
+        "Lax382186Proofs.EmbeddingCharacterisations.cancellative_torsionFree_iff",
+        "Lax382186Proofs.EmbeddingCharacterisations.powerSumProperty_iff",
+        "Lax382186Proofs.ExistentialPositiveToHomCounts.exists_linear_combination",
+        "Lax382186Proofs.ExistentialToHomCounts.exists_linear_combination",
+        "Lax382186Proofs.FullLogicToHomCounts.exists_linear_combination",
+        "Lax382186Proofs.GluingProducts.homLabelled_glue",
+        "Lax382186Proofs.hom_map",
+        "Lax382186Proofs.HomCountsAsFormulas.exists_pp_qr_le_td",
+        "Lax382186Proofs.HomCountsAsFormulas.exists_pp_vars_le_tw",
+        "Lax382186Proofs.InterpretationsIsomorphism.powerSumProperty_iff",
+        "Lax382186Proofs.IsomorphismVsEquivalence.existentialPositive_equivalent_iff_isomorphic",
+        "Lax382186Proofs.IsomorphismVsEquivalence.fo_equivalent_iff_isomorphic",
+        "Lax382186Proofs.LogicHomCountTranslation.existential",
+        "Lax382186Proofs.LogicHomCountTranslation.existentialPositive",
+        "Lax382186Proofs.LogicHomCountTranslation.full",
+        "Lax382186Proofs.LogicHomCountTranslation.homCount_formulas",
+        "Lax382186Proofs.LovaszTheorem.homEquiv_iff_isomorphic_iff",
+        "Lax382186Proofs.LovaszTheorem.powerSumProperty_of_homEquiv_iff_isomorphic",
+        "Lax382186Proofs.LowWidthForests.isAcyclic_of_tw_le_one_or_td_le_two",
+        "Lax382186Proofs.MainTheorem.existentialPositive",
+        "Lax382186Proofs.MainTheorem.isomorphism",
+        "Lax382186Proofs.MainTheorem.quantifierRank_treedepth",
+        "Lax382186Proofs.MainTheorem.variables_treewidth",
+        "Lax382186Proofs.PartitionInversion.sum_eq_sum_injective",
+        "Lax382186Proofs.PartitionInversion.sum_injective_eq",
+        "Lax382186Proofs.PowerPropagation.nsmul_pow_eq",
+        "Lax382186Proofs.PowerPropagation.pow_add_pow_eq",
+        "Lax382186Proofs.PowerSumImpliesCancellative.cancellative_and_torsionFree",
+        "Lax382186Proofs.PropertyIndependence.exists_cancellative_not_torsionFree",
+        "Lax382186Proofs.PropertyIndependence.exists_torsionFree_not_cancellative",
+        "Lax382186Proofs.TorsionFreenessNecessary.torsionFree",
+        "Lax382186Proofs.TrioCounterexample.exists_not_powerSumProperty",
+        "Lax382186Proofs.TwoElementWitness.exists_witness",
+        "Lax382186Proofs.UniversalQuantifierProducts.exists_linear_combination"
+      ]
+    },
+    {
       "id": "lax-391470",
       "state": "registered",
       "environment": "v4.33.0",
