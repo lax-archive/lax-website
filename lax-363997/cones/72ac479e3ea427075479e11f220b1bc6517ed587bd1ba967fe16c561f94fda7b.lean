@@ -1,0 +1,44 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Analysis.Convex.Independent
+import Mathlib.Analysis.InnerProductSpace.PiL2
+import Mathlib.LinearAlgebra.AffineSpace.FiniteDimensional
+import Mathlib.Topology.MetricSpace.Infsep
+
+-- Lax363997.PointSets
+section
+namespace Lax363997.PointSets
+
+/-- The Euclidean plane. -/
+abbrev Plane : Type := EuclideanSpace ℝ (Fin 2)
+
+/-- `P` is in general position: no three points of `P` lie on a line. -/
+def GeneralPosition (P : Finset Plane) : Prop :=
+  ∀ a ∈ P, ∀ b ∈ P, ∀ c ∈ P, a ≠ b → a ≠ c → b ≠ c →
+    ¬ Collinear ℝ ({a, b, c} : Set Plane)
+
+end Lax363997.PointSets
+end
+
+-- Lax363997.HereditaryPatterns
+section
+namespace Lax363997.HereditaryPatterns
+
+open Lax363997.PointSets
+
+/-- A hereditary pattern. -/
+structure HereditaryPattern where
+  /-- The family `𝓛(Q)`. -/
+  family : Finset Plane → Finset (Finset Plane)
+  /-- The members of `𝓛(Q)` are subsets of `Q`. -/
+  subset_of_mem : ∀ Q, GeneralPosition Q → ∀ L ∈ family Q, L ⊆ Q
+  /-- Every member has at least two elements. -/
+  two_le_card : ∀ Q, GeneralPosition Q → ∀ L ∈ family Q, 2 ≤ L.card
+  /-- If `K` is convex and `P' = P ∩ K`, then `𝓛(P') ⊆ 𝓛(P)`. -/
+  hereditary : ∀ P, GeneralPosition P → ∀ K : Set Plane, Convex ℝ K →
+    ∀ P' : Finset Plane, (P' : Set Plane) = (P : Set Plane) ∩ K → family P' ⊆ family P
+
+end Lax363997.HereditaryPatterns
+end

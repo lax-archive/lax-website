@@ -4142,6 +4142,182 @@
       ]
     },
     {
+      "id": "lax-219221",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Planar point sets with fewer empty convex polygons",
+      "concepts": [
+        {
+          "id": "Lax219221.Averages",
+          "title": "The average number of holes on a lattice line",
+          "type": "definition"
+        },
+        {
+          "id": "Lax219221.Caps",
+          "title": "Open-down caps",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax219221.Constants",
+          "title": "The four constants",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax219221.ConstantSums",
+          "title": "The constants as sums over the three kinds of holes",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax219221.DenseSets",
+          "title": "Dense sets with few holes",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax219221.EvenSpans",
+          "title": "The averages for even t which are not powers of two",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax219221.ExplicitSets",
+          "title": "The number of holes of the explicit sets",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax219221.FewHoles",
+          "title": "Point sets with few holes",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax219221.GridCount",
+          "title": "The number of holes of a perturbed grid",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax219221.GridLowerBounds",
+          "title": "Lower bounds for perturbed square grids",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax219221.HoleNumberBounds",
+          "title": "Upper bounds for the minimum number of k-holes",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax219221.HoleNumbers",
+          "title": "The minimum number of k-holes",
+          "type": "definition"
+        },
+        {
+          "id": "Lax219221.LatticePolygons",
+          "title": "Lattice polygons without interior lattice points",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax219221.OddSpans",
+          "title": "The averages for odd t, types F' and H",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax219221.OddSpansMerged",
+          "title": "The averages for odd t, type F",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax219221.OneLineHoles",
+          "title": "Holes of the points on one lattice line",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax219221.OpenPairs",
+          "title": "Open pairs",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax219221.PerturbedGrid",
+          "title": "The perturbed grid",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax219221.PointSets",
+          "title": "Point sets and holes",
+          "type": "definition"
+        },
+        {
+          "id": "Lax219221.Position",
+          "title": "Positions of three points on the graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax219221.PowersOfTwo",
+          "title": "The averages for powers of two",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax219221.RemovingPoints",
+          "title": "Removing points on the convex hull creates no holes",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax219221.Restriction",
+          "title": "Restriction to an arithmetic progression",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax219221.Signatures",
+          "title": "Signatures and the functions F, F' and H",
+          "type": "definition"
+        },
+        {
+          "id": "Lax219221.TwoLineSums",
+          "title": "The sums for the holes on two lines",
+          "type": "proposition"
+        }
+      ],
+      "proofs": [
+        "Lax219221Proofs.above_iff_leading_proof",
+        "Lax219221Proofs.above_iff_of_open_proof",
+        "Lax219221Proofs.above_line_proof",
+        "Lax219221Proofs.above_or_below_proof",
+        "Lax219221Proofs.below_line_proof",
+        "Lax219221Proofs.c_eq_proof",
+        "Lax219221Proofs.cap_three_proof",
+        "Lax219221Proofs.cap_two_proof",
+        "Lax219221Proofs.card_caps_three_proof",
+        "Lax219221Proofs.card_caps_two_proof",
+        "Lax219221Proofs.card_holes_proof",
+        "Lax219221Proofs.classify_proof",
+        "Lax219221Proofs.constants_lt_proof",
+        "Lax219221Proofs.exists_dense_proof",
+        "Lax219221Proofs.exists_hasAvg_proof",
+        "Lax219221Proofs.exists_points_decimal_proof",
+        "Lax219221Proofs.exists_points_proof",
+        "Lax219221Proofs.exists_subset_proof",
+        "Lax219221Proofs.generalPosition_proof",
+        "Lax219221Proofs.h_le_h_succ_proof",
+        "Lax219221Proofs.h_le_proof",
+        "Lax219221Proofs.hasAvg_even_proof",
+        "Lax219221Proofs.hasAvg_five_proof",
+        "Lax219221Proofs.hasAvg_odd_merged_proof",
+        "Lax219221Proofs.hasAvg_odd_proof",
+        "Lax219221Proofs.hasAvg_pow_proof",
+        "Lax219221Proofs.hasAvg_six_proof",
+        "Lax219221Proofs.hasAvg_three_proof",
+        "Lax219221Proofs.isCap_three_iff_proof",
+        "Lax219221Proofs.kappa_eq_proof",
+        "Lax219221Proofs.leading_ne_zero_proof",
+        "Lax219221Proofs.moved_little_proof",
+        "Lax219221Proofs.no_four_proof",
+        "Lax219221Proofs.no_large_holes_proof",
+        "Lax219221Proofs.numHoles_le_proof",
+        "Lax219221Proofs.openDown_iff_proof",
+        "Lax219221Proofs.orientation_proof",
+        "Lax219221Proofs.position_proof",
+        "Lax219221Proofs.position_vertical_proof",
+        "Lax219221Proofs.rAbove_iff_proof",
+        "Lax219221Proofs.twoLines_or_threeLines_proof"
+      ]
+    },
+    {
       "id": "lax-222097",
       "state": "registered",
       "environment": "v4.33.0",
@@ -10670,6 +10846,148 @@
         "Lax362205Proofs.immerman_szelepcsenyi",
         "Lax362205Proofs.nonreachability",
         "Lax362205Proofs.successor_layer"
+      ]
+    },
+    {
+      "id": "lax-363997",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Many empty pentagons and hexagons in point sets of small spread",
+      "concepts": [
+        {
+          "id": "Lax363997.AddedPoints",
+          "title": "Stability under adding points",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax363997.AlmostEmptyTriangle",
+          "title": "Existence of a monochromatic triangle with few interior points",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax363997.ClosePairs",
+          "title": "The reciprocal distances of close pairs",
+          "type": "definition"
+        },
+        {
+          "id": "Lax363997.ColouredSets",
+          "title": "Monochromatic triangles in coloured point sets",
+          "type": "definition"
+        },
+        {
+          "id": "Lax363997.DenseSets",
+          "title": "Dense sets have quadratically many 5-holes and 6-holes",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax363997.DenseSetsSmallHoles",
+          "title": "The numbers of 3-holes and 4-holes in dense sets",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax363997.EmptyHexagon",
+          "title": "Thirty points in general position have a 6-hole",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax363997.EmptyPentagon",
+          "title": "Ten points in general position have a 5-hole",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax363997.FewMembers",
+          "title": "Sets with few holes have many small holes",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax363997.GeneratedHoles",
+          "title": "Identities for the numbers of 3-holes and 4-holes",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax363997.HereditaryPatterns",
+          "title": "Hereditary patterns",
+          "type": "definition"
+        },
+        {
+          "id": "Lax363997.LongMembers",
+          "title": "The number of members of large diameter",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax363997.ManyHoles",
+          "title": "Many 5-holes and 6-holes in sets of small spread",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax363997.MonochromaticPolygons",
+          "title": "Many monochromatic polygons in dense sets",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax363997.MonochromaticTriangles",
+          "title": "Many monochromatic triangles with few interior points",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax363997.Packing",
+          "title": "Separated sets have few close pairs",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax363997.PointSets",
+          "title": "Point sets, holes and spread",
+          "type": "definition"
+        },
+        {
+          "id": "Lax363997.RandomDirections",
+          "title": "The projection of a segment to a random direction",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax363997.RandomPoints",
+          "title": "Hereditary patterns in random point sets",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax363997.SmallSpread",
+          "title": "Hereditary patterns in sets of small spread",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax363997.Strips",
+          "title": "Cutting a point set into narrow strips",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax363997.WeightedInequality",
+          "title": "The weighted inequality for hereditary patterns",
+          "type": "theorem"
+        }
+      ],
+      "proofs": [
+        "Lax363997Proofs.AddedPoints.card_ge",
+        "Lax363997Proofs.DenseSets.five_holes",
+        "Lax363997Proofs.DenseSets.six_holes",
+        "Lax363997Proofs.DenseSetsSmallHoles.three_and_four_holes",
+        "Lax363997Proofs.EmptyPentagon.exists_five_hole",
+        "Lax363997Proofs.FewMembers.exists_small_members",
+        "Lax363997Proofs.GeneratedHoles.four_holes",
+        "Lax363997Proofs.GeneratedHoles.three_holes",
+        "Lax363997Proofs.LongMembers.card_long_ge",
+        "Lax363997Proofs.ManyHoles.five_holes",
+        "Lax363997Proofs.ManyHoles.six_holes",
+        "Lax363997Proofs.MonochromaticPolygons.many_polygons",
+        "Lax363997Proofs.MonochromaticTriangles.many_triangles",
+        "Lax363997Proofs.MonochromaticTriangles.two_colours",
+        "Lax363997Proofs.Packing.energy_le",
+        "Lax363997Proofs.RandomDirections.expectation_le",
+        "Lax363997Proofs.RandomPoints.expectation_ge",
+        "Lax363997Proofs.SmallSpread.card_ge",
+        "Lax363997Proofs.SmallSpread.card_ge_div_spread",
+        "Lax363997Proofs.SmallSpread.card_long_ge",
+        "Lax363997Proofs.Strips.exists_strips",
+        "Lax363997Proofs.WeightedInequality.sum_diam_div_diam_ge"
       ]
     },
     {

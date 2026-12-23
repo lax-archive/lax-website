@@ -1,0 +1,3439 @@
+import Lax219221.Caps
+import Lax219221.OneLineHoles
+import Lax219221.Position
+import Lax219221.PowersOfTwo
+import Lax219221.Signatures
+import Lax219221Proofs.Even
+import Lax219221Proofs.Block
+import Lax219221Proofs.OddFTail
+
+/-!
+# Proposition 14: `t` is a power of two
+-/
+
+namespace Lax219221Proofs
+
+open Lax219221.Caps Lax219221.OneLineHoles Lax219221.Position Lax219221.Signatures
+open Lax219221.PowersOfTwo (B)
+open Polynomial Finset
+
+variable (K : Kind) (τ : Signature)
+
+/-- An upper chain without interior vertices is the only one if no number lies above `0 t`. -/
+theorem U_eq_one {t : ℤ} (h : ∀ k, 0 < k → k < t → ¬Above K τ 0 k t) : U K τ t = 1 := by
+  have : U K τ t = (1 + X) ^ (∅ : Finset ℤ).card := by
+    refine U_eq_pow K τ ⟨by simp, fun k k1 k2 k3 => absurd k3 (h k k1 k2)⟩ fun z hz => ?_
+    obtain ⟨z1, z2, z3⟩ := hz.1 z (by simp)
+    exact absurd z3 (h z z1 z2)
+  simpa using this
+
+theorem s_even {k : ℤ} (hk : k % 2 = 0) : τ.s 0 k = τ.s 0 0 := τ.s0_eq (by omega)
+
+theorem s_odd {k : ℤ} (hk : k % 2 = 1) : τ.s 0 k = -τ.s 0 0 := τ.s0_neg (by omega)
+
+/-- If all signs at `0` are `1`, every number lies below `0 2^(n+1)`. -/
+theorem below_of_all {n : ℕ} (h : ∀ j ≤ n, τ.s j 0 = 1) {k : ℤ} (k1 : 0 < k)
+    (k2 : k < 2 ^ (n + 1)) : Below K τ 0 k (2 ^ (n + 1)) := by
+  have hodd : ∀ m : ℕ, k % 2 = 1 → τ.s 0 0 = 1 → k < 2 ^ (m + 1) → Below K τ 0 k (2 ^ (m + 1)) := by
+    intro m hk h0 hm
+    refine below_of_low K τ k1 hm h0 (by rw [s_odd τ hk, h0]) ?_
+    rw [s_even τ (by rw [pow_succ]; omega), h0]
+  induction n generalizing K τ k with
+  | zero =>
+    rw [zero_add, pow_one] at k2
+    exact hodd 0 (by omega) (h 0 le_rfl) (by norm_num; omega)
+  | succ n ih =>
+    rcases Int.emod_two_eq_zero_or_one k with hk | hk
+    · obtain ⟨k', rfl⟩ : ∃ k', k = 2 * k' := ⟨k / 2, by omega⟩
+      rw [pow_succ] at k2
+      have := (below_two K τ 0 k' (2 ^ (n + 1))).2 (ih K.next (τ.half 0) (fun j hj => by
+        simpa using h (j + 1) (by omega)) (k := k') (by omega) (by omega) fun m hk h0 hm => by
+          refine below_of_low _ _ (by omega) hm h0 (by rw [s_odd _ hk, h0]) ?_
+          rw [s_even _ (by rw [pow_succ]; omega), h0])
+      rw [mul_zero] at this
+      rwa [show (2 : ℤ) ^ (n + 1 + 1) = 2 * 2 ^ (n + 1) by ring]
+    · exact hodd _ hk (h 0 (by omega)) k2
+
+/-- `2^j` lies above `0 2^s` if `τ_j(0) = -1`. -/
+theorem above_pow {j s : ℕ} (hj : j < s) (h : τ.s j 0 = -1) : Above K τ 0 (2 ^ j) (2 ^ s) := by
+  induction j generalizing K τ s with
+  | zero =>
+    obtain ⟨n, rfl⟩ : ∃ n, s = n + 1 := ⟨s - 1, by omega⟩
+    have h1 : (1 : ℤ) < 2 ^ (n + 1) := by
+      have : (0 : ℤ) < 2 ^ n := by positivity
+      rw [pow_succ]; omega
+    refine above_of_high K τ (by simp) (by simpa using h1) h ?_ ?_
+    · rw [s_odd τ (by simp), h]; rfl
+    · rw [s_even τ (by rw [pow_succ]; omega), h]
+  | succ j ih =>
+    obtain ⟨n, rfl⟩ : ∃ n, s = n + 1 := ⟨s - 1, by omega⟩
+    have := (above_two K τ 0 (2 ^ j) (2 ^ n)).2
+      (ih K.next (τ.half 0) (s := n) (by omega) (by simpa using h))
+    rw [mul_zero] at this
+    rwa [show (2 : ℤ) ^ (n + 1) = 2 * 2 ^ n by ring, show (2 : ℤ) ^ (j + 1) = 2 * 2 ^ j by ring]
+
+/-- There are no odd interior vertices if one of the classes `C_j`, `j ≥ 1`, lies above. -/
+theorem even_of_pow {n j : ℕ} (h0 : τ.s 0 0 = -1) (hj : j ≤ n) (h : τ.s (j + 1) 0 = -1) :
+    ∀ z, UpperChain K τ (2 * 2 ^ (n + 1)) {z} → z % 2 = 0 := by
+  have hp : (0 : ℤ) < 2 ^ j := by positivity
+  have hp' : (2 : ℤ) ^ j < 2 ^ (n + 1) := pow_lt_pow_right₀ (by norm_num) (by omega)
+  have hab := above_pow K τ (j := j + 1) (s := n + 1 + 1) (by omega) h
+  rw [show (2 : ℤ) ^ (n + 1 + 1) = 2 * 2 ^ (n + 1) by ring,
+    show (2 : ℤ) ^ (j + 1) = 2 * 2 ^ j by ring] at hab
+  have hn : (2 : ℤ) ^ (n + 1) = 2 * 2 ^ n := by ring
+  by_cases hK : K = .F
+  · subst hK
+    cases j with
+    | succ i =>
+      have hi : (2 : ℤ) ^ (i + 1) = 2 * 2 ^ i := by ring
+      exact even_of_witness .F τ h0 (by omega) (by omega) hab (lead_four .F τ (by omega))
+        (lead_four .F τ (by omega)) (by omega)
+    | zero =>
+      intro z hz
+      by_contra hz2
+      obtain ⟨z1, z2, -, z4⟩ := hz.block
+      have a := lead_high .F τ (k := z) (by rw [s_odd τ (by omega), h0]; rfl)
+      have g0 : lead .F τ 0 = -3 := by
+        simp only [zero_add] at h
+        simp [lead, Lax219221.Signatures.coeff, h0, h]
+      have gt := lead_four .F τ (i := 0) (j := 2 * 2 ^ (n + 1)) (by omega)
+      rw [g0] at gt
+      have g2 : ∀ k, k % 4 = 2 → lead .F τ k = -1 := fun k hk => by
+        rw [leadF_two τ (i := 0) (by omega), h0, g0]; norm_num
+      have ht4 : (2 : ℤ) * 2 ^ (n + 1) % 4 = 0 := by omega
+      generalize (2 : ℤ) * 2 ^ (n + 1) = t at *
+      rcases (by omega : z % 4 = 1 ∨ z % 4 = 3) with hz4 | hz4
+      · have := z4 (z + 1) (by omega) (by omega)
+          (by simp only [D, g0, gt, g2 (z + 1) (by omega)]; omega)
+        simp only [D, g0, gt, g2 (z + 1) (by omega)] at this
+        generalize lead .F τ z = g at *
+        obtain h | h | h : g = 1 ∨ g = 2 ∨ g = 3 := by omega
+        all_goals subst h; omega
+      · have := z4 (z - 1) (by omega) (by omega)
+          (by simp only [D, g0, gt, g2 (z - 1) (by omega)]; omega)
+        simp only [D, g0, gt, g2 (z - 1) (by omega)] at this
+        generalize lead .F τ z = g at *
+        obtain h | h | h : g = 1 ∨ g = 2 ∨ g = 3 := by omega
+        all_goals subst h; omega
+  · exact even_of_witness K τ h0 (by omega) (by omega) hab (lead_two_of_ne K τ hK (by omega))
+      (lead_two_of_ne K τ hK (by omega)) (by omega)
+
+/-- If all signs at `0` are `-1`, the only interior vertex of upper chains is `2^n`. -/
+theorem U_all_neg {n : ℕ} (h : ∀ j ≤ n, τ.s j 0 = -1) : U K τ (2 ^ (n + 1)) = 1 + X := by
+  induction n generalizing K τ with
+  | zero =>
+    have : U K τ 2 = (1 + X) ^ ({1} : Finset ℤ).card := ?_
+    · simpa using this
+    refine U_eq_pow K τ ⟨fun k hk => ?_, fun k k1 k2 k3 p hp q hq k4 k5 => ?_⟩ fun z hz => ?_
+    · rw [mem_singleton] at hk
+      subst hk
+      refine ⟨by norm_num, by norm_num, ?_⟩
+      simpa using above_pow K τ (j := 0) (s := 1) (by omega) (h 0 le_rfl)
+    · obtain rfl : k = 1 := by omega
+      simp only [mem_insert, mem_singleton] at hp hq
+      obtain rfl : p = 0 := by omega
+      obtain rfl : q = 2 := by omega
+      exact k3
+    · obtain ⟨z1, z2, -⟩ := hz.1 z (by simp)
+      rw [mem_singleton]; omega
+  | succ n ih =>
+    rw [show (2 : ℤ) ^ (n + 1 + 1) = 2 * 2 ^ (n + 1) by ring,
+      U_half K τ (Or.inr (even_of_pow K τ (h 0 (by omega)) (Nat.zero_le n) (h 1 (by omega))))]
+    exact ih K.next (τ.half 0) fun j hj => by simpa using h (j + 1) (by omega)
+
+open Classical in
+/-- If the upper chains correspond to the caps in an interval. -/
+theorem U_eq_block {t c π : ℤ} {N : ℕ} (hπ : 0 < π) (K' : Kind) (σ : Signature)
+    (h1 : ∀ S, UpperChain K τ t S → ∀ k ∈ S, ∃ i : ℤ, 0 ≤ i ∧ i < N ∧ k = c + π * i)
+    (h2 : ∀ S : Finset ℤ, (∀ i ∈ S, 0 ≤ i ∧ i < N) →
+      (UpperChain K τ t (S.image fun i => c + π * i) ↔ IsCap K' σ (S : Set ℤ))) :
+    U K τ t = ∑ S ∈ blockCaps K' σ N, X ^ S.card := by
+  have hf : Function.Injective fun i : ℤ => c + π * i := fun a b h => by
+    have : π * a = π * b := by simpa using h
+    exact mul_left_cancel₀ hπ.ne' this
+  rw [← sum_image_family hf (blockCaps K' σ N), U]
+  congr 1
+  ext S
+  rw [mem_upChains, mem_image]
+  constructor
+  · intro hS
+    have hS' : ((Ico (0 : ℤ) N).filter fun i => c + π * i ∈ S).image (fun i => c + π * i) = S := by
+      ext k
+      simp only [mem_image, mem_filter, mem_Ico]
+      constructor
+      · rintro ⟨i, ⟨-, h⟩, rfl⟩; exact h
+      · intro hk
+        obtain ⟨i, h3, h4, rfl⟩ := h1 S hS k hk
+        exact ⟨i, ⟨⟨h3, h4⟩, hk⟩, rfl⟩
+    refine ⟨_, mem_filter.2 ⟨mem_powerset.2 (filter_subset _ _), ?_⟩, hS'⟩
+    refine (h2 _ fun i hi => mem_Ico.1 (mem_filter.1 hi).1).1 ?_
+    rw [hS']; exact hS
+  · rintro ⟨T, hT, rfl⟩
+    obtain ⟨h3, h4⟩ := mem_filter.1 hT
+    exact (h2 T fun i hi => mem_Ico.1 (mem_powerset.1 h3 hi)).2 h4
+
+/-- The numbers above `0 t` are the odd ones if only `τ_0(0)` is `-1`. -/
+theorem above_iff_odd {n : ℕ} (h0 : τ.s 0 0 = -1) (h : ∀ j ≤ n, τ.s (j + 1) 0 = 1) {k : ℤ}
+    (k1 : 0 < k) (k2 : k < 2 * 2 ^ (n + 1)) : Above K τ 0 k (2 * 2 ^ (n + 1)) ↔ k % 2 = 1 := by
+  constructor
+  · intro hk
+    by_contra hk2
+    obtain ⟨k', rfl⟩ : ∃ k', k = 2 * k' := ⟨k / 2, by omega⟩
+    have := (below_two K τ 0 k' (2 ^ (n + 1))).2 (below_of_all K.next (τ.half 0)
+      (fun j hj => by simpa using h j hj) (by omega) (by omega))
+    rw [mul_zero] at this
+    exact hk.asymm this
+  · intro hk
+    exact above_of_high K τ k1 k2 h0 (by rw [s_odd τ hk, h0]; rfl)
+      (by rw [s_even τ (by omega), h0])
+
+theorem U_leaf_G (hK : K ≠ .F) {n : ℕ} (h0 : τ.s 0 0 = -1) (h : ∀ j ≤ n, τ.s (j + 1) 0 = 1) :
+    U K τ (2 * 2 ^ (n + 1)) = B (n + 1) := by
+  rw [← blockCaps_sum K.next (τ.half 1) (n + 1)]
+  have hN : ((2 ^ (n + 1) : ℕ) : ℤ) = 2 ^ (n + 1) := by push_cast; rfl
+  have hab := fun k => above_iff_odd K τ h0 h (k := k)
+  have hp : (0 : ℤ) < 2 ^ (n + 1) := by positivity
+  refine U_eq_block K τ (c := 1) (π := 2) (by norm_num) K.next (τ.half 1) ?_ ?_
+  · intro S hS k hk
+    obtain ⟨k1, k2, k3⟩ := hS.1 k hk
+    have := (hab k k1 k2).1 k3
+    exact ⟨k / 2, by omega, by omega, by omega⟩
+  · intro S hS
+    rw [hN] at hS
+    constructor
+    · intro H i hi j hj hij k hik hkj
+      have h3 := hS i (mem_coe.1 hi)
+      have h4 := hS j (mem_coe.1 hj)
+      refine (above_half K τ 1 i k j).1 (H.2 _ (by omega) (by omega)
+        ((hab _ (by omega) (by omega)).2 (by omega)) _ ?_ _ ?_ (by omega) (by omega))
+      · exact mem_insert_of_mem (mem_insert_of_mem (mem_image_of_mem _ (mem_coe.1 hi)))
+      · exact mem_insert_of_mem (mem_insert_of_mem (mem_image_of_mem _ (mem_coe.1 hj)))
+    · intro H
+      refine ⟨fun k hk => ?_, fun k k1 k2 k3 p hp q hq k4 k5 => ?_⟩
+      · obtain ⟨i, hi, rfl⟩ := mem_image.1 hk
+        have := hS i hi
+        exact ⟨by omega, by omega, (hab _ (by omega) (by omega)).2 (by omega)⟩
+      · have hk := (hab k k1 k2).1 k3
+        have g0 : ∀ k, k % 2 = 0 → lead K τ k = -1 := fun k hk => by
+          have : lead K τ k = τ.s 0 k := by cases K <;> simp_all [lead, Lax219221.Signatures.coeff]
+          rw [this, s_even τ hk, h0]
+        have g1 : ∀ k, k % 2 = 1 → lead K τ k = 1 := fun k hk => by
+          have : lead K τ k = τ.s 0 k := by cases K <;> simp_all [lead, Lax219221.Signatures.coeff]
+          rw [this, s_odd τ hk, h0]; rfl
+        have hm : ∀ p ∈ insert 0 (insert (2 * 2 ^ (n + 1)) (S.image fun i => 1 + 2 * i)),
+            p % 2 = 0 ∨ ∃ i ∈ S, p = 1 + 2 * i := by
+          intro p hp
+          simp only [mem_insert, mem_image] at hp
+          rcases hp with rfl | rfl | ⟨i, hi, rfl⟩
+          · exact Or.inl rfl
+          · exact Or.inl (by omega)
+          · exact Or.inr ⟨i, hi, rfl⟩
+        rcases hm p hp with a | ⟨i, hi, rfl⟩ <;> rcases hm q hq with b | ⟨j, hj, rfl⟩
+        · refine above_of_lead K τ ?_
+          simp only [D, g0 p a, g0 q b, g1 k hk]; omega
+        · refine above_of_lead K τ ?_
+          simp only [D, g0 p a, g1 (1 + 2 * j) (by omega), g1 k hk]; omega
+        · refine above_of_lead K τ ?_
+          simp only [D, g0 q b, g1 (1 + 2 * i) (by omega), g1 k hk]; omega
+        · obtain ⟨k', rfl⟩ : ∃ k', k = 1 + 2 * k' := ⟨k / 2, by omega⟩
+          exact (above_half K τ 1 i k' j).2
+            (H i (mem_coe.2 hi) j (mem_coe.2 hj) (by omega) k' (by omega) (by omega))
+
+/-- The case of two interior vertices, one near and one far (`μ = 1`). -/
+theorem U_leaf_F_one (h0 : τ.s 0 0 = -1) (h : τ.s 1 0 = 1) : U .F τ (2 * 2 ^ 1) = B 1 := by
+  have hB : B 1 = (1 + X) ^ 2 := by
+    have : (C 2 : ℚ[X]) = 2 := map_ofNat C 2
+    rw [B]; norm_num [this]; ring
+  have h2 : ({1, 3} : Finset ℤ).card = 2 := by decide
+  have g0 : lead .F τ 0 = -1 := by simp [lead, Lax219221.Signatures.coeff, h0, h]
+  have g4 : lead .F τ 4 = -1 := by rw [lead_four .F τ (i := 0) (by norm_num), g0]
+  have a1 := lead_high .F τ (k := 1) (by rw [s_odd τ (by norm_num), h0]; rfl)
+  have a3 := lead_high .F τ (k := 3) (by rw [s_odd τ (by norm_num), h0]; rfl)
+  have hab := fun k => above_iff_odd .F τ (n := 0) h0
+    (fun j hj => by obtain rfl : j = 0 := by omega
+                    exact h) (k := k)
+  norm_num at hab ⊢
+  rw [hB, ← h2]
+  refine U_eq_pow .F τ ⟨fun k hk => ?_, fun k k1 k2 k3 p hp q hq k4 k5 => ?_⟩ fun z hz => ?_
+  · rw [mem_insert, mem_singleton] at hk
+    rcases hk with rfl | rfl
+    · exact ⟨by norm_num, by norm_num, (hab 1 (by norm_num) (by norm_num)).2 (by norm_num)⟩
+    · exact ⟨by norm_num, by norm_num, (hab 3 (by norm_num) (by norm_num)).2 (by norm_num)⟩
+  · have hk := (hab k k1 k2).1 k3
+    refine above_of_lead .F τ ?_
+    simp only [mem_insert, mem_singleton] at hp hq
+    obtain rfl | rfl : k = 1 ∨ k = 3 := by omega
+    all_goals
+      rcases hp with rfl | rfl | rfl | rfl <;> rcases hq with rfl | rfl | rfl | rfl <;>
+        first
+        | (exfalso; omega)
+        | (simp only [D, g0, g4]; omega)
+  · obtain ⟨z1, z2, z3⟩ := hz.1 z (by simp)
+    have := (hab z z1 z2).1 z3
+    rw [mem_insert, mem_singleton]; omega
+
+theorem U_leaf_F {n : ℕ} (h0 : τ.s 0 0 = -1) (h : ∀ j ≤ n + 1, τ.s (j + 1) 0 = 1) :
+    U .F τ (2 * 2 ^ (n + 2)) = B (n + 1) := by
+  have g0 : lead .F τ 0 = -1 := by
+    have := h 0 (by omega)
+    rw [zero_add] at this
+    simp [lead, Lax219221.Signatures.coeff, h0, this]
+  have hp : (0 : ℤ) < 2 ^ n := by positivity
+  have hn : (2 : ℤ) ^ (n + 2) = 4 * 2 ^ n := by ring
+  have hn1 : (2 : ℤ) ^ (n + 1) = 2 * 2 ^ n := by ring
+  have gt : lead .F τ (2 * 2 ^ (n + 2)) = -1 := by
+    rw [lead_four .F τ (i := 0) (by omega), g0]
+  have s1 : τ.s 0 1 = 1 := by rw [s_odd τ (by norm_num), h0]; rfl
+  -- the class of the near elements
+  obtain ⟨c, hc, gc⟩ : ∃ c : ℤ, (c = 1 ∨ c = 3) ∧ lead .F τ c = 1 := by
+    rcases τ.sign 1 1 with h1 | h1
+    · refine ⟨3, Or.inr rfl, ?_⟩
+      rw [leadF_two τ (i := 1) (by norm_num), s1]
+      simp [lead, Lax219221.Signatures.coeff, s1, h1]
+    · exact ⟨1, Or.inl rfl, by simp [lead, Lax219221.Signatures.coeff, s1, h1]⟩
+  have sc : τ.s 0 c = 1 := by rw [s_odd τ (by omega), h0]; rfl
+  have gn : ∀ k, (k - c) % 4 = 0 → lead .F τ k = 1 := fun k hk => by
+    rw [lead_four .F τ hk, gc]
+  have gf : ∀ k, (k - c) % 4 = 2 → lead .F τ k = 3 := fun k hk => by
+    rw [leadF_two τ hk, gc, sc]; norm_num
+  have hab := fun k => above_iff_odd .F τ (n := n + 1) h0 h (k := k)
+  rw [show n + 1 + 1 = n + 2 by ring] at hab
+  rw [← blockCaps_sum .F ((τ.half c).half 0) (n + 1)]
+  have hN : ((2 ^ (n + 1) : ℕ) : ℤ) = 2 ^ (n + 1) := by push_cast; rfl
+  refine U_eq_block .F τ (c := c) (π := 4) (by norm_num) .F _ ?_ ?_
+  · intro S hS k hk
+    rw [hN]
+    obtain ⟨k1, k2, k3⟩ := hS.1 k hk
+    have ho := (hab k k1 k2).1 k3
+    rcases (by omega : (k - c) % 4 = 0 ∨ (k - c) % 4 = 2) with hk4 | hk4
+    · exact ⟨(k - c) / 4, by omega, by omega, by omega⟩
+    · exfalso
+      obtain ⟨-, -, -, z4⟩ := (hS.subset (singleton_subset_iff.2 hk)).block
+      have ht8 : (8 : ℤ) ≤ 2 * 2 ^ (n + 2) := by omega
+      generalize (2 : ℤ) * 2 ^ (n + 2) = t at *
+      rcases (by omega : 5 ≤ k ∨ 5 ≤ t - k) with h5 | h5
+      · have := z4 (k - 2) (by omega) (by omega)
+          (by simp only [D, g0, gt, gn (k - 2) (by omega)]; omega)
+        simp only [D, g0, gt, gn (k - 2) (by omega), gf k hk4] at this
+        omega
+      · have := z4 (k + 2) (by omega) (by omega)
+          (by simp only [D, g0, gt, gn (k + 2) (by omega)]; omega)
+        simp only [D, g0, gt, gn (k + 2) (by omega), gf k hk4] at this
+        omega
+  · intro S hS
+    rw [hN] at hS
+    constructor
+    · intro H i hi j hj hij k hik hkj
+      have h3 := hS i (mem_coe.1 hi)
+      have h4 := hS j (mem_coe.1 hj)
+      refine (above_quarter τ c i k j).1 (H.2 _ (by omega) (by omega)
+        ((hab _ (by omega) (by omega)).2 (by omega)) _ ?_ _ ?_ (by omega) (by omega))
+      · exact mem_insert_of_mem (mem_insert_of_mem (mem_image_of_mem _ (mem_coe.1 hi)))
+      · exact mem_insert_of_mem (mem_insert_of_mem (mem_image_of_mem _ (mem_coe.1 hj)))
+    · intro H
+      refine ⟨fun k hk => ?_, fun k k1 k2 k3 p hp q hq k4 k5 => ?_⟩
+      · obtain ⟨i, hi, rfl⟩ := mem_image.1 hk
+        have := hS i hi
+        exact ⟨by omega, by omega, (hab _ (by omega) (by omega)).2 (by omega)⟩
+      · have hk := (hab k k1 k2).1 k3
+        have hm : ∀ p ∈ insert 0 (insert (2 * 2 ^ (n + 2)) (S.image fun i => c + 4 * i)),
+            lead .F τ p = -1 ∨ ∃ i ∈ S, p = c + 4 * i := by
+          intro p hp
+          simp only [mem_insert, mem_image] at hp
+          rcases hp with rfl | rfl | ⟨i, hi, rfl⟩
+          · exact Or.inl g0
+          · exact Or.inl gt
+          · exact Or.inr ⟨i, hi, rfl⟩
+        have hle : ∀ i, lead .F τ (c + 4 * i) = 1 := fun i => gn _ (by omega)
+        rcases (by omega : (k - c) % 4 = 0 ∨ (k - c) % 4 = 2) with hk4 | hk4
+        · rcases hm p hp with a | ⟨i, hi, rfl⟩ <;> rcases hm q hq with b | ⟨j, hj, rfl⟩
+          · refine above_of_lead .F τ ?_
+            simp only [D, a, b, gn k hk4]; omega
+          · refine above_of_lead .F τ ?_
+            simp only [D, a, hle, gn k hk4]; omega
+          · refine above_of_lead .F τ ?_
+            simp only [D, b, hle, gn k hk4]; omega
+          · obtain ⟨k', rfl⟩ : ∃ k', k = c + 4 * k' := ⟨(k - c) / 4, by omega⟩
+            exact (above_quarter τ c i k' j).2
+              (H i (mem_coe.2 hi) j (mem_coe.2 hj) (by omega) k' (by omega) (by omega))
+        · refine above_of_lead .F τ ?_
+          rcases hm p hp with a | ⟨i, hi, rfl⟩ <;> rcases hm q hq with b | ⟨j, hj, rfl⟩
+          · simp only [D, a, b, gf k hk4]; omega
+          · simp only [D, a, hle, gf k hk4]; omega
+          · simp only [D, b, hle, gf k hk4]; omega
+          · simp only [D, hle, gf k hk4]; omega
+
+/-- `B_μ` or `B_{μ-1}`, depending on whether level `0` is leading. -/
+noncomputable def leaf (K : Kind) (μ : ℕ) : ℚ[X] := if K = .F ∧ 2 ≤ μ then B (μ - 1) else B μ
+
+theorem U_leaf {n : ℕ} (h0 : τ.s 0 0 = -1) (h : ∀ j ≤ n, τ.s (j + 1) 0 = 1) :
+    U K τ (2 * 2 ^ (n + 1)) = leaf K (n + 1) := by
+  by_cases hK : K = .F
+  · subst hK
+    cases n with
+    | zero => rw [leaf, if_neg (by omega)]; exact U_leaf_F_one τ h0 (h 0 le_rfl)
+    | succ n => rw [leaf, if_pos ⟨rfl, by omega⟩]; exact U_leaf_F τ h0 h
+  · rw [leaf, if_neg fun h => hK h.1]; exact U_leaf_G K τ hK h0 h
+
+open Classical in
+/-- The value of `U_t L_t` for `t = 2^(n+1)`, in terms of the signs `τ_j(0)`. -/
+noncomputable def V : Kind → ℕ → Signature → ℚ[X]
+  | _, 0, _ => 1 + X
+  | K, n + 1, τ =>
+    if ∀ j ≤ n, τ.s (j + 1) 0 = -τ.s 0 0 then (1 + X) * leaf K (n + 1) else V K.next n (τ.half 0)
+
+theorem V_neg (n : ℕ) : V K n τ.neg = V K n τ := by
+  induction n generalizing K τ with
+  | zero => rfl
+  | succ n ih =>
+    rw [V, V, Signature.half_neg, ih]
+    congr 1
+    simp only [Signature.neg_s, neg_inj]
+
+/-- Proposition 14 for a given signature. -/
+theorem P_pow (n : ℕ) : P K τ (2 ^ (n + 1)) = V K n τ := by
+  induction n generalizing K τ with
+  | zero =>
+    wlog h0 : τ.s 0 0 = -1 generalizing τ
+    · rw [← P_neg, ← V_neg]
+      exact this τ.neg (by simpa using (τ.sign 0 0).resolve_right h0)
+    rw [P, U_all_neg K τ (n := 0) (fun j hj => by
+      obtain rfl : j = 0 := by omega
+      exact h0), L, U_eq_one K τ.neg, V, mul_one]
+    intro k k1 k2
+    rw [not_above _ _ k1 k2]
+    exact below_of_all K τ.neg (n := 0) (fun j hj => by
+      obtain rfl : j = 0 := by omega
+      simp [h0]) k1 k2
+  | succ n ih =>
+    wlog h0 : τ.s 0 0 = -1 generalizing τ
+    · rw [← P_neg, ← V_neg]
+      exact this τ.neg (by simpa using (τ.sign 0 0).resolve_right h0)
+    rw [show (2 : ℤ) ^ (n + 1 + 1) = 2 * 2 ^ (n + 1) by ring, V]
+    split_ifs with h
+    · have h' : ∀ j ≤ n, τ.s (j + 1) 0 = 1 := fun j hj => by rw [h j hj, h0]; rfl
+      rw [P, U_leaf K τ h0 h', L_half K τ h0, L, U_all_neg K.next (τ.half 0).neg, mul_comm]
+      intro j hj
+      simpa using h' j hj
+    · obtain ⟨j, hj, hj'⟩ : ∃ j ≤ n, τ.s (j + 1) 0 = -1 := by
+        by_contra hc
+        refine h fun j hj => ?_
+        rw [h0]
+        exact ((τ.sign (j + 1) 0).resolve_right fun h1 => hc ⟨j, hj, h1⟩)
+      rw [P, L_half K τ h0, U_half K τ (Or.inr (even_of_pow K τ h0 hj hj')), ← ih]; rfl
+
+end Lax219221Proofs
+import Lax219221.Position
+import Lax219221.Signatures
+import Lax219221Proofs.Position
+import Mathlib.Analysis.SpecificLimits.Basic
+import Mathlib.Analysis.SpecificLimits.Normed
+
+/-!
+# The functions `F_τ`, `F'_τ`, `H_τ` as real functions
+
+"Above" was defined by the first non-zero coefficient of a power series in `δ`. Here it is
+shown that this agrees with the position of the points `(i, f(i))` in the real plane, for every
+`δ` with `0 < δ` and `δ (12 (j - i) + 2) ≤ 1`.
+-/
+
+namespace Lax219221Proofs
+
+open Lax219221.Position Lax219221.Signatures
+
+theorem summable_bdd {d : ℕ → ℤ} {M δ : ℝ} (hM : ∀ n, |(d n : ℝ)| ≤ M) (h0 : 0 ≤ δ)
+    (h1 : δ ≤ 1 / 2) : Summable fun n => δ ^ n * (d n : ℝ) := by
+  refine Summable.of_norm_bounded
+    ((summable_geometric_of_lt_one h0 (by linarith : δ < 1)).mul_right M) fun n => ?_
+  rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg (pow_nonneg h0 n)]
+  exact mul_le_mul_of_nonneg_left (hM n) (pow_nonneg h0 n)
+
+theorem abs_sum_le {d : ℕ → ℤ} {M δ : ℝ} (hM : ∀ n, |(d n : ℝ)| ≤ M) (h0 : 0 ≤ δ)
+    (h1 : δ ≤ 1 / 2) : |∑' n, δ ^ n * (d n : ℝ)| ≤ 2 * M := by
+  have hg := (hasSum_geometric_of_lt_one h0 (by linarith : δ < 1)).mul_right M
+  have hM0 : 0 ≤ M := (abs_nonneg _).trans (hM 0)
+  have h2 : (1 - δ)⁻¹ ≤ 2 := by
+    rw [inv_le_comm₀ (by linarith) (by norm_num)]; linarith
+  have := tsum_of_norm_bounded (f := fun n => δ ^ n * (d n : ℝ)) hg fun n => by
+    rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg (pow_nonneg h0 n)]
+    exact mul_le_mul_of_nonneg_left (hM n) (pow_nonneg h0 n)
+  rw [Real.norm_eq_abs] at this
+  exact this.trans (mul_le_mul_of_nonneg_right h2 hM0)
+
+/-- The first non-zero coefficient decides the sign of a power series. -/
+theorem LexPos.sum_pos {d : ℕ → ℤ} {M δ : ℝ} (h : LexPos d) (hM : ∀ n, |(d n : ℝ)| ≤ M)
+    (h0 : 0 < δ) (h1 : δ * (2 * M + 2) ≤ 1) : 0 < ∑' n, δ ^ n * (d n : ℝ) := by
+  have hM0 : 0 ≤ M := (abs_nonneg _).trans (hM 0)
+  have h2 : δ ≤ 1 / 2 := by nlinarith [mul_nonneg h0.le hM0]
+  obtain ⟨n, hn, hp⟩ := h
+  induction n generalizing d with
+  | zero =>
+    have hs := (summable_bdd hM h0.le h2).tsum_eq_zero_add
+    have e : ∑' n, δ ^ (n + 1) * (d (n + 1) : ℝ) = δ * ∑' n, δ ^ n * (d (n + 1) : ℝ) := by
+      rw [← tsum_mul_left]; congr 1; funext n; ring
+    have hb := abs_sum_le (d := fun n => d (n + 1)) (fun n => hM (n + 1)) h0.le h2
+    rw [hs, e]
+    have hd : (1 : ℝ) ≤ d 0 := by exact_mod_cast hp
+    have := mul_le_mul_of_nonneg_left (neg_le_of_abs_le hb) h0.le
+    simp only [pow_zero, one_mul]
+    nlinarith
+  | succ n ih =>
+    have hs := (summable_bdd hM h0.le h2).tsum_eq_zero_add
+    have e : ∑' n, δ ^ (n + 1) * (d (n + 1) : ℝ) = δ * ∑' n, δ ^ n * (d (n + 1) : ℝ) := by
+      rw [← tsum_mul_left]; congr 1; funext n; ring
+    rw [hs, e, hn 0 (by omega), Int.cast_zero, mul_zero, zero_add]
+    exact mul_pos h0 (ih (d := fun n => d (n + 1)) (fun n => hM (n + 1))
+      (fun m hm => hn (m + 1) (by omega)) hp)
+
+end Lax219221Proofs
+
+namespace Lax219221.Position.LexPos
+export Lax219221Proofs.LexPos (sum_pos)
+end Lax219221.Position.LexPos
+
+namespace Lax219221Proofs
+
+open Lax219221.Position Lax219221.Signatures
+
+variable (K : Kind) (τ : Signature)
+
+theorem coeff_abs_le (n : ℕ) (i : ℤ) : |(coeff τ K n i : ℝ)| ≤ 3 := by
+  have : |coeff τ K n i| ≤ 3 := by
+    rw [abs_le]
+    cases K with
+    | F => have a := τ.sign (2 * n) i; have b := τ.sign (2 * n + 1) i; simp only [coeff]; omega
+    | G =>
+      cases n with
+      | zero => have a := τ.sign 0 i; simp only [coeff]; omega
+      | succ n =>
+        have a := τ.sign (2 * n + 1) i; have b := τ.sign (2 * n + 2) i; simp only [coeff]; omega
+    | H => have a := τ.sign n i; simp only [coeff]; omega
+  exact_mod_cast this
+
+variable {K τ}
+
+theorem D_abs_le {i k j : ℤ} (h1 : i < k) (h2 : k < j) (n : ℕ) :
+    |(D (coeff τ K n) i k j : ℝ)| ≤ 6 * ((j : ℝ) - i) := by
+  have a := abs_le.1 (coeff_abs_le K τ n i)
+  have b := abs_le.1 (coeff_abs_le K τ n k)
+  have c := abs_le.1 (coeff_abs_le K τ n j)
+  have h1' : (0 : ℝ) < k - i := by have : (i : ℝ) < k := by exact_mod_cast h1
+                                   linarith
+  have h2' : (0 : ℝ) < j - k := by have : (k : ℝ) < j := by exact_mod_cast h2
+                                   linarith
+  rw [D, abs_le]; push_cast
+  constructor <;> nlinarith
+
+theorem D_sum {δ : ℝ} (h0 : 0 < δ) (h1 : δ ≤ 1 / 2) (i k j : ℤ) :
+    ∑' n, δ ^ n * (D (coeff τ K n) i k j : ℝ) = fn K τ δ k * ((j : ℝ) - i) -
+      fn K τ δ i * ((j : ℝ) - k) - fn K τ δ j * ((k : ℝ) - i) := by
+  have s : ∀ i, HasSum (fun n => δ ^ n * (coeff τ K n i : ℝ)) (fn K τ δ i) := fun i =>
+    (summable_bdd (fun n => coeff_abs_le K τ n i) h0.le h1).hasSum
+  refine HasSum.tsum_eq ?_
+  convert (((s k).mul_right ((j : ℝ) - i)).sub ((s i).mul_right ((j : ℝ) - k))).sub
+    ((s j).mul_right ((k : ℝ) - i)) using 1 <;> (try (show (_ : AddCommMonoid ℝ) = _; rfl))
+  funext n; rw [D]; push_cast; ring
+
+/--
+---
+conclusion: Lax219221.Position.rAbove_iff
+---
+The number $f(k)(j-i)-f(i)(j-k)-f(j)(k-i)$ is a power series in $\delta$ whose coefficients are
+integers of absolute value at most $6(j-i)$. For the given values of $\delta$ its sign is that of the first non-zero coefficient.
+-/
+theorem rAbove_iff_proof {δ : ℝ} {i k j : ℤ} (h1 : i < k) (h2 : k < j) (h0 : 0 < δ)
+    (hδ : δ * (12 * ((j : ℝ) - i) + 2) ≤ 1) :
+    (RAbove (fn K τ δ) i k j ↔ Above K τ i k j) ∧ (RBelow (fn K τ δ) i k j ↔ Below K τ i k j) := by
+  have hij : (0 : ℝ) < j - i := by
+    have : (i : ℝ) < j := by exact_mod_cast h1.trans h2
+    linarith
+  have hh : δ ≤ 1 / 2 := by nlinarith [mul_pos h0 hij]
+  have hδ' : δ * (2 * (6 * ((j : ℝ) - i)) + 2) ≤ 1 := by linarith
+  have e := D_sum (K := K) (τ := τ) h0 hh i k j
+  have pa : Above K τ i k j → RAbove (fn K τ δ) i k j := fun h => by
+    have := h.sum_pos (D_abs_le h1 h2) h0 hδ'
+    rw [e] at this; unfold RAbove; linarith
+  have pb : Below K τ i k j → RBelow (fn K τ δ) i k j := fun h => by
+    have := h.sum_pos (M := 6 * ((j : ℝ) - i)) (fun n => by
+      push_cast; rw [abs_neg]; exact D_abs_le h1 h2 n) h0 hδ'
+    have e2 : ∑' n, δ ^ n * ((-D (coeff τ K n) i k j : ℤ) : ℝ) =
+        -∑' n, δ ^ n * (D (coeff τ K n) i k j : ℝ) := by
+      rw [← tsum_neg]; congr 1; funext n; push_cast; ring
+    rw [e2, e] at this; unfold RBelow; linarith
+  refine ⟨⟨fun h => ?_, pa⟩, ⟨fun h => ?_, pb⟩⟩
+  · refine (above_or_below K τ h1 h2).resolve_right fun h' => ?_
+    have := pb h'; unfold RAbove at h; unfold RBelow at this; linarith
+  · refine (above_or_below K τ h1 h2).resolve_left fun h' => ?_
+    have := pa h'; unfold RBelow at h; unfold RAbove at this; linarith
+
+end Lax219221Proofs
+import Lax219221.HoleNumbers
+import Lax219221.LatticePolygons
+import Lax219221.OneLineHoles
+import Lax219221.OpenPairs
+import Lax219221.PerturbedGrid
+import Lax219221.PointSets
+import Lax219221.Position
+import Lax219221.PowersOfTwo
+import Lax219221.Restriction
+import Lax219221.Signatures
+import Lax219221Proofs.Classify
+import Lax219221Proofs.Line
+
+/-!
+# From holes of the perturbed grid to sets of lattice points
+
+`Hl K L π S` says that the set `S` of lattice points belongs to a hole of the perturbed grid. `Row` describes
+the displaced points of one lattice line, in either direction.
+-/
+
+namespace Lax219221Proofs
+
+open Lax219221.LatticePolygons Lax219221.OneLineHoles Lax219221.OpenPairs Lax219221.Position
+  Lax219221.Restriction Lax219221.Signatures
+open Lax219221.HoleNumbers (h)
+open Lax219221.PerturbedGrid (grid cr)
+open Lax219221.PointSets (Plane numHoles)
+open Lax219221.PowersOfTwo (B)
+open Finset
+
+/-- The point `A + i v`. -/
+def ln (A v : ℤ × ℤ) (i : ℤ) : ℤ × ℤ := (A.1 + i * v.1, A.2 + i * v.2)
+
+theorem co_ln (A v w : ℤ × ℤ) (i : ℤ) : co A v w i 0 = ln A v i := by
+  simp [co, ln]
+
+theorem co_ln' (A v w : ℤ × ℤ) (i : ℤ) : co A v w i 1 = ln (A + w) v i := by
+  apply Prod.ext <;> simp only [co, ln, Prod.fst_add, Prod.snd_add] <;> ring
+
+/-- `S` is the set of lattice points which belongs to a hole of the perturbed grid. -/
+def Hl (K L : ℕ) (π : ℤ × ℤ → Plane) (S : Finset (ℤ × ℤ)) : Prop :=
+  S ⊆ grid K L ∧ ∀ q ∈ grid K L, π q ∉ convexHull ℝ (π '' ((S.erase q : Finset (ℤ × ℤ)) : Set (ℤ × ℤ)))
+
+variable {K L : ℕ} {τ τ' : Signature} {π : ℤ × ℤ → Plane} {S : Finset (ℤ × ℤ)}
+
+open Classical in
+/-- The family of all these sets with `k` elements. -/
+noncomputable def hls (K L : ℕ) (π : ℤ × ℤ → Plane) (k : ℕ) : Finset (Finset (ℤ × ℤ)) :=
+  (grid K L).powerset.filter fun S => S.card = k ∧ Hl K L π S
+
+theorem mem_hls {k : ℕ} : S ∈ hls K L π k ↔ S.card = k ∧ Hl K L π S := by
+  classical
+  rw [hls, mem_filter, mem_powerset, and_iff_right_iff_imp]
+  exact fun h => h.2.1
+
+theorem numHoles_le_of_injOn (hi : Set.InjOn π (grid K L : Set (ℤ × ℤ))) (k : ℕ) :
+    numHoles k ((grid K L).image π) ≤ (hls K L π k).card := by
+  classical
+  unfold numHoles
+  refine (card_le_card (t := (hls K L π k).image fun S => S.image π) ?_).trans card_image_le
+  intro H hH
+  obtain ⟨-, h1, h2, h3, h4⟩ := mem_filter.1 hH
+  rw [mem_image]
+  have e : ((grid K L).filter fun z => π z ∈ H).image π = H := by
+    ext p
+    simp only [mem_image, mem_filter]
+    constructor
+    · rintro ⟨z, ⟨-, hz⟩, rfl⟩; exact hz
+    · intro hp
+      obtain ⟨z, hz, rfl⟩ := mem_image.1 (h1 hp)
+      exact ⟨z, ⟨hz, hp⟩, rfl⟩
+  refine ⟨(grid K L).filter fun z => π z ∈ H, mem_hls.2 ⟨?_, filter_subset _ _, ?_⟩, e⟩
+  · rw [← h2, ← e, card_image_of_injOn, e]
+    exact hi.mono (by exact_mod_cast filter_subset _ _)
+  · intro q hq hqc
+    have sub : π '' (((((grid K L).filter fun z => π z ∈ H).erase q : Finset (ℤ × ℤ))) : Set (ℤ × ℤ)) ⊆
+        (H : Set Plane) \ {π q} := by
+      rintro _ ⟨z, hz, rfl⟩
+      obtain ⟨hzq, hz⟩ := mem_erase.1 (mem_coe.1 hz)
+      obtain ⟨hz, hz'⟩ := mem_filter.1 hz
+      exact ⟨hz', fun h0 => hzq (hi (mem_coe.2 hz) (mem_coe.2 hq) h0)⟩
+    have h5 := convexHull_mono sub hqc
+    have h6 := h4 (π q) (mem_image_of_mem _ hq) (convexHull_mono Set.diff_subset h5)
+    exact (convexIndependent_set_iff_notMem_convexHull_sdiff (s := (H : Set Plane))).1 h3 (π q) h6 h5
+
+theorem numHoles_le (h : Pert K L τ τ' π) (k : ℕ) :
+    numHoles k ((grid K L).image π) ≤ (hls K L π k).card :=
+  numHoles_le_of_injOn (fun _ ha _ hb hab => h.inj ha hb hab) k
+
+/-- The grid is convex. -/
+theorem grid_comb {A B C q : ℤ × ℤ} {x y z : ℤ} (hA : A ∈ grid K L) (hB : B ∈ grid K L)
+    (hC : C ∈ grid K L) (hx : 0 ≤ x) (hy : 0 ≤ y) (hz : 0 ≤ z) (h0 : 0 < x + y + z)
+    (h1 : (x + y + z) * q.1 = x * A.1 + y * B.1 + z * C.1)
+    (h2 : (x + y + z) * q.2 = x * A.2 + y * B.2 + z * C.2) : q ∈ grid K L := by
+  rw [mem_grid] at *
+  obtain ⟨⟨a1, a2⟩, a3, a4⟩ := hA
+  obtain ⟨⟨b1, b2⟩, b3, b4⟩ := hB
+  obtain ⟨⟨c1, c2⟩, c3, c4⟩ := hC
+  have key : ∀ {a b c r N : ℤ}, 0 ≤ a → 0 ≤ b → 0 ≤ c → a < N → b < N → c < N →
+      (x + y + z) * r = x * a + y * b + z * c → 0 ≤ r ∧ r < N := by
+    intro a b c r N ha hb hc ha' hb' hc' h
+    constructor
+    · by_contra hr
+      have : (x + y + z) * r < 0 := mul_neg_of_pos_of_neg h0 (by omega)
+      nlinarith [mul_nonneg hx ha, mul_nonneg hy hb, mul_nonneg hz hc]
+    · by_contra hr
+      have : (x + y + z) * N ≤ (x + y + z) * r := mul_le_mul_of_nonneg_left (by omega) h0.le
+      have e1 : x * a ≤ x * (N - 1) := mul_le_mul_of_nonneg_left (by omega) hx
+      have e2 : y * b ≤ y * (N - 1) := mul_le_mul_of_nonneg_left (by omega) hy
+      have e3 : z * c ≤ z * (N - 1) := mul_le_mul_of_nonneg_left (by omega) hz
+      nlinarith
+  exact ⟨key a1 b1 c1 a2 b2 c2 h1, key a3 b3 c3 a4 b4 c4 h2⟩
+
+theorem ln_mem {A v : ℤ × ℤ} {i k j : ℤ} (h1 : i < k) (h2 : k < j) (hi : ln A v i ∈ grid K L)
+    (hj : ln A v j ∈ grid K L) : ln A v k ∈ grid K L := by
+  refine grid_comb (x := j - k) (y := k - i) (z := 0) hi hj hj (by omega) (by omega) le_rfl (by omega) ?_ ?_
+  · simp only [ln]; ring
+  · simp only [ln]; ring
+
+/-- No point of the grid lies strictly inside a triangle of `S`, after the displacement. -/
+theorem Hl.no_tri (hS : Hl K L π S) {A B C q : ℤ × ℤ} (hA : A ∈ S) (hB : B ∈ S) (hC : C ∈ S)
+    (hq : q ∈ grid K L) (h1 : 0 < cr (π A) (π B) (π q)) (h2 : 0 < cr (π B) (π C) (π q))
+    (h3 : 0 < cr (π C) (π A) (π q)) : False := by
+  have n1 : A ≠ q := by rintro rfl; simp [cr] at h1
+  have n2 : B ≠ q := by rintro rfl; simp [cr, mul_comm] at h1
+  have n3 : C ≠ q := by rintro rfl; simp [cr, mul_comm] at h2
+  have m : ∀ Z ∈ S, Z ≠ q → π Z ∈ π '' ((S.erase q : Finset (ℤ × ℤ)) : Set (ℤ × ℤ)) := fun Z hZ h =>
+    Set.mem_image_of_mem _ (mem_coe.2 (mem_erase.2 ⟨h, hZ⟩))
+  exact hS.2 q hq (mem_tri h1 h2 h3 (m A hA n1) (m B hB n2) (m C hC n3))
+
+theorem Hl.thin (hp : Pert K L τ τ' π) (hS : Hl K L π S) : Thin S where
+  tri := by
+    intro A hA B hB C hC q h1 h2 h3
+    have hq : q ∈ grid K L := by
+      refine grid_comb (x := o B C q) (y := o C A q) (z := o A B q) (hS.1 hA) (hS.1 hB) (hS.1 hC)
+        h2.le h3.le h1.le (by omega) ?_ ?_ <;> simp only [o] <;> ring
+    exact hS.no_tri hA hB hC hq (hp.pos _ (hS.1 hA) _ (hS.1 hB) _ hq h1)
+      (hp.pos _ (hS.1 hB) _ (hS.1 hC) _ hq h2) (hp.pos _ (hS.1 hC) _ (hS.1 hA) _ hq h3)
+  side := by
+    rintro A hA B hB C hC D hD q ⟨v, w, hd, i, s, hi, his, hq, hB'⟩ h1 h2
+    have eq : q = ln A v i := by rw [hq, co_ln]
+    have eB : B = ln A v s := by rw [hB', co_ln]
+    have eA : A = ln A v 0 := by simp [ln]
+    have hqG : q ∈ grid K L := by
+      rw [eq]
+      exact ln_mem hi his (by rw [← eA]; exact hS.1 hA) (by rw [← eB]; exact hS.1 hB)
+    have hv : v ≠ 0 := by rintro rfl; simp [det] at hd
+    have inj : ∀ {a b : ℤ}, ln A v a = ln A v b → a = b := by
+      intro a b h
+      simp only [ln, Prod.mk.injEq, add_right_inj] at h
+      by_contra hab
+      apply hv
+      apply Prod.ext
+      · exact (mul_right_injective₀ (sub_ne_zero.2 hab) (by simp only [Prod.fst_zero]; linarith [h.1]))
+      · exact (mul_right_injective₀ (sub_ne_zero.2 hab) (by simp only [Prod.snd_zero]; linarith [h.2]))
+    have n1 : A ≠ B := by rw [eB]; nth_rw 1 [eA]; exact fun h => by have := inj h; omega
+    have n2 : A ≠ q := by rw [eq]; nth_rw 1 [eA]; exact fun h => by have := inj h; omega
+    have n3 : B ≠ q := by rw [eq, eB]; exact fun h => by have := inj h; omega
+    have pos : ∀ {x y z : ℤ}, 0 < x → 0 < y → s * z = x * y → 0 < z := fun hx hy h => by
+      have : 0 < s * _ := h ▸ mul_pos hx hy
+      exact (pos_iff_pos_of_mul_pos this).1 (hi.trans his)
+    rcases lt_or_gt_of_ne (hp.ne_zero (hS.1 hA) (hS.1 hB) hqG n1 n2 n3) with h | h
+    · refine hS.no_tri hB hA hD hqG (by rw [cr_swap]; linarith)
+        (hp.pos _ (hS.1 hA) _ (hS.1 hD) _ hqG (pos hi h2 ?_))
+        (hp.pos _ (hS.1 hD) _ (hS.1 hB) _ hqG (pos (show 0 < s - i by omega) h2 ?_))
+      · rw [eq, eB]; simp only [o, ln]; ring
+      · rw [eq, eB]; simp only [o, ln]; ring
+    · refine hS.no_tri hA hB hC hqG h
+        (hp.pos _ (hS.1 hB) _ (hS.1 hC) _ hqG (pos (show 0 < s - i by omega) h1 ?_))
+        (hp.pos _ (hS.1 hC) _ (hS.1 hA) _ hqG (pos hi h1 ?_))
+      · rw [eq, eB]; simp only [o, ln]; ring
+      · rw [eq, eB]; simp only [o, ln]; ring
+
+/-- The displaced points `A + i v` have the orientations of the graph of a function of type `κ`
+with the signature `σ`. -/
+structure Row (K L : ℕ) (π : ℤ × ℤ → Plane) (A v : ℤ × ℤ) (κ : Kind) (σ : Signature) : Prop where
+  above : ∀ i k j, i < k → k < j → ln A v i ∈ grid K L → ln A v j ∈ grid K L → Above κ σ i k j →
+    0 < cr (π (ln A v i)) (π (ln A v j)) (π (ln A v k))
+  below : ∀ i k j, i < k → k < j → ln A v i ∈ grid K L → ln A v j ∈ grid K L → Below κ σ i k j →
+    0 < cr (π (ln A v i)) (π (ln A v k)) (π (ln A v j))
+  mono : ∃ c : Fin 2, ∀ i j, i < j → ln A v i ∈ grid K L → ln A v j ∈ grid K L →
+    π (ln A v i) c < π (ln A v j) c
+
+/-- Lines which are not vertical. -/
+theorem Pert.row (hp : Pert K L τ τ' π) (A : ℤ × ℤ) {v : ℤ × ℤ} {r : ℕ} {n : ℤ} (hn : 0 ≤ n)
+    (hv : v.1 = 2 ^ r * (2 * n + 1)) :
+    Row K L π A v (Kind.next^[r] .F) (τ.restrict A.1 r n) := by
+  have h0 : 0 < v.1 := by rw [hv]; positivity
+  have lt : ∀ {i j : ℤ}, i < j → (ln A v i).1 < (ln A v j).1 := fun h => by
+    simp only [ln]; nlinarith
+  have o0 : ∀ i k j, o (ln A v i) (ln A v k) (ln A v j) = 0 := fun i k j => by
+    simp only [o, ln]; ring
+  refine ⟨fun i k j h1 h2 hi hj h => ?_, fun i k j h1 h2 hi hj h => ?_, 0, fun i j h hi hj =>
+    hp.mono _ hi _ hj (lt h)⟩
+  · refine hp.above _ hi _ (ln_mem h1 h2 hi hj) _ hj (o0 _ _ _) (lt h1) (lt h2) ?_
+    simp only [ln, hv]; exact (above_line .F τ A.1 r hn i k j).2 h
+  · refine hp.below _ hi _ (ln_mem h1 h2 hi hj) _ hj (o0 _ _ _) (lt h1) (lt h2) ?_
+    simp only [ln, hv]; exact (below_line .F τ A.1 r hn i k j).2 h
+
+/-- Vertical lines. -/
+theorem Pert.col (hp : Pert K L τ τ' π) (A : ℤ × ℤ) :
+    Row K L π A (0, 1) .F (τ'.restrict A.2 0 0) := by
+  have lt : ∀ {i j : ℤ}, i < j → (ln A (0, 1) i).2 < (ln A (0, 1) j).2 := fun h => by
+    simp only [ln]; omega
+  have eq : ∀ i j : ℤ, (ln A (0, 1) i).1 = (ln A (0, 1) j).1 := fun i j => by simp [ln]
+  refine ⟨fun i k j h1 h2 hi hj h => ?_, fun i k j h1 h2 hi hj h => ?_, 1, fun i j h hi hj =>
+    hp.mono' _ hi _ hj (eq _ _) (lt h)⟩
+  · refine hp.above' _ hi _ (ln_mem h1 h2 hi hj) _ hj (eq _ _) (eq _ _) (lt h1) (lt h2) ?_
+    have := (above_line .F τ' A.2 0 le_rfl i k j).2 h
+    simpa [ln] using this
+  · refine hp.below' _ hi _ (ln_mem h1 h2 hi hj) _ hj (eq _ _) (eq _ _) (lt h1) (lt h2) ?_
+    have := (below_line .F τ' A.2 0 le_rfl i k j).2 h
+    simpa [ln] using this
+
+variable {A v C : ℤ × ℤ} {κ : Kind} {σ : Signature}
+
+/-- If `S` has a point to the left of the line, then its points on the line form a cup. -/
+theorem Row.up (hR : Row K L π A v κ σ) (hp : Pert K L τ τ' π) (hS : Hl K L π S) {i j : ℤ}
+    (hij : i < j) (hi : ln A v i ∈ S) (hj : ln A v j ∈ S) (hC : C ∈ S)
+    (h : 0 < v.1 * (C.2 - A.2) - v.2 * (C.1 - A.1)) : OpenUp κ σ i j := by
+  intro k h1 h2
+  refine (above_or_below κ σ h1 h2).resolve_left fun h3 => ?_
+  have hk := ln_mem h1 h2 (hS.1 hi) (hS.1 hj)
+  refine hS.no_tri hi hj hC hk (hR.above i k j h1 h2 (hS.1 hi) (hS.1 hj) h3)
+    (hp.pos _ (hS.1 hj) _ (hS.1 hC) _ hk ?_) (hp.pos _ (hS.1 hC) _ (hS.1 hi) _ hk ?_)
+  · have := mul_pos (show 0 < j - k by omega) h
+    simp only [o, ln]; linarith
+  · have := mul_pos (show 0 < k - i by omega) h
+    simp only [o, ln]; linarith
+
+/-- If `S` has a point to the right of the line, then its points on the line form a cap. -/
+theorem Row.down (hR : Row K L π A v κ σ) (hp : Pert K L τ τ' π) (hS : Hl K L π S) {i j : ℤ}
+    (hij : i < j) (hi : ln A v i ∈ S) (hj : ln A v j ∈ S) (hC : C ∈ S)
+    (h : v.1 * (C.2 - A.2) - v.2 * (C.1 - A.1) < 0) : OpenDown κ σ i j := by
+  intro k h1 h2
+  refine (above_or_below κ σ h1 h2).resolve_right fun h3 => ?_
+  have hk := ln_mem h1 h2 (hS.1 hi) (hS.1 hj)
+  have h4 := hR.below i k j h1 h2 (hS.1 hi) (hS.1 hj) h3
+  refine hS.no_tri hj hi hC hk (by rw [← cr_rot]; exact h4)
+    (hp.pos _ (hS.1 hi) _ (hS.1 hC) _ hk ?_) (hp.pos _ (hS.1 hC) _ (hS.1 hj) _ hk ?_)
+  · have := mul_pos (show 0 < k - i by omega) (neg_pos.2 h)
+    simp only [o, ln]; linarith
+  · have := mul_pos (show 0 < j - k by omega) (neg_pos.2 h)
+    simp only [o, ln]; linarith
+
+theorem agree_fn (κ : Kind) (σ : Signature) {t : ℤ} (ht : 0 < t) :
+    Agree κ σ (fn κ σ (1 / (12 * (t : ℝ) + 2))) t := by
+  intro i k j h1 h2 h3 h4
+  have e0 : (0 : ℝ) < t := by exact_mod_cast ht
+  have e1 : (0 : ℝ) ≤ i := by exact_mod_cast h1
+  have e2 : (j : ℝ) ≤ t := by exact_mod_cast h4
+  refine rAbove_iff h2 h3 (by positivity) ?_
+  rw [div_mul_eq_mul_div, div_le_one (by positivity)]; linarith
+
+/-- The holes whose points lie on one line are those of the graph. -/
+theorem Row.line (hR : Row K L π A v κ σ) (hS : Hl K L π S) {t : ℤ} (ht : 0 < t) {H : Finset ℤ}
+    (hH : H ⊆ Icc 0 t) (h0 : 0 ∈ H) (h1 : t ∈ H) (hSH : ∀ i ∈ H, ln A v i ∈ S) :
+    H ∈ holes (fn κ σ (1 / (12 * (t : ℝ) + 2))) t := by
+  classical
+  obtain ⟨c, hc⟩ := hR.mono
+  rw [holes, mem_filter, mem_powerset]
+  refine ⟨hH, h0, h1, (isHole_iff (agree_fn κ σ ht) hH h0 h1).2 fun k hk hk' => ?_⟩
+  have hkG := ln_mem hk hk' (hS.1 (hSH 0 h0)) (hS.1 (hSH t h1))
+  have inj : ∀ {i j : ℤ}, i < j → ln A v i ∈ grid K L → ln A v j ∈ grid K L → ln A v i ≠ ln A v j := by
+    intro i j hij hi hj h
+    have := hc i j hij hi hj
+    rw [h] at this; exact lt_irrefl _ this
+  have ml : ∀ {i}, i ∈ H → i < k → π (ln A v i) ∈
+      π '' ((S.erase (ln A v k) : Finset (ℤ × ℤ)) : Set (ℤ × ℤ)) := fun hi h =>
+    Set.mem_image_of_mem _ (mem_coe.2 (mem_erase.2 ⟨inj h (hS.1 (hSH _ hi)) hkG, hSH _ hi⟩))
+  have mr : ∀ {i}, i ∈ H → k < i → π (ln A v i) ∈
+      π '' ((S.erase (ln A v k) : Finset (ℤ × ℤ)) : Set (ℤ × ℤ)) := fun hi h =>
+    Set.mem_image_of_mem _ (mem_coe.2 (mem_erase.2 ⟨(inj h hkG (hS.1 (hSH _ hi))).symm, hSH _ hi⟩))
+  have key : ∀ a ∈ H, ∀ b ∈ H, ∀ c' ∈ H, ∀ d ∈ H, a < k → k < b → c' < k → k < d →
+      Above κ σ a k b → Below κ σ c' k d → False := by
+    intro a ha b hb c' hc' d hd h1 h2 h3 h4 h5 h6
+    have Ga := hS.1 (hSH a ha)
+    have Gb := hS.1 (hSH b hb)
+    have Gc := hS.1 (hSH c' hc')
+    have Gd := hS.1 (hSH d hd)
+    exact hS.2 _ hkG (mem_chords_cr (ml ha h1) (mr hb h2) (ml hc' h3) (mr hd h4) c
+      (hc _ _ h1 Ga hkG) (hc _ _ h2 hkG Gb) (hc _ _ h3 Gc hkG) (hc _ _ h4 hkG Gd)
+      (hR.above _ _ _ h1 h2 Ga Gb h5) (hR.below _ _ _ h3 h4 Gc Gd h6))
+  exact ⟨fun h a ha b hb h3 h4 => (above_or_below κ σ h3 h4).resolve_right fun h5 =>
+      key 0 h0 t h1 a ha b hb hk hk' h3 h4 h h5,
+    fun h a ha b hb h3 h4 => (above_or_below κ σ h3 h4).resolve_left fun h5 =>
+      key a ha b hb 0 h0 t h1 h3 h4 hk hk' h5 h⟩
+
+end Lax219221Proofs
+import Mathlib.Analysis.PSeries
+import Mathlib.Topology.Algebra.InfiniteSum.NatInt
+import Mathlib.Analysis.SpecificLimits.Normed
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.FieldSimp
+
+/-!
+# The sums over `t` in Section 8
+
+In the paper `t` is written as `2^e z` with `z` odd. Here the sums over `e` are avoided:
+the relations between `E_{2t}` and `E_t` give two linear equations for the two sums.
+-/
+
+namespace Lax219221Proofs
+
+open Finset
+
+/-- `t` is neither `0` nor a power of two. -/
+def NP (t : ℕ) : Prop := t ≠ 0 ∧ ∀ e : ℕ, t ≠ 2 ^ e
+
+theorem NP.double {s : ℕ} : NP (2 * s) ↔ NP s := by
+  constructor
+  · rintro ⟨h1, h2⟩
+    exact ⟨by omega, fun e he => h2 (e + 1) (by rw [he]; ring)⟩
+  · rintro ⟨h1, h2⟩
+    refine ⟨by omega, fun e he => ?_⟩
+    cases e with
+    | zero => omega
+    | succ e => exact h2 e (by rw [pow_succ] at he; omega)
+
+theorem NP.odd {k : ℕ} : NP (2 * k + 1) ↔ k ≠ 0 := by
+  constructor
+  · rintro ⟨-, h⟩ rfl; exact h 0 rfl
+  · refine fun h => ⟨by omega, fun e he => ?_⟩
+    cases e with
+    | zero => simp at he; omega
+    | succ e => rw [pow_succ] at he; omega
+
+open Classical in
+/-- The part of the sum which belongs to `t` other than powers of two. -/
+noncomputable def npart (F : ℕ → ℝ) (t : ℕ) : ℝ := if NP t then F t / (t : ℝ) ^ 2 else 0
+
+theorem summable_npart {F : ℕ → ℝ} {c : ℝ} (h : ∀ t, NP t → |F t| ≤ c) : Summable (npart F) := by
+  have h1 : Summable fun t : ℕ => |c| * (1 / (t : ℝ) ^ 2) :=
+    (Real.summable_one_div_nat_pow.2 (by norm_num)).mul_left _
+  refine Summable.of_norm_bounded h1 fun t => ?_
+  rw [npart, Real.norm_eq_abs]
+  split_ifs with ht
+  · rw [abs_div, abs_of_nonneg (show (0 : ℝ) ≤ (t : ℝ) ^ 2 by positivity), mul_one_div]
+    exact div_le_div_of_nonneg_right ((h t ht).trans (le_abs_self c)) (by positivity)
+  · rw [abs_zero]; positivity
+
+theorem npart_two_mul (F : ℕ → ℝ) (s : ℕ) :
+    npart F (2 * s) = 1 / 4 * npart (fun s => F (2 * s)) s := by
+  by_cases h : NP s
+  · have h' := NP.double.2 h
+    simp only [npart, h, h', if_true]; push_cast; ring
+  · have h' : ¬NP (2 * s) := fun h' => h (NP.double.1 h')
+    simp only [npart, h, h', if_false, mul_zero]
+
+theorem npart_odd (F : ℕ → ℝ) (k : ℕ) :
+    npart F (2 * (k + 1) + 1) = F (2 * k + 3) / ((2 * k + 3 : ℕ) : ℝ) ^ 2 := by
+  have h : NP (2 * (k + 1) + 1) := NP.odd.2 (by omega)
+  rw [npart, if_pos h]
+  congr 2
+
+theorem npart_one (F : ℕ → ℝ) : npart F 1 = 0 := by
+  have h : ¬NP 1 := fun h => h.2 0 rfl
+  rw [npart, if_neg h]
+
+/-- Splitting into even and odd `t`. -/
+theorem tsum_npart {F : ℕ → ℝ} {c : ℝ} (h : ∀ t, NP t → |F t| ≤ c) :
+    ∑' t, npart F t = 1 / 4 * ∑' s, npart (fun s => F (2 * s)) s +
+      ∑' k : ℕ, F (2 * k + 3) / ((2 * k + 3 : ℕ) : ℝ) ^ 2 := by
+  have hs := summable_npart h
+  have he : Summable fun k => npart F (2 * k) :=
+    hs.comp_injective fun a b h => by simpa using h
+  have ho : Summable fun k => npart F (2 * k + 1) :=
+    hs.comp_injective fun a b h => by simpa using h
+  rw [← tsum_even_add_odd he ho, ho.tsum_eq_zero_add]
+  simp only [npart_two_mul, npart_odd, tsum_mul_left]
+  rw [show 2 * 0 + 1 = 1 by norm_num, npart_one, zero_add]
+
+theorem summable_odd {F : ℕ → ℝ} {c : ℝ} (h : ∀ t, NP t → |F t| ≤ c) :
+    Summable fun k : ℕ => F (2 * k + 3) / ((2 * k + 3 : ℕ) : ℝ) ^ 2 := by
+  have : Summable fun k => npart F (2 * (k + 1) + 1) :=
+    (summable_npart h).comp_injective (i := fun k => 2 * (k + 1) + 1)
+      fun a b h => by simpa using h
+  simpa only [npart_odd] using this
+
+open Classical in
+/-- Formula (19) of the paper, with the correction for `t = 6`. -/
+theorem sum_np {F G : ℕ → ℝ} {c d : ℝ} (hbF : ∀ t, NP t → |F t| ≤ c) (hbG : ∀ t, NP t → |G t| ≤ c)
+    (hG : ∀ s, NP s → G (2 * s) = F s) (hF : ∀ s, NP s → s ≠ 3 → F (2 * s) = G s)
+    (h6 : F 6 = G 3 + d) :
+    HasSum (fun t => 7 / 9 * npart F t + 2 / 9 * npart G t)
+      (8 / 9 * ∑' k : ℕ, F (2 * k + 3) / ((2 * k + 3 : ℕ) : ℝ) ^ 2 +
+        4 / 9 * ∑' k : ℕ, G (2 * k + 3) / ((2 * k + 3 : ℕ) : ℝ) ^ 2 + 2 / 81 * d) := by
+  have e1 : (npart fun s => G (2 * s)) = npart F := by
+    funext s; unfold npart
+    by_cases h : NP s
+    · simp only [hG s h]
+    · simp [h]
+  have e2 : (npart fun s => F (2 * s)) = fun s => npart G s + if s = 3 then d / 9 else 0 := by
+    funext s; unfold npart
+    have h3 : NP 3 := (NP.odd (k := 1)).2 one_ne_zero
+    by_cases h : NP s
+    · by_cases hs : s = 3
+      · subst hs
+        simp only [h3, if_true, h6]; push_cast; ring
+      · simp only [hF s h hs, h, hs, if_true, if_false, add_zero]
+    · have hs : s ≠ 3 := fun hs => h (hs ▸ h3)
+      simp [h, hs]
+  have h1 := tsum_npart hbF
+  have h2 := tsum_npart hbG
+  rw [e1] at h2
+  rw [e2, (summable_npart hbG).tsum_add (summable_of_ne_finset_zero (s := {3}) (by
+    intro b hb; simp at hb; simp [hb])), tsum_ite_eq] at h1
+  have h3 := ((summable_npart hbF).hasSum.mul_left (7 / 9)).add
+    ((summable_npart hbG).hasSum.mul_left (2 / 9))
+  convert h3 using 1 <;> (try (show (_ : AddCommMonoid ℝ) = _; rfl))
+  linarith
+
+/-- The sum over the powers of two. -/
+theorem sum_pow {a b r r' : ℕ → ℝ} {R R' : ℝ} (ha : ∀ n, a (n + 1) = b n + r n)
+    (hb : ∀ n, b (n + 1) = a n + r' n) (hab : ∀ n : ℕ, |a n| ≤ n + 1 ∧ |b n| ≤ n + 1)
+    (hr : HasSum (fun n => r n * (1 / 4) ^ (n + 2)) R)
+    (hr' : HasSum (fun n => r' n * (1 / 4) ^ (n + 2)) R') :
+    HasSum (fun n => (7 / 9 * a n + 2 / 9 * b n) * (1 / 4) ^ (n + 1))
+      (8 / 9 * (a 0 / 4 + R) + 4 / 9 * (b 0 / 4 + R')) := by
+  have h1 : Summable fun n : ℕ => ((n : ℝ) + 1) * (1 / 4) ^ (n + 1) := by
+    have h2 : Summable fun n : ℕ => (n : ℝ) * (1 / 4) ^ n :=
+      (hasSum_coe_mul_geometric_of_norm_lt_one (𝕜 := ℝ) (r := 1 / 4) (by norm_num)).summable
+    have h3 := (summable_nat_add_iff 1).2 h2
+    simpa using h3
+  have sa : Summable fun n => a n * (1 / 4 : ℝ) ^ (n + 1) := by
+    refine Summable.of_norm_bounded h1 fun n => ?_
+    rw [norm_mul, Real.norm_eq_abs, Real.norm_of_nonneg (by positivity)]
+    exact mul_le_mul_of_nonneg_right (hab n).1 (by positivity)
+  have sb : Summable fun n => b n * (1 / 4 : ℝ) ^ (n + 1) := by
+    refine Summable.of_norm_bounded h1 fun n => ?_
+    rw [norm_mul, Real.norm_eq_abs, Real.norm_of_nonneg (by positivity)]
+    exact mul_le_mul_of_nonneg_right (hab n).2 (by positivity)
+  have ea : ∑' n, a n * (1 / 4 : ℝ) ^ (n + 1) =
+      a 0 / 4 + (1 / 4 * ∑' n, b n * (1 / 4 : ℝ) ^ (n + 1) + R) := by
+    rw [sa.tsum_eq_zero_add]
+    have : (fun n => a (n + 1) * (1 / 4 : ℝ) ^ (n + 1 + 1)) =
+        fun n => 1 / 4 * (b n * (1 / 4 : ℝ) ^ (n + 1)) + r n * (1 / 4) ^ (n + 2) := by
+      funext n; rw [ha]; ring
+    rw [this, ((sb.hasSum.mul_left (1 / 4)).add hr).tsum_eq]
+    ring
+  have eb : ∑' n, b n * (1 / 4 : ℝ) ^ (n + 1) =
+      b 0 / 4 + (1 / 4 * ∑' n, a n * (1 / 4 : ℝ) ^ (n + 1) + R') := by
+    rw [sb.tsum_eq_zero_add]
+    have : (fun n => b (n + 1) * (1 / 4 : ℝ) ^ (n + 1 + 1)) =
+        fun n => 1 / 4 * (a n * (1 / 4 : ℝ) ^ (n + 1)) + r' n * (1 / 4) ^ (n + 2) := by
+      funext n; rw [hb]; ring
+    rw [this, ((sa.hasSum.mul_left (1 / 4)).add hr').tsum_eq]
+    ring
+  have h3 := (sa.hasSum.mul_left (7 / 9)).add (sb.hasSum.mul_left (2 / 9))
+  convert h3 using 1 <;> (try (show (_ : AddCommMonoid ℝ) = _; rfl))
+  · funext n; ring
+  · linarith
+
+end Lax219221Proofs
+import Lax219221.Position
+import Lax219221.Signatures
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Algebra.Order.Ring.Int
+import Mathlib.Algebra.Ring.Parity
+
+/-!
+# Signatures and the functions `F`, `F'`, `H`
+
+The three functions are power series in `δ`, and only the orientations of triples for all
+sufficiently small `δ > 0` matter. "Above" is defined by the sign of the first non-zero coefficient
+of the determinant. That this is the same as "above" for the real functions with small `δ` is proved
+in the module `Real`.
+-/
+
+namespace Lax219221Proofs
+
+open Lax219221.Position Lax219221.Signatures
+
+namespace Signature
+
+variable (τ : Signature)
+
+/-- The restriction `τ^{c,2}` to a parity class. -/
+def half (c : ℤ) : Signature where
+  s l i := τ.s (l + 1) (c + 2 * i)
+  sign l i := τ.sign _ _
+  anti l i := by
+    have h : c + 2 * (i + 2 ^ l) = c + 2 * i + 2 ^ (l + 1) := by rw [pow_succ]; ring
+    rw [h, τ.anti]
+
+/-- The reflected signature `i ↦ τ_l(t - i)`. -/
+def refl (t : ℤ) : Signature where
+  s l i := τ.s l (t - i)
+  sign l i := τ.sign _ _
+  anti l i := by
+    have h : t - i = t - (i + 2 ^ l) + 2 ^ l := by ring
+    rw [h, τ.anti, neg_neg]
+
+@[simp] theorem half_s (c : ℤ) (l : ℕ) (i : ℤ) : (half τ c).s l i = τ.s (l + 1) (c + 2 * i) := rfl
+
+@[simp] theorem neg_s (l : ℕ) (i : ℤ) : τ.neg.s l i = -τ.s l i := rfl
+
+@[simp] theorem refl_s (t : ℤ) (l : ℕ) (i : ℤ) : (refl τ t).s l i = τ.s l (t - i) := rfl
+
+@[ext] theorem ext' {σ τ : Signature} (h : ∀ l i, σ.s l i = τ.s l i) : σ = τ := by
+  cases σ; cases τ; congr; funext l i; exact h l i
+
+@[simp] theorem neg_neg' : τ.neg.neg = τ := by ext l i; simp
+
+theorem half_neg (c : ℤ) : half τ.neg c = (half τ c).neg := rfl
+
+theorem s_eq {l : ℕ} {i j : ℤ} (h : (j - i) % 2 ^ (l + 1) = 0) : τ.s l j = τ.s l i := by
+  obtain ⟨n, hn⟩ := Int.dvd_of_emod_eq_zero h
+  have : j = i + 2 ^ (l + 1) * n := by linarith
+  rw [this, τ.even_mul]
+
+theorem s_neg {l : ℕ} {i j : ℤ} (h : (j - i) % 2 ^ (l + 1) = 2 ^ l) : τ.s l j = -τ.s l i := by
+  have h1 := Int.emod_add_mul_ediv (j - i) (2 ^ (l + 1))
+  rw [h] at h1
+  have : j = i + 2 ^ l * (2 * ((j - i) / 2 ^ (l + 1)) + 1) := by
+    rw [pow_succ] at h1 ⊢; linarith
+  rw [this, τ.odd_mul]
+
+theorem s0_eq {i j : ℤ} (h : (j - i) % 2 = 0) : τ.s 0 j = τ.s 0 i := s_eq τ (by simpa using h)
+
+theorem s0_neg {i j : ℤ} (h : (j - i) % 2 = 1) : τ.s 0 j = -τ.s 0 i := s_neg τ (by simpa using h)
+
+theorem s1_eq {i j : ℤ} (h : (j - i) % 4 = 0) : τ.s 1 j = τ.s 1 i := s_eq τ (by simpa using h)
+
+theorem s1_neg {i j : ℤ} (h : (j - i) % 4 = 2) : τ.s 1 j = -τ.s 1 i := s_neg τ (by simpa using h)
+
+end Signature
+
+end Lax219221Proofs
+
+namespace Lax219221.Signatures.Signature
+export Lax219221Proofs.Signature (half refl half_s neg_s refl_s ext' neg_neg' half_neg s_eq s_neg s0_eq s0_neg s1_eq s1_neg)
+end Lax219221.Signatures.Signature
+
+namespace Lax219221Proofs
+
+open Lax219221.Position Lax219221.Signatures
+
+theorem LexPos.asymm {d : ℕ → ℤ} (h : LexPos d) (h' : LexPos fun n => -d n) : False := by
+  obtain ⟨n, h1, h2⟩ := h
+  obtain ⟨m, h3, h4⟩ := h'
+  rcases lt_trichotomy n m with h | h | h
+  · have := h3 n h; simp only at this; omega
+  · subst h; simp only at h4; omega
+  · have := h1 m h; simp only at h4; omega
+
+end Lax219221Proofs
+
+namespace Lax219221.Position.LexPos
+export Lax219221Proofs.LexPos (asymm)
+end Lax219221.Position.LexPos
+
+namespace Lax219221Proofs
+
+open Lax219221.Position Lax219221.Signatures
+
+theorem lexPos_lead {d : ℕ → ℤ} (h : d 0 ≠ 0) : LexPos d ↔ 0 < d 0 := by
+  constructor
+  · rintro ⟨n, h1, h2⟩
+    rcases Nat.eq_zero_or_pos n with rfl | hn
+    · exact h2
+    · exact absurd (h1 0 hn) h
+  · exact fun h => ⟨0, by simp, h⟩
+
+theorem lexPos_shift {d e : ℕ → ℤ} (h : d 0 = 0) (h' : ∀ n, d (n + 1) = 2 * e n) :
+    LexPos d ↔ LexPos e := by
+  constructor
+  · rintro ⟨n, h1, h2⟩
+    cases n with
+    | zero => omega
+    | succ n =>
+      refine ⟨n, fun m hm => ?_, ?_⟩
+      · have := h1 (m + 1) (by omega); rw [h'] at this; omega
+      · rw [h'] at h2; omega
+  · rintro ⟨n, h1, h2⟩
+    refine ⟨n + 1, fun m hm => ?_, by rw [h']; omega⟩
+    cases m with
+    | zero => exact h
+    | succ m => rw [h', h1 m (by omega)]; rfl
+
+theorem lexPos_congr {d e : ℕ → ℤ} (h' : ∀ n, d n = 2 * e n) : LexPos d ↔ LexPos e := by
+  constructor
+  · rintro ⟨n, h1, h2⟩
+    refine ⟨n, fun m hm => ?_, ?_⟩
+    · have := h1 m hm; rw [h'] at this; omega
+    · rw [h'] at h2; omega
+  · rintro ⟨n, h1, h2⟩
+    refine ⟨n, fun m hm => ?_, by rw [h']; omega⟩
+    rw [h', h1 m hm]; rfl
+
+variable (K : Kind) (τ : Signature)
+
+theorem coeff_neg (n : ℕ) (i : ℤ) : coeff τ.neg K n i = -coeff τ K n i := by
+  cases K <;> cases n <;> simp [coeff] <;> ring
+
+theorem above_neg {i k j : ℤ} : Above K τ.neg i k j ↔ Below K τ i k j := by
+  unfold Above Below
+  apply iff_of_eq; congr 1; funext n
+  simp only [D, coeff_neg]; ring
+
+theorem below_neg {i k j : ℤ} : Below K τ.neg i k j ↔ Above K τ i k j := by
+  rw [← above_neg, Signature.neg_neg']
+
+theorem coeff_refl (t : ℤ) (n : ℕ) (i : ℤ) : coeff (τ.refl t) K n i = coeff τ K n (t - i) := by
+  cases K <;> cases n <;> simp [coeff]
+
+theorem above_refl {t i k j : ℤ} :
+    Above K (τ.refl t) i k j ↔ Above K τ (t - j) (t - k) (t - i) := by
+  unfold Above
+  apply iff_of_eq; congr 1; funext n
+  simp only [D, coeff_refl]; ring
+
+/-- (11) in the paper: restriction to a parity class. -/
+theorem above_half (c i k j : ℤ) :
+    Above K τ (c + 2 * i) (c + 2 * k) (c + 2 * j) ↔ Above K.next (τ.half c) i k j := by
+  have e0 : ∀ i, τ.s 0 (c + 2 * i) = τ.s 0 c := fun i => τ.s0_eq (by omega)
+  cases K with
+  | F =>
+    refine lexPos_congr fun n => ?_
+    cases n with
+    | zero => simp only [D, coeff, Kind.next, Signature.half_s, Nat.mul_zero, Nat.zero_add, e0]; ring
+    | succ n =>
+      simp only [D, coeff, Kind.next, Signature.half_s, show 2 * (n + 1) = 2 * n + 1 + 1 by ring]; ring
+  | G =>
+    refine lexPos_shift ?_ fun n => ?_
+    · simp only [D, coeff, e0]; ring
+    · simp only [D, coeff, Kind.next, Signature.half_s, show 2 * n + 2 = 2 * n + 1 + 1 by ring]; ring
+  | H =>
+    refine lexPos_shift ?_ fun n => ?_
+    · simp only [D, coeff, e0]; ring
+    · simp only [D, coeff, Kind.next, Signature.half_s]; ring
+
+theorem below_half (c i k j : ℤ) :
+    Below K τ (c + 2 * i) (c + 2 * k) (c + 2 * j) ↔ Below K.next (τ.half c) i k j := by
+  rw [← above_neg, above_half, Signature.half_neg, above_neg]
+
+/-- Lemma 3, first part: the leading terms decide unless the three numbers have the same parity. -/
+theorem lead_ne_zero_of_parity {i k j : ℤ} (h1 : i < k) (h2 : k < j)
+    (h : ¬((k - i) % 2 = 0 ∧ (j - k) % 2 = 0)) : D (coeff τ K 0) i k j ≠ 0 := by
+  have key : ∀ a b c : ℤ, (a = 1 ∨ a = -1) → (b = 1 ∨ b = -1) → (c = 1 ∨ c = -1) →
+      ((k - i) % 2 = 0 → b = a) → ((k - i) % 2 = 1 → b = -a) →
+      ((j - k) % 2 = 0 → c = b) → ((j - k) % 2 = 1 → c = -b) →
+      b * (j - i) - a * (j - k) - c * (k - i) ≠ 0 := by
+    intro a b c ha hb hc
+    rcases ha with rfl | rfl <;> rcases hb with rfl | rfl <;> rcases hc with rfl | rfl <;> omega
+  have a1 := τ.sign 0 i
+  have a2 := τ.sign 0 k
+  have a3 := τ.sign 0 j
+  have b1 : (k - i) % 2 = 0 → τ.s 0 k = τ.s 0 i := τ.s0_eq
+  have b2 : (k - i) % 2 = 1 → τ.s 0 k = -τ.s 0 i := τ.s0_neg
+  have b3 : (j - k) % 2 = 0 → τ.s 0 j = τ.s 0 k := τ.s0_eq
+  have b4 : (j - k) % 2 = 1 → τ.s 0 j = -τ.s 0 k := τ.s0_neg
+  cases K with
+  | G => exact key _ _ _ a1 a2 a3 b1 b2 b3 b4
+  | H => exact key _ _ _ a1 a2 a3 b1 b2 b3 b4
+  | F =>
+    have c1 := τ.sign 1 i
+    have c2 := τ.sign 1 k
+    have c3 := τ.sign 1 j
+    have d1 : (k - i) % 4 = 2 → τ.s 1 k = -τ.s 1 i := τ.s1_neg
+    have d0 : (k - i) % 4 = 0 → τ.s 1 k = τ.s 1 i := τ.s1_eq
+    have d2 : (j - k) % 4 = 0 → τ.s 1 j = τ.s 1 k := τ.s1_eq
+    have d3 : (j - k) % 4 = 2 → τ.s 1 j = -τ.s 1 k := τ.s1_neg
+    have d4 : (j - i) % 4 = 0 → τ.s 1 j = τ.s 1 i := τ.s1_eq
+    have d5 : (j - i) % 4 = 2 → τ.s 1 j = -τ.s 1 i := τ.s1_neg
+    simp only [D, coeff, Nat.mul_zero, Nat.zero_add]
+    generalize τ.s 0 i = x1 at *; generalize τ.s 0 k = x2 at *; generalize τ.s 0 j = x3 at *
+    generalize τ.s 1 i = y1 at *; generalize τ.s 1 k = y2 at *; generalize τ.s 1 j = y3 at *
+    clear key
+    rcases Int.emod_two_eq_zero_or_one (k - i) with p | p <;>
+    rcases Int.emod_two_eq_zero_or_one (j - k) with q | q
+    · exact absurd ⟨p, q⟩ h
+    · obtain rfl := b1 p
+      obtain rfl := b4 q
+      clear b1 b2 b3 b4 h a2 a3 d2 d3 d4 d5
+      rcases (by omega : (k - i) % 4 = 0 ∨ (k - i) % 4 = 2) with r | r
+      · obtain rfl := d0 r
+        clear d0 d1 c2
+        rcases a1 with rfl | rfl <;> rcases c1 with rfl | rfl <;> rcases c3 with rfl | rfl <;> omega
+      · obtain rfl := d1 r
+        clear d0 d1 c2
+        rcases a1 with rfl | rfl <;> rcases c1 with rfl | rfl <;> rcases c3 with rfl | rfl <;> omega
+    · obtain rfl := b2 p
+      obtain rfl := b3 q
+      clear b1 b2 b3 b4 h a2 a3 d0 d1 d4 d5
+      rcases (by omega : (j - k) % 4 = 0 ∨ (j - k) % 4 = 2) with r | r
+      · obtain rfl := d2 r
+        clear d2 d3 c3
+        rcases a1 with rfl | rfl <;> rcases c1 with rfl | rfl <;> rcases c2 with rfl | rfl <;> omega
+      · obtain rfl := d3 r
+        clear d2 d3 c3
+        rcases a1 with rfl | rfl <;> rcases c1 with rfl | rfl <;> rcases c2 with rfl | rfl <;> omega
+    · obtain rfl := b2 p
+      obtain rfl := b4 q
+      clear b1 b2 b3 b4 h a2 a3 d0 d1 d2 d3
+      rcases (by omega : (j - i) % 4 = 0 ∨ (j - i) % 4 = 2) with r | r
+      · obtain rfl := d4 r
+        clear d4 d5 c3
+        rcases a1 with rfl | rfl <;> rcases c1 with rfl | rfl <;> rcases c2 with rfl | rfl <;> omega
+      · obtain rfl := d5 r
+        clear d4 d5 c3
+        rcases a1 with rfl | rfl <;> rcases c1 with rfl | rfl <;> rcases c2 with rfl | rfl <;> omega
+
+theorem above_lead_of_parity {i k j : ℤ} (h1 : i < k) (h2 : k < j)
+    (h : ¬((k - i) % 2 = 0 ∧ (j - k) % 2 = 0)) :
+    Above K τ i k j ↔ 0 < D (coeff τ K 0) i k j :=
+  lexPos_lead (lead_ne_zero_of_parity K τ h1 h2 h)
+
+theorem below_lead_of_parity {i k j : ℤ} (h1 : i < k) (h2 : k < j)
+    (h : ¬((k - i) % 2 = 0 ∧ (j - k) % 2 = 0)) :
+    Below K τ i k j ↔ D (coeff τ K 0) i k j < 0 := by
+  have := lead_ne_zero_of_parity K τ h1 h2 h
+  exact (lexPos_lead (d := fun n => -D (coeff τ K n) i k j) (by simpa using this)).trans (by simp)
+
+/--
+---
+conclusion: Lax219221.Position.above_or_below
+---
+If $i,k,j$ do not have the same parity, then the leading terms decide. Otherwise the statement is
+reduced to the restriction of the function to the parity class of $i$ and to the numbers $0$, $(k-i)/2$, $(j-i)/2$, by induction on $j-i$.
+-/
+theorem above_or_below_proof {i k j : ℤ} (h1 : i < k) (h2 : k < j) :
+    Above K τ i k j ∨ Below K τ i k j := by
+  obtain ⟨n, hn⟩ : ∃ n : ℕ, (j - i).toNat = n := ⟨_, rfl⟩
+  induction n using Nat.strong_induction_on generalizing K τ i k j with
+  | _ n ih =>
+    by_cases h : (k - i) % 2 = 0 ∧ (j - k) % 2 = 0
+    · obtain ⟨k', rfl⟩ : ∃ k', k = i + 2 * k' := ⟨(k - i) / 2, by omega⟩
+      obtain ⟨j', rfl⟩ : ∃ j', j = i + 2 * j' := ⟨(j - i) / 2, by omega⟩
+      have := ih (j' - 0).toNat (by omega) K.next (τ.half i) (i := 0) (k := k') (j := j')
+        (by omega) (by omega) rfl
+      have e : i = i + 2 * 0 := by ring
+      rw [← above_half, ← below_half, ← e] at this
+      exact this
+    · rw [above_lead_of_parity K τ h1 h2 h, below_lead_of_parity K τ h1 h2 h]
+      have := lead_ne_zero_of_parity K τ h1 h2 h
+      omega
+
+theorem not_above {i k j : ℤ} (h1 : i < k) (h2 : k < j) :
+    ¬Above K τ i k j ↔ Below K τ i k j :=
+  ⟨fun h => (above_or_below K τ h1 h2).resolve_left h, fun h h' => h'.asymm h⟩
+
+theorem not_below {i k j : ℤ} (h1 : i < k) (h2 : k < j) :
+    ¬Below K τ i k j ↔ Above K τ i k j :=
+  ⟨fun h => (above_or_below K τ h1 h2).resolve_right h, fun h h' => h.asymm h'⟩
+
+end Lax219221Proofs
+import Lax219221.Constants
+import Lax219221.HoleNumbers
+import Lax219221.PowersOfTwo
+import Lax219221.Signatures
+import Lax219221.TwoLineSums
+import Lax219221Proofs.LimOne
+
+/-!
+# Signs of a signature on a full period
+
+The signs of different levels are independent. This gives the upper limits for the one-line holes
+with `t + 1` lattice points and for the three-line holes.
+-/
+
+namespace Lax219221Proofs
+
+open Lax219221.Signatures Lax219221.TwoLineSums
+open Lax219221.Constants (c3 c)
+open Lax219221.HoleNumbers (h)
+open Lax219221.PowersOfTwo (B)
+open Finset
+
+theorem sign_count (τ : Signature) (ε : ℕ → ℤ) (hε : ∀ l, ε l = 1 ∨ ε l = -1) (R : ℕ)
+    (Λ : Finset ℕ) (hΛ : Λ ⊆ range R) :
+    ((range (2 ^ R)).filter fun x : ℕ => ∀ l ∈ Λ, τ.s l x = ε l).card * 2 ^ Λ.card = 2 ^ R := by
+  induction R generalizing Λ with
+  | zero =>
+    obtain rfl : Λ = ∅ := by simpa using hΛ
+    simp
+  | succ R ih =>
+    have h1 := ih (Λ.erase R) (fun l hl => by
+      have a := mem_range.1 (hΛ (mem_of_mem_erase hl))
+      have b := ne_of_mem_erase hl
+      rw [mem_range]; omega)
+    have per : ∀ l < R, ∀ x : ℕ, τ.s l ((2 ^ R + x : ℕ) : ℤ) = τ.s l x := fun l hl x =>
+      τ.s_eq (Int.emod_eq_zero_of_dvd (by push_cast; simpa using pow_dvd_pow 2 hl))
+    have top : ∀ x : ℕ, τ.s R ((2 ^ R + x : ℕ) : ℤ) = -τ.s R x := fun x => by
+      have := τ.anti R x; push_cast; rwa [add_comm]
+    have c1 : ((range (2 ^ (R + 1))).filter fun x : ℕ => ∀ l ∈ Λ, τ.s l x = ε l).card =
+        ∑ x ∈ range (2 ^ R), ((if ∀ l ∈ Λ, τ.s l (x : ℕ) = ε l then 1 else 0) +
+          if ∀ l ∈ Λ, τ.s l ((2 ^ R + x : ℕ) : ℤ) = ε l then 1 else 0) := by
+      rw [card_filter, pow_succ, mul_two, sum_range_add, sum_add_distrib]
+    by_cases hR : R ∈ Λ
+    · have e : ∀ (x : ℤ), (∀ l ∈ Λ, τ.s l x = ε l) ↔
+          (τ.s R x = ε R ∧ ∀ l ∈ Λ.erase R, τ.s l x = ε l) := fun x => by
+        constructor
+        · exact fun h => ⟨h R hR, fun l hl => h l (mem_of_mem_erase hl)⟩
+        · rintro ⟨h, h'⟩ l hl
+          by_cases hl' : l = R
+          · rw [hl']; exact h
+          · exact h' l (mem_erase.2 ⟨hl', hl⟩)
+      have c2 : ((range (2 ^ (R + 1))).filter fun x : ℕ => ∀ l ∈ Λ, τ.s l x = ε l).card =
+          ((range (2 ^ R)).filter fun x : ℕ => ∀ l ∈ Λ.erase R, τ.s l x = ε l).card := by
+        rw [c1, card_filter]
+        refine sum_congr rfl fun x _ => ?_
+        have e' : (∀ l ∈ Λ.erase R, τ.s l ((2 ^ R + x : ℕ) : ℤ) = ε l) ↔
+            ∀ l ∈ Λ.erase R, τ.s l x = ε l := forall₂_congr fun l hl => by
+          have a := mem_range.1 (hΛ (mem_of_mem_erase hl))
+          have b := ne_of_mem_erase hl
+          rw [per l (by omega)]
+        simp only [e, e', top]
+        by_cases h : ∀ l ∈ Λ.erase R, τ.s l x = ε l
+        · rw [if_congr (and_iff_left h) rfl rfl, if_congr (and_iff_left h) rfl rfl, if_pos h]
+          rcases hε R with h1 | h1 <;> rcases τ.sign R x with h2 | h2 <;> rw [h1, h2] <;> norm_num
+        · rw [if_neg fun c => h c.2, if_neg fun c => h c.2, if_neg h]
+      have c3 : Λ.card = (Λ.erase R).card + 1 := (card_erase_add_one hR).symm
+      rw [c2, c3, pow_succ, ← mul_assoc, h1, pow_succ]
+    · rw [erase_eq_of_notMem hR] at h1
+      have c2 : ((range (2 ^ (R + 1))).filter fun x : ℕ => ∀ l ∈ Λ, τ.s l x = ε l).card =
+          2 * ((range (2 ^ R)).filter fun x : ℕ => ∀ l ∈ Λ, τ.s l x = ε l).card := by
+        rw [c1, card_filter, mul_sum]
+        refine sum_congr rfl fun x _ => ?_
+        have e' : (∀ l ∈ Λ, τ.s l ((2 ^ R + x : ℕ) : ℤ) = ε l) ↔
+            ∀ l ∈ Λ, τ.s l x = ε l := forall₂_congr fun l hl => by
+          have a := mem_range.1 (hΛ hl)
+          have b : l ≠ R := fun h => hR (h ▸ hl)
+          rw [per l (by omega)]
+        rw [if_congr e' rfl rfl, two_mul]
+      rw [c2, mul_assoc, h1, pow_succ]; ring
+
+open Classical in
+/-- The indicator function of a set of integers. -/
+noncomputable def ind (A : ℤ → Prop) (x : ℤ) : ℝ := if A x then 1 else 0
+
+theorem ind_nonneg (A : ℤ → Prop) (x : ℤ) : 0 ≤ ind A x := by unfold ind; split_ifs <;> norm_num
+
+theorem ind_congr {A B : ℤ → Prop} {x y : ℤ} (h : A x ↔ B y) : ind A x = ind B y := by
+  unfold ind
+  by_cases hA : A x
+  · rw [if_pos hA, if_pos (h.1 hA)]
+  · rw [if_neg hA, if_neg fun hB => hA (h.2 hB)]
+
+theorem per_sign (τ : Signature) {l R : ℕ} (h : l < R) (x : ℤ) :
+    τ.s l (x + ((2 ^ R : ℕ) : ℤ)) = τ.s l x :=
+  τ.s_eq (Int.emod_eq_zero_of_dvd (by push_cast; simpa using pow_dvd_pow 2 h))
+
+theorem per_ind (τ : Signature) (ε : ℕ → ℤ) {R : ℕ} {Λ : Finset ℕ} (hΛ : Λ ⊆ range R) :
+    Per (2 ^ R) (ind fun x => ∀ l ∈ Λ, τ.s l x = ε l) := fun x =>
+  ind_congr (forall₂_congr fun l hl => by rw [per_sign τ (mem_range.1 (hΛ hl))])
+
+theorem sum_ind (τ : Signature) (ε : ℕ → ℤ) (hε : ∀ l, ε l = 1 ∨ ε l = -1) {R : ℕ}
+    {Λ : Finset ℕ} (hΛ : Λ ⊆ range R) :
+    ∑ x ∈ range (2 ^ R), ind (fun x => ∀ l ∈ Λ, τ.s l x = ε l) x = 2 ^ R * (1 / 2) ^ Λ.card := by
+  classical
+  have h := sign_count τ ε hε R Λ hΛ
+  have h' : (((range (2 ^ R)).filter fun x : ℕ => ∀ l ∈ Λ, τ.s l x = ε l).card : ℝ) *
+      2 ^ Λ.card = 2 ^ R := by exact_mod_cast h
+  rw [← h', mul_assoc, ← mul_pow, show (2 : ℝ) * (1 / 2) = 1 by norm_num, one_pow, mul_one,
+    ← sum_boole]
+  refine sum_congr rfl fun x _ => ?_
+  unfold ind
+  by_cases h : ∀ l ∈ Λ, τ.s l x = ε l
+  · rw [if_pos h, if_pos h]
+  · rw [if_neg h, if_neg h]
+
+theorem av_ind (τ : Signature) (ε : ℕ → ℤ) (hε : ∀ l, ε l = 1 ∨ ε l = -1) {R : ℕ}
+    {Λ : Finset ℕ} (hΛ : Λ ⊆ range R) :
+    av (2 ^ R) (ind fun x => ∀ l ∈ Λ, τ.s l x = ε l) = (1 / 2) ^ Λ.card := by
+  rw [av, sum_ind τ ε hε hΛ]; push_cast; field_simp
+
+/-! ### Residues modulo a power of two -/
+
+theorem vr_mod {a R : ℕ} (ha : 0 < a) (h : vr a < R) : 0 < a % 2 ^ R ∧ vr (a % 2 ^ R) = vr a := by
+  rw [← vr_eq_iff, Nat.mod_mod_of_dvd _ (pow_dvd_pow 2 h)]
+  exact vr_eq_iff.2 ⟨ha, rfl⟩
+
+theorem vr_mod' {a R₀ R : ℕ} (ha : 0 < a) (h : R₀ ≤ vr a) (hR : R₀ ≤ R) :
+    a % 2 ^ R = 0 ∨ R₀ ≤ vr (a % 2 ^ R) := by
+  rcases Nat.eq_zero_or_pos (a % 2 ^ R) with h0 | h0
+  · exact Or.inl h0
+  · right
+    rw [← pow_dvd_iff h0]
+    exact (Nat.dvd_mod_iff (pow_dvd_pow 2 hR)).2 ((pow_dvd_iff ha).2 h)
+
+theorem vn_mod {a R Λ : ℕ} (ha : 0 < a) (h : vr a + Λ + 1 ≤ R) :
+    (2 : ℤ) ^ Λ ∣ (vn (a % 2 ^ R) : ℤ) - vn a := by
+  obtain ⟨h1, h2⟩ := vr_mod ha (show vr a < R by omega)
+  have e1 := v_spec ha
+  have e2 := v_spec h1
+  rw [h2] at e2
+  have d : (2 : ℤ) ^ R ∣ ((a % 2 ^ R : ℕ) : ℤ) - a := by
+    have := Nat.mod_add_div a (2 ^ R)
+    refine ⟨-((a / 2 ^ R : ℕ) : ℤ), ?_⟩
+    have h3 : ((a % 2 ^ R : ℕ) : ℤ) + 2 ^ R * ((a / 2 ^ R : ℕ) : ℤ) = a := by exact_mod_cast this
+    linarith
+  have e3 : ((a % 2 ^ R : ℕ) : ℤ) - a = 2 ^ (vr a + 1) * ((vn (a % 2 ^ R) : ℤ) - vn a) := by
+    have e1' : (a : ℤ) = 2 ^ vr a * (2 * vn a + 1) := by exact_mod_cast e1
+    have e2' : ((a % 2 ^ R : ℕ) : ℤ) = 2 ^ vr a * (2 * vn (a % 2 ^ R) + 1) := by exact_mod_cast e2
+    rw [e2']
+    conv_lhs => rw [e1']
+    rw [pow_succ]; ring
+  rw [e3] at d
+  have d' := (pow_dvd_pow (2 : ℤ) (show vr a + 1 + Λ ≤ R by omega)).trans d
+  rw [pow_add] at d'
+  exact Int.dvd_of_mul_dvd_mul_left (by positivity) d'
+
+/-- The contribution of the prime `2` for `v₂(a) = r`. -/
+noncomputable def er (r : ℕ) : ℝ := if r = 0 then 1 else 1 / 2
+
+theorem er_nonneg (r : ℕ) : 0 ≤ er r := by unfold er; split_ifs <;> norm_num
+
+theorem e₂_mul (r n : ℕ) : e₂ (2 ^ r * (2 * n + 1)) = er r := by
+  unfold e₂ er
+  cases r with
+  | zero => rw [if_pos (by omega), if_pos rfl]
+  | succ r => rw [if_neg (by rw [pow_succ, mul_assoc, mul_left_comm]; omega), if_neg (by omega)]
+
+/-- The sum over all residues, if `G` is bounded by `B` on the multiples of `2^R₀`. -/
+theorem sum_residues {G : ℕ → ℝ} {R₀ R : ℕ} {B : ℝ} (h : R₀ ≤ R) (hB : 0 ≤ B)
+    (hG : ∀ m, G (2 ^ R₀ * m) ≤ B) :
+    ∑ j ∈ range (2 ^ R), e₂ j * G j ≤
+      ∑ r ∈ range R₀, er r * ∑ n ∈ range (2 ^ (R - 1 - r)), G (2 ^ r * (2 * n + 1)) +
+        2 ^ R * (1 / 2) ^ R₀ * B := by
+  rw [sum_dyadic _ h]
+  refine add_le_add (le_of_eq ?_) ?_
+  · refine sum_congr rfl fun r _ => ?_
+    rw [mul_sum]
+    exact sum_congr rfl fun n _ => by rw [e₂_mul]
+  · have : ∀ m ∈ range (2 ^ (R - R₀)), e₂ (2 ^ R₀ * m) * G (2 ^ R₀ * m) ≤ B := fun m _ =>
+      (mul_le_mul_of_nonneg_left (hG m) (e₂_bd _).1).trans (mul_le_of_le_one_left hB (e₂_bd _).2)
+    refine (sum_le_sum this).trans (le_of_eq ?_)
+    rw [sum_const, card_range, nsmul_eq_mul]
+    obtain ⟨u, rfl⟩ := Nat.exists_eq_add_of_le h
+    rw [Nat.add_sub_cancel_left]
+    push_cast
+    have : (2 : ℝ) ^ (R₀ + u) * (1 / 2) ^ R₀ = 2 ^ u := by
+      rw [pow_add, mul_right_comm, ← mul_pow]; norm_num
+    rw [this]
+
+/-- The density of the numbers with `v₂(a) ≡ 0, 1 (mod 2)`, with the factors `er`. -/
+theorem sum_er {y0 y1 : ℝ} (h0 : 0 ≤ y0) (h1 : 0 ≤ y1) (n : ℕ) :
+    ∑ r ∈ range n, er r * (1 / 2) ^ (r + 1) * (if r % 2 = 0 then y0 else y1) ≤
+      7 / 12 * y0 + 1 / 6 * y1 := by
+  have key : ∀ m : ℕ, ∑ r ∈ range (2 * (m + 1)),
+      er r * (1 / 2) ^ (r + 1) * (if r % 2 = 0 then y0 else y1) =
+      7 / 12 * y0 + 1 / 6 * y1 - (1 / 4) ^ (m + 1) * (y0 / 3 + y1 / 6) := by
+    intro m
+    induction m with
+    | zero => norm_num [sum_range_succ, er]; ring
+    | succ m ih =>
+      rw [show 2 * (m + 1 + 1) = 2 * (m + 1) + 1 + 1 by ring, sum_range_succ, sum_range_succ, ih]
+      have p1 : (1 / 2 : ℝ) ^ (2 * (m + 1) + 1) = 1 / 2 * (1 / 4) ^ (m + 1) := by
+        rw [pow_succ, pow_mul]; norm_num; ring
+      have p2 : (1 / 2 : ℝ) ^ (2 * (m + 1) + 1 + 1) = 1 / 4 * (1 / 4) ^ (m + 1) := by
+        rw [pow_succ, p1]; ring
+      have q1 : er (2 * (m + 1)) = 1 / 2 := if_neg (by omega)
+      have q2 : er (2 * (m + 1) + 1) = 1 / 2 := if_neg (by omega)
+      have q3 : 2 * (m + 1) % 2 = 0 := by omega
+      have q4 : ¬(2 * (m + 1) + 1) % 2 = 0 := by omega
+      rw [p1, p2, q1, q2, if_pos q3, if_neg q4, pow_succ (1 / 4 : ℝ) (m + 1)]
+      ring
+  have h2 : ∑ r ∈ range n, er r * (1 / 2) ^ (r + 1) * (if r % 2 = 0 then y0 else y1) ≤
+      ∑ r ∈ range (2 * (n + 1)), er r * (1 / 2) ^ (r + 1) * (if r % 2 = 0 then y0 else y1) := by
+    refine sum_le_sum_of_subset_of_nonneg (range_subset_range.2 (by omega)) fun r _ _ => ?_
+    have := er_nonneg r
+    split_ifs <;> positivity
+  rw [key] at h2
+  have : 0 ≤ (1 / 4 : ℝ) ^ (n + 1) * (y0 / 3 + y1 / 6) := by positivity
+  linarith
+
+theorem small_half {B δ : ℝ} (hδ : 0 < δ) : ∃ R₀ : ℕ, (1 / 2 : ℝ) ^ R₀ * B ≤ δ := by
+  obtain ⟨n, hn⟩ := exists_pow_lt_of_lt_one (show 0 < δ / (|B| + 1) by positivity)
+    (show (1 / 2 : ℝ) < 1 by norm_num)
+  refine ⟨n, ?_⟩
+  rw [lt_div_iff₀ (by positivity)] at hn
+  have h1 := le_abs_self B
+  have h2 : (0 : ℝ) < (1 / 2) ^ n := by positivity
+  nlinarith
+
+end Lax219221Proofs
+import Lax219221.Caps
+import Lax219221.HoleNumbers
+import Lax219221.LatticePolygons
+import Lax219221.OneLineHoles
+import Lax219221.OpenPairs
+import Lax219221.PointSets
+import Lax219221.Signatures
+import Lax219221Proofs.Row
+
+/-!
+# Normal forms of the holes on one line and on two lines
+
+`chs c` is the list of the possible sets of vertices on one of the two lines, up to a translation:
+one point (`c = 0`), two neighbours (`c = 1`), and two or three points with the span `2^(c-1)`.
+-/
+
+namespace Lax219221Proofs
+
+open Lax219221.Caps Lax219221.LatticePolygons Lax219221.OneLineHoles Lax219221.OpenPairs
+  Lax219221.Signatures
+open Lax219221.HoleNumbers (h)
+open Lax219221.PointSets (Plane)
+open Finset
+
+/-- The span of a chain with the code `c`. -/
+def sp : ℕ → ℤ
+  | 0 => 0
+  | c + 1 => 2 ^ c
+
+/-- The chains with the code `c`. -/
+def chs : ℕ → Finset (Finset ℤ)
+  | 0 => {{0}}
+  | 1 => {{0, 1}}
+  | c + 2 => {{0, 2 ^ (c + 1)}, {0, 2 ^ c, 2 ^ (c + 1)}}
+
+/-- The condition for a chain with the code `c`, for its first point. -/
+def Cn (σ : Signature) (c : ℕ) : Prop := InK σ (c - 1) 0
+
+theorem chs_mem {c : ℕ} {I : Finset ℤ} (h : I ∈ chs c) :
+    0 ∈ I ∧ sp c ∈ I ∧ (∀ i ∈ I, 0 ≤ i ∧ i ≤ sp c) ∧ I.card ≤ 3 := by
+  match c with
+  | 0 => simp only [chs, mem_singleton] at h; subst h; simp [sp]
+  | 1 =>
+    simp only [chs, mem_singleton] at h; subst h
+    refine ⟨by simp, by simp [sp], ?_, card_le_two.trans (by norm_num)⟩
+    intro i hi; simp only [mem_insert, mem_singleton] at hi; simp only [sp, pow_zero]; omega
+  | c + 2 =>
+    have h2 : (0 : ℤ) < 2 ^ c := by positivity
+    have h3 : (2 : ℤ) ^ (c + 1) = 2 * 2 ^ c := by ring
+    simp only [chs, mem_insert, mem_singleton] at h
+    rcases h with rfl | rfl
+    · refine ⟨by simp, by simp [sp], ?_, card_le_two.trans (by norm_num)⟩
+      intro i hi; simp only [mem_insert, mem_singleton] at hi; simp only [sp]; omega
+    · refine ⟨by simp, by simp [sp], ?_, card_le_three⟩
+      intro i hi; simp only [mem_insert, mem_singleton] at hi; simp only [sp]; omega
+
+theorem exists_least {T : Finset ℤ} (h : T.Nonempty) : ∃ m ∈ T, ∀ x ∈ T.erase m, m < x :=
+  ⟨T.min' h, min'_mem _ _, fun x hx => by
+    obtain ⟨h1, h2⟩ := mem_erase.1 hx
+    exact lt_of_le_of_ne (min'_le _ _ h2) h1.symm⟩
+
+theorem eq_insert_of_erase {T : Finset ℤ} {m : ℤ} (h : m ∈ T) {U : Finset ℤ} (hU : T.erase m = U) :
+    T = insert m U := by rw [← hU, insert_erase h]
+
+/-- Corollary 5 for finite sets. -/
+theorem cap_class (κ : Kind) (σ : Signature) {I : Finset ℤ} (hI : IsCap κ σ (I : Set ℤ))
+    (h0 : 0 ∈ I) (hpos : ∀ i ∈ I, 0 ≤ i) : ∃ c, I ∈ chs c ∧ Cn σ c := by
+  have mono : ∀ {T : Set ℤ}, T ⊆ I → IsCap κ σ T := fun h i hi j hj => hI i (h hi) j (h hj)
+  rcases (I.erase 0).eq_empty_or_nonempty with e0 | n0
+  · refine ⟨0, ?_, inK_zero _ _⟩
+    rw [eq_insert_of_erase h0 e0]; simp [chs]
+  obtain ⟨a, ha, ha'⟩ := exists_least n0
+  have a0 : 0 < a := by
+    obtain ⟨h1, h2⟩ := mem_erase.1 ha
+    have := hpos a h2; omega
+  have aI := (mem_erase.1 ha).2
+  rcases ((I.erase 0).erase a).eq_empty_or_nonempty with e1 | n1
+  · have eI : I = {0, a} := by
+      rw [eq_insert_of_erase h0 (eq_insert_of_erase ha e1)]; rfl
+    obtain ⟨e, h1, h2⟩ := (cap_two κ σ a0).1 (mono (by
+      intro x hx; simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx
+      rcases hx with rfl | rfl
+      · exact h0
+      · exact aI))
+    rw [zero_add] at h1
+    refine ⟨e + 1, ?_, by simpa [Cn] using h2⟩
+    cases e with
+    | zero => rw [eI, h1]; simp [chs]
+    | succ e => rw [eI, h1]; simp [chs]
+  obtain ⟨b, hb, hb'⟩ := exists_least n1
+  have ab := ha' b hb
+  have bI := (mem_erase.1 (mem_erase.1 hb).2).2
+  rcases (((I.erase 0).erase a).erase b).eq_empty_or_nonempty with e2 | n2
+  · have eI : I = {0, a, b} := by
+      rw [eq_insert_of_erase h0 (eq_insert_of_erase ha (eq_insert_of_erase hb e2))]; rfl
+    obtain ⟨e, h1, h1', h2⟩ := (cap_three κ σ a0 ab).1 (mono (by
+      intro x hx; simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx
+      rcases hx with rfl | rfl | rfl
+      · exact h0
+      · exact aI
+      · exact bI))
+    rw [zero_add] at h1 h1'
+    exact ⟨e + 2, by rw [eI, h1, h1']; simp [chs], by simpa [Cn] using h2⟩
+  · exfalso
+    obtain ⟨c, hc⟩ := n2
+    have bc := hb' c hc
+    refine no_cap_four κ σ a0 ab bc (mono ?_)
+    intro x hx; simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx
+    rcases hx with rfl | rfl | rfl | rfl
+    · exact h0
+    · exact aI
+    · exact bI
+    · exact (mem_erase.1 (mem_erase.1 (mem_erase.1 hc).2).2).2
+
+theorem ln_add (A v : ℤ × ℤ) (i j : ℤ) : ln (ln A v i) v j = ln A v (i + j) := by
+  apply Prod.ext <;> simp only [ln] <;> ring
+
+theorem ln_injective {A v : ℤ × ℤ} (hv : v ≠ 0) : Function.Injective (ln A v) := by
+  intro a b h
+  simp only [ln, Prod.mk.injEq, add_right_inj] at h
+  by_contra hab
+  apply hv
+  apply Prod.ext
+  · exact (mul_right_injective₀ (sub_ne_zero.2 hab) (by simp only [Prod.fst_zero]; linarith [h.1]))
+  · exact (mul_right_injective₀ (sub_ne_zero.2 hab) (by simp only [Prod.snd_zero]; linarith [h.2]))
+
+/-- The first point can be taken as the base point. -/
+theorem shift_line {A v : ℤ × ℤ} {T : Finset ℤ} (h : T.Nonempty) :
+    ∃ i₀ ∈ T, ∃ T' : Finset ℤ, 0 ∈ T' ∧ (∀ i ∈ T', 0 ≤ i) ∧ T'.card = T.card ∧
+      T.image (ln A v) = T'.image (ln (ln A v i₀) v) := by
+  obtain ⟨m, hm, hm'⟩ := exists_least h
+  refine ⟨m, hm, T.image fun i => i - m, mem_image.2 ⟨m, hm, by simp⟩, ?_, ?_, ?_⟩
+  · intro i hi
+    obtain ⟨j, hj, rfl⟩ := mem_image.1 hi
+    by_cases hjm : j = m
+    · simp [hjm]
+    · have := hm' j (mem_erase.2 ⟨hjm, hj⟩); omega
+  · exact card_image_of_injective _ fun a b h => by simpa using h
+  · rw [image_image]; congr 1; funext i; simp [ln_add]
+
+variable {K L : ℕ} {τ τ' : Signature} {π : ℤ × ℤ → Plane} {S : Finset (ℤ × ℤ)}
+
+/-- The lines may be directed to the right, or upwards if they are vertical. -/
+theorem TwoLines.direct (h : TwoLines S) : ∃ A v w : ℤ × ℤ, det v w = 1 ∧ (0 < v.1 ∨ v = (0, 1)) ∧
+    ∀ z ∈ S, ∃ i, z = ln A v i ∨ z = ln (A + w) v i := by
+  obtain ⟨A, v, w, hd, hz⟩ := h
+  have hz' : ∀ z ∈ S, ∃ i, z = ln A v i ∨ z = ln (A + w) v i := by
+    intro z hzS
+    obtain ⟨i, h, rfl | rfl, rfl⟩ := hz z hzS
+    · exact ⟨i, Or.inl (co_ln A v w i)⟩
+    · exact ⟨i, Or.inr (co_ln' A v w i)⟩
+  by_cases hv : 0 < v.1 ∨ v = (0, 1)
+  · exact ⟨A, v, w, hd, hv, hz'⟩
+  refine ⟨A + w, (-v.1, -v.2), (-w.1, -w.2), by rw [← hd]; simp only [det]; ring, ?_, fun z hzS => ?_⟩
+  · push Not at hv
+    obtain ⟨h1, h2⟩ := hv
+    rcases h1.lt_or_eq with h1 | h1
+    · left; simpa using h1
+    · right
+      unfold det at hd
+      rw [h1, zero_mul, zero_sub, ← neg_mul] at hd
+      rcases Int.eq_one_or_neg_one_of_mul_eq_one hd with h3 | h3
+      · simp [h1, h3]
+      · exact absurd (Prod.ext h1 (by simp; omega)) h2
+  · obtain ⟨i, h | h⟩ := hz' z hzS
+    · refine ⟨-i, Or.inr ?_⟩
+      rw [h]; apply Prod.ext <;> simp only [ln, Prod.fst_add, Prod.snd_add] <;> ring
+    · refine ⟨-i, Or.inl ?_⟩
+      rw [h]; apply Prod.ext <;> simp only [ln, Prod.fst_add, Prod.snd_add] <;> ring
+
+end Lax219221Proofs
+
+namespace Lax219221.LatticePolygons.TwoLines
+export Lax219221Proofs.TwoLines (direct)
+end Lax219221.LatticePolygons.TwoLines
+
+namespace Lax219221Proofs
+
+open Lax219221.Caps Lax219221.LatticePolygons Lax219221.OneLineHoles Lax219221.OpenPairs
+  Lax219221.Signatures
+open Lax219221.HoleNumbers (h)
+open Lax219221.PointSets (Plane)
+open Finset
+
+variable {K L : ℕ} {τ τ' : Signature} {π : ℤ × ℤ → Plane} {S : Finset (ℤ × ℤ)}
+
+/-- `S` lies on one line with the direction `v`. -/
+def OnLine (S : Finset (ℤ × ℤ)) (A v : ℤ × ℤ) (t : ℕ) (H : Finset ℤ) : Prop :=
+  2 ≤ t ∧ 0 ∈ H ∧ (t : ℤ) ∈ H ∧ H ⊆ Icc 0 (t : ℤ) ∧ S = H.image (ln A v) ∧ H.card = S.card
+
+/-- `S` consists of a chain `I` on one line and a chain `J` on the next line. -/
+def OnLines (S : Finset (ℤ × ℤ)) (A v w : ℤ × ℤ) (I J : Finset ℤ) : Prop :=
+  det v w = 1 ∧ S = I.image (ln A v) ∪ J.image (ln (A + w) v) ∧ I.card + J.card = S.card
+
+theorem ne_zero_of_det {v w : ℤ × ℤ} (hd : det v w = 1) : v ≠ 0 := by
+  rintro rfl; simp [det] at hd
+
+theorem onLine_of_image {A v : ℤ × ℤ} (hv : v ≠ 0) {T : Finset ℤ} (h : S = T.image (ln A v))
+    (h3 : 3 ≤ S.card) : ∃ A t H, OnLine S A v t H := by
+  have hc : T.card = S.card := by rw [h, card_image_of_injective _ (ln_injective hv)]
+  have hT : T.Nonempty := card_pos.1 (by omega)
+  obtain ⟨i₀, -, T', h0, hpos, hc', e⟩ := shift_line (A := A) (v := v) hT
+  have hT' : T'.Nonempty := ⟨0, h0⟩
+  have hm : 0 ≤ T'.max' hT' := le_max' _ _ h0
+  have hsub : T' ⊆ Icc 0 (T'.max' hT') := fun i hi => mem_Icc.2 ⟨hpos i hi, le_max' _ _ hi⟩
+  have h4 := card_le_card hsub
+  rw [Int.card_Icc] at h4
+  refine ⟨ln A v i₀, (T'.max' hT').toNat, T', by omega, h0, ?_, ?_, by rw [h, e], by omega⟩
+  · rw [Int.toNat_of_nonneg hm]; exact max'_mem _ _
+  · rw [Int.toNat_of_nonneg hm]; exact hsub
+
+/-- The normal forms for the lines with a given direction. -/
+theorem split_lines {A v w : ℤ × ℤ} {κ : Kind} {σ : ℤ × ℤ → Signature} (hd : det v w = 1)
+    (hz : ∀ z ∈ S, ∃ i, z = ln A v i ∨ z = ln (A + w) v i) (hR : ∀ A, Row K L π A v κ (σ A))
+    (hp : Pert K L τ τ' π) (hS : Hl K L π S) (h3 : 3 ≤ S.card) :
+    (∃ A t H, OnLine S A v t H) ∨
+    ∃ A w c c' I J, OnLines S A v w I J ∧ I ∈ chs c ∧ J ∈ chs c' ∧ Cn (σ A).neg c ∧
+      Cn (σ (A + w)) c' := by
+  classical
+  have hv := ne_zero_of_det hd
+  let I := S.preimage (ln A v) (ln_injective hv).injOn
+  let J := S.preimage (ln (A + w) v) (ln_injective hv).injOn
+  have eS : S = I.image (ln A v) ∪ J.image (ln (A + w) v) := by
+    ext z
+    simp only [mem_union, mem_image, I, J, mem_preimage]
+    constructor
+    · intro hzS
+      obtain ⟨i, h | h⟩ := hz z hzS
+      · exact Or.inl ⟨i, h ▸ hzS, h.symm⟩
+      · exact Or.inr ⟨i, h ▸ hzS, h.symm⟩
+    · rintro (⟨i, h, rfl⟩ | ⟨i, h, rfl⟩) <;> exact h
+  rcases I.eq_empty_or_nonempty with hI | hI
+  · left; rw [hI, image_empty, empty_union] at eS; exact onLine_of_image hv eS h3
+  rcases J.eq_empty_or_nonempty with hJ | hJ
+  · left; rw [hJ, image_empty, union_empty] at eS; exact onLine_of_image hv eS h3
+  right
+  have dis : Disjoint (I.image (ln A v)) (J.image (ln (A + w) v)) := by
+    rw [disjoint_left]
+    intro z h1 h2
+    obtain ⟨i, -, rfl⟩ := mem_image.1 h1
+    obtain ⟨j, -, h⟩ := mem_image.1 h2
+    simp only [ln, Prod.fst_add, Prod.snd_add, Prod.mk.injEq] at h
+    unfold det at hd
+    have h1 : w.1 = (i - j) * v.1 := by linarith [h.1]
+    have h2 : w.2 = (i - j) * v.2 := by linarith [h.2]
+    rw [h1, h2] at hd
+    have : (0 : ℤ) = 1 := by rw [← hd]; ring
+    omega
+  have hcard : I.card + J.card = S.card := by
+    conv_rhs => rw [eS]
+    rw [card_union_of_disjoint dis, card_image_of_injective _ (ln_injective hv),
+      card_image_of_injective _ (ln_injective hv)]
+  obtain ⟨i₀, hi₀, I', I0, Ipos, Ic, Ie⟩ := shift_line (A := A) (v := v) hI
+  obtain ⟨j₀, hj₀, J', J0, Jpos, Jc, Je⟩ := shift_line (A := A + w) (v := v) hJ
+  let w' : ℤ × ℤ := (w.1 + (j₀ - i₀) * v.1, w.2 + (j₀ - i₀) * v.2)
+  have eA : ln A v i₀ + w' = ln (A + w) v j₀ := by
+    apply Prod.ext <;> simp only [ln, w', Prod.fst_add, Prod.snd_add] <;> ring
+  have hd' : det v w' = 1 := by rw [← hd]; simp only [det, w']; ring
+  rw [Ie, Je] at eS
+  rw [← eA] at eS
+  have mI : ∀ i ∈ I', ln (ln A v i₀) v i ∈ S := fun i hi => by
+    rw [eS]; exact mem_union_left _ (mem_image_of_mem _ hi)
+  have mJ : ∀ i ∈ J', ln (ln A v i₀ + w') v i ∈ S := fun i hi => by
+    rw [eS]; exact mem_union_right _ (mem_image_of_mem _ hi)
+  have cI : IsCap κ (σ (ln A v i₀)).neg (I' : Set ℤ) := by
+    rw [isCap_neg]
+    intro i hi j hj hij
+    refine (hR _).up hp hS hij (mI i hi) (mI j hj) (mJ 0 J0) ?_
+    have : v.1 * ((ln (ln A v i₀ + w') v 0).2 - (ln A v i₀).2) -
+        v.2 * ((ln (ln A v i₀ + w') v 0).1 - (ln A v i₀).1) = det v w' := by
+      simp only [ln, det, Prod.fst_add, Prod.snd_add]; ring
+    rw [this, hd']; norm_num
+  have cJ : IsCap κ (σ (ln A v i₀ + w')) (J' : Set ℤ) := by
+    intro i hi j hj hij
+    refine (hR _).down hp hS hij (mJ i hi) (mJ j hj) (mI 0 I0) ?_
+    have : v.1 * ((ln (ln A v i₀) v 0).2 - (ln A v i₀ + w').2) -
+        v.2 * ((ln (ln A v i₀) v 0).1 - (ln A v i₀ + w').1) = -det v w' := by
+      simp only [ln, det, Prod.fst_add, Prod.snd_add]; ring
+    rw [this, hd']; norm_num
+  obtain ⟨c, hc, hc'⟩ := cap_class κ _ cI I0 Ipos
+  obtain ⟨c', hc1, hc1'⟩ := cap_class κ _ cJ J0 Jpos
+  exact ⟨ln A v i₀, w', c, c', I', J', ⟨hd', eS, by omega⟩, hc, hc1, hc', hc1'⟩
+
+end Lax219221Proofs
+import Lax219221.Caps
+import Lax219221.OneLineHoles
+import Lax219221.OpenPairs
+import Lax219221.Signatures
+import Lax219221Proofs.Chains
+
+/-!
+# Caps which end at a given place
+-/
+
+namespace Lax219221Proofs
+
+open Lax219221.Caps Lax219221.OneLineHoles Lax219221.OpenPairs Lax219221.Signatures
+open Polynomial Finset
+
+variable (K : Kind) (τ : Signature)
+
+/-! ### Caps which end at a given place -/
+
+open Classical in
+/-- The polynomial `1 + ∑_{e < E} [0 ∈ K_e] q + ∑_{1 ≤ e < E} [0 ∈ K_e] q²`. -/
+noncomputable def tail (σ : Signature) (E : ℕ) : ℚ[X] :=
+  1 + (∑ e ∈ range E, if InK σ e 0 then X else 0) + ∑ e ∈ Ico 1 E, if InK σ e 0 then X ^ 2 else 0
+
+/-- Caps ending in `0`, without the element `0`. -/
+theorem cap_tail_iff (S : Finset ℤ) (hS : ∀ k ∈ S, k < 0) :
+    IsCap K τ (insert 0 (S : Set ℤ)) ↔ S = ∅ ∨ (∃ e, InK τ e 0 ∧ S = {-2 ^ e}) ∨
+      ∃ e, 1 ≤ e ∧ InK τ e 0 ∧ S = {-2 ^ e, -2 ^ (e - 1)} := by
+  have hK : ∀ e : ℕ, InK τ e (-2 ^ e) ↔ InK τ e 0 := fun e => by
+    have := inK_add_mul τ (e := e) (i := 0) (n := -1)
+    rwa [show (0 : ℤ) + 2 ^ e * -1 = -2 ^ e by ring] at this
+  have hp : ∀ e : ℕ, (0 : ℤ) < 2 ^ e := fun e => by positivity
+  constructor
+  · intro H
+    have sub : ∀ {T : Set ℤ}, T ⊆ insert 0 (S : Set ℤ) → IsCap K τ T :=
+      fun hT a ha b hb => H a (hT ha) b (hT hb)
+    have one : ∀ k ∈ S, ∃ e : ℕ, k = -2 ^ e ∧ InK τ e 0 := by
+      intro k hk
+      obtain ⟨e, h1, h2⟩ := (cap_two K τ (hS k hk)).1 (sub (by
+        intro x; simp only [Set.mem_insert_iff, Set.mem_singleton_iff, mem_coe]
+        rintro (rfl | rfl) <;> simp [hk]))
+      have : k = -2 ^ e := by linarith
+      exact ⟨e, this, (hK e).1 (this ▸ h2)⟩
+    have two : ∀ k ∈ S, ∀ l ∈ S, k < l →
+        ∃ e : ℕ, k = -2 ^ (e + 1) ∧ l = -2 ^ e ∧ InK τ (e + 1) 0 := by
+      intro k hk l hl hkl
+      obtain ⟨e, h1, h2, h3⟩ := (cap_three K τ hkl (hS l hl)).1 (sub (by
+        intro x; simp only [Set.mem_insert_iff, Set.mem_singleton_iff, mem_coe]
+        rintro (rfl | rfl | rfl) <;> simp [hk, hl]))
+      have : k = -2 ^ (e + 1) := by linarith
+      exact ⟨e, this, by rw [h1, this]; ring, (hK _).1 (this ▸ h3)⟩
+    rcases S.eq_empty_or_nonempty with h0 | hne
+    · exact Or.inl h0
+    right
+    set m := S.min' hne with hm
+    have hmS : m ∈ S := S.min'_mem hne
+    by_cases h1 : S = {m}
+    · obtain ⟨e, he, he'⟩ := one m hmS
+      exact Or.inl ⟨e, he', by rw [← he]; exact h1⟩
+    · right
+      obtain ⟨l, hl, hlm⟩ : ∃ l ∈ S, l ≠ m := by
+        by_contra hc
+        push Not at hc
+        exact h1 (eq_singleton_iff_unique_mem.2 ⟨hmS, hc⟩)
+      have hml : m < l := lt_of_le_of_ne (S.min'_le l hl) (Ne.symm hlm)
+      obtain ⟨e, he1, he2, he3⟩ := two m hmS l hl hml
+      refine ⟨e + 1, by omega, he3, ?_⟩
+      rw [Nat.add_sub_cancel, ← he1, ← he2]
+      ext x
+      simp only [mem_insert, mem_singleton]
+      constructor
+      · intro hx
+        by_cases hxm : x = m
+        · exact Or.inl hxm
+        · obtain ⟨e', h1', h2', -⟩ := two m hmS x hx
+            (lt_of_le_of_ne (S.min'_le x hx) (Ne.symm hxm))
+          right
+          rw [he1, pow_succ, pow_succ] at h1'
+          linarith
+      · rintro (rfl | rfl) <;> assumption
+  · rintro (rfl | ⟨e, h1, rfl⟩ | ⟨e, h1, h2, rfl⟩)
+    · intro a ha b hb hab
+      simp only [coe_empty, Set.mem_insert_iff, Set.mem_empty_iff_false, or_false] at ha hb
+      omega
+    · have := (cap_two K τ (i := -2 ^ e) (j := 0) (by have := hp e; omega)).2
+        ⟨e, by ring, (hK e).2 h1⟩
+      convert this using 1
+      simp [Set.pair_comm]
+    · obtain ⟨d, rfl⟩ : ∃ d, e = d + 1 := ⟨e - 1, by omega⟩
+      have h3 := hp d
+      have h4 : (2 : ℤ) ^ (d + 1) = 2 * 2 ^ d := by ring
+      have := (cap_three K τ (i := -2 ^ (d + 1)) (j := -2 ^ d) (k := 0) (by omega) (by omega)).2
+        ⟨d, by rw [h4]; ring, by ring, (hK _).2 h2⟩
+      convert this using 1
+      rw [Nat.add_sub_cancel]
+      ext x; simp only [coe_insert, coe_singleton, Set.mem_insert_iff, Set.mem_singleton_iff]
+      tauto
+
+open Classical in
+theorem tail_sum {N : ℤ} {E : ℕ} (hE : ∀ e : ℕ, (2 : ℤ) ^ e < N ↔ e < E) :
+    ∑ S ∈ (Ioo (-N) 0).powerset.filter (fun S : Finset ℤ => IsCap K τ (insert 0 (S : Set ℤ))),
+      (X : ℚ[X]) ^ S.card = tail τ E := by
+  have hp : ∀ e : ℕ, (0 : ℤ) < 2 ^ e := fun e => by positivity
+  have hinj : ∀ a b : ℕ, (2 : ℤ) ^ a = 2 ^ b → a = b := fun a b h =>
+    Nat.pow_right_injective (le_refl 2) (by exact_mod_cast h)
+  have hlt : ∀ e, 1 ≤ e → (-2 : ℤ) ^ 0 * -2 ^ e < -2 ^ (e - 1) := by
+    intro e he
+    obtain ⟨d, rfl⟩ : ∃ d, e = d + 1 := ⟨e - 1, by omega⟩
+    have := hp d
+    rw [Nat.add_sub_cancel, pow_succ]; omega
+  simp only [pow_zero, one_mul] at hlt
+  have hfam : (Ioo (-N) 0).powerset.filter (fun S : Finset ℤ => IsCap K τ (insert 0 (S : Set ℤ))) =
+      {∅} ∪ (((range E).filter fun e => InK τ e 0).image fun e => ({-2 ^ e} : Finset ℤ)) ∪
+        (((Ico 1 E).filter fun e => InK τ e 0).image
+          fun e => ({-2 ^ e, -2 ^ (e - 1)} : Finset ℤ)) := by
+    ext S
+    simp only [mem_filter, mem_powerset, mem_union, mem_singleton, mem_image, mem_range, mem_Ico]
+    constructor
+    · rintro ⟨h1, h2⟩
+      rcases (cap_tail_iff K τ S fun k hk => (mem_Ioo.1 (h1 hk)).2).1 h2 with
+        h | ⟨e, h3, rfl⟩ | ⟨e, h3, h4, rfl⟩
+      · exact Or.inl (Or.inl h)
+      · refine Or.inl (Or.inr ⟨e, ⟨(hE e).1 ?_, h3⟩, rfl⟩)
+        have := (mem_Ioo.1 (h1 (mem_singleton_self _))).1
+        omega
+      · refine Or.inr ⟨e, ⟨⟨h3, (hE e).1 ?_⟩, h4⟩, rfl⟩
+        have := (mem_Ioo.1 (h1 (mem_insert_self _ _))).1
+        omega
+    · rintro ((rfl | ⟨e, ⟨h1, h2⟩, rfl⟩) | ⟨e, ⟨⟨h1, h2⟩, h3⟩, rfl⟩)
+      · exact ⟨by simp, (cap_tail_iff K τ ∅ (by simp)).2 (Or.inl rfl)⟩
+      · have h4 := (hE e).2 h1
+        have h5 := hp e
+        refine ⟨?_, (cap_tail_iff K τ _ (by simp [h5])).2 (Or.inr (Or.inl ⟨e, h2, rfl⟩))⟩
+        intro x hx; rw [mem_singleton] at hx; rw [mem_Ioo]; omega
+      · have h4 := (hE e).2 h2
+        have h5 := hp e
+        have h6 := hp (e - 1)
+        have h7 := hlt e h1
+        have hb : ∀ x ∈ ({-2 ^ e, -2 ^ (e - 1)} : Finset ℤ), -N < x ∧ x < 0 := by
+          intro x hx; rw [mem_insert, mem_singleton] at hx; omega
+        exact ⟨fun x hx => mem_Ioo.2 (hb x hx), (cap_tail_iff K τ _ fun x hx => (hb x hx).2).2
+          (Or.inr (Or.inr ⟨e, h1, h3, rfl⟩))⟩
+  have hc : ∀ e, 1 ≤ e → ({-2 ^ e, -2 ^ (e - 1)} : Finset ℤ).card = 2 := fun e he =>
+    card_pair (hlt e he).ne
+  rw [hfam, sum_union, sum_union, sum_image, sum_image, sum_filter, sum_filter, tail]
+  · congr 1
+    · congr 1
+      · simp
+      · exact sum_congr rfl fun e _ => by simp
+    · refine sum_congr rfl fun e he => ?_
+      rw [hc e (mem_Ico.1 he).1]
+  · intro a ha b hb hab
+    beta_reduce at hab
+    have ha' := (mem_Ico.1 (mem_filter.1 (mem_coe.1 ha)).1).1
+    have hb' := (mem_Ico.1 (mem_filter.1 (mem_coe.1 hb)).1).1
+    have h1 : (-2 ^ a : ℤ) ∈ ({-2 ^ b, -2 ^ (b - 1)} : Finset ℤ) := by
+      rw [← hab]; simp
+    have h2 : (-2 ^ b : ℤ) ∈ ({-2 ^ a, -2 ^ (a - 1)} : Finset ℤ) := by
+      rw [hab]; simp
+    rw [mem_insert, mem_singleton] at h1 h2
+    have := hlt a ha'
+    have := hlt b hb'
+    exact hinj a b (by omega)
+  · intro a _ b _ hab
+    have : (-2 ^ a : ℤ) = -2 ^ b := singleton_injective hab
+    exact hinj a b (by omega)
+  · rw [disjoint_left]
+    rintro S h1 h2
+    obtain ⟨e, -, rfl⟩ := mem_image.1 h2
+    simp at h1
+  · rw [disjoint_left]
+    rintro S h1 h2
+    obtain ⟨e, he, rfl⟩ := mem_image.1 h2
+    have h3 := hc e (mem_Ico.1 (mem_filter.1 he).1).1
+    rcases mem_union.1 h1 with h | h
+    · rw [mem_singleton.1 h] at h3; simp at h3
+    · obtain ⟨e', -, h'⟩ := mem_image.1 h
+      rw [← h'] at h3; simp at h3
+
+/-- If upper chains correspond to the caps ending in `0` of another function on
+`(-N, 0)`, by the map `i ↦ t + π i`, then `U_t` is given by the polynomial `tail`. -/
+theorem U_eq_tail {t π N : ℤ} {E : ℕ} (hπ : 0 < π) (K' : Kind) (σ : Signature)
+    (hE : ∀ e : ℕ, (2 : ℤ) ^ e < N ↔ e < E)
+    (h1 : ∀ S, UpperChain K τ t S → ∀ k ∈ S, ∃ i, -N < i ∧ i < 0 ∧ k = t + π * i)
+    (h2 : ∀ S : Finset ℤ, (∀ i ∈ S, -N < i ∧ i < 0) →
+      (UpperChain K τ t (S.image fun i => t + π * i) ↔ IsCap K' σ (insert 0 (S : Set ℤ)))) :
+    U K τ t = tail σ E := by
+  classical
+  have hf : Function.Injective fun i : ℤ => t + π * i := fun a b h => by
+    have : π * a = π * b := by simpa using h
+    exact mul_left_cancel₀ hπ.ne' this
+  rw [← tail_sum K' σ hE, ← sum_image_family hf, U]
+  congr 1
+  ext S
+  rw [mem_upChains, mem_image]
+  constructor
+  · intro hS
+    have hS' : ((Ioo (-N) 0).filter fun i => t + π * i ∈ S).image (fun i => t + π * i) = S := by
+      ext k
+      simp only [mem_image, mem_filter, mem_Ioo]
+      constructor
+      · rintro ⟨i, ⟨-, h⟩, rfl⟩; exact h
+      · intro hk
+        obtain ⟨i, h3, h4, rfl⟩ := h1 S hS k hk
+        exact ⟨i, ⟨⟨h3, h4⟩, hk⟩, rfl⟩
+    refine ⟨_, mem_filter.2 ⟨mem_powerset.2 (filter_subset _ _), ?_⟩, hS'⟩
+    refine (h2 _ fun i hi => mem_Ioo.1 (mem_filter.1 hi).1).1 ?_
+    rw [hS']; exact hS
+  · rintro ⟨T, hT, rfl⟩
+    obtain ⟨h3, h4⟩ := mem_filter.1 hT
+    exact (h2 T fun i hi => mem_Ioo.1 (mem_powerset.1 h3 hi)).2 h4
+
+end Lax219221Proofs
+import Lax219221.ConstantSums
+import Lax219221.Constants
+import Lax219221.GridCount
+import Lax219221.HoleNumbers
+import Lax219221.LatticePolygons
+import Lax219221.OneLineHoles
+import Lax219221.PerturbedGrid
+import Lax219221.PointSets
+import Lax219221.Position
+import Lax219221.Signatures
+import Lax219221.TwoLineSums
+import Lax219221Proofs.ConstantSums
+import Lax219221Proofs.XSum
+import Lax219221Proofs.Codes
+
+/-!
+# The number of holes of the perturbed grid
+
+`grid_bound` puts the seven classes together, `exists_sig` chooses the signature, and
+`exists_grid` is the result for a grid with `K` columns and `L` rows, for fixed `K`.
+-/
+
+namespace Lax219221Proofs
+
+open Lax219221.LatticePolygons Lax219221.OneLineHoles Lax219221.Position Lax219221.Signatures
+  Lax219221.TwoLineSums
+open Lax219221.ConstantSums (lam)
+open Lax219221.Constants (p c)
+open Lax219221.HoleNumbers (h)
+open Lax219221.PerturbedGrid (pert points ForSmall)
+open Lax219221.PointSets (Plane numHoles)
+open Finset
+
+variable {K L : ℕ} {τ τ' : Signature} {π : ℤ × ℤ → Plane} {k : ℕ}
+
+theorem quad_lin {α : Type*} (I : Finset α) (w D : α → ℝ) (L : ℝ) :
+    ∑ q ∈ I, w q * (L * (L / D q + 1)) = L ^ 2 * ∑ q ∈ I, w q / D q + L * ∑ q ∈ I, w q := by
+  rw [mul_sum, mul_sum, ← sum_add_distrib]
+  exact sum_congr rfl fun q _ => by ring
+
+/-- The coefficient of `L²` in the bound for the number of holes with `k` vertices. -/
+noncomputable def Gk (k K : ℕ) (τ : Signature) : ℝ :=
+  gS (Ico 2 K) K τ (k - 2) + ∑ q ∈ cds K, (mu k q.1 q.2 : ℝ) * g2 K τ q.1 q.2 +
+    (if k = 3 then 2 * PHI K + K else 0) + (if k = 4 then PHI K + K else 0) +
+    (Nat.choose 3 (k - 3) : ℝ) * (1 / 2 * THR 1 (-1) K τ + 1 / 2 * THR (-1) 1 K τ + 2 * K)
+
+theorem card_triP : triP.card = 3 := by decide
+
+theorem card_parP : parP.card = 4 := by decide
+
+theorem card_verP_union {T : Finset (ℤ × ℤ)} (hT : T ⊆ midP) : (verP ∪ T).card ≤ 6 := by
+  have h1 := card_le_card hT
+  have h2 : midP.card = 3 := by decide
+  have h3 : verP.card = 3 := by decide
+  have := card_union_le verP T
+  omega
+
+/-- The seven classes of holes. -/
+theorem classes_bound (hp : Pert K L τ τ' π) (h3 : 3 ≤ k) : ((hls K L π k).card : ℝ) ≤
+    ∑ t ∈ Ico 2 K, ∑ i ∈ range (K / t), ∑ x ∈ range (K - t * (i + 1)),
+      pr τ t (k - 2) (vr (i + 1)) (vn (i + 1)) x *
+        (L * ((L / t + 1 + ((i + 1 : ℕ) : ℝ)) * (((i + 1).totient : ℝ) / ((i + 1 : ℕ) : ℝ)))) +
+    K * ∑ y ∈ range L, ∑ t ∈ Ico 2 L, pr τ' t (k - 2) 0 0 y +
+    ∑ q ∈ cds K, (mu k q.1 q.2 : ℝ) * ∑ e ∈ I2 K q.1 q.2,
+      (xc K τ q.1 q.2 e.1 e.2 : ℝ) * (L * (L / (wd q.1 q.2 e.1 e.2).toNat + 1)) +
+    K * (12 * (L : ℝ)) ^ 2 +
+    (if k = 3 then ∑ q ∈ Cop K, ((K - max q.1 q.2 : ℕ) : ℝ) *
+      (L * (L / (max q.1 q.2 : ℕ) + 1)) else 0) +
+    (if k = 4 then ∑ q ∈ Cop K, ((K - (q.1 + q.2) : ℕ) : ℝ) *
+      (L * (L / (q.1 + q.2 : ℕ) + 1)) else 0) +
+    (Nat.choose 3 (k - 3) : ℝ) * ∑ q ∈ Cop K, ((X3 K τ q).card : ℝ) *
+      (L * (L / (2 * max q.1 q.2 : ℕ) + 1)) := by
+  classical
+  -- the classes
+  let F1 := (hls K L π k).filter fun S =>
+    ∃ A v t H, 0 < v.1 ∧ Int.gcd v.1 v.2 = 1 ∧ OnLine S A v t H
+  let F2 := (hls K L π k).filter fun S => ∃ A t H, OnLine S A (0, 1) t H
+  let F3 := (hls K L π k).filter fun S => ∃ A v w c c' I J, 0 < v.1 ∧ OnLines S A v w I J ∧
+    I ∈ chs c ∧ J ∈ chs c' ∧ Q2 τ c c' (vr v.1.toNat) A.1 (A.1 + w.1) ∧ ¬(c ≤ 1 ∧ c' ≤ 1)
+  let F4 := (hls K L π k).filter fun S => ∃ A w c c' I J, OnLines S A (0, 1) w I J ∧
+    I ∈ chs c ∧ J ∈ chs c' ∧ Q2 τ' c c' 0 A.2 (A.2 + w.2)
+  let F5 := (hls K L π k).filter fun S =>
+    ∃ A v w, det v w = 1 ∧ 0 ≤ v.1 ∧ 0 ≤ w.1 ∧ S = tp triP A v w
+  let F6 := (hls K L π k).filter fun S =>
+    ∃ A v w, det v w = 1 ∧ 0 ≤ v.1 ∧ 0 ≤ w.1 ∧ S = tp parP A v w
+  let F7 := (hls K L π k).filter fun S => ∃ A v w, ∃ T ⊆ midP, det v w = 1 ∧ 0 ≤ v.1 ∧
+    0 ≤ w.1 ∧ S = tp (verP ∪ T) A v w ∧ (0 < v.1 → 0 < w.1 → Q3 τ A.1 v.1 w.1)
+  have m : ∀ {q : Finset (ℤ × ℤ) → Prop} [DecidablePred q] {S},
+      S ∈ (hls K L π k).filter q → S.card = k ∧ Hl K L π S ∧ q S := fun h =>
+    ⟨(mem_hls.1 (mem_filter.1 h).1).1, (mem_hls.1 (mem_filter.1 h).1).2, (mem_filter.1 h).2⟩
+  have sub : hls K L π k ⊆ F1 ∪ (F2 ∪ (F3 ∪ (F4 ∪ (F5 ∪ (F6 ∪ F7))))) := by
+    intro S hS
+    obtain ⟨h1, h2⟩ := mem_hls.1 hS
+    simp only [mem_union]
+    rcases cover hp h2 (by omega) with h | h | h | h | h | h | h
+    · exact Or.inl (mem_filter.2 ⟨hS, h⟩)
+    · exact Or.inr (Or.inl (mem_filter.2 ⟨hS, h⟩))
+    · exact Or.inr (Or.inr (Or.inl (mem_filter.2 ⟨hS, h⟩)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl (mem_filter.2 ⟨hS, h⟩))))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (mem_filter.2 ⟨hS, h⟩)))))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (mem_filter.2 ⟨hS, h⟩))))))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (mem_filter.2 ⟨hS, h⟩))))))
+  have total : ((hls K L π k).card : ℝ) ≤ F1.card + F2.card + F3.card + F4.card + F5.card +
+      F6.card + F7.card := by
+    have h1 := card_le_card sub
+    have a1 := card_union_le F1 (F2 ∪ (F3 ∪ (F4 ∪ (F5 ∪ (F6 ∪ F7)))))
+    have a2 := card_union_le F2 (F3 ∪ (F4 ∪ (F5 ∪ (F6 ∪ F7))))
+    have a3 := card_union_le F3 (F4 ∪ (F5 ∪ (F6 ∪ F7)))
+    have a4 := card_union_le F4 (F5 ∪ (F6 ∪ F7))
+    have a5 := card_union_le F5 (F6 ∪ F7)
+    have a6 := card_union_le F6 F7
+    have : (hls K L π k).card ≤ F1.card + F2.card + F3.card + F4.card + F5.card +
+      F6.card + F7.card := by omega
+    exact_mod_cast this
+  have b1 := line_bound (F := F1) hp h3 fun S hS => m hS
+  have b2 := col_bound (F := F2) hp h3 fun S hS => m hS
+  have b3 := two_bound (F := F3) hp fun S hS => m hS
+  have b4 := col_two_bound (F := F4) (K := K) (L := L) (τ' := τ') (π := π) (k := k) fun S hS => m hS
+  have b5 : (F5.card : ℝ) ≤ (if k = 3 then ∑ q ∈ Cop K, ((K - max q.1 q.2 : ℕ) : ℝ) *
+      (L * (L / (max q.1 q.2 : ℕ) + 1)) else 0) := by
+    split_ifs with h
+    · exact tri_bound (K := K) (L := L) (π := π) (F := F5) fun S hS => (m hS).2
+    · have : F5 = ∅ := by
+        refine eq_empty_of_forall_notMem fun S hS => h ?_
+        obtain ⟨h1, -, A, v, w, h2, -, -, h4⟩ := m hS
+        rw [← h1, h4, card_tp h2, card_triP]
+      rw [this, card_empty, Nat.cast_zero]
+  have b6 : (F6.card : ℝ) ≤ (if k = 4 then ∑ q ∈ Cop K, ((K - (q.1 + q.2) : ℕ) : ℝ) *
+      (L * (L / (q.1 + q.2 : ℕ) + 1)) else 0) := by
+    split_ifs with h
+    · exact par_bound (K := K) (L := L) (π := π) (F := F6) fun S hS => (m hS).2
+    · have : F6 = ∅ := by
+        refine eq_empty_of_forall_notMem fun S hS => h ?_
+        obtain ⟨h1, -, A, v, w, h2, -, -, h4⟩ := m hS
+        rw [← h1, h4, card_tp h2, card_parP]
+      rw [this, card_empty, Nat.cast_zero]
+  have b7 := three_bound (K := K) (L := L) (π := π) (τ := τ) (F := F7) h3 fun S hS => m hS
+  linarith
+
+theorem grid_bound (h3 : 3 ≤ k) (K : ℕ) (τ : Signature) : ∃ E : ℝ, 0 ≤ E ∧
+    ∀ (L : ℕ) (τ' : Signature) (π : ℤ × ℤ → Plane), Pert K L τ τ' π →
+      ((hls K L π k).card : ℝ) ≤ (L : ℝ) ^ 2 * Gk k K τ + L * E +
+        K * ∑ y ∈ range L, ∑ t ∈ Ico 2 L, pr τ' t (k - 2) 0 0 y + K * (12 * (L : ℝ)) ^ 2 := by
+  classical
+  obtain ⟨E1, hE1⟩ : ∃ E1 : ℝ, E1 = ∑ t ∈ Ico 2 K, ∑ i ∈ range (K / t),
+      ∑ x ∈ range (K - t * (i + 1)), pr τ t (k - 2) (vr (i + 1)) (vn (i + 1)) x *
+        ((1 + ((i + 1 : ℕ) : ℝ)) * (((i + 1).totient : ℝ) / ((i + 1 : ℕ) : ℝ))) := ⟨_, rfl⟩
+  obtain ⟨E2, hE2⟩ : ∃ E2 : ℝ, E2 = ∑ q ∈ cds K, (mu k q.1 q.2 : ℝ) *
+      ∑ e ∈ I2 K q.1 q.2, (xc K τ q.1 q.2 e.1 e.2 : ℝ) := ⟨_, rfl⟩
+  obtain ⟨E3, hE3⟩ : ∃ E3 : ℝ, E3 = ∑ q ∈ Cop K, ((K - max q.1 q.2 : ℕ) : ℝ) := ⟨_, rfl⟩
+  obtain ⟨E4, hE4⟩ : ∃ E4 : ℝ, E4 = ∑ q ∈ Cop K, ((K - (q.1 + q.2) : ℕ) : ℝ) := ⟨_, rfl⟩
+  obtain ⟨E5, hE5⟩ : ∃ E5 : ℝ, E5 = (Nat.choose 3 (k - 3) : ℝ) *
+      ∑ q ∈ Cop K, ((X3 K τ q).card : ℝ) := ⟨_, rfl⟩
+  have p1 : 0 ≤ E1 := by
+    rw [hE1]
+    exact sum_nonneg fun _ _ => sum_nonneg fun _ _ => sum_nonneg fun _ _ =>
+      mul_nonneg (pr_nonneg _ _ _ _ _ _) (by positivity)
+  have p2 : 0 ≤ E2 := by rw [hE2]; positivity
+  have p3 : 0 ≤ E3 := by rw [hE3]; positivity
+  have p4 : 0 ≤ E4 := by rw [hE4]; positivity
+  have p5 : 0 ≤ E5 := by rw [hE5]; positivity
+  refine ⟨E1 + E2 + E3 + E4 + E5, by positivity, fun L τ' π hp => ?_⟩
+  have hL : (0 : ℝ) ≤ L := Nat.cast_nonneg _
+  have key := classes_bound (k := k) hp h3
+  have b1 : ∑ t ∈ Ico 2 K, ∑ i ∈ range (K / t), ∑ x ∈ range (K - t * (i + 1)),
+      pr τ t (k - 2) (vr (i + 1)) (vn (i + 1)) x *
+        (L * ((L / t + 1 + ((i + 1 : ℕ) : ℝ)) * (((i + 1).totient : ℝ) / ((i + 1 : ℕ) : ℝ)))) =
+      (L : ℝ) ^ 2 * gS (Ico 2 K) K τ (k - 2) + L * E1 := by
+    rw [hE1, gS]
+    simp only [N1, mul_sum, ← sum_add_distrib]
+    refine sum_congr rfl fun t _ => sum_congr rfl fun i _ => sum_congr rfl fun x _ => ?_
+    ring
+  have b3 : ∑ q ∈ cds K, (mu k q.1 q.2 : ℝ) * ∑ e ∈ I2 K q.1 q.2,
+      (xc K τ q.1 q.2 e.1 e.2 : ℝ) * (L * (L / (wd q.1 q.2 e.1 e.2).toNat + 1)) =
+      (L : ℝ) ^ 2 * ∑ q ∈ cds K, (mu k q.1 q.2 : ℝ) * g2 K τ q.1 q.2 + L * E2 := by
+    rw [hE2, mul_sum, mul_sum, ← sum_add_distrib]
+    refine sum_congr rfl fun q _ => ?_
+    rw [quad_lin, g2]; ring
+  have b5 : (if k = 3 then ∑ q ∈ Cop K, ((K - max q.1 q.2 : ℕ) : ℝ) *
+      (L * (L / (max q.1 q.2 : ℕ) + 1)) else 0) ≤
+      (L : ℝ) ^ 2 * (if k = 3 then 2 * PHI K + K else 0) + L * E3 := by
+    split_ifs with h
+    · rw [quad_lin, hE3]
+      have := mul_le_mul_of_nonneg_left (tri_sum K) (sq_nonneg (L : ℝ))
+      linarith
+    · positivity
+  have b6 : (if k = 4 then ∑ q ∈ Cop K, ((K - (q.1 + q.2) : ℕ) : ℝ) *
+      (L * (L / (q.1 + q.2 : ℕ) + 1)) else 0) ≤
+      (L : ℝ) ^ 2 * (if k = 4 then PHI K + K else 0) + L * E4 := by
+    split_ifs with h
+    · rw [quad_lin, hE4]
+      have := mul_le_mul_of_nonneg_left (par_sum K) (sq_nonneg (L : ℝ))
+      linarith
+    · positivity
+  have b7 : (Nat.choose 3 (k - 3) : ℝ) * ∑ q ∈ Cop K, ((X3 K τ q).card : ℝ) *
+      (L * (L / (2 * max q.1 q.2 : ℕ) + 1)) ≤ (L : ℝ) ^ 2 * ((Nat.choose 3 (k - 3) : ℝ) *
+      (1 / 2 * THR 1 (-1) K τ + 1 / 2 * THR (-1) 1 K τ + 2 * K)) + L * E5 := by
+    rw [quad_lin, hE5]
+    have h4 := mul_le_mul_of_nonneg_left (three_sum K τ)
+      (show 0 ≤ (L : ℝ) ^ 2 * (Nat.choose 3 (k - 3) : ℝ) by positivity)
+    linarith
+  rw [b1, b3] at key
+  unfold Gk
+  linarith
+
+/-- There are no holes with more than six vertices. -/
+theorem no_seven (hp : Pert K L τ τ' π) (h7 : 7 ≤ k) : hls K L π k = ∅ := by
+  classical
+  refine eq_empty_of_forall_notMem fun S hS => ?_
+  obtain ⟨h1, h2⟩ := mem_hls.1 hS
+  have zero : ∀ {x : ℝ}, (({S} : Finset (Finset (ℤ × ℤ))).card : ℝ) ≤ x → x = 0 → False :=
+    fun h h' => by rw [card_singleton, h'] at h; norm_num at h
+  have pz : ∀ (τ : Signature) (t : ℕ), 2 ≤ t → ∀ r n x, pr τ t (k - 2) r n x = 0 :=
+    fun τ t ht r n x => pr_zero τ ht (by omega) r n x
+  rcases cover hp h2 (by omega) with h | h | h | h | h | h | h
+  · refine zero (line_bound (k := k) (F := {S}) hp (by omega) fun S' hS' => ?_) ?_
+    · rw [mem_singleton.1 hS']; exact ⟨h1, h2, h⟩
+    · refine sum_eq_zero fun t ht => sum_eq_zero fun i _ => sum_eq_zero fun x _ => ?_
+      rw [pz τ t (mem_Ico.1 ht).1, zero_mul]
+  · refine zero (col_bound (k := k) (F := {S}) hp (by omega) fun S' hS' => ?_) ?_
+    · rw [mem_singleton.1 hS']; exact ⟨h1, h2, h⟩
+    · rw [sum_eq_zero, mul_zero]
+      exact fun y _ => sum_eq_zero fun t ht => pz τ' t (mem_Ico.1 ht).1 _ _ _
+  · obtain ⟨A, v, w, c, c', I, J, -, ⟨-, -, h3⟩, h4, h5, -⟩ := h
+    have := (chs_mem h4).2.2.2
+    have := (chs_mem h5).2.2.2
+    omega
+  · obtain ⟨A, w, c, c', I, J, ⟨-, -, h3⟩, h4, h5, -⟩ := h
+    have := (chs_mem h4).2.2.2
+    have := (chs_mem h5).2.2.2
+    omega
+  · obtain ⟨A, v, w, h3, -, -, h4⟩ := h
+    have : S.card = 3 := by rw [h4, card_tp h3, card_triP]
+    omega
+  · obtain ⟨A, v, w, h3, -, -, h4⟩ := h
+    have : S.card = 4 := by rw [h4, card_tp h3, card_parP]
+    omega
+  · obtain ⟨A, v, w, T, hT, h3, -, -, h4, -⟩ := h
+    have : S.card = (verP ∪ T).card := by rw [h4, card_tp h3]
+    have := card_verP_union hT
+    omega
+
+/-! ### The choice of the signature -/
+
+/-- The constant `c_k`. -/
+noncomputable def cst (k : ℕ) : ℝ :=
+  p * (kap k + (if k = 3 then 2 else 0) + (if k = 4 then 1 else 0) +
+    (Nat.choose 3 (k - 3) : ℝ) / 24 + ∑' t, lineTerm (k - 2) t)
+
+/-- The constant is that of the concept `Constants`. -/
+theorem cst_eq (h3 : 3 ≤ k) (h6 : k ≤ 6) : cst k = c k := by
+  obtain ⟨k3, k4, k5, k6⟩ := kappa_eq
+  rw [c_eq_line h3 h6]
+  obtain rfl | rfl | rfl | rfl : k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 := by omega
+  · rw [k3]; simp only [cst, lam, kap, m1, m2, m3]; norm_num
+  · rw [k4]; simp only [cst, lam, kap, m1, m2, m3]; norm_num [Nat.choose]
+  · rw [k5]; simp only [cst, lam, kap, m1, m2, m3]; norm_num [Nat.choose]
+  · rw [k6]; simp only [cst, lam, kap, m1, m2, m3]; norm_num
+
+theorem lim_lin (c : ℝ) : Lim (fun K _ => c * (K : ℝ)) 0 := by
+  refine Lim.mk' fun ε hε => ⟨0, |c|, by linarith, fun K _ => ?_⟩
+  have h0 : (0 : ℝ) ≤ K := Nat.cast_nonneg _
+  have s1 : (1 : ℝ) ≤ √((K : ℝ) + 1) := by rw [Real.one_le_sqrt]; linarith
+  have h1 : c * K ≤ |c| * K := mul_le_mul_of_nonneg_right (le_abs_self c) h0
+  have h2 : (K : ℝ) ≤ (K + 1) * √((K : ℝ) + 1) := by nlinarith
+  have h3 := mul_le_mul_of_nonneg_left h2 (abs_nonneg c)
+  linarith
+
+/-- The part of the coefficient with short lines. -/
+theorem lim_main (h3 : 3 ≤ k) (h6 : k ≤ 6) (T : ℕ) : Lim (fun K τ => gS (Ico 2 T) K τ (k - 2) +
+    ∑ q ∈ cds K, (mu k q.1 q.2 : ℝ) * g2 K τ q.1 q.2 +
+    (if k = 3 then 2 * PHI K + K else 0) + (if k = 4 then PHI K + K else 0) +
+    (Nat.choose 3 (k - 3) : ℝ) * (1 / 2 * THR 1 (-1) K τ + 1 / 2 * THR (-1) 1 K τ + 2 * K))
+    (cst k) := by
+  have hp0 : 0 ≤ p := by unfold p; positivity
+  have a1 : Lim (fun K τ => gS (Ico 2 T) K τ (k - 2)) (∑ t ∈ Ico 2 T, p * lineTerm (k - 2) t) := by
+    unfold gS
+    refine Lim.sum _ fun t ht => ?_
+    have h2 := (mem_Ico.1 ht).1
+    have t0 : (0 : ℝ) < t := by exact_mod_cast (by omega : 0 < t)
+    refine ((lim_line h2 (k - 2) Signature.std).const_mul (a := 1 / (t : ℝ)) (by positivity)).mono
+      (fun _ _ => le_rfl) (le_of_eq ?_)
+    field_simp
+  have a2 := lim_codes k
+  have a3 : Lim (fun K _ => if k = 3 then 2 * PHI K + K else 0) (if k = 3 then 2 * p else 0) := by
+    split_ifs
+    · refine ((lim_phi.const_mul (a := 2) (by norm_num)).add (lim_lin 1)).mono (fun K _ => ?_) (by linarith)
+      rw [one_mul]; exact le_rfl
+    · exact Lim.zero
+  have a4 : Lim (fun K _ => if k = 4 then PHI K + K else 0) (if k = 4 then p else 0) := by
+    split_ifs
+    · refine (lim_phi.add (lim_lin 1)).mono (fun K _ => ?_) (by linarith)
+      rw [one_mul]; exact le_rfl
+    · exact Lim.zero
+  have a5 : Lim (fun K τ => (Nat.choose 3 (k - 3) : ℝ) *
+      (1 / 2 * THR 1 (-1) K τ + 1 / 2 * THR (-1) 1 K τ + 2 * K))
+      ((Nat.choose 3 (k - 3) : ℝ) * (1 / 2 * (p / 24) + 1 / 2 * (p / 24) + 0)) :=
+    ((((lim_three (Or.inl rfl) (Or.inr rfl)).const_mul (by norm_num)).add
+      ((lim_three (Or.inr rfl) (Or.inl rfl)).const_mul (by norm_num))).add (lim_lin 2)).const_mul
+        (by positivity)
+  refine ((((a1.add a2).add a3).add a4).add a5).mono (fun _ _ => le_rfl) ?_
+  rw [← mul_sum]
+  have h7 : ∑ t ∈ Ico 2 T, lineTerm (k - 2) t ≤ ∑' t, lineTerm (k - 2) t :=
+    (summable_line (by omega)).sum_le_tsum _ fun t _ => lineTerm_nonneg _ _
+  have h8 := mul_le_mul_of_nonneg_left h7 hp0
+  unfold cst
+  have e3 : (if k = 3 then 2 * p else 0) = p * (if k = 3 then 2 else 0) := by split_ifs <;> ring
+  have e4 : (if k = 4 then p else 0) = p * (if k = 4 then 1 else 0) := by split_ifs <;> ring
+  rw [e3, e4]
+  linarith
+
+/-- For all large `K` there is a signature which is good for `k = 3, 4, 5, 6`. -/
+theorem exists_sig {ε : ℝ} (hε : 0 < ε) : ∃ K₀ : ℕ, ∀ K ≥ K₀, ∃ τ, ∀ k, 3 ≤ k → k ≤ 6 →
+    Gk k K τ ≤ (cst k + ε) * (K : ℝ) ^ 2 := by
+  -- the tail of the series
+  obtain ⟨T₀, hT₀⟩ : ∃ T₀ : ℕ, ∑' t, tE t - ε / 2 < ∑ t ∈ range T₀, tE t :=
+    ((summable_tE.hasSum.tendsto_sum_nat).eventually (lt_mem_nhds (by linarith))).exists
+  obtain ⟨T, hT⟩ : ∃ T, T = T₀ + 2 := ⟨_, rfl⟩
+  have hTt : ∑' t, tE t - ε / 2 < ∑ t ∈ range T, tE t :=
+    hT₀.trans_le (sum_le_sum_of_subset_of_nonneg (range_subset_range.2 (by omega))
+      fun t _ _ => tE_nonneg t)
+  have hl : ∀ k, 3 ≤ k → k ≤ 6 → ∃ K₀ : ℕ, ∀ K ≥ K₀, ∀ τ, gS (Ico 2 T) K τ (k - 2) +
+      ∑ q ∈ cds K, (mu k q.1 q.2 : ℝ) * g2 K τ q.1 q.2 +
+      (if k = 3 then 2 * PHI K + K else 0) + (if k = 4 then PHI K + K else 0) +
+      (Nat.choose 3 (k - 3) : ℝ) * (1 / 2 * THR 1 (-1) K τ + 1 / 2 * THR (-1) 1 K τ + 2 * K) ≤
+      (cst k + ε / 2) * (K : ℝ) ^ 2 := fun k h3 h6 => lim_main h3 h6 T (ε / 2) (by linarith)
+  obtain ⟨k3, h3⟩ := hl 3 (by norm_num) (by norm_num)
+  obtain ⟨k4, h4⟩ := hl 4 (by norm_num) (by norm_num)
+  obtain ⟨k5, h5⟩ := hl 5 (by norm_num) (by norm_num)
+  obtain ⟨k6, h6⟩ := hl 6 (by norm_num) (by norm_num)
+  refine ⟨T + k3 + k4 + k5 + k6, fun K hK => ?_⟩
+  obtain ⟨τ, hτ⟩ := exists_tail (Ico T K) (fun t ht => by have := (mem_Ico.1 ht).1; omega) K
+  refine ⟨τ, fun k hk3 hk6 => ?_⟩
+  have tail : ∑ t ∈ Ico T K, tE t ≤ ε / 2 := by
+    rw [sum_Ico_eq_sub _ (by omega : T ≤ K)]
+    have := summable_tE.sum_le_tsum (range K) fun t _ => tE_nonneg t
+    linarith
+  have h7 : gS (Ico T K) K τ (k - 2) ≤ ε / 2 * (K : ℝ) ^ 2 := by
+    refine le_trans ?_ (hτ.trans (mul_le_mul_of_nonneg_right tail (by positivity)))
+    exact single_le_sum (f := fun j => gS (Ico T K) K τ j) (fun j _ => gS_nonneg _ _ _ _)
+      (mem_range.2 (by omega))
+  have h8 : gS (Ico 2 K) K τ (k - 2) = gS (Ico 2 T) K τ (k - 2) + gS (Ico T K) K τ (k - 2) := by
+    unfold gS
+    rw [sum_Ico_consecutive _ (by omega) (by omega)]
+  have h9 : gS (Ico 2 T) K τ (k - 2) + ∑ q ∈ cds K, (mu k q.1 q.2 : ℝ) * g2 K τ q.1 q.2 +
+      (if k = 3 then 2 * PHI K + K else 0) + (if k = 4 then PHI K + K else 0) +
+      (Nat.choose 3 (k - 3) : ℝ) * (1 / 2 * THR 1 (-1) K τ + 1 / 2 * THR (-1) 1 K τ + 2 * K) ≤
+      (cst k + ε / 2) * (K : ℝ) ^ 2 := by
+    obtain rfl | rfl | rfl | rfl : k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 := by omega
+    · exact h3 K (by omega) τ
+    · exact h4 K (by omega) τ
+    · exact h5 K (by omega) τ
+    · exact h6 K (by omega) τ
+  unfold Gk
+  rw [h8]
+  linarith
+
+/--
+---
+conclusion: Lax219221.PerturbedGrid.no_large_holes
+---
+The set of lattice points which belongs to a hole lies on one line, on two consecutive parallel lines, or in a triangle with at most six
+points. On two lines there are at most three points on each line, because there are no caps with four elements. On one line the average number of holes with
+more than six vertices is $0$, because the polynomials $E_t$ have degree at most $4$.
+-/
+theorem no_large_holes_proof (K L : ℕ) (τ τ' : Signature) : ForSmall fun δ ε ε' =>
+    ∀ k, 7 ≤ k → numHoles k (points K L τ τ' δ ε ε') = 0 := by
+  refine forSmall_mono (forSmall_pert K L τ τ') fun δ ε ε' h k hk => ?_
+  have := numHoles_le h k
+  rw [no_seven h hk, card_empty] at this
+  exact Nat.le_zero.1 this
+
+/--
+---
+conclusion: Lax219221.GridCount.numHoles_le
+---
+The holes are divided into seven classes: holes on one line, on two lines and on three lines, and the lines can be vertical or not. For
+fixed $K$ the numbers of these holes are estimated by sums over residue classes. The averages over all signatures of the sums which belong to
+the one-line holes with long spans are small, hence there is a signature $\tau$ for which they are small. For the other sums the limits
+are determined for every signature. The holes on vertical lines contribute only $O(KL^2)$.
+-/
+theorem numHoles_le_proof {η : ℝ} (hη : 0 < η) : ∃ K₀ : ℕ, ∀ K ≥ K₀, ∃ (τ : Signature) (E : ℝ), 0 ≤ E ∧
+    ∀ L : ℕ, ∃ τ' : Signature, ForSmall fun δ ε ε' => ∀ k, 3 ≤ k → k ≤ 6 →
+      (numHoles k (points K L τ τ' δ ε ε') : ℝ) ≤
+        (c k + η) * ((K : ℝ) * L) ^ 2 + E * L + 184 * K * (L : ℝ) ^ 2 := by
+  obtain ⟨K₀, h⟩ := exists_sig hη
+  refine ⟨K₀, fun K hK => ?_⟩
+  obtain ⟨τ, hτ⟩ := h K hK
+  obtain ⟨E3, p3, h3⟩ := grid_bound (k := 3) (by norm_num) K τ
+  obtain ⟨E4, p4, h4⟩ := grid_bound (k := 4) (by norm_num) K τ
+  obtain ⟨E5, p5, h5⟩ := grid_bound (k := 5) (by norm_num) K τ
+  obtain ⟨E6, p6, h6⟩ := grid_bound (k := 6) (by norm_num) K τ
+  refine ⟨τ, E3 + E4 + E5 + E6, by positivity, fun L => ?_⟩
+  obtain ⟨τ', hτ'⟩ := exists_col L
+  refine ⟨τ'.neg, forSmall_mono (forSmall_pert K L τ τ'.neg) fun δ ε ε' hp k hk3 hk6 => ?_⟩
+  rw [Signature.neg_neg'] at hp
+  have hL : (0 : ℝ) ≤ L := Nat.cast_nonneg _
+  have hK0 : (0 : ℝ) ≤ K := Nat.cast_nonneg _
+  generalize hπ : pert τ τ'.neg δ ε ε' = π at hp
+  have h1 : (numHoles k (points K L τ τ'.neg δ ε ε') : ℝ) ≤ (hls K L π k).card := by
+    rw [points, hπ]
+    exact_mod_cast numHoles_le hp k
+  have h2 : ∑ y ∈ range L, ∑ t ∈ Ico 2 L, pr τ' t (k - 2) 0 0 y ≤ 40 * (L : ℝ) ^ 2 :=
+    le_trans (single_le_sum (f := fun j => ∑ y ∈ range L, ∑ t ∈ Ico 2 L, pr τ' t j 0 0 y)
+      (fun j _ => sum_nonneg fun _ _ => sum_nonneg fun _ _ => pr_nonneg _ _ _ _ _ _)
+      (mem_range.2 (by omega))) hτ'
+  have h7 := mul_le_mul_of_nonneg_left (hτ k hk3 hk6) (sq_nonneg (L : ℝ))
+  have h8 := mul_le_mul_of_nonneg_left h2 hK0
+  have h9 : ((hls K L π k).card : ℝ) ≤ (L : ℝ) ^ 2 * Gk k K τ + L * (E3 + E4 + E5 + E6) +
+      K * ∑ y ∈ range L, ∑ t ∈ Ico 2 L, pr τ' t (k - 2) 0 0 y + K * (12 * (L : ℝ)) ^ 2 := by
+    have q3 := mul_nonneg hL p3
+    have q4 := mul_nonneg hL p4
+    have q5 := mul_nonneg hL p5
+    have q6 := mul_nonneg hL p6
+    obtain rfl | rfl | rfl | rfl : k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 := by omega
+    · have := h3 L τ' π hp; linarith
+    · have := h4 L τ' π hp; linarith
+    · have := h5 L τ' π hp; linarith
+    · have := h6 L τ' π hp; linarith
+  have e : (L : ℝ) ^ 2 * ((cst k + η) * (K : ℝ) ^ 2) = (cst k + η) * ((K : ℝ) * L) ^ 2 := by ring
+  have e' : (K : ℝ) * (12 * (L : ℝ)) ^ 2 = 144 * K * (L : ℝ) ^ 2 := by ring
+  rw [← cst_eq hk3 hk6]
+  linarith
+
+end Lax219221Proofs
+import Lax219221.TwoLineSums
+import Mathlib.Topology.Algebra.InfiniteSum.Real
+import Mathlib.Topology.Algebra.InfiniteSum.NatInt
+import Mathlib.Analysis.SpecificLimits.Normed
+import Mathlib.Analysis.Normed.Ring.InfiniteSum
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.FieldSimp
+
+/-!
+# The sums for the holes on two lines
+-/
+
+namespace Lax219221Proofs
+
+open Lax219221.TwoLineSums
+
+theorem omega_comm (s s' : ℝ) : omega s s' = omega s' s := by
+  rw [omega, omega, max_comm, min_comm]
+
+theorem omega_two (s s' : ℝ) : omega (2 * s) (2 * s') = 1 / 2 * omega s s' := by
+  rw [omega, omega, ← mul_max_of_nonneg _ _ (by norm_num), ← mul_min_of_nonneg _ _ (by norm_num)]
+  by_cases h : max s s' = 0
+  · simp [h]
+  · field_simp
+
+theorem term_succ (e e' : ℕ) : term (e + 1, e' + 1) = 1 / 8 * term (e, e') := by
+  simp only [term, pow_succ' (2 : ℝ), omega_two, pow_succ (1 / 2 : ℝ)]; ring
+
+theorem term_comm (e e' : ℕ) : term (e, e') = term (e', e) := by
+  simp only [term]; rw [omega_comm]; ring
+
+theorem term_zero (e : ℕ) : term (0, e) = 3 * (1 / 4) ^ e - (1 / 8) ^ e := by
+  have h1 : (1 : ℝ) ≤ 2 ^ e := one_le_pow₀ (by norm_num)
+  have h2 : (1 / 4 : ℝ) ^ e = (1 / 2) ^ e * (1 / 2) ^ e := by rw [← mul_pow]; norm_num
+  have h3 : (1 / 8 : ℝ) ^ e = (1 / 2) ^ e * (1 / 2) ^ e * (1 / 2) ^ e := by
+    rw [← mul_pow, ← mul_pow]; norm_num
+  have h4 : (1 / 2 : ℝ) ^ e = (2 ^ e)⁻¹ := by rw [one_div, inv_pow]
+  simp only [term, pow_zero, omega, max_eq_right h1, min_eq_left h1, h2, h3, h4]
+  generalize (2 : ℝ) ^ e = y at *
+  field_simp
+
+theorem omega_bd (e e' : ℕ) : 0 ≤ omega (2 ^ e) (2 ^ e') ∧ omega (2 ^ e) (2 ^ e') ≤ 3 := by
+  have h1 : (1 : ℝ) ≤ 2 ^ e := one_le_pow₀ (by norm_num)
+  have h2 : (1 : ℝ) ≤ max (2 ^ e) (2 ^ e') := le_max_of_le_left h1
+  have h3 : (0 : ℝ) < min (2 ^ e) (2 ^ e') := lt_min (by positivity) (by positivity)
+  have h4 : min ((2 : ℝ) ^ e) (2 ^ e') ≤ max (2 ^ e) (2 ^ e') := min_le_max
+  rw [omega]
+  constructor
+  · exact div_nonneg (by linarith) (by positivity)
+  · rw [div_le_iff₀ (by positivity)]; nlinarith
+
+theorem summable_term : Summable term := by
+  have h : Summable fun n : ℕ => (1 / 2 : ℝ) ^ n := summable_geometric_of_lt_one (by norm_num) (by norm_num)
+  have := (h.mul_of_nonneg h (fun n => by positivity) (fun n => by positivity)).mul_left 3
+  refine Summable.of_nonneg_of_le (fun x => ?_) (fun x => ?_) this
+  · exact mul_nonneg (by positivity) (omega_bd _ _).1
+  · rw [term, mul_comm (3 : ℝ)]
+    exact mul_le_mul_of_nonneg_left (omega_bd _ _).2 (by positivity)
+
+theorem row : HasSum (fun e => term (0, e)) (20 / 7) := by
+  have h1 := (hasSum_geometric_of_lt_one (r := (1 / 4 : ℝ)) (by norm_num) (by norm_num)).mul_left 3
+  have h2 := hasSum_geometric_of_lt_one (r := (1 / 8 : ℝ)) (by norm_num) (by norm_num)
+  convert h1.sub h2 using 1 <;> (try (show (_ : AddCommMonoid ℝ) = _; rfl))
+  · funext e; exact term_zero e
+  · norm_num
+
+/-- `Σ_{1,2}`. -/
+theorem sigma_12 : HasSum (fun e : ℕ => (1 / 2 : ℝ) ^ e * omega 0 (2 ^ e)) 4 := by
+  convert (hasSum_geometric_of_lt_one (r := (1 / 4 : ℝ)) (by norm_num) (by norm_num)).mul_left 3 using 1 <;> (try (show (_ : AddCommMonoid ℝ) = _; rfl))
+  · funext e
+    have h1 : (0 : ℝ) ≤ 2 ^ e := by positivity
+    have h2 : (1 / 4 : ℝ) ^ e = (1 / 2) ^ e * (1 / 2) ^ e := by rw [← mul_pow]; norm_num
+    have h4 : (1 / 2 : ℝ) ^ e = (2 ^ e)⁻¹ := by rw [one_div, inv_pow]
+    have h5 : (0 : ℝ) < 2 ^ e := by positivity
+    simp only [omega, max_eq_right h1, min_eq_left h1, h2, h4]
+    generalize (2 : ℝ) ^ e = y at *
+    field_simp; ring
+  · norm_num
+
+/-- `Σ_{1,3}`. -/
+theorem sigma_13 : HasSum (fun e : ℕ => (1 / 2 : ℝ) ^ (e + 1) * omega 0 (2 ^ (e + 1))) 1 := by
+  have := (hasSum_nat_add_iff' 1).2 sigma_12
+  convert this using 1 <;> (try (show (_ : AddCommMonoid ℝ) = _; rfl))
+  norm_num [omega]
+
+theorem tsum_split {f : ℕ × ℕ → ℝ} (h : Summable f) :
+    ∑' x, f x = ∑' e, f (0, e) + ∑' x : ℕ × ℕ, f (x.1 + 1, x.2) := by
+  have h1 : Summable fun x : ℕ × ℕ => f (x.1 + 1, x.2) :=
+    h.comp_injective (i := fun x : ℕ × ℕ => (x.1 + 1, x.2)) fun a b h => by
+      simp only [Prod.mk.injEq, add_left_inj] at h; exact Prod.ext h.1 h.2
+  rw [h.tsum_prod, h1.tsum_prod, h.prod.tsum_eq_zero_add]
+
+theorem tsum_split' {f : ℕ × ℕ → ℝ} (h : Summable f) :
+    ∑' x, f x = ∑' e, f (e, 0) + ∑' x : ℕ × ℕ, f (x.1, x.2 + 1) := by
+  have h1 : Summable (f ∘ Prod.swap) := (Equiv.prodComm ℕ ℕ).summable_iff.2 h
+  have := tsum_split h1
+  rw [← (Equiv.prodComm ℕ ℕ).tsum_eq f, ← (Equiv.prodComm ℕ ℕ).tsum_eq fun x : ℕ × ℕ => f (x.1, x.2 + 1)]
+  exact this
+
+theorem summable_shift : Summable fun x : ℕ × ℕ => term (x.1 + 1, x.2) :=
+  summable_term.comp_injective (i := fun x : ℕ × ℕ => (x.1 + 1, x.2)) fun a b h => by
+    simp only [Prod.mk.injEq, add_left_inj] at h; exact Prod.ext h.1 h.2
+
+theorem sigma : ∑' x, term x = 208 / 49 ∧ ∑' x : ℕ × ℕ, term (x.1 + 1, x.2) = 68 / 49 ∧
+    ∑' x : ℕ × ℕ, term (x.1 + 1, x.2 + 1) = 26 / 49 := by
+  have a := tsum_split summable_term
+  have b := tsum_split' summable_shift
+  have c : ∑' e, term (e + 1, 0) = 20 / 7 - 2 := by
+    have := row.summable.tsum_eq_zero_add
+    rw [row.tsum_eq, term_zero] at this
+    have e : (fun e => term (e + 1, 0)) = fun e => term (0, e + 1) := by
+      funext e; exact term_comm _ _
+    rw [e]; norm_num at this; linarith
+  have d : ∑' x : ℕ × ℕ, term (x.1 + 1, x.2 + 1) = 1 / 8 * ∑' x, term x := by
+    rw [← tsum_mul_left]; congr 1; funext x; exact term_succ _ _
+  rw [row.tsum_eq] at a
+  simp only [c] at b
+  refine ⟨?_, ?_, ?_⟩ <;> linarith
+
+/--
+---
+conclusion: Lax219221.TwoLineSums.kappa_eq
+---
+The sums are reduced to geometric series.
+-/
+theorem kappa_eq_proof : kappa 3 = 4 ∧ kappa 4 = 257 / 49 ∧ kappa 5 = 136 / 49 ∧ kappa 6 = 26 / 49 := by
+  obtain ⟨a, b, c⟩ := sigma
+  simp only [kappa, Sg, sigma_12.tsum_eq, sigma_13.tsum_eq, a, b, c]
+  norm_num
+
+end Lax219221Proofs
+import Lax219221.HoleNumbers
+import Lax219221Proofs.Split
+import Mathlib.Data.Nat.Factorization.Basic
+
+/-!
+# The decomposition `a = 2^r (2 n + 1)`
+-/
+
+namespace Lax219221Proofs
+
+open Lax219221.HoleNumbers (h)
+
+/-- The exponent `r` in `a = 2^r (2 n + 1)`. -/
+def vr (a : ℕ) : ℕ := a.factorization 2
+
+/-- The number `n` in `a = 2^r (2 n + 1)`. -/
+def vn (a : ℕ) : ℕ := a / 2 ^ (vr a + 1)
+
+theorem vr_mul (r n : ℕ) : vr (2 ^ r * (2 * n + 1)) = r := by
+  unfold vr
+  rw [Nat.factorization_mul (by positivity) (by omega), Finsupp.add_apply,
+    Nat.Prime.factorization_pow Nat.prime_two, Finsupp.single_eq_same,
+    Nat.factorization_eq_zero_of_not_dvd (by omega), add_zero]
+
+theorem vn_mul (r n : ℕ) : vn (2 ^ r * (2 * n + 1)) = n := by
+  unfold vn
+  rw [vr_mul, pow_succ, Nat.mul_div_mul_left _ _ (by positivity)]
+  omega
+
+theorem v_spec {a : ℕ} (h : 0 < a) : a = 2 ^ vr a * (2 * vn a + 1) := by
+  obtain ⟨r, m, hm, e⟩ := Nat.exists_eq_two_pow_mul_odd (n := a) (by omega)
+  obtain ⟨n, rfl⟩ := hm
+  rw [e, vr_mul, vn_mul]
+
+theorem v_spec' {a : ℤ} (h : 0 < a) : a = 2 ^ vr a.toNat * (2 * (vn a.toNat : ℤ) + 1) := by
+  have h1 := v_spec (a := a.toNat) (by omega)
+  have h2 : ((a.toNat : ℕ) : ℤ) = a := Int.toNat_of_nonneg h.le
+  generalize vr a.toNat = r at *
+  generalize vn a.toNat = n at *
+  rw [← h2, h1]; push_cast; rfl
+
+theorem vr_odd {a : ℕ} (h : a % 2 = 1) : vr a = 0 :=
+  Nat.factorization_eq_zero_of_not_dvd (by omega)
+
+theorem vr_even {a : ℕ} (h : a % 2 = 0) (h0 : 0 < a) : 1 ≤ vr a :=
+  (Nat.Prime.dvd_iff_one_le_factorization Nat.prime_two (by omega)).1 (by omega)
+
+/-- `2^(r+1)` divides `a - 2^r`. -/
+theorem vr_eq_iff {a r : ℕ} : a % 2 ^ (r + 1) = 2 ^ r ↔ 0 < a ∧ vr a = r := by
+  constructor
+  · intro h
+    have h1 := Nat.mod_add_div a (2 ^ (r + 1))
+    have h2 : a = 2 ^ r * (2 * (a / 2 ^ (r + 1)) + 1) := by
+      rw [h] at h1; conv_lhs => rw [← h1]
+      rw [pow_succ]; ring
+    constructor
+    · rw [h2]; positivity
+    · conv_lhs => rw [h2]
+      exact vr_mul _ _
+  · rintro ⟨h, rfl⟩
+    have h1 := v_spec h
+    have h2 : a = 2 ^ vr a + 2 ^ (vr a + 1) * vn a := by
+      conv_lhs => rw [h1]
+      rw [pow_succ]; ring
+    conv_lhs => enter [1]; rw [h2]
+    rw [Nat.add_mul_mod_self_left]
+    exact Nat.mod_eq_of_lt (by rw [pow_succ]; have := Nat.two_pow_pos (vr a); omega)
+
+theorem pow_vr_le {a : ℕ} (h : 0 < a) : 2 ^ vr a ≤ a := by
+  conv_rhs => rw [v_spec h]
+  exact Nat.le_mul_of_pos_right _ (by omega)
+
+theorem pow_dvd_iff {a r : ℕ} (h : 0 < a) : 2 ^ r ∣ a ↔ r ≤ vr a :=
+  Nat.Prime.pow_dvd_iff_le_factorization Nat.prime_two (by omega)
+
+end Lax219221Proofs
+import Lax219221.HoleNumbers
+import Lax219221.LatticePolygons
+import Lax219221.OneLineHoles
+import Lax219221.PointSets
+import Lax219221.Signatures
+import Lax219221.TwoLineSums
+import Lax219221Proofs.Classes
+
+/-!
+# Holes on vertical lines
+
+There are at most `O(K L²)` holes on one or two neighbouring vertical lines.
+-/
+
+namespace Lax219221Proofs
+
+open Lax219221.LatticePolygons Lax219221.OneLineHoles Lax219221.Signatures Lax219221.TwoLineSums
+open Lax219221.HoleNumbers (h)
+open Lax219221.PointSets (Plane)
+open Finset
+
+variable {K L : ℕ} {τ τ' : Signature} {π : ℤ × ℤ → Plane} {k : ℕ} {F : Finset (Finset (ℤ × ℤ))}
+
+theorem card_unit_le (T : Finset Unit) : (T.card : ℝ) ≤ 1 := by
+  exact_mod_cast (card_le_univ T).trans (by simp)
+
+theorem col_bound (hp : Pert K L τ τ' π) (hk3 : 3 ≤ k)
+    (h : ∀ S ∈ F, S.card = k ∧ Hl K L π S ∧ ∃ A t H, OnLine S A (0, 1) t H) :
+    (F.card : ℝ) ≤ K * ∑ y ∈ range L, ∑ t ∈ Ico 2 L, pr τ' t (k - 2) 0 0 y := by
+  classical
+  have key := card_param F
+    ((range K).sigma fun _ => (range L).sigma fun y => (Ico 2 L).sigma fun t =>
+      hk (Kind.next^[0] .F) (τ'.restrict y 0 0) t k)
+    (fun i (_ : Unit) S => S = i.2.2.2.image (ln (i.1, i.2.1) (0, 1))) (fun _ => 1) ?_ ?_ ?_
+  · refine key.trans (le_of_eq ?_)
+    have e : ∀ x ∈ range K, ∑ y ∈ range L, ∑ t ∈ Ico 2 L,
+        ∑ _H ∈ hk (Kind.next^[0] .F) (τ'.restrict y 0 0) t k, (1 : ℝ) =
+        ∑ y ∈ range L, ∑ t ∈ Ico 2 L, pr τ' t (k - 2) 0 0 y := by
+      intro x _
+      refine sum_congr rfl fun y _ => sum_congr rfl fun t ht => ?_
+      have := (mem_Ico.1 ht).1
+      rw [sum_const, nsmul_eq_mul, mul_one, card_hk 0 0 y t (by omega) (by omega)]
+    rw [sum_sigma]
+    simp only [sum_sigma]
+    rw [sum_congr rfl e, sum_const, card_range, nsmul_eq_mul]
+  · intro S hS
+    obtain ⟨hc, hl, ⟨x, y⟩, t, H, h3, h4, h5, h6, h7, h8⟩ := h S hS
+    have m : ∀ i ∈ H, ln (x, y) (0, 1) i ∈ S := fun i hi => h7 ▸ mem_image_of_mem _ hi
+    have g0 := mem_grid.1 (hl.1 (m 0 h4))
+    have g1 := mem_grid.1 (hl.1 (m t h5))
+    simp only [ln, zero_mul, mul_zero, mul_one, add_zero] at g0 g1
+    have hrow := (hp.col (x, y)).line hl (t := t) (by exact_mod_cast (by omega : 0 < t)) h6 h4 h5 m
+    lift x to ℕ using g0.1.1
+    lift y to ℕ using g0.2.1
+    have e1 : x < K := by exact_mod_cast g0.1.2
+    have e2 : y < L := by exact_mod_cast g0.2.2
+    have e3 : t < L := by omega
+    exact ⟨⟨x, y, t, H⟩, mem_sigma.2 ⟨mem_range.2 e1, mem_sigma.2 ⟨mem_range.2 e2, mem_sigma.2
+      ⟨mem_Ico.2 ⟨h3, e3⟩, mem_filter.2 ⟨hrow, by rw [h8, hc]⟩⟩⟩⟩, (), h7⟩
+  · rintro i t S S' h1 h2
+    rw [h1, h2]
+  · exact fun _ _ T _ => card_unit_le T
+
+/-! ### Two vertical lines -/
+
+/-- The condition for the first point of a chain with the code `c` on a vertical line. -/
+def AllS (τ : Signature) (s : ℤ) (c y : ℕ) : Prop := ∀ l ∈ range (c - 1), τ.s l (0 + (y : ℤ)) = s
+
+open Classical in
+/-- The first points of the chains with the code `c` on a vertical line. -/
+noncomputable def ysL (τ : Signature) (s : ℤ) (L c : ℕ) : Finset ℕ :=
+  (range L).filter fun y : ℕ => AllS τ s c y
+
+theorem mem_ysL {s : ℤ} {c y : ℕ} :
+    y ∈ ysL τ s L c ↔ y < L ∧ AllS τ s c y := by
+  classical unfold ysL; rw [mem_filter, mem_range]
+
+/-- The chains of one kind on a vertical line. -/
+noncomputable def Vs (τ : Signature) (s : ℤ) (L : ℕ) : Finset (Σ _ : ℕ, Σ _ : ℕ, Finset ℤ) :=
+  ((range (L + 1)).filter fun c => sn c < L).sigma fun c => (ysL τ s L c).sigma fun _ => chs c
+
+theorem card_chs (c : ℕ) : (chs c).card ≤ 2 := by
+  match c with
+  | 0 => simp [chs]
+  | 1 => simp [chs]
+  | c + 2 => exact card_le_two
+
+theorem sum_half_le (n : ℕ) : ∑ c ∈ range n, (1 / 2 : ℝ) ^ (c - 1) ≤ 3 := by
+  cases n with
+  | zero => simp
+  | succ n =>
+    rw [sum_range_succ']
+    have h := sum_le_hasSum (range n) (fun i _ => by positivity) hasSum_geometric_two
+    simp only [Nat.add_sub_cancel]
+    norm_num at h ⊢
+    linarith
+
+theorem card_Vs (τ : Signature) {s : ℤ} (hs : s = 1 ∨ s = -1) (L : ℕ) :
+    ((Vs τ s L).card : ℝ) ≤ 12 * L := by
+  classical
+  unfold Vs
+  rw [card_sigma]
+  push_cast
+  have key : ∀ c ∈ (range (L + 1)).filter fun c => sn c < L,
+      (((ysL τ s L c).sigma fun _ => chs c).card : ℝ) ≤ 4 * L * (1 / 2) ^ (c - 1) := by
+    intro c hc
+    have h1 := (mem_filter.1 hc).2
+    have h2 : 2 ^ (c - 1) ≤ L := by
+      cases c with
+      | zero => simp only [sn] at h1; norm_num; omega
+      | succ c => simp only [sn] at h1; exact h1.le
+    have h2' : (2 : ℝ) ^ (c - 1) ≤ L := by exact_mod_cast h2
+    have h3 := count_signs τ (fun _ => s) (fun _ => hs) (Finset.Subset.refl (range (c - 1))) 0 L
+    rw [card_range] at h3
+    have h3 : ((ysL τ s L c).card : ℝ) ≤ (L + 2 ^ (c - 1)) * (1 / 2) ^ (c - 1) := by
+      unfold ysL AllS; convert h3
+    rw [card_sigma, sum_const, smul_eq_mul]
+    push_cast
+    have h4 : ((chs c).card : ℝ) ≤ 2 := by exact_mod_cast card_chs c
+    have h5 : (0 : ℝ) < (1 / 2) ^ (c - 1) := by positivity
+    have h6 : ((L : ℝ) + 2 ^ (c - 1)) * (1 / 2) ^ (c - 1) ≤ (2 * L) * (1 / 2) ^ (c - 1) :=
+      mul_le_mul_of_nonneg_right (by linarith) h5.le
+    refine (mul_le_mul (h3.trans h6) h4 (by positivity) (by positivity)).trans (le_of_eq (by ring))
+  refine (sum_le_sum key).trans ?_
+  rw [← mul_sum]
+  have h1 : ∑ c ∈ (range (L + 1)).filter (fun c => sn c < L), (1 / 2 : ℝ) ^ (c - 1) ≤ 3 :=
+    (sum_le_sum_of_subset_of_nonneg (filter_subset _ _) fun _ _ _ => by positivity).trans
+      (sum_half_le (L + 1))
+  have := mul_le_mul_of_nonneg_left h1 (show (0 : ℝ) ≤ 4 * L by positivity)
+  linarith
+
+theorem mem_Vs {s : ℤ} {c y : ℕ} {I : Finset ℤ} (hI : I ∈ chs c) (h1 : y < L)
+    (h2 : y + sn c < L) (h3 : ∀ l < c - 1, τ.s (0 + l) y = s) :
+    (⟨c, y, I⟩ : Σ _ : ℕ, Σ _ : ℕ, Finset ℤ) ∈ Vs τ s L := by
+  have h4 := code_le (K := L) (c := c) (a := 1) le_rfl (by omega)
+  refine mem_sigma.2 ⟨mem_filter.2 ⟨mem_range.2 h4, by simp only; omega⟩, mem_sigma.2
+    ⟨mem_ysL.2 ⟨h1, fun l hl => ?_⟩, hI⟩⟩
+  have := h3 l (mem_range.1 hl)
+  rwa [zero_add] at this ⊢
+
+theorem col_two_bound
+    (h : ∀ S ∈ F, S.card = k ∧ Hl K L π S ∧ ∃ A w c c' I J, OnLines S A (0, 1) w I J ∧
+      I ∈ chs c ∧ J ∈ chs c' ∧ Q2 τ' c c' 0 A.2 (A.2 + w.2)) :
+    (F.card : ℝ) ≤ K * (12 * L) ^ 2 := by
+  classical
+  have key := card_param F (range K ×ˢ (Vs τ' 1 L ×ˢ Vs τ' (-1) L))
+    (fun i (_ : Unit) S => S = i.2.1.2.2.image (ln (i.1, i.2.1.2.1) (0, 1)) ∪
+      i.2.2.2.2.image (ln ((i.1 : ℤ) - 1, i.2.2.2.1) (0, 1))) (fun _ => 1) ?_ ?_ ?_
+  · refine key.trans ?_
+    rw [sum_const, nsmul_eq_mul, mul_one, card_product, card_product, card_range]
+    push_cast
+    have a := card_Vs τ' (Or.inl rfl) L
+    have b := card_Vs τ' (Or.inr rfl) L
+    rw [pow_two]
+    exact mul_le_mul_of_nonneg_left (mul_le_mul a b (by positivity) (by positivity)) (by positivity)
+  · intro S hS
+    obtain ⟨hc, hl, ⟨x, y⟩, ⟨a', b'⟩, c, c', I, J, ⟨h2, h3, h4⟩, h5, h6, h7⟩ := h S hS
+    simp only [det, zero_mul, one_mul, zero_sub] at h2
+    obtain rfl : a' = -1 := by omega
+    simp only [Q2] at h7
+    obtain ⟨i0, i1, -, -⟩ := chs_mem h5
+    obtain ⟨j0, j1, -, -⟩ := chs_mem h6
+    rw [sp_eq] at i1 j1
+    have mI : ∀ i ∈ I, ln (x, y) (0, 1) i ∈ S := fun i hi =>
+      h3 ▸ mem_union_left _ (mem_image_of_mem _ hi)
+    have mJ : ∀ i ∈ J, ln ((x, y) + (-1, b')) (0, 1) i ∈ S := fun i hi =>
+      h3 ▸ mem_union_right _ (mem_image_of_mem _ hi)
+    have g0 := mem_grid.1 (hl.1 (mI _ i0))
+    have g1 := mem_grid.1 (hl.1 (mI _ i1))
+    have g2 := mem_grid.1 (hl.1 (mJ _ j0))
+    have g3 := mem_grid.1 (hl.1 (mJ _ j1))
+    simp only [ln, Prod.mk_add_mk, zero_mul, mul_zero, mul_one, add_zero] at g0 g1 g2 g3
+    lift x to ℕ using g0.1.1
+    lift y to ℕ using g0.2.1
+    obtain ⟨y', hy'⟩ : ∃ y' : ℕ, (y : ℤ) + b' = y' := ⟨((y : ℤ) + b').toNat, by omega⟩
+    rw [hy'] at g2 g3 h7
+    refine ⟨(x, ⟨c, y, I⟩, ⟨c', y', J⟩), mem_product.2 ⟨mem_range.2 (by simp only; omega), mem_product.2
+      ⟨mem_Vs h5 (by omega) (by omega) h7.1, mem_Vs h6 (by omega) (by omega) h7.2⟩⟩, (), ?_⟩
+    rw [h3, Prod.mk_add_mk, hy', ← sub_eq_add_neg]
+  · rintro i t S S' h1 h2
+    rw [h1, h2]
+  · exact fun _ _ T _ => card_unit_le T
+
+end Lax219221Proofs
+import Lax219221.HoleNumbers
+import Lax219221.Signatures
+import Lax219221.TwoLineSums
+import Lax219221Proofs.Patterns
+
+/-!
+# The sums over the first coordinates for triangles, parallelograms and three-line holes
+-/
+
+namespace Lax219221Proofs
+
+open Lax219221.Signatures Lax219221.TwoLineSums
+open Lax219221.HoleNumbers (h)
+open Finset
+
+/-- The sum which gives `p K²`; see `lim_phi`. -/
+noncomputable def PHI (K : ℕ) : ℝ :=
+  ∑ i ∈ range K, ((i + 1).totient : ℝ) / ((i + 1 : ℕ) : ℝ) * ((K : ℝ) - ((i + 1 : ℕ) : ℝ))
+
+/-- The sum over the coprime pairs `(a, d)` with `a < d`. -/
+theorem sum_lt (g : ℕ → ℝ) (K : ℕ) :
+    ∑ q ∈ (range K ×ˢ range K).filter (fun q => q.1 < q.2 ∧ q.1.Coprime q.2), g q.2 =
+      ∑ i ∈ range K, if i + 1 < K then ((i + 1).totient : ℝ) * g (i + 1) else 0 := by
+  have h1 : ∑ q ∈ (range K ×ˢ range K).filter (fun q => q.1 < q.2 ∧ q.1.Coprime q.2), g q.2 =
+      ∑ d ∈ range K, (d.totient : ℝ) * g d := by
+    rw [sum_filter, sum_product_right]
+    refine sum_congr rfl fun d hd => ?_
+    rw [← sum_filter]
+    change ∑ a ∈ (range K).filter (fun a => a < d ∧ a.Coprime d), g d = _
+    rw [sum_const, nsmul_eq_mul]
+    congr 2
+    rw [Nat.totient_eq_card_coprime]
+    congr 1
+    ext a
+    have := mem_range.1 hd
+    simp only [mem_filter, mem_range]
+    constructor
+    · rintro ⟨-, h, h'⟩; exact ⟨h, h'.symm⟩
+    · rintro ⟨h, h'⟩; exact ⟨by omega, h, h'.symm⟩
+  rw [h1]
+  cases K with
+  | zero => simp
+  | succ K =>
+    rw [sum_range_succ', sum_range_succ]
+    simp only [Nat.totient_zero, Nat.cast_zero, zero_mul, add_zero, lt_irrefl, if_false]
+    refine sum_congr rfl fun i hi => ?_
+    rw [if_pos (by have := mem_range.1 hi; omega)]
+
+theorem sum_lt_le {g h : ℕ → ℝ} {K : ℕ} (hh : ∀ i < K, 0 ≤ h (i + 1))
+    (hg : ∀ i, i + 1 < K → g (i + 1) = h (i + 1) / ((i + 1 : ℕ) : ℝ)) :
+    ∑ q ∈ (range K ×ˢ range K).filter (fun q => q.1 < q.2 ∧ q.1.Coprime q.2), g q.2 ≤
+      ∑ i ∈ range K, ((i + 1).totient : ℝ) / ((i + 1 : ℕ) : ℝ) * h (i + 1) := by
+  rw [sum_lt]
+  refine sum_le_sum fun i hi => ?_
+  have h0 := hh i (mem_range.1 hi)
+  split_ifs with h'
+  · rw [hg i h']; exact le_of_eq (by ring)
+  · positivity
+
+theorem sum_gt (g : ℕ → ℝ) (K : ℕ) :
+    ∑ q ∈ (range K ×ˢ range K).filter (fun q => q.2 < q.1 ∧ q.1.Coprime q.2), g q.1 =
+      ∑ q ∈ (range K ×ˢ range K).filter (fun q => q.1 < q.2 ∧ q.1.Coprime q.2), g q.2 := by
+  refine sum_nbij' Prod.swap Prod.swap ?_ ?_ (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+  · intro q hq
+    obtain ⟨h1, h2, h3⟩ := mem_filter.1 hq
+    exact mem_filter.2 ⟨mem_product.2 (mem_product.1 h1).symm, h2, h3.symm⟩
+  · intro q hq
+    obtain ⟨h1, h2, h3⟩ := mem_filter.1 hq
+    exact mem_filter.2 ⟨mem_product.2 (mem_product.1 h1).symm, h2, h3.symm⟩
+
+/-- The pairs are sorted by the order of the two numbers. -/
+theorem sum_cop {f : ℕ × ℕ → ℝ} {g h : ℕ → ℝ} {c : ℝ} {K : ℕ} (hc : 0 ≤ c)
+    (h1 : ∀ q ∈ Cop K, q.1 < q.2 → f q ≤ g q.2) (h2 : ∀ q ∈ Cop K, q.2 < q.1 → f q ≤ h q.1)
+    (h3 : (1, 1) ∈ Cop K → f (1, 1) ≤ c) :
+    ∑ q ∈ Cop K, f q ≤
+      ∑ q ∈ (range K ×ˢ range K).filter (fun q => q.1 < q.2 ∧ q.1.Coprime q.2), g q.2 +
+      ∑ q ∈ (range K ×ˢ range K).filter (fun q => q.1 < q.2 ∧ q.1.Coprime q.2), h q.2 + c := by
+  classical
+  rw [← sum_gt h]
+  have e : ∀ q ∈ Cop K, f q ≤ (if q.1 < q.2 then g q.2 else 0) + (if q.2 < q.1 then h q.1 else 0) +
+      (if q = (1, 1) then c else 0) := by
+    intro q hq
+    have hq2 := (mem_filter.1 hq).2
+    rcases lt_trichotomy q.1 q.2 with h | h | h
+    · have : q ≠ (1, 1) := by rintro rfl; simp at h
+      rw [if_pos h, if_neg (by omega), if_neg this]
+      linarith [h1 q hq h]
+    · have h0 : q = (1, 1) := by
+        rw [← h, Nat.coprime_self] at hq2
+        exact Prod.ext hq2 (h ▸ hq2)
+      subst h0
+      rw [if_neg (by simp), if_neg (by simp), if_pos rfl]
+      linarith [h3 hq]
+    · have : q ≠ (1, 1) := by rintro rfl; simp at h
+      rw [if_neg (by omega), if_pos h, if_neg this]
+      linarith [h2 q hq h]
+  refine (sum_le_sum e).trans ?_
+  rw [sum_add_distrib, sum_add_distrib, ← sum_filter, ← sum_filter]
+  refine add_le_add (add_le_add (le_of_eq ?_) (le_of_eq ?_)) ?_
+  · refine sum_congr ?_ fun _ _ => rfl
+    ext q; simp only [Cop, mem_filter]; tauto
+  · refine sum_congr ?_ fun _ _ => rfl
+    ext q; simp only [Cop, mem_filter]; tauto
+  · rw [sum_ite_eq']
+    split_ifs
+    · exact le_rfl
+    · exact hc
+
+theorem cast_div_self (n m : ℕ) : ((n : ℕ) : ℝ) / m ≤ n := by
+  rcases Nat.eq_zero_or_pos m with rfl | h
+  · simp
+  · exact div_le_self (by positivity) (by exact_mod_cast h)
+
+theorem tri_sum (K : ℕ) : ∑ q ∈ Cop K, ((K - max q.1 q.2 : ℕ) : ℝ) / (max q.1 q.2 : ℕ) ≤
+    2 * PHI K + K := by
+  have key := sum_cop (K := K) (f := fun q => ((K - max q.1 q.2 : ℕ) : ℝ) / (max q.1 q.2 : ℕ))
+    (g := fun d => ((K - d : ℕ) : ℝ) / d) (h := fun d => ((K - d : ℕ) : ℝ) / d) (c := K)
+    (by positivity) (fun q _ h => by simp only [max_eq_right h.le]; exact le_rfl)
+    (fun q _ h => by simp only [max_eq_left h.le]; exact le_rfl)
+    (fun _ => (cast_div_self _ _).trans (by exact_mod_cast Nat.sub_le _ _))
+  have h2 := sum_lt_le (K := K) (g := fun d => ((K - d : ℕ) : ℝ) / d) (h := fun d => (K : ℝ) - d)
+    (fun i hi => by simp only [sub_nonneg]; exact_mod_cast hi)
+    fun i hi => by rw [Nat.cast_sub hi.le]
+  refine key.trans ?_
+  unfold PHI
+  linarith
+
+theorem par_sum (K : ℕ) : ∑ q ∈ Cop K, ((K - (q.1 + q.2) : ℕ) : ℝ) / (q.1 + q.2 : ℕ) ≤
+    PHI K + K := by
+  classical
+  have h2 := sum_lt_le (K := K) (g := fun d => ((K - d : ℕ) : ℝ) / d) (h := fun d => (K : ℝ) - d)
+    (fun i hi => by simp only [sub_nonneg]; exact_mod_cast hi)
+    fun i hi => by rw [Nat.cast_sub hi.le]
+  refine le_trans ?_ (add_le_add_left h2 _)
+  rw [← sum_filter_add_sum_filter_not (Cop K) fun q => q.2 ≠ 0 ∧ q.1 + q.2 < K]
+  refine add_le_add ?_ ?_
+  · -- `(a, a') ↦ (a, a + a')`
+    have inj : Set.InjOn (fun q : ℕ × ℕ => (q.1, q.1 + q.2))
+        ((Cop K).filter fun q => q.2 ≠ 0 ∧ q.1 + q.2 < K : Finset (ℕ × ℕ)) := by
+      intro q _ q' _ h
+      simp only [Prod.mk.injEq] at h
+      exact Prod.ext h.1 (by omega)
+    rw [← sum_image (f := fun r : ℕ × ℕ => ((K - r.2 : ℕ) : ℝ) / r.2) inj]
+    refine sum_le_sum_of_subset_of_nonneg (fun r hr => ?_) fun _ _ _ => by positivity
+    obtain ⟨q, hq, rfl⟩ := mem_image.1 hr
+    obtain ⟨h1, h3, h4⟩ := mem_filter.1 hq
+    obtain ⟨h5, h6⟩ := mem_filter.1 h1
+    refine mem_filter.2 ⟨mem_product.2 ⟨(mem_product.1 h5).1, mem_range.2 h4⟩, ?_, ?_⟩
+    · simp only; omega
+    · simp only; rw [add_comm, Nat.coprime_add_self_right]; exact h6
+  · -- only the pair `(1, 0)` remains
+    have e : ∀ q ∈ (Cop K).filter fun q => ¬(q.2 ≠ 0 ∧ q.1 + q.2 < K),
+        ((K - (q.1 + q.2) : ℕ) : ℝ) / (q.1 + q.2 : ℕ) ≤ if q = (1, 0) then (K : ℝ) else 0 := by
+      intro q hq
+      obtain ⟨h1, h3⟩ := mem_filter.1 hq
+      obtain ⟨h5, h6⟩ := mem_filter.1 h1
+      split_ifs with h
+      · exact (cast_div_self _ _).trans (by exact_mod_cast Nat.sub_le _ _)
+      · have h7 : K ≤ q.1 + q.2 := by
+          by_contra h8
+          apply h
+          have h9 : q.2 = 0 := by by_contra h9; exact h3 ⟨h9, by omega⟩
+          rw [h9, Nat.coprime_zero_right] at h6
+          exact Prod.ext h6 h9
+        rw [Nat.sub_eq_zero_of_le h7]; simp
+    refine (sum_le_sum e).trans ?_
+    rw [sum_ite_eq']
+    split_ifs
+    · exact le_rfl
+    · positivity
+
+/-- The sum which gives `(p / 24) K²`; see `lim_three`. -/
+noncomputable def THR (s s' : ℤ) (K : ℕ) (τ : Signature) : ℝ :=
+  ∑ i ∈ range (K / 2), ((i + 1).totient : ℝ) / ((i + 1 : ℕ) : ℝ) * N3 s s' K τ (i + 1)
+
+theorem THR_eq (s s' : ℤ) (K : ℕ) (τ : Signature) :
+    ∑ i ∈ range K, ((i + 1).totient : ℝ) / ((i + 1 : ℕ) : ℝ) * N3 s s' K τ (i + 1) =
+      THR s s' K τ := by
+  unfold THR
+  symm
+  refine sum_subset (range_subset_range.2 (Nat.div_le_self _ _)) fun i _ hi => ?_
+  have h1 : K - 2 * (i + 1) = 0 := by rw [mem_range] at hi; omega
+  unfold N3
+  rw [h1]; simp
+
+theorem three_sum (K : ℕ) (τ : Signature) :
+    ∑ q ∈ Cop K, ((X3 K τ q).card : ℝ) / (2 * max q.1 q.2 : ℕ) ≤
+      1 / 2 * THR 1 (-1) K τ + 1 / 2 * THR (-1) 1 K τ + 2 * K := by
+  classical
+  have small : ∀ q, ((X3 K τ q).card : ℝ) / (2 * max q.1 q.2 : ℕ) ≤ K := fun q => by
+    refine (cast_div_self _ _).trans ?_
+    have := (card_filter_le (range (K - 2 * max q.1 q.2)) fun x => 0 < q.1 → 0 < q.2 → Q3 τ x q.1 q.2)
+    rw [card_range] at this
+    exact_mod_cast this.trans (Nat.sub_le _ _)
+  have key := sum_cop (K := K)
+    (f := fun q => ((X3 K τ q).card : ℝ) / (2 * max q.1 q.2 : ℕ) -
+      if q = (0, 1) ∨ q = (1, 0) then (K : ℝ) else 0)
+    (g := fun d => N3 1 (-1) K τ d / 2 / d) (h := fun d => N3 (-1) 1 K τ d / 2 / d) (c := 0)
+    le_rfl ?_ ?_ ?_
+  · have h1 := sum_lt_le (K := K) (g := fun d => N3 1 (-1) K τ d / 2 / d)
+      (h := fun d => N3 1 (-1) K τ d / 2) (fun i _ => by have := N3_nonneg 1 (-1) K τ (i + 1); positivity)
+      fun i _ => rfl
+    have h2 := sum_lt_le (K := K) (g := fun d => N3 (-1) 1 K τ d / 2 / d)
+      (h := fun d => N3 (-1) 1 K τ d / 2) (fun i _ => by have := N3_nonneg (-1) 1 K τ (i + 1); positivity)
+      fun i _ => rfl
+    have e : ∀ s s', ∑ i ∈ range K, ((i + 1).totient : ℝ) / ((i + 1 : ℕ) : ℝ) *
+        (N3 s s' K τ (i + 1) / 2) = 1 / 2 * THR s s' K τ := fun s s' => by
+      rw [← THR_eq, mul_sum]; exact sum_congr rfl fun i _ => by ring
+    simp only [e] at h1 h2
+    rw [sum_sub_distrib] at key
+    have h3 : ∑ q ∈ Cop K, (if q = (0, 1) ∨ q = (1, 0) then (K : ℝ) else 0) ≤ 2 * K := by
+      rw [← sum_filter, sum_const, nsmul_eq_mul]
+      refine mul_le_mul_of_nonneg_right ?_ (by positivity)
+      have : (Cop K).filter (fun q => q = (0, 1) ∨ q = (1, 0)) ⊆ {(0, 1), (1, 0)} := fun q hq => by
+        have := (mem_filter.1 hq).2; simpa using this
+      exact_mod_cast (card_le_card this).trans card_le_two
+    linarith
+  · intro q hq h
+    have hq2 := (mem_filter.1 hq).2
+    have n0 := N3_nonneg 1 (-1) K τ q.2
+    split_ifs with h0
+    · have := small q
+      have : 0 ≤ N3 1 (-1) K τ q.2 / 2 / (q.2 : ℝ) := by positivity
+      linarith
+    · have h1 : 0 < q.1 := by
+        rcases Nat.eq_zero_or_pos q.1 with h1 | h1
+        · rw [h1, Nat.coprime_zero_left] at hq2
+          exact absurd (Or.inl (Prod.ext h1 hq2)) h0
+        · exact h1
+      rw [sub_zero, max_eq_right h.le]
+      push_cast
+      rw [div_div]
+      refine div_le_div_of_nonneg_right ?_ (by positivity)
+      by_cases h3 : q.2 % 2 = 0
+      · unfold N3; rw [if_pos h3]
+        have : X3 K τ q ⊆ (range (K - 2 * q.2)).filter fun x : ℕ => τ.s 0 x = 1 ∧ τ.s (vr q.2) x = -1 := by
+          intro x hx
+          obtain ⟨h4, h5⟩ := mem_filter.1 hx
+          rw [max_eq_right h.le] at h4
+          refine mem_filter.2 ⟨h4, ?_⟩
+          rcases h5 h1 (by omega) with ⟨-, -, -, a, b⟩ | ⟨a, -⟩
+          · exact ⟨a, by simpa using b⟩
+          · exact absurd a (by omega)
+        exact_mod_cast card_le_card this
+      · have : X3 K τ q = ∅ := by
+          refine eq_empty_of_forall_notMem fun x hx => ?_
+          rcases (mem_filter.1 hx).2 h1 (by omega) with ⟨-, -, a, -⟩ | ⟨a, -⟩ <;> omega
+        rw [this]; simpa using n0
+  · intro q hq h
+    have hq2 := (mem_filter.1 hq).2
+    have n0 := N3_nonneg (-1) 1 K τ q.1
+    split_ifs with h0
+    · have := small q
+      have : 0 ≤ N3 (-1) 1 K τ q.1 / 2 / (q.1 : ℝ) := by positivity
+      linarith
+    · have h1 : 0 < q.2 := by
+        rcases Nat.eq_zero_or_pos q.2 with h1 | h1
+        · rw [h1, Nat.coprime_zero_right] at hq2
+          exact absurd (Or.inr (Prod.ext hq2 h1)) h0
+        · exact h1
+      rw [sub_zero, max_eq_left h.le]
+      push_cast
+      rw [div_div]
+      refine div_le_div_of_nonneg_right ?_ (by positivity)
+      by_cases h3 : q.1 % 2 = 0
+      · unfold N3; rw [if_pos h3]
+        have : X3 K τ q ⊆ (range (K - 2 * q.1)).filter fun x : ℕ => τ.s 0 x = -1 ∧ τ.s (vr q.1) x = 1 := by
+          intro x hx
+          obtain ⟨h4, h5⟩ := mem_filter.1 hx
+          rw [max_eq_left h.le] at h4
+          refine mem_filter.2 ⟨h4, ?_⟩
+          rcases h5 (by omega) h1 with ⟨a, -⟩ | ⟨-, -, -, a, b⟩
+          · exact absurd a (by omega)
+          · exact ⟨a, by simpa using b⟩
+        exact_mod_cast card_le_card this
+      · have : X3 K τ q = ∅ := by
+          refine eq_empty_of_forall_notMem fun x hx => ?_
+          rcases (mem_filter.1 hx).2 (by omega) h1 with ⟨a, -⟩ | ⟨-, -, a, -⟩ <;> omega
+        rw [this]; simpa using n0
+  · intro _
+    have : X3 K τ (1, 1) = ∅ := by
+      refine eq_empty_of_forall_notMem fun x hx => ?_
+      rcases (mem_filter.1 hx).2 (by norm_num) (by norm_num) with ⟨a, -⟩ | ⟨a, -⟩ <;> simp at a
+    simp [this]
+
+end Lax219221Proofs
+import Lax219221Proofs.Period
+import Mathlib.Data.Nat.Totient
+import Mathlib.Data.Int.ModEq
+import Mathlib.Tactic.LinearCombination
+
+/-!
+# Counting the second coordinates
+
+The first coordinates of a pattern `A, v, w` with `det v w = 1` are given. If the leftmost and the
+rightmost point have the distance `D` in the horizontal direction, then there are at most
+`L (L / D + 1)` possibilities for the second coordinates in a grid with `L` rows.
+-/
+
+namespace Lax219221Proofs
+
+open Finset
+
+theorem res_av {D : ℕ} (hD : 0 < D) (v : ℤ) :
+    av D (fun x => if x % D = v % D then 1 else 0) = 1 / D := by
+  have hD' : (0 : ℤ) < D := by exact_mod_cast hD
+  have h1 := Int.emod_nonneg v hD'.ne'
+  have h2 := Int.emod_lt_of_pos v hD'
+  rw [av]
+  congr 1
+  rw [sum_eq_single_of_mem (v % D).toNat (mem_range.2 (by omega))]
+  · rw [if_pos]
+    rw [Int.toNat_of_nonneg h1, Int.emod_emod_of_dvd _ (dvd_refl _)]
+  · intro j hj hj'
+    rw [if_neg]
+    intro h
+    rw [Int.emod_eq_of_lt (by omega) (by have := mem_range.1 hj; omega)] at h
+    omega
+
+theorem res_count {D L : ℕ} (hD : 0 < D) (v : ℤ) :
+    ((((Ico 0 (L : ℤ)).filter fun x => x % D = v % D).card : ℕ) : ℝ) ≤ L / D + 1 := by
+  have hD' : (0 : ℝ) < D := by exact_mod_cast hD
+  have per : Per D (fun x : ℤ => if x % D = v % D then (1 : ℝ) else 0) := fun x => by simp
+  have := per.sum_le' hD (fun x => by split_ifs <;> norm_num) (T := Ico 0 (L : ℤ)) (n := L)
+    subset_rfl (by simp) (by positivity)
+  rw [res_av hD] at this
+  rw [card_filter]; push_cast
+  refine this.trans (le_of_eq ?_)
+  field_simp
+
+/-- The number of possibilities for the second coordinates `(y, b, b')` of `A`, `v`, `w`; the
+leftmost point is `A + γ v + δ w`, and the vector to the rightmost point is `α v + β w`. -/
+theorem y_count {a a' α β γ δ : ℤ} {D L : ℕ} (hD : (D : ℤ) = α * a + β * a') (h1 : 0 < D)
+    {T : Finset (ℤ × ℤ × ℤ)} (hd : ∀ t ∈ T, a * t.2.2 - t.2.1 * a' = 1)
+    (h2 : ∀ t ∈ T, 0 ≤ t.1 + γ * t.2.1 + δ * t.2.2 ∧ t.1 + γ * t.2.1 + δ * t.2.2 < L)
+    (h3 : ∀ t ∈ T, 0 ≤ t.1 + γ * t.2.1 + δ * t.2.2 + (α * t.2.1 + β * t.2.2) ∧
+      t.1 + γ * t.2.1 + δ * t.2.2 + (α * t.2.1 + β * t.2.2) < L) :
+    (T.card : ℝ) ≤ L * (L / D + 1) := by
+  classical
+  rcases T.eq_empty_or_nonempty with rfl | ⟨s, hs⟩
+  · simp; positivity
+  have hD0 : (D : ℤ) ≠ 0 := by exact_mod_cast h1.ne'
+  rw [card_eq_sum_card_fiberwise (f := fun t => t.1 + γ * t.2.1 + δ * t.2.2) (t := Ico 0 (L : ℤ))
+    fun t ht => mem_coe.2 (mem_Ico.2 (h2 t ht))]
+  push_cast
+  have key : ∀ y ∈ Ico 0 (L : ℤ),
+      (((T.filter fun t => t.1 + γ * t.2.1 + δ * t.2.2 = y).card : ℕ) : ℝ) ≤ L / D + 1 := by
+    intro y _
+    refine le_trans ?_ (res_count h1 (y + (α * s.2.1 + β * s.2.2)))
+    norm_cast
+    refine card_le_card_of_injOn (fun t => t.1 + γ * t.2.1 + δ * t.2.2 + (α * t.2.1 + β * t.2.2))
+      ?_ ?_
+    · intro t ht
+      obtain ⟨ht, hty⟩ := mem_filter.1 (mem_coe.1 ht)
+      refine mem_coe.2 (mem_filter.2 ⟨mem_Ico.2 (h3 t ht), ?_⟩)
+      -- the difference is a multiple of `D`
+      have e1 := hd t ht
+      have e2 := hd s hs
+      have key : t.1 + γ * t.2.1 + δ * t.2.2 + (α * t.2.1 + β * t.2.2) =
+          y + (α * s.2.1 + β * s.2.2) +
+            D * ((t.2.1 - s.2.1) * s.2.2 - (t.2.2 - s.2.2) * s.2.1) := by
+        rw [hty, hD]
+        have u1 : a * (t.2.2 - s.2.2) = (t.2.1 - s.2.1) * a' := by linarith
+        have m1 : a * ((t.2.1 - s.2.1) * s.2.2 - (t.2.2 - s.2.2) * s.2.1) = t.2.1 - s.2.1 := by
+          linear_combination (t.2.1 - s.2.1) * e2 - s.2.1 * u1
+        have m2 : a' * ((t.2.1 - s.2.1) * s.2.2 - (t.2.2 - s.2.2) * s.2.1) = t.2.2 - s.2.2 := by
+          linear_combination (t.2.2 - s.2.2) * e2 - s.2.2 * u1
+        linear_combination -α * m1 - β * m2
+      change (t.1 + γ * t.2.1 + δ * t.2.2 + (α * t.2.1 + β * t.2.2)) % (D : ℤ) = _
+      rw [key, Int.add_mul_emod_self_left]
+    · intro t ht t' ht' h
+      obtain ⟨ht, hty⟩ := mem_filter.1 (mem_coe.1 ht)
+      obtain ⟨ht', hty'⟩ := mem_filter.1 (mem_coe.1 ht')
+      have e1 := hd t ht
+      have e2 := hd t' ht'
+      simp only at h
+      have e3 : α * (t.2.1 - t'.2.1) + β * (t.2.2 - t'.2.2) = 0 := by linarith
+      have u1 : a * (t.2.2 - t'.2.2) = (t.2.1 - t'.2.1) * a' := by linarith
+      have z1 : (D : ℤ) * (t.2.1 - t'.2.1) = 0 := by rw [hD]; linear_combination a * e3 - β * u1
+      have z2 : (D : ℤ) * (t.2.2 - t'.2.2) = 0 := by rw [hD]; linear_combination a' * e3 + α * u1
+      have f1 := sub_eq_zero.1 ((mul_eq_zero.1 z1).resolve_left hD0)
+      have f2 := sub_eq_zero.1 ((mul_eq_zero.1 z2).resolve_left hD0)
+      refine Prod.ext ?_ (Prod.ext f1 f2)
+      rw [f1, f2] at hty; linarith
+  refine (sum_le_sum key).trans ?_
+  rw [sum_const, Int.card_Ico, nsmul_eq_mul]
+  simp
+
+/-- The number of possibilities for the second coordinates `(y, b)` of the first point and of the
+direction of a one-line hole. -/
+theorem y_count_one {a t L : ℕ} (ha : 0 < a) (ht : 0 < t) {T : Finset (ℤ × ℤ)}
+    (h : ∀ q ∈ T, (0 ≤ q.1 ∧ q.1 < L) ∧ (0 ≤ q.1 + t * q.2 ∧ q.1 + t * q.2 < L) ∧
+      Int.gcd a q.2 = 1) :
+    (T.card : ℝ) ≤ L * ((L / t + 1 + a) * (a.totient / a)) := by
+  classical
+  have ha' : (0 : ℝ) < a := by exact_mod_cast ha
+  have ht' : (0 : ℝ) < t := by exact_mod_cast ht
+  rw [card_eq_sum_card_fiberwise (f := fun q => q.1) (t := Ico 0 (L : ℤ))
+    fun q hq => mem_coe.2 (mem_Ico.2 (h q hq).1)]
+  push_cast
+  have per : Per a (fun x : ℤ => if Int.gcd a x = 1 then (1 : ℝ) else 0) := fun x => by
+    simp
+  have hav : av a (fun x : ℤ => if Int.gcd a x = 1 then (1 : ℝ) else 0) = a.totient / a := by
+    rw [av]; congr 1
+    rw [Nat.totient_eq_card_coprime, card_filter]; push_cast
+    exact sum_congr rfl fun j _ => if_congr (by rw [Int.gcd_natCast_natCast]) rfl rfl
+  have key : ∀ y ∈ Ico 0 (L : ℤ), (((T.filter fun q => q.1 = y).card : ℕ) : ℝ) ≤
+      (L / t + 1 + a) * (a.totient / a) := by
+    intro y hy
+    obtain ⟨y1, y2⟩ := mem_Ico.1 hy
+    have tz : (0 : ℤ) < t := by exact_mod_cast ht
+    have sub : (T.filter fun q => q.1 = y).image (fun q => q.2) ⊆
+        (Ico (-(y / t)) ((L - 1 - y) / t + 1)).filter fun x => Int.gcd a x = 1 := by
+      intro b hb
+      obtain ⟨q, hq, rfl⟩ := mem_image.1 hb
+      obtain ⟨hqT, rfl⟩ := mem_filter.1 hq
+      obtain ⟨-, ⟨h1, h2⟩, h3⟩ := h q hqT
+      refine mem_filter.2 ⟨mem_Ico.2 ⟨?_, ?_⟩, h3⟩
+      · have : -q.2 ≤ q.1 / t := (Int.le_ediv_iff_mul_le tz).2 (by linarith)
+        linarith
+      · have : q.2 ≤ (L - 1 - q.1) / t := (Int.le_ediv_iff_mul_le tz).2 (by linarith)
+        linarith
+    have inj : ((T.filter fun q => q.1 = y).image fun q => q.2).card =
+        (T.filter fun q => q.1 = y).card := by
+      refine card_image_of_injOn fun q hq q' hq' h => ?_
+      have h1 := (mem_filter.1 (mem_coe.1 hq)).2
+      have h2 := (mem_filter.1 (mem_coe.1 hq')).2
+      exact Prod.ext (h1.trans h2.symm) h
+    rw [← inj, ← hav]
+    refine le_trans (Nat.cast_le.2 (card_le_card sub)) ?_
+    rw [card_filter]; push_cast
+    refine per.sum_le' ha (fun x => by split_ifs <;> norm_num) subset_rfl ?_ (by positivity)
+    have e1 : (((L - 1 - y) / t : ℤ) : ℝ) ≤ ((L : ℝ) - 1 - y) / t := by
+      rw [le_div_iff₀ ht']
+      have := Int.ediv_mul_le ((L : ℤ) - 1 - y) tz.ne'
+      exact_mod_cast this
+    have e2 : ((y / t : ℤ) : ℝ) ≤ (y : ℝ) / t := by
+      rw [le_div_iff₀ ht']
+      have := Int.ediv_mul_le y tz.ne'
+      exact_mod_cast this
+    push_cast
+    have e3 : ((L : ℝ) - 1 - y) / t + (y : ℝ) / t = L / t - 1 / t := by field_simp; ring
+    have e4 : (0 : ℝ) ≤ 1 / t := by positivity
+    linarith
+  refine (sum_le_sum key).trans ?_
+  rw [sum_const, Int.card_Ico, nsmul_eq_mul]
+  simp
+
+end Lax219221Proofs
+import Lax219221Proofs.Constants
+import Mathlib.NumberTheory.ZetaValues
+
+/-!
+# The sums `α` and `χ`
+-/
+
+namespace Lax219221Proofs
+
+open Real
+
+theorem bernoulli_two_eval (x : ℝ) :
+    (Polynomial.map (algebraMap ℚ ℝ) (Polynomial.bernoulli (2 * 1))).eval x = x ^ 2 - x + 1 / 6 := by
+  have h : bernoulli 1 = -1 / 2 := by rw [bernoulli_one]
+  simp [Polynomial.bernoulli_def, Finset.sum_range_succ, bernoulli_two, h, Nat.choose]
+  ring
+
+/-- `∑ cos(2 π n x) / n² = π² (x² - x + 1/6)`. -/
+theorem hasSum_cos {x : ℝ} (h0 : 0 ≤ x) (h1 : x ≤ 1) :
+    HasSum (fun n : ℕ => 1 / (n : ℝ) ^ 2 * cos (2 * π * n * x)) (π ^ 2 * (x ^ 2 - x + 1 / 6)) := by
+  have := hasSum_one_div_nat_pow_mul_cos (k := 1) one_ne_zero ⟨h0, h1⟩
+  rw [bernoulli_two_eval] at this
+  convert this using 1 <;> (try (show (_ : AddCommMonoid ℝ) = _; rfl))
+  rw [show Nat.factorial (2 * 1) = 2 from rfl]
+  push_cast
+  ring
+
+theorem hasSum_zeta : HasSum (fun n : ℕ => 1 / (n : ℝ) ^ 2) (π ^ 2 / 6) := hasSum_zeta_two
+
+/-- A sum over all odd numbers, starting with `1`, in terms of the sum over all numbers. -/
+theorem odd_sum {f : ℕ → ℝ} {s : ℝ} (h : HasSum f s) (h0 : ∀ k, f (2 * k) = 0) :
+    HasSum (fun k => f (odd k)) (s - f 1) := by
+  have ho : Summable fun k => f (2 * k + 1) := h.summable.comp_injective fun a b h => by simpa using h
+  have h1 := tsum_even_add_odd (f := f) (by simp only [h0]; exact summable_zero) ho
+  simp only [h0, tsum_zero, zero_add, h.tsum_eq] at h1
+  have h2 := ho.tsum_eq_zero_add
+  rw [h1] at h2
+  have h3 := ((summable_nat_add_iff 1).2 ho).hasSum
+  convert h3 using 1 <;> (try (show (_ : AddCommMonoid ℝ) = _; rfl))
+  · funext k; exact congrArg f (by unfold odd; omega)
+  · simp at h2
+    linarith
+
+theorem alpha_eq : alpha = π ^ 2 / 8 - 1 := by
+  -- the sum over the odd numbers
+  have he : HasSum (fun n : ℕ => if n % 2 = 1 then 1 / (n : ℝ) ^ 2 else 0) (π ^ 2 / 8) := by
+    have h1 := hasSum_cos (x := 1 / 2) (by norm_num) (by norm_num)
+    have h2 := (hasSum_zeta.sub h1).mul_left (1 / 2)
+    convert h2 using 1 <;> (try (show (_ : AddCommMonoid ℝ) = _; rfl))
+    · funext n
+      have : cos (2 * π * n * (1 / 2)) = (-1) ^ n := by
+        rw [show 2 * π * n * (1 / 2) = n * π by ring, cos_nat_mul_pi]
+      rw [this]
+      rcases Nat.even_or_odd n with h | h
+      · rw [h.neg_one_pow, if_neg (by have := Nat.even_iff.1 h; omega)]; ring
+      · rw [h.neg_one_pow, if_pos (Nat.odd_iff.1 h)]; ring
+    · ring
+  have := odd_sum he (fun k => if_neg (by omega))
+  have h3 := hasSum_alpha.unique (by
+    convert this using 1 <;> (try (show (_ : AddCommMonoid ℝ) = _; rfl))
+    funext k; rw [if_pos (by unfold odd; omega)])
+  rw [h3]; norm_num
+
+/-- `cos (π k / 6)`. -/
+theorem cos_table (k : ℕ) : cos (π * k / 6) =
+    if k % 12 = 0 then 1 else if k % 12 = 1 ∨ k % 12 = 11 then √3 / 2 else
+    if k % 12 = 2 ∨ k % 12 = 10 then 1 / 2 else if k % 12 = 3 ∨ k % 12 = 9 then 0 else
+    if k % 12 = 4 ∨ k % 12 = 8 then -1 / 2 else if k % 12 = 5 ∨ k % 12 = 7 then -(√3 / 2)
+    else -1 := by
+  have h : cos (π * k / 6) = cos (π * (k % 12 : ℕ) / 6) := by
+    have e : (k : ℝ) = 12 * (k / 12 : ℕ) + (k % 12 : ℕ) := by exact_mod_cast (Nat.div_add_mod k 12).symm
+    rw [e, show π * (12 * ((k / 12 : ℕ) : ℝ) + ((k % 12 : ℕ) : ℝ)) / 6 =
+      π * ((k % 12 : ℕ) : ℝ) / 6 + ((k / 12 : ℕ) : ℝ) * (2 * π) by ring, cos_add_nat_mul_two_pi]
+  have p : ∀ x, cos (π + x) = -cos x := fun x => by rw [add_comm, cos_add_pi]
+  have m : ∀ x, cos (π - x) = -cos x := fun x => cos_pi_sub x
+  rw [h]
+  have hk : k % 12 < 12 := Nat.mod_lt _ (by norm_num)
+  generalize k % 12 = r at *
+  interval_cases r
+  · simp
+  · rw [show π * ((1 : ℕ) : ℝ) / 6 = π / 6 by push_cast; ring, cos_pi_div_six]; norm_num
+  · rw [show π * ((2 : ℕ) : ℝ) / 6 = π / 3 by push_cast; ring, cos_pi_div_three]; norm_num
+  · rw [show π * ((3 : ℕ) : ℝ) / 6 = π / 2 by push_cast; ring, cos_pi_div_two]; norm_num
+  · rw [show π * ((4 : ℕ) : ℝ) / 6 = π - π / 3 by push_cast; ring, m, cos_pi_div_three]; norm_num
+  · rw [show π * ((5 : ℕ) : ℝ) / 6 = π - π / 6 by push_cast; ring, m, cos_pi_div_six]; norm_num
+  · rw [show π * ((6 : ℕ) : ℝ) / 6 = π by push_cast; ring, cos_pi]; norm_num
+  · rw [show π * ((7 : ℕ) : ℝ) / 6 = π + π / 6 by push_cast; ring, p, cos_pi_div_six]; norm_num
+  · rw [show π * ((8 : ℕ) : ℝ) / 6 = π + π / 3 by push_cast; ring, p, cos_pi_div_three]; norm_num
+  · rw [show π * ((9 : ℕ) : ℝ) / 6 = π + π / 2 by push_cast; ring, p, cos_pi_div_two]; norm_num
+  · rw [show π * ((10 : ℕ) : ℝ) / 6 = 2 * π - π / 3 by push_cast; ring, cos_two_pi_sub,
+      cos_pi_div_three]; norm_num
+  · rw [show π * ((11 : ℕ) : ℝ) / 6 = 2 * π - π / 6 by push_cast; ring, cos_two_pi_sub,
+      cos_pi_div_six]; norm_num
+
+theorem chi_eq : chi = π ^ 2 * (2 + √3) / 36 - 1 := by
+  have hs : √3 * √3 = 3 := mul_self_sqrt (by norm_num)
+  have c : ∀ j : ℕ, j ≤ 12 → HasSum (fun n : ℕ => 1 / (n : ℝ) ^ 2 * cos (π * (n * j : ℕ) / 6))
+      (π ^ 2 * ((j / 12 : ℝ) ^ 2 - j / 12 + 1 / 6)) := fun j hj => by
+    have := hasSum_cos (x := j / 12) (by positivity) (by
+      rw [div_le_one (by norm_num)]; exact_mod_cast hj)
+    convert this using 3
+    congr 1; push_cast; ring
+  -- the indicator function of `±1 (mod 12)` as a combination of cosines
+  have he : HasSum (fun n : ℕ => ((iota n : ℚ) : ℝ) / (n : ℝ) ^ 2) (π ^ 2 * (2 + √3) / 36) := by
+    have h := (((((((c 0 (by norm_num)).sub (c 6 (by norm_num))).mul_left (1 / 12)).add
+      ((c 1 (by norm_num)).mul_left (√3 / 12))).add ((c 2 (by norm_num)).mul_left (1 / 12))).add
+      ((c 4 (by norm_num)).mul_left (-1 / 12))).add ((c 5 (by norm_num)).mul_left (-√3 / 12))).mul_left 2
+    convert h using 1 <;> (try (show (_ : AddCommMonoid ℝ) = _; rfl))
+    · funext n
+      have key : ((iota n : ℚ) : ℝ) = 2 * (1 / 12 * (cos (π * (n * 0 : ℕ) / 6) -
+          cos (π * (n * 6 : ℕ) / 6)) + √3 / 12 * cos (π * (n * 1 : ℕ) / 6) +
+          1 / 12 * cos (π * (n * 2 : ℕ) / 6) + -1 / 12 * cos (π * (n * 4 : ℕ) / 6) +
+          -√3 / 12 * cos (π * (n * 5 : ℕ) / 6)) := by
+        simp only [cos_table, iota]
+        have hk : n % 12 < 12 := Nat.mod_lt _ (by norm_num)
+        have e : ∀ j, n * j % 12 = (n % 12) * j % 12 := fun j => by simp [Nat.mul_mod]
+        simp only [e]
+        generalize n % 12 = r at *
+        interval_cases r <;> norm_num <;> linarith
+      rw [key]; ring
+    · push_cast; ring
+  have := odd_sum he (fun k => by
+    have : iota (2 * k) = 0 := by unfold iota; exact if_neg (by omega)
+    rw [this]; simp)
+  rw [hasSum_chi.unique this]
+  have : iota 1 = 1 := by decide +kernel
+  rw [this]; norm_num
+
+end Lax219221Proofs
