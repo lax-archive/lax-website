@@ -18560,6 +18560,755 @@
       ]
     },
     {
+      "id": "lax-610153",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "A PTAS for Maximum-Weight Independent Set of Rectangles",
+      "concepts": [
+        {
+          "id": "Lax610153.Algorithm",
+          "title": "The ranked rectangle algorithm",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Arms",
+          "title": "Arms, bases and the two banks of an extended rod",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Atlas",
+          "title": "Data for counting tile corners",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Availability",
+          "title": "Available walks and omission at a new pair",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.AxisWindows",
+          "title": "Consecutive shells on a line",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.BandMaps",
+          "title": "Interval maps of paired and transferred copies",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.BandRegions",
+          "title": "From panel times to swept regions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Bands",
+          "title": "Time intervals on one outgoing copy",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Banks",
+          "title": "The side of a spine occupied by a group",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.BinaryTime",
+          "title": "The binary running-time claim of Section 3",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.BitDecoder",
+          "title": "Decoder for binary machine answers",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.BitStacks",
+          "title": "Binary stack programs",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.BitTree",
+          "title": "Programs on binary prefix codes",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.BoundaryRays",
+          "title": "Local boundary directions at an orthogonal cut",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.BoundaryTime",
+          "title": "Boundary times and the four boundary colors",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.CappedWidth",
+          "title": "Capped evaluation of the dissection width",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.CellGrid",
+          "title": "Cells and turns on a common orthogonal grid",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.ChainShapes",
+          "title": "Exact shapes of chains of tiles",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Children",
+          "title": "Subdividing a panel while retaining its supported arms",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.CodedLevels",
+          "title": "A schedule with actual traversal words",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.CodeLength",
+          "title": "Representation lengths for binary data",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Combs",
+          "title": "Comb insertion and stopping",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Computing",
+          "title": "Binary representations and uniform computation",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Copies",
+          "title": "Transport between time copies on the overlay of ports",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Corridors",
+          "title": "A narrow corridor for direct isolation",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.CutConstant",
+          "title": "The local partition bound at a specified coefficient",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.CycleCosts",
+          "title": "Interval counts for a periodic update",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.CycleDivision",
+          "title": "Splitting the old cyclic strips",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.CycleOutput",
+          "title": "The output of insertion into transferred paths",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.CyclePhase",
+          "title": "A periodic interval and its retained returns",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.CycleRows",
+          "title": "Trimmed rows and the path remainder",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.CyclicStrip",
+          "title": "Cyclic strips with a persistent parameter",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Definitions",
+          "title": "Rectangles and conflicts",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Deletions",
+          "title": "Deletions on new pairs in each version",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Detours",
+          "title": "Simple arcs and protected passages",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.DiskCuts",
+          "title": "Local disk cuts for the rectangle lift",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.DiskFaces",
+          "title": "Disk faces after a simple rectilinear arc",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Dissection",
+          "title": "Dissections and their comparison sets",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Drawing",
+          "title": "Geometry of a protected middle arc",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.DynamicProgram",
+          "title": "Dynamic programming on sets",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Extensions",
+          "title": "Labelled combs and extension order",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Faster",
+          "title": "Executable faster rectangle and segment algorithms",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.FastLift",
+          "title": "Scales and boundary complexity for the faster dissection",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.FastTime",
+          "title": "Rectangle tabulation with a supplied capped boundary budget",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.FiniteBlocks",
+          "title": "Finite intervals for a strip return",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Fragments",
+          "title": "End contacts and arm exceptions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.GridCotree",
+          "title": "Tree crossings and occurrences in the triangular grid",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.GridDescriptions",
+          "title": "Executable enumeration of boundary descriptions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.GridIndex",
+          "title": "Four colors and the index of a clipped grid",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.GridNetwork",
+          "title": "A boundary network for the winding argument",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Groups",
+          "title": "Grouping tiles at mixed corners",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.GroupSweep",
+          "title": "A concatenated sweep and its group partition",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Guides",
+          "title": "Prescribed points and their routes to the disk boundary",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.IndexTree",
+          "title": "A common grid for the representative dissection",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Intervals",
+          "title": "Common pairings as intervals on spines",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.ItineraryWindows",
+          "title": "Reflections at stops and itinerary windows",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Levels",
+          "title": "Pairing systems across a list of thresholds",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Lines",
+          "title": "Lines and contacts on rectangle sides",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.LinkChains",
+          "title": "Rectilinear walks and their link sets",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.LinkGraph",
+          "title": "A finite graph specified by a list of links",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.LocalStrips",
+          "title": "The formal pairing after the marker deletion",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.MainTime",
+          "title": "Theorem 1 for a fixed real tolerance",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Mask",
+          "title": "Subfamilies represented by binary masks",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Mixed",
+          "title": "Side labels and mixed corners",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.MixedCost",
+          "title": "Bounds for a mixed update",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.MixedUpdate",
+          "title": "The mixed update and its omission scores",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Orders",
+          "title": "Extremal contact of a chain",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Orientation",
+          "title": "Orientations of outgoing copies and returns",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.OriginalSegments",
+          "title": "Rational input segments and contact conventions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Overlay",
+          "title": "The successive whole-frame slab partitions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Pairings",
+          "title": "Pairing the two sides of newly marked spines",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.PanelLemma",
+          "title": "The panel lemma before choosing sweeps",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Panels",
+          "title": "Geometric unions of grouped tiles",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Paths",
+          "title": "Complete paths of outgoing copies",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Patterns",
+          "title": "Spines and directions within a group",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.PhaseCharts",
+          "title": "Names for directed intervals and their reversals",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.PhaseNames",
+          "title": "Oriented phases of periodic traversal words",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Pieces",
+          "title": "Cuts by at most two straight segments",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.PlanarBags",
+          "title": "The remaining planar graph statement for the rim argument",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.PlaneNet",
+          "title": "Finite boundaries and faces of a grid drawing",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Ports",
+          "title": "Port intervals on spine lines",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.PositionTests",
+          "title": "Testing copies on an old panel",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Predecessor",
+          "title": "The previous tiling in a transfer",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.PrefixOrder",
+          "title": "The sweep coordinate on a cyclic strip",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.PreparedShells",
+          "title": "Oriented shells and straight passages",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Provisional",
+          "title": "Provisional panels and free contacts along cuts",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.RandomMate",
+          "title": "End choices in strip contraction",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Ranking",
+          "title": "Endpoint ranking",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Readings",
+          "title": "Reading words on the actual new traversals",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Records",
+          "title": "Coordinates and input weights in binary",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.RectangleTheorems",
+          "title": "Weighted rectangles and dissection after ranking",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.RefinedTable",
+          "title": "The segment algorithm at a specified boundary budget",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Refinement",
+          "title": "Transfer and opposite pairings after subdivision",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Regions",
+          "title": "Regions and boundary complexity",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Required",
+          "title": "Both arms of a required tooth",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.ReturnBands",
+          "title": "Row intervals along a return itinerary",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.ReturnComponents",
+          "title": "Moving components of a return",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Returns",
+          "title": "Moving intervals of a return",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.ReturnTests",
+          "title": "The preceding occurrence of a return phase",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Rim",
+          "title": "The outstanding rim dissection bound",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Rotate",
+          "title": "Recording spine insertions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.RowAccounting",
+          "title": "Counting all geometric rows",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.ScaleCuts",
+          "title": "Combining cuts across scales",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Schedules",
+          "title": "Times of actual arms and the two port clocks",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.SearchCounts",
+          "title": "Counting generator calls in the finite algorithm",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Sectors",
+          "title": "Quadrants at wall junctions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.SegmentBands",
+          "title": "Ranked bands for segment supports",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.SegmentDissection",
+          "title": "The segment dissection lemma",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.SegmentReduction",
+          "title": "A reduction from segments to positive-area rational boxes",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.SegmentTrees",
+          "title": "Region trees for the segment lemma",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.SeparatorTree",
+          "title": "Sizes in balanced separator recursion",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Shapes",
+          "title": "Cross sections and differences of anchored boxes",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Shells",
+          "title": "Shells and their central representatives",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.ShellWindows",
+          "title": "Bad windows of comparable shells",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Shortcuts",
+          "title": "Straight portions between fresh shell shortcuts",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.ShortSeparatingPath",
+          "title": "Short separating path",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Signed",
+          "title": "Signed counters for the finite grid",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Slabs",
+          "title": "Slabs and surviving segments at one scale",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Slices",
+          "title": "Panel sweeps restricted to time intervals",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Spines",
+          "title": "Free segments and admissible spines",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.StripBounds",
+          "title": "Bounds for the path part of an update",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.StripFamily",
+          "title": "Path and cyclic strips across updates",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.StripPolicy",
+          "title": "A finite alphabet policy for successive drawings",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.StripPrefixes",
+          "title": "Prefixes in the time coordinates of a version",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Strips",
+          "title": "Path strips and their rows",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.StripSchedule",
+          "title": "A sequence of updates with the same version indices",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Subdivision",
+          "title": "Time gaps within a provisional panel",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.SweepCharges",
+          "title": "Charges at a stopped scale",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Sweeps",
+          "title": "Sweeps in the coordinates of the two spines",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Tabulation",
+          "title": "Evaluating the finite table",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.TileGroups",
+          "title": "Connected groups of tiles and the separator bound",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Tiling",
+          "title": "Rectangles bounded by the extended drawing",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.TimeRanges",
+          "title": "Two bounded time copies per panel",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Transfer",
+          "title": "Overlay of ports on physical spine sides",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Transport",
+          "title": "Transfers that are injective on time copies",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Traversals",
+          "title": "New traversals and the intervening old steps",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.TriangleGrid",
+          "title": "The triangular grid and its exterior band",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Trimming",
+          "title": "Whole blocks of a return",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Update",
+          "title": "The geometric transfer at consecutive thresholds",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Versions",
+          "title": "Common pairings and the available walks of each version",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Walks",
+          "title": "Projecting walks of transferred pairings",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.WeightedAlgorithm",
+          "title": "Solving after clearing weight denominators",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.WeightOperations",
+          "title": "Counting additions and comparisons of weight sums",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.WeightStages",
+          "title": "Weight-free stages of the rectangle algorithm",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.WholeStrips",
+          "title": "Whole strips and their swept regions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Winding",
+          "title": "Boundary separation and the winding walk",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.WindowTests",
+          "title": "The four actual windows at a new pair",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.Words",
+          "title": "A local deletion rule on sweep itineraries",
+          "type": "definition"
+        }
+      ],
+      "proofs": []
+    },
+    {
       "id": "lax-614640",
       "state": "registered",
       "environment": "v4.33.0",

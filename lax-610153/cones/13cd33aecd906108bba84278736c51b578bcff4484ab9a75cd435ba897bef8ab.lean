@@ -1,0 +1,31 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.Order.Field.Rat
+import Mathlib.Data.Finset.Card
+import Mathlib.Data.Fintype.Basic
+import Mathlib.Data.Prod.Lex
+
+-- Lax610153.Ranking
+section
+namespace Lax610153.Ranking
+
+abbrev Key := ℚ ×ₗ (ℕ ×ₗ ℕ)
+
+def startKey (allowTouch : Bool) (x : ℚ) (id : ℕ) : Key :=
+  toLex (x, toLex ((if allowTouch then 1 else 0), id))
+
+def endKey (allowTouch : Bool) (x : ℚ) (id : ℕ) : Key :=
+  toLex (x, toLex ((if allowTouch then 0 else 1), id))
+
+structure Interval (α : Type*) where
+  lo : α
+  hi : α
+
+def axisKeys {n : ℕ} (a : Bool) (p : Fin n → Interval ℚ) : Finset Key :=
+  (Finset.univ.image fun i : Fin n => startKey a (p i).lo i.val) ∪
+  (Finset.univ.image fun i : Fin n => endKey a (p i).hi i.val)
+
+end Lax610153.Ranking
+end
