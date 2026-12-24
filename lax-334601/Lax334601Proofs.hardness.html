@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; frame-src https://comments.laxarchive.org; connect-src https://comments.laxarchive.org">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="The unary 3-Partition hardness theorem supplies a polynomial-time transducer whose output always encodes a valid instance. Compose it with the simulation of the graph construction. A partition yields an expression using eleven base colors and six temporary colors. Conversely, counting the occupied…">
+<meta name="description" content="Membership: a certificate lists the nodes of a partition tree, fewer than twice as many as vertices, each with a fork flag, two children, its vertex set and inner and outer labels. Such trees are equivalent to k-expressions. A RAM decodes the instance and the certificate from the pair, checks the…">
 
 <title>Lax334601Proofs.hardness — lax-334601</title>
 <link rel="canonical" href="https://laxarchive.org/lax-334601/Lax334601Proofs.hardness.html">
@@ -177,26 +177,36 @@
 <section id="main"><div id="detail">
 <p class="draft-banner">While this submission is a draft, it cannot be used by other submissions.</p>
 <div class="detail-heading concept-heading proof-heading">
-<div class="proof-heading-content"><h1 class="concept-title">Proof of <span class="proof-concept-title">`NP-hardness of deciding clique-width at most 17`</span></h1>
-<p class="concept-microline proof-microline"><span class="status-pills"><span class="status-pill pill-proven" tabindex="0" data-tooltip="No open assumptions remain in the archive: every dependency is backed by a checked proof, ultimately reducing to Lean and Mathlib." aria-label="Grounded. No open assumptions remain in the archive: every dependency is backed by a checked proof, ultimately reducing to Lean and Mathlib.">grounded</span></span><span><a href="https://github.com/bonborec/Lax/blob/383ce8801d7092ae46174563a40c412b8ccb4ebb/proofs/Lax334601Proofs/Main.lean"><code>proofs/Lax334601Proofs/Main.lean</code></a> · <a href="index.html">lax-334601</a></span></p></div>
+<div class="proof-heading-content"><h1 class="concept-title">Proof of <span class="proof-concept-title">`NP-completeness of clique-width recognition for every fixed bound of at least seven`</span></h1>
+<p class="concept-microline proof-microline"><span class="status-pills"><span class="status-pill pill-proven" tabindex="0" data-tooltip="No open assumptions remain in the archive: every dependency is backed by a checked proof, ultimately reducing to Lean and Mathlib." aria-label="Grounded. No open assumptions remain in the archive: every dependency is backed by a checked proof, ultimately reducing to Lean and Mathlib.">grounded</span></span><span><a href="https://github.com/bonborec/Lax/blob/2673f4b98ebe2133ba727f4b065eba756ed7b74e/proofs/Lax334601Proofs/Main.lean"><code>proofs/Lax334601Proofs/Main.lean</code></a> · <a href="index.html">lax-334601</a></span></p></div>
 </div>
 <div class="block block-evidence"><h3>What this proof establishes</h3>
 <div class="judgment">
 <div class="judgment-assumptions"><ul><li><span class="claim-entry"><span class="type-badge proven">thm✓</span><a href="../lax-759944/Lax759944.RamToTuringGenericTime.html" title="Lax759944.RamToTuringGenericTime.ramInTime_to_turingInPolynomialOverhead"><code>Lax759944.RamToTuringGenericTime</code></a></span></li>
 <li><span class="claim-entry"><span class="type-badge proven">thm✓</span><a href="../lax-833301/Lax833301.ThreePartition.html" title="Lax833301.ThreePartition.hardness"><code>Lax833301.ThreePartition</code></a></span></li></ul></div>
 <span class="judgment-arrow" aria-hidden="true">→</span>
-<div class="judgment-conclusion"><span class="claim-entry"><span class="type-badge proven">thm✓</span><a href="../lax-334601/Lax334601.Hardness.html" title="Lax334601.Hardness.hardness"><code>Lax334601.Hardness</code></a></span></div>
+<div class="judgment-conclusion"><span class="claim-entry"><span class="type-badge proven">thm✓</span><a href="../lax-334601/Lax334601.Recognition.html" title="Lax334601.Recognition.hardness"><code>Lax334601.Recognition</code></a></span></div>
 </div>
 <p class="honesty-note">Assuming the claims on the left, the claim on the right holds — checked by the archive's pipeline. Proof code is not displayed here.</p>
 
-<p class="source-action"><a class="source-button" href="https://github.com/bonborec/Lax/blob/383ce8801d7092ae46174563a40c412b8ccb4ebb/proofs/Lax334601Proofs/Main.lean"><svg class="source-mark" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="currentColor" d="M5.22 3.22a.75.75 0 0 1 1.06 1.06L2.56 8l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06Zm5.56 0 4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 1 1-1.06-1.06L13.44 8 9.72 4.28a.75.75 0 1 1 1.06-1.06Z"/></svg><span>Read the Lean proof on GitHub</span></a></p>
+<p class="source-action"><a class="source-button" href="https://github.com/bonborec/Lax/blob/2673f4b98ebe2133ba727f4b065eba756ed7b74e/proofs/Lax334601Proofs/Main.lean"><svg class="source-mark" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="currentColor" d="M5.22 3.22a.75.75 0 0 1 1.06 1.06L2.56 8l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06Zm5.56 0 4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 1 1-1.06-1.06L13.44 8 9.72 4.28a.75.75 0 1 1 1.06-1.06Z"/></svg><span>Read the Lean proof on GitHub</span></a></p>
 </div>
 
-<div class="block block-statement"><h3>Description</h3><div class="latex-content"><p>The unary 3-Partition hardness theorem supplies a polynomial-time
-transducer whose output always encodes a valid instance. Compose it with
-the simulation of the graph construction. A partition yields an expression
-using eleven base colors and six temporary colors. Conversely, counting
-the occupied colors along a path in any such expression recovers a partition.</p>
+<div class="block block-statement"><h3>Description</h3><div class="latex-content"><p>Membership: a certificate lists the nodes of a partition tree, fewer than twice as many as
+vertices, each with a fork flag, two children, its vertex set and inner and outer labels.
+Such trees are equivalent to <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span>-expressions. A RAM decodes the instance and the certificate
+from the pair, checks the registered graph encoding and every node condition with bounded
+loops, and its simulation gives the polynomial-time verifier.</p>
+<p>Hardness: fix <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>≥</mo><mn>7</mn></mrow><annotation encoding="application/x-tex">k ≥ 7</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8304em;vertical-align:-0.136em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">7</span></span></span></span> and write <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>=</mo><mn>7</mn><mo>+</mo><mi>d</mi></mrow><annotation encoding="application/x-tex">k = 7 + d</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">7</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span></span></span></span>. The unary 3-Partition hardness theorem
+supplies a polynomial-time transducer whose output always encodes a valid
+instance. From the instance the RAM builds the ordinary graph: 228 blocks,
+each a copy of the partition tree of the eligible triples with its jobs, walls,
+clocks and probes. A partition gives a valid seven-expression, and conversely
+every seven-expression forces a block whose operand packs the items into the
+triple trees, which yields a partition. The RAM then applies the simple lift <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi></mrow><annotation encoding="application/x-tex">d</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span></span></span></span>
+times. Each lift adds an apex and two copies with a pendant vertex per vertex
+and raises the clique-width by exactly one. The RAM writes the registered
+encoding of the numbered graph, and its simulation gives the second transducer.</p>
 </div></div>
 
 </div>

@@ -9,12 +9,6 @@ import Mathlib.Data.List.FinRange
 import Mathlib.Data.Nat.Bits
 import Mathlib.Order.Interval.Set.Basic
 
--- Lax117284.Scheduling
-section
-namespace Lax117284.Scheduling
-end Lax117284.Scheduling
-end
-
 -- Lax434930.PolynomialTime
 section
 namespace Lax434930.PolynomialTime
@@ -25,67 +19,12 @@ abbrev Word := List Bool
 /-- A language of finite binary strings. -/
 abbrev Language := Set Word
 
-/-- Languages whose Boolean characteristic functions are computable in polynomial time. -/
-def P : Set Language :=
-  {L | ∃ f : Word → Bool,
-    (∀ w, f w = true ↔ w ∈ L) ∧
-    Nonempty (Turing.TM2ComputableInPolyTime id Computability.encodeBool f)}
-
 end Lax434930.PolynomialTime
-end
-
--- Lax434930.Certificates
-section
-namespace Lax434930.Certificates
-
-open PolynomialTime
-
-/-- A self-delimiting encoding of the first string, followed by the second. -/
-def pair : Word → Word → Word
-  | [], y => true :: y
-  | b :: x, y => false :: b :: pair x y
-
-end Lax434930.Certificates
-end
-
--- Lax434930.NondeterministicPolynomialTime
-section
-namespace Lax434930.NondeterministicPolynomialTime
-
-open PolynomialTime Certificates
-
-/-- Languages with polynomially bounded, polynomial-time verifiable certificates. -/
-def NP : Set Language :=
-  {A | ∃ V : Language, V ∈ P ∧ ∃ p : Polynomial ℕ, ∀ x : Word,
-    x ∈ A ↔ ∃ y : Word, y.length ≤ p.eval x.length ∧ pair x y ∈ V}
-
-end Lax434930.NondeterministicPolynomialTime
-end
-
--- Lax429075.Reductions
-section
-namespace Lax429075.Reductions
-
-open Lax434930.PolynomialTime Lax434930.NondeterministicPolynomialTime
-
-def ManyOne (A B : Language) : Prop :=
-  ∃ f : Word → Word, Nonempty (Turing.TM2ComputableInPolyTime id id f) ∧
-    ∀ x, x ∈ A ↔ f x ∈ B
-
-end Lax429075.Reductions
 end
 
 -- Lax117284.Problems
 section
 namespace Lax117284.Problems
-
-open Lax117284.Scheduling Lax434930.PolynomialTime
-
-open Lax434930.NondeterministicPolynomialTime Lax429075.Reductions
-
-/-- A language is **NP-hard** if every language in NP reduces to it in polynomial time. -/
-def NPHard (L : Language) : Prop := ∀ A : Language, A ∈ NP → ManyOne A L
-
 end Lax117284.Problems
 end
 
@@ -227,23 +166,20 @@ def encodeNat (n : ℕ) : Word := List.replicate n true ++ [false]
 end Lax429075.Encoding
 end
 
--- Lax334601.Hardness
+-- Lax334601.Recognition
 section
-namespace Lax334601.Hardness
+namespace Lax334601.Recognition
 
 open Lax434930.PolynomialTime Lax117284.Problems
 
 open Lax271696.CliqueExpr Lax271696.GraphEncoding
 
-/-- The language of graphs of clique-width at most 17. The empty graph
-has clique-width zero. Words that fail to encode a graph are rejected. -/
-def CliqueWidthAtMost17 : Language :=
+/-- The language of finite simple graphs of clique-width at most `k`.
+The empty graph has width zero. Malformed encodings are rejected. -/
+def CliqueWidthAtMost (k : ℕ) : Language :=
   {x | ∃ (y : List ℕ) (n : ℕ) (G : SimpleGraph (Fin n)),
     x = y.flatMap Lax429075.Encoding.encodeNat ∧ EncodesGraph y n G ∧
-      (n = 0 ∨ ∃ e : Expr n 17, ValidFor e G)}
+      (n = 0 ∨ ∃ e : Expr n k, ValidFor e G)}
 
-/-- Recognition is NP-hard under polynomial-time many-one reductions. -/
-axiom hardness : NPHard CliqueWidthAtMost17
-
-end Lax334601.Hardness
+end Lax334601.Recognition
 end
