@@ -4449,6 +4449,487 @@
       ]
     },
     {
+      "id": "lax-238815",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Two Variables and Two-Dimensional Structures",
+      "concepts": [
+        {
+          "id": "Lax238815.AdjacentSwap",
+          "title": "Invariance is invariance under swaps of neighbours",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.AlternatingTime",
+          "title": "Alternating exponential time is exponential space",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax238815.ArityFaithful",
+          "title": "Back from the output of Step 2 to a model of the sentence",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.ArityIntended",
+          "title": "The intended interpretation of the fresh predicates",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.ArityReduction",
+          "title": "Eliminating predicates of arity zero or at least three",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.BoundedTiling",
+          "title": "Bounded tiling problems",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.ConfigurationTree",
+          "title": "Configuration trees",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.Confine",
+          "title": "Confining the remote witnesses",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.ConstantElimination",
+          "title": "Eliminating constants",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.Counting",
+          "title": "Invariance is decidable for the two-variable fragment with counting",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax238815.CountingOrderSuccessor",
+          "title": "Finite satisfiability with counting over a linear order and its successor is decidable",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax238815.CountingSignatures",
+          "title": "Eliminating constants and predicates of arity other than 1 and 2, with counting",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax238815.DecisionProblems",
+          "title": "The decision problems and the complexity classes",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.DescOrders",
+          "title": "Descendants by two linear orders",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.EqualConstants",
+          "title": "Guessing which constants are equal",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.ExpModel",
+          "title": "The exponential-model property for one order and one foreign successor",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.ExpspaceCompleteness",
+          "title": "Two linear orders, with or without the successor of one, are complete for exponential space",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.ExpspaceHardness",
+          "title": "Two linear orders are hard for exponential space",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax238815.ExpspaceMembership",
+          "title": "Two linear orders and one successor in exponential space",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax238815.FaithfulSteps",
+          "title": "Faithful steps",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.FiniteValidity",
+          "title": "Validity over finite structures with at least two elements",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.FixedWitnesses",
+          "title": "Models with fixed witnesses, for one order and one foreign successor",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.ForcedSuccessor",
+          "title": "An axiom that forces the foreign successor to be the successor of the order",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.GluingRules",
+          "title": "The gluing rules",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.Invariance",
+          "title": "Order-successor-invariance",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.InvarianceReduction",
+          "title": "Finite validity as the order-invariance of an implication",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.LineBound",
+          "title": "The bound on the size of lines",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.LinesImplySat",
+          "title": "Gluing processing lines into a model",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.LinesOfModel",
+          "title": "The lines of a model",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.Machines",
+          "title": "Alternating Turing machines",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.ModelGluing",
+          "title": "The lines of a model satisfy the gluing rules",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.ModelLine",
+          "title": "The line of an element is a processing line",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.NondeterministicSpace",
+          "title": "Nondeterministic exponential space is contained in exponential space",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax238815.NonInvariance",
+          "title": "Non-invariance as finite satisfiability",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.Normalisation",
+          "title": "Normalising the machine",
+          "type": "claim"
+        },
+        {
+          "id": "Lax238815.Numbering",
+          "title": "Decidable sets of sentences",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.OneOrderOneSucc",
+          "title": "One linear order and the successor of another",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax238815.OneOrderOneSuccUnary",
+          "title": "One linear order and the successor of another, with unary auxiliary symbols",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.OrderedStructures",
+          "title": "Ordered structures and finite satisfiability",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.Orderinv",
+          "title": "Deciding order-invariance and order-successor-invariance",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax238815.OrderInvarianceHardness",
+          "title": "Order-invariance of two-variable sentences is hard for co-nondeterministic exponential time",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax238815.OrderNonInvariance",
+          "title": "Order-non-invariance as finite satisfiability",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.PolynomialSize",
+          "title": "The comparisons are quantifier-free and of polynomial size",
+          "type": "claim"
+        },
+        {
+          "id": "Lax238815.PolynomialTime",
+          "title": "Polynomial-time functions, procedures and reductions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.ProcessingLine",
+          "title": "Processing lines",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.Pullback",
+          "title": "Universal sentences pull back along tree homomorphisms",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.QuantifierElimination",
+          "title": "Eliminating nested quantifiers",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.Regrouping",
+          "title": "From the output of Step 4 to Scott normal form",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.RunFormula",
+          "title": "The sentence encoding accepting runs",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.RunFormulaSize",
+          "title": "The sentence encoding runs is computable in polynomial time",
+          "type": "claim"
+        },
+        {
+          "id": "Lax238815.Runs",
+          "title": "Runs of alternating machines in configuration trees",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.RunsTree",
+          "title": "Accepting runs over configuration trees",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.SatImpliesLines",
+          "title": "A finite model yields a sequence of small processing lines",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.Scott",
+          "title": "Reduction to Scott normal form",
+          "type": "fact"
+        },
+        {
+          "id": "Lax238815.ScottNormalForm",
+          "title": "Scott normal form",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.Semantics",
+          "title": "Structures and satisfaction",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.SentenceCodes",
+          "title": "Sentences as binary words",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.Shrink",
+          "title": "Shrinking a model between the confined witnesses",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.SmallLines",
+          "title": "Shrinking all lines of a model",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.Surrogates",
+          "title": "The fresh predicates depend only on the tuple",
+          "type": "claim"
+        },
+        {
+          "id": "Lax238815.SwapDefinable",
+          "title": "The swapped order and successor are definable",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.SwapFormulas",
+          "title": "The formulas for the swapped order and successor",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.SwappedOrder",
+          "title": "An order with two neighbours swapped",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.Syntax",
+          "title": "Two-variable formulas",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.ThreeConditions",
+          "title": "The three conditions for a model of a sentence in Scott normal form",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.TilingToTwoVariable",
+          "title": "Bounded tiling of exponential grids reduces to finite satisfiability of two-variable logic",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.TimeToTiling",
+          "title": "Nondeterministic exponential time reduces to bounded tiling",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.Tree",
+          "title": "Transitive models of the tree sentence contain an image of the configuration tree",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax238815.TreeFormula",
+          "title": "The sentence for configuration trees",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.TreeHom",
+          "title": "Tree homomorphisms",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.TwoVariableHardness",
+          "title": "Finite satisfiability of two-variable logic is hard for nondeterministic exponential time",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax238815.TypeCount",
+          "title": "The number of types of a sentence in Scott normal form",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.Types",
+          "title": "Atomic 1-types and 2-types",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.UniversalRun",
+          "title": "The sentence describing runs is universal",
+          "type": "observation"
+        },
+        {
+          "id": "Lax238815.UniversalSentences",
+          "title": "Universal sentences and negative occurrences",
+          "type": "definition"
+        },
+        {
+          "id": "Lax238815.ValidityHardness",
+          "title": "Two-variable validity beyond one element is hard for co-nondeterministic exponential time",
+          "type": "theorem"
+        }
+      ],
+      "proofs": [
+        "Lax238815Proofs.AdjacentSwap",
+        "Lax238815Proofs.AlternatingTime",
+        "Lax238815Proofs.ArityFaithful",
+        "Lax238815Proofs.ArityFaithful.back_atom",
+        "Lax238815Proofs.ArityFaithful.back_model",
+        "Lax238815Proofs.ArityIntended",
+        "Lax238815Proofs.ArityIntended.intended_model",
+        "Lax238815Proofs.ArityReduction",
+        "Lax238815Proofs.ArityReduction.gammaPlus_closed",
+        "Lax238815Proofs.Confine",
+        "Lax238815Proofs.ConstantElimination",
+        "Lax238815Proofs.ConstantElimination.elim_exists",
+        "Lax238815Proofs.ConstantElimination.lacks_variable",
+        "Lax238815Proofs.ConstantElimination.now_arity",
+        "Lax238815Proofs.ConstantElimination.read_off",
+        "Lax238815Proofs.Counting",
+        "Lax238815Proofs.Counting.order_invariance",
+        "Lax238815Proofs.Counting.successor_invariance",
+        "Lax238815Proofs.CountingSignatures",
+        "Lax238815Proofs.CountingSignatures.counting_finsat_decidable",
+        "Lax238815Proofs.DescOrders",
+        "Lax238815Proofs.DescOrders.desc_transitive",
+        "Lax238815Proofs.EqualConstants",
+        "Lax238815Proofs.EqualConstants.exactly_one_guess",
+        "Lax238815Proofs.ExpModel",
+        "Lax238815Proofs.ExpspaceCompleteness",
+        "Lax238815Proofs.ExpspaceCompleteness.two_orders_complete_unary",
+        "Lax238815Proofs.ExpspaceCompleteness.two_orders_one_succ_complete",
+        "Lax238815Proofs.ExpspaceCompleteness.two_orders_one_succ_complete_unary",
+        "Lax238815Proofs.ExpspaceHardness",
+        "Lax238815Proofs.ExpspaceHardness.expspace_hardness_unary",
+        "Lax238815Proofs.ExpspaceMembership",
+        "Lax238815Proofs.ForcedSuccessor",
+        "Lax238815Proofs.ForcedSuccessor.forced_successor",
+        "Lax238815Proofs.InvarianceReduction",
+        "Lax238815Proofs.LineBound",
+        "Lax238815Proofs.LinesImplySat",
+        "Lax238815Proofs.ModelGluing",
+        "Lax238815Proofs.ModelLine",
+        "Lax238815Proofs.NondeterministicSpace",
+        "Lax238815Proofs.NonInvariance",
+        "Lax238815Proofs.Normalisation",
+        "Lax238815Proofs.Normalisation.normalisation",
+        "Lax238815Proofs.Normalisation.steps_bound",
+        "Lax238815Proofs.OneOrderOneSucc",
+        "Lax238815Proofs.OneOrderOneSuccUnary",
+        "Lax238815Proofs.Orderinv",
+        "Lax238815Proofs.Orderinv.order_invariance",
+        "Lax238815Proofs.OrderInvarianceHardness",
+        "Lax238815Proofs.OrderNonInvariance",
+        "Lax238815Proofs.PolynomialSize",
+        "Lax238815Proofs.PolynomialSize.comparisons_quantifier_free",
+        "Lax238815Proofs.PolynomialSize.comparisons_size",
+        "Lax238815Proofs.Pullback",
+        "Lax238815Proofs.QuantifierElimination",
+        "Lax238815Proofs.QuantifierElimination.aside_iff",
+        "Lax238815Proofs.QuantifierElimination.equivalent_there",
+        "Lax238815Proofs.QuantifierElimination.left_with",
+        "Lax238815Proofs.QuantifierElimination.turns_into_quantifier_free",
+        "Lax238815Proofs.QuantifierElimination.unique_expansion",
+        "Lax238815Proofs.Regrouping",
+        "Lax238815Proofs.Regrouping.no_one_element_model",
+        "Lax238815Proofs.Regrouping.regrouped_models",
+        "Lax238815Proofs.Regrouping.regrouped_quantifier_free",
+        "Lax238815Proofs.Regrouping.same_models",
+        "Lax238815Proofs.Regrouping.two_elements",
+        "Lax238815Proofs.Regrouping.yields_normal_form",
+        "Lax238815Proofs.RunFormulaSize",
+        "Lax238815Proofs.RunFormulaSize.phi_run_size",
+        "Lax238815Proofs.Runs",
+        "Lax238815Proofs.RunsTree",
+        "Lax238815Proofs.SatImpliesLines",
+        "Lax238815Proofs.Scott",
+        "Lax238815Proofs.Shrink",
+        "Lax238815Proofs.SmallLines",
+        "Lax238815Proofs.Surrogates",
+        "Lax238815Proofs.SwapDefinable",
+        "Lax238815Proofs.SwapFormulas",
+        "Lax238815Proofs.SwapFormulas.replace_sentence",
+        "Lax238815Proofs.SwapFormulas.theta_quantifier_free",
+        "Lax238815Proofs.ThreeConditions",
+        "Lax238815Proofs.TilingToTwoVariable",
+        "Lax238815Proofs.TilingToTwoVariable.tiling_to_two_variable_unary",
+        "Lax238815Proofs.TimeToTiling",
+        "Lax238815Proofs.Tree",
+        "Lax238815Proofs.Tree.tree_models",
+        "Lax238815Proofs.TwoVariableHardness",
+        "Lax238815Proofs.TwoVariableHardness.two_variable_hardness_unary",
+        "Lax238815Proofs.TypeCount",
+        "Lax238815Proofs.UniversalRun",
+        "Lax238815Proofs.ValidityHardness"
+      ]
+    },
+    {
       "id": "lax-242665",
       "state": "registered",
       "environment": "v4.33.0",
