@@ -15408,6 +15408,335 @@
       ]
     },
     {
+      "id": "lax-435692",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Trajectories of polynomial vector fields and ascending chains of polynomial ideals",
+      "concepts": [
+        {
+          "id": "Lax435692.Bezout",
+          "title": "Lemma 3. Bézout inequality for components",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.Blocks",
+          "title": "Bounds from intervals of constant dimension",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.CoefficientBounds",
+          "title": "Evaluation of universal multipliers on a box",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.Columns",
+          "title": "Linear forms and the coefficient system (B.7)",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.ComplexIntersections",
+          "title": "Theorem 2. Isolated complex intersections",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax435692.ComplexReduction",
+          "title": "Uniform rescaling on the complex disk",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax435692.ComponentCounts",
+          "title": "Proposition 1. Lexicographic descent of component counts",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax435692.ConstantDimension",
+          "title": "Length of a block of constant colon dimension",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.ConvexDomains",
+          "title": "Appendix B. Zeros on convex domains",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax435692.DerivativeBound",
+          "title": "Theorem 4. Length of the chain of Lie derivatives",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax435692.Derivatives",
+          "title": "Convexity and the first equality",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.DescendingPowers",
+          "title": "Counting strict decreases in each coordinate",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.Determinants",
+          "title": "Lemma 10. Solvability by determinantal ideals",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.Dilation",
+          "title": "Uniform dilation of the complex system",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.Dimension",
+          "title": "Dimensions of polynomial ideals",
+          "type": "definition"
+        },
+        {
+          "id": "Lax435692.Discrete",
+          "title": "Theorems 3 and 5. The discrete Risler problem",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax435692.DiskZeros",
+          "title": "Disconjugacy on a smaller disk",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.EffectiveDecomposition",
+          "title": "Corollary 2. Effective primary decomposition",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax435692.EffectiveUniversal",
+          "title": "Homogeneous universal relation with explicit coefficient bounds",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax435692.Elimination",
+          "title": "Elimination for a linear differential system",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax435692.Escape",
+          "title": "Escape times and orbit sets",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.Growth",
+          "title": "Uniform bounds and universal dimension",
+          "type": "definition"
+        },
+        {
+          "id": "Lax435692.Hermite",
+          "title": "Hermite interpolation at repeated real nodes",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.IdealChain",
+          "title": "Successive generators and convex chains",
+          "type": "definition"
+        },
+        {
+          "id": "Lax435692.Iteration",
+          "title": "Growth of the recurrence in (4.15)",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.LieDerivative",
+          "title": "Lie derivatives and total degree",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.LinearForms",
+          "title": "Proposition 2. Chains of linear forms over the polynomial ring",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax435692.LinearSystems",
+          "title": "Theorem 7. A uniform regular singular equation",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax435692.Monic",
+          "title": "Monic form away from the poles",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.Multiplicity",
+          "title": "Generic multiplicity and leading components",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.PolynomialBox",
+          "title": "Polynomial bounds for Picard iteration",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.PolynomialMap",
+          "title": "Pullback and dimension preservation",
+          "type": "definition"
+        },
+        {
+          "id": "Lax435692.RationalSystem",
+          "title": "Rational systems and the universal coefficient ring",
+          "type": "definition"
+        },
+        {
+          "id": "Lax435692.RealIntersections",
+          "title": "Theorem 1. Isolated real intersections",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax435692.RealReduction",
+          "title": "Effective degree and height estimates for (2.4)",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax435692.Restriction",
+          "title": "Derivation of the scalar equation (2.4)–(2.5)",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax435692.ScalarEquation",
+          "title": "Disconjugacy of scalar linear equations",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.Search",
+          "title": "A finite search for controlled chains",
+          "type": "algorithm"
+        },
+        {
+          "id": "Lax435692.SearchBounds",
+          "title": "Uniform search bounds for the two Risler problems",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax435692.Seidenberg",
+          "title": "Theorem 6. Descending chains of algebraic sets",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax435692.SmallSolution",
+          "title": "Integer minors in the coefficient system",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax435692.Subdivision",
+          "title": "Corollary 1. Subdivision of a real interval",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax435692.Tangency",
+          "title": "Appendix A. Finite order of contact",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax435692.Taylor",
+          "title": "Taylor coefficients as a polynomial orbit",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax435692.Trajectory",
+          "title": "Polynomial trajectories and scalar equations",
+          "type": "definition"
+        },
+        {
+          "id": "Lax435692.Universal",
+          "title": "The universal system (2.3)",
+          "type": "theorem"
+        }
+      ],
+      "proofs": [
+        "Lax435692Proofs.Bezout.multiplicity",
+        "Lax435692Proofs.Blocks.iterate_bound",
+        "Lax435692Proofs.Blocks.recursive_tower",
+        "Lax435692Proofs.Blocks.tower_step",
+        "Lax435692Proofs.CoefficientBounds.evaluate",
+        "Lax435692Proofs.CoefficientBounds.finite",
+        "Lax435692Proofs.Columns.membership",
+        "Lax435692Proofs.Columns.stabilization",
+        "Lax435692Proofs.ComplexIntersections.bound",
+        "Lax435692Proofs.ComplexIntersections.uniform",
+        "Lax435692Proofs.ComplexReduction.coefficients",
+        "Lax435692Proofs.ComplexReduction.rescaling",
+        "Lax435692Proofs.ComplexReduction.uniform",
+        "Lax435692Proofs.ComponentCounts.descent",
+        "Lax435692Proofs.ConstantDimension.block_bound",
+        "Lax435692Proofs.ConstantDimension.leading_bound",
+        "Lax435692Proofs.ConstantDimension.remove_high",
+        "Lax435692Proofs.ConvexDomains.convex",
+        "Lax435692Proofs.ConvexDomains.cover",
+        "Lax435692Proofs.ConvexDomains.grid",
+        "Lax435692Proofs.DerivativeBound.length_bound",
+        "Lax435692Proofs.Derivatives.certificate",
+        "Lax435692Proofs.Derivatives.convex",
+        "Lax435692Proofs.Derivatives.stable",
+        "Lax435692Proofs.DescendingPowers.count",
+        "Lax435692Proofs.DescendingPowers.factorial",
+        "Lax435692Proofs.Determinants.criterion",
+        "Lax435692Proofs.Dilation.transport",
+        "Lax435692Proofs.Dilation.unit",
+        "Lax435692Proofs.Dimension.antitone",
+        "Lax435692Proofs.Dimension.hypersurface",
+        "Lax435692Proofs.Dimension.zero_iff",
+        "Lax435692Proofs.Discrete.complex_chain",
+        "Lax435692Proofs.Discrete.real_orbit",
+        "Lax435692Proofs.DiskZeros.disk",
+        "Lax435692Proofs.EffectiveDecomposition.effective",
+        "Lax435692Proofs.EffectiveUniversal.relation",
+        "Lax435692Proofs.Elimination.finite",
+        "Lax435692Proofs.Elimination.scalar",
+        "Lax435692Proofs.Elimination.universal",
+        "Lax435692Proofs.Elimination.weighted",
+        "Lax435692Proofs.Escape.image_diff",
+        "Lax435692Proofs.Escape.orbit_iff",
+        "Lax435692Proofs.Escape.permanent",
+        "Lax435692Proofs.FourExp.effective",
+        "Lax435692Proofs.Heintz.components",
+        "Lax435692Proofs.Hermite.remainder",
+        "Lax435692Proofs.Iteration.estimate",
+        "Lax435692Proofs.Iteration.growth",
+        "Lax435692Proofs.Iteration.recursive",
+        "Lax435692Proofs.Kim.kim",
+        "Lax435692Proofs.LieDerivative.degree",
+        "Lax435692Proofs.LieDerivative.formula",
+        "Lax435692Proofs.LinearForms.first",
+        "Lax435692Proofs.LinearSystems.equation",
+        "Lax435692Proofs.MatrixGrowth.effective",
+        "Lax435692Proofs.Monic.normalize",
+        "Lax435692Proofs.Multiplicity.drop",
+        "Lax435692Proofs.Multiplicity.finite",
+        "Lax435692Proofs.Multiplicity.homogeneous",
+        "Lax435692Proofs.Multiplicity.leading_mono",
+        "Lax435692Proofs.Multiplicity.strict",
+        "Lax435692Proofs.Picard.picard",
+        "Lax435692Proofs.PolynomialBox.bounds",
+        "Lax435692Proofs.PolynomialMap.degree",
+        "Lax435692Proofs.PolynomialMap.locus_eq",
+        "Lax435692Proofs.RealIntersections.bound",
+        "Lax435692Proofs.RealIntersections.uniform",
+        "Lax435692Proofs.Restriction.analytic",
+        "Lax435692Proofs.Restriction.chain_rule",
+        "Lax435692Proofs.Restriction.existence",
+        "Lax435692Proofs.Restriction.order",
+        "Lax435692Proofs.Restriction.restrict",
+        "Lax435692Proofs.Rolle.rolle",
+        "Lax435692Proofs.ScalarEquation.real_interval",
+        "Lax435692Proofs.Search.terminates",
+        "Lax435692Proofs.SearchBounds.derivative",
+        "Lax435692Proofs.SearchBounds.orbit",
+        "Lax435692Proofs.Seidenberg.ideals",
+        "Lax435692Proofs.Seidenberg.varieties",
+        "Lax435692Proofs.SmallSolution.minors",
+        "Lax435692Proofs.Subdivision.interval",
+        "Lax435692Proofs.Subdivision.small_of_product",
+        "Lax435692Proofs.Tangency.contact",
+        "Lax435692Proofs.Taylor.orbit",
+        "Lax435692Proofs.Taylor.recurrence",
+        "Lax435692Proofs.Universal.specialize_relation",
+        "Lax435692Proofs.Universal.uniform",
+        "Lax435692Proofs.UniversalGrowth.effective"
+      ]
+    },
+    {
       "id": "lax-455465",
       "state": "registered",
       "environment": "v4.33.0",

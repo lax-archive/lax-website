@@ -1,0 +1,34 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.MvPolynomial.Degrees
+import Mathlib.Algebra.MvPolynomial.PDeriv
+import Mathlib.Analysis.Analytic.Order
+import Mathlib.Analysis.Calculus.LocalExtr.Rolle
+import Mathlib.Analysis.Complex.Basic
+import Mathlib.Analysis.Convex.Basic
+import Mathlib.Analysis.SpecialFunctions.Log.Basic
+import Mathlib.Data.List.Sort
+import Mathlib.RingTheory.Ideal.Colon
+import Mathlib.RingTheory.Ideal.Operations
+import Mathlib.RingTheory.Noetherian.Defs
+import Mathlib.RingTheory.Polynomial.Basic
+
+-- Lax435692.RationalSystem
+section
+namespace Lax435692.RationalSystem
+
+open MvPolynomial
+
+abbrev Param (n d m : ℕ) := (Fin (d+1) × Fin n × Fin n) ⊕ Fin m
+
+abbrev Coeff (n d m : ℕ) := MvPolynomial (Option (Param n d m)) ℂ
+
+abbrev Rows (n d m : ℕ) := Fin n → Fin n → Coeff n d m
+
+variable {n d m : ℕ}
+
+end Lax435692.RationalSystem
+end
