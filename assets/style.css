@@ -3253,8 +3253,10 @@ html:not(.graphs-interactive) .landing-network-figure .graph-expand{ visibility:
   transition: border-color 120ms ease, background 120ms ease;
 }
 
-/* A row hidden="until-found" keeps its box (empty) so Find can reach it. */
-.submissions-list-item[hidden]{ padding: 0; border: 0; }
+/* Override the card's block and desktop grid layouts for filtered results.
+   Paginated rows still need an empty box for browser Find. */
+.submissions-list-item[hidden]:not([hidden="until-found"]){ display: none; }
+.submissions-list-item[hidden="until-found"]{ padding: 0; border: 0; }
 
 .submissions-list-link{ display: block; text-decoration: none; color: inherit; }
 .submissions-list-link::after{ content: ''; position: absolute; inset: 0; border-radius: inherit; }
