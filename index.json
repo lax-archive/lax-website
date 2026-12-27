@@ -3711,6 +3711,128 @@
       ]
     },
     {
+      "id": "lax-190964",
+      "state": "registered",
+      "environment": "v4.33.0",
+      "title": "Weighted Homomorphism Counts and Semiring Semantics: What Makes a Count Count? (Part 2: Section 6)",
+      "concepts": [
+        {
+          "id": "Lax190964.BooleanToNatTransfer",
+          "title": "Equal Boolean counts can be made equal natural counts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax190964.EasyDirection",
+          "title": "Images of recognised graphs are accepted after applying h",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax190964.GraphClasses",
+          "title": "Classes of S-graphs, their images and closure conditions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax190964.LatticeHomEquivalence",
+          "title": "Lattice homomorphism indistinguishability via Boolean images",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax190964.LatticePreservation",
+          "title": "Preservation of query algorithms into lattice semirings",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax190964.LatticeSemirings",
+          "title": "Lattice semirings and the Boolean semiring",
+          "type": "definition"
+        },
+        {
+          "id": "Lax190964.LatticeWeakPreservation",
+          "title": "Preservation between lattice semirings under weak closure",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax190964.LinearExtensions",
+          "title": "Linear extensions with a prescribed element above its non-upper bounds",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax190964.Monotonicity",
+          "title": "Homomorphism counts into lattice semirings are monotone",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax190964.PatternDependencies",
+          "title": "Homomorphisms between patterns bound lattice homomorphism counts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax190964.PatternHomomorphisms",
+          "title": "Homomorphisms between pattern graphs",
+          "type": "definition"
+        },
+        {
+          "id": "Lax190964.PrimeIdealTheorem",
+          "title": "Prime ideal theorem for distributive lattices",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax190964.QueryAlgorithmPreservation",
+          "title": "Preservation of homomorphism query algorithms (main theorem)",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax190964.QueryAlgorithms",
+          "title": "Homomorphism query algorithms and their preservation",
+          "type": "definition"
+        },
+        {
+          "id": "Lax190964.RightInversePreservation",
+          "title": "Preservation under right-invertible homomorphisms",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax190964.StrongClosureCharacterisation",
+          "title": "Characterisation of the strong closure condition",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax190964.StrongSemiringCounterexample",
+          "title": "Preservation fails for a non-lattice target semiring",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax190964.WeakClosureCounterexample",
+          "title": "The weak closure condition does not suffice in general",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax190964.WeakClosureNotAutomatic",
+          "title": "Definability by a query algorithm does not imply the weak closure condition",
+          "type": "example"
+        }
+      ],
+      "proofs": [
+        "Lax190964Proofs.BooleanToNatTransfer.exists_nat_graphs",
+        "Lax190964Proofs.EasyDirection.image_subset",
+        "Lax190964Proofs.LatticeHomEquivalence.homEquiv_iff",
+        "Lax190964Proofs.LatticePreservation.preserves",
+        "Lax190964Proofs.LatticeWeakPreservation.preserves",
+        "Lax190964Proofs.LinearExtensions.exists_linearExtension",
+        "Lax190964Proofs.Monotonicity.hom_le",
+        "Lax190964Proofs.PatternDependencies.hom_le_of_mapsInto",
+        "Lax190964Proofs.PatternDependencies.le_of_mapsInto",
+        "Lax190964Proofs.PrimeIdealTheorem.exists_prime_ideal",
+        "Lax190964Proofs.QueryAlgorithmPreservation.preserves",
+        "Lax190964Proofs.RightInversePreservation.preserves",
+        "Lax190964Proofs.StrongClosureCharacterisation.exists_weakClosure_not_strongClosure",
+        "Lax190964Proofs.StrongClosureCharacterisation.strongClosure_iff",
+        "Lax190964Proofs.StrongSemiringCounterexample.exists_not_preserved",
+        "Lax190964Proofs.WeakClosureCounterexample.exists_not_preserved",
+        "Lax190964Proofs.WeakClosureNotAutomatic.exists_not_weakClosure"
+      ]
+    },
+    {
       "id": "lax-191628",
       "state": "registered",
       "environment": "v4.33.0",
@@ -13410,9 +13532,9 @@
     },
     {
       "id": "lax-382186",
-      "state": "draft",
+      "state": "registered",
       "environment": "v4.33.0",
-      "title": "Weighted Homomorphism Counts and Semiring Semantics: What Makes a Count Count? (Stage 1)",
+      "title": "Weighted Homomorphism Counts and Semiring Semantics: What Makes a Count Count? (Part 1: Sections 2–5)",
       "concepts": [
         {
           "id": "Lax382186.CancellativityNecessary",
@@ -17596,6 +17718,16 @@
           "type": "definition"
         },
         {
+          "id": "Lax552819.ArmCatalogue",
+          "title": "Compiling a catalogue of partial matchings",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.Attachments",
+          "title": "Pruning cycles and binary trees",
+          "type": "lemma"
+        },
+        {
           "id": "Lax552819.BandwidthPaths",
           "title": "Restoring exterior paths on a core of bounded bandwidth",
           "type": "lemma"
@@ -17631,6 +17763,36 @@
           "type": "lemma"
         },
         {
+          "id": "Lax552819.ChoiceForest",
+          "title": "A forest of choices over input lists",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.CircuitAccess",
+          "title": "Polynomial-time access to a circuit",
+          "type": "definition"
+        },
+        {
+          "id": "Lax552819.ColoringHardness",
+          "title": "A polynomial graph writer for coloring",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.ColumnInformation",
+          "title": "Information in independent columns with dependent entries",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.ColumnMasks",
+          "title": "Noise laws for 1 and 2 extensions",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.ComparisonClock",
+          "title": "Assembling the schedules on comparison paths",
+          "type": "lemma"
+        },
+        {
           "id": "Lax552819.CompletionWindows",
           "title": "Compressing each new exterior wire at its deadline",
           "type": "lemma"
@@ -17648,6 +17810,16 @@
         {
           "id": "Lax552819.EarlyRadius",
           "title": "Carrying a prefix radius bound through to the output certificate",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.EntropyCut",
+          "title": "A partition at an intermediate sample entropy",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.ErasureClock",
+          "title": "Tests on the individual links",
           "type": "lemma"
         },
         {
@@ -17681,74 +17853,14 @@
           "type": "lemma"
         },
         {
-          "id": "Lax552819.GridAdjacency",
-          "title": "Counting gate neighbors in the explicit dyadic wiring",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridBundles",
-          "title": "Grouping the chosen segments by their complete test tuple",
-          "type": "lemma"
-        },
-        {
           "id": "Lax552819.GridCircuit",
-          "title": "Soundness of the circuit wired to the grids",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridCodes",
-          "title": "Binary codes for the grid gates",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridCoordinates",
-          "title": "Folding partitions indexed by base digits",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridCounting",
-          "title": "Counting cells marked by both literal roots",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridEdges",
-          "title": "Enumerating the edges of the grid graph",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridFinish",
-          "title": "Completing the contraction of the residual grid core",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridGateStates",
-          "title": "Processing gate states in rank order",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridGateWorld",
-          "title": "The forward pass of the satisfying grid contraction",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridGeometry",
-          "title": "Complete base digits on the actual grid incidences",
-          "type": "lemma"
+          "title": "Three-literal formulas",
+          "type": "definition"
         },
         {
           "id": "Lax552819.GridInstance",
-          "title": "The dyadic grid graph on a three-literal formula",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridLate",
-          "title": "The final coordinate contraction of the explicit dyadic graph",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridLines",
-          "title": "Marked rows, columns, and blocks in the grid",
-          "type": "lemma"
+          "title": "Numbering finite sums and products",
+          "type": "definition"
         },
         {
           "id": "Lax552819.GridNormal",
@@ -17756,43 +17868,23 @@
           "type": "lemma"
         },
         {
-          "id": "Lax552819.GridPhysical",
-          "title": "A graph realizing the clause and marker circuits",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridReadout",
-          "title": "Reading a variable from the critical grid partition",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridReduction",
-          "title": "The code-and-grid reduction before comparing exponents",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridSnapshot",
-          "title": "Private markers at a partition of small twin-width",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridSpatial",
-          "title": "Coordinate stages in the middle of the grid contraction",
-          "type": "lemma"
-        },
-        {
           "id": "Lax552819.GridStrips",
-          "title": "The first contraction of the chosen grid lines",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.GridTime",
-          "title": "Time order of collisions in code gates",
-          "type": "lemma"
+          "title": "Partitions defined by labels",
+          "type": "definition"
         },
         {
           "id": "Lax552819.GroupBalls",
           "title": "Counting red balls near a formula node with many input arms",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.Grouped",
+          "title": "A gap for grouped inputs of a monotone circuit",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.InformationTransfer",
+          "title": "Passing information estimates to local lists",
           "type": "lemma"
         },
         {
@@ -17816,13 +17908,13 @@
           "type": "lemma"
         },
         {
-          "id": "Lax552819.LineGadgets",
-          "title": "Extracting marked cells from the eight line tests",
+          "id": "Lax552819.ListRounding",
+          "title": "Rounding two lists of projection-game labels",
           "type": "lemma"
         },
         {
-          "id": "Lax552819.ListRounding",
-          "title": "Rounding two lists of projection-game labels",
+          "id": "Lax552819.LocalColorings",
+          "title": "Extending bounded lists of local colorings",
           "type": "lemma"
         },
         {
@@ -17831,8 +17923,43 @@
           "type": "lemma"
         },
         {
+          "id": "Lax552819.MaskEntropy",
+          "title": "Expected cost of a mask address",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.MatchingConstruction",
+          "title": "The matching construction of Koana and Kumabe",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.MatchingRounds",
+          "title": "Implementing a matching schedule",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.MatchingTables",
+          "title": "From a table of matched pairs to a numbered graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.MCP",
+          "title": "Monotone circuits with grouped inputs",
+          "type": "definition"
+        },
+        {
+          "id": "Lax552819.NoiseThresholds",
+          "title": "Choosing the noise and score thresholds",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.ObservationEntropy",
+          "title": "Submodularity of finite observation entropy",
+          "type": "lemma"
+        },
+        {
           "id": "Lax552819.OrderConstruction",
-          "title": "Quantitative bounds for the graph-order construction",
+          "title": "Quantitative bounds for the order of the state graph",
           "type": "lemma"
         },
         {
@@ -17853,6 +17980,11 @@
         {
           "id": "Lax552819.PinWindows",
           "title": "When a formula input can meet an unfinished wire",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.PointWalks",
+          "title": "The entropy cut on the points of a table",
           "type": "lemma"
         },
         {
@@ -18041,6 +18173,16 @@
           "type": "lemma"
         },
         {
+          "id": "Lax552819.Reweight",
+          "title": "Information gain under a change of column law",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.RootEntropy",
+          "title": "Conditioning at the empty-set site",
+          "type": "lemma"
+        },
+        {
           "id": "Lax552819.RoutedPaths",
           "title": "Absorbing long paths into an ordered sequence of core pieces",
           "type": "lemma"
@@ -18056,8 +18198,18 @@
           "type": "lemma"
         },
         {
-          "id": "Lax552819.SATGrid",
-          "title": "The grid graph on a binary SAT input",
+          "id": "Lax552819.RoutingLayers",
+          "title": "Folding the comparison routes",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.ScoreComparison",
+          "title": "Transferring scores along a noisy comparison",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.ScorePath",
+          "title": "Continuity under columnwise interpolation",
           "type": "lemma"
         },
         {
@@ -18068,6 +18220,46 @@
         {
           "id": "Lax552819.SharpCore",
           "title": "A complete sharp contraction on perfectly labeled games",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.SiteContraction",
+          "title": "Absorbing the arms and middle vertices",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.SiteLabels",
+          "title": "Restriction of proper local colorings",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.SiteScores",
+          "title": "From site experiments to the lists of local colorings",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.SlotPath",
+          "title": "Synchronizing the last copy of each bit",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.SparseRounds",
+          "title": "Simultaneous contractions of support degree at most 4",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.StateModel",
+          "title": "The state graph and its marker vertices",
+          "type": "definition"
+        },
+        {
+          "id": "Lax552819.StatePrinting",
+          "title": "Writing the state graph in polynomial time",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.StateWidths",
+          "title": "Widths of the state graph",
           "type": "lemma"
         },
         {
@@ -18092,22 +18284,32 @@
         },
         {
           "id": "Lax552819.TheoremB",
-          "title": "Theorem B. Hardness at every positive finite radius",
+          "title": "Theorem B. Hardness at larger finite radii",
           "type": "theorem"
         },
         {
           "id": "Lax552819.TheoremC",
-          "title": "Theorem C. A polynomial gap in the order of the graph",
+          "title": "Theorem C. A joint polynomial gap in the order of the graph",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax552819.TheoremD",
+          "title": "Theorem D. Minimum satisfying assignments of monotone circuits",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax552819.TheoremE",
+          "title": "Theorem E. An arbitrary gap at each twin-width from 4 on",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax552819.TheoremF",
+          "title": "Theorem F. Arbitrary gaps at fixed merge-width radius",
           "type": "theorem"
         },
         {
           "id": "Lax552819.TimedWriter",
           "title": "Compiling a polynomial timetable into a binary contraction certificate",
-          "type": "lemma"
-        },
-        {
-          "id": "Lax552819.TupleCycles",
-          "title": "Coverage by eight cyclic tests",
           "type": "lemma"
         },
         {
@@ -18146,9 +18348,24 @@
           "type": "lemma"
         },
         {
+          "id": "Lax552819.VisibleSteps",
+          "title": "Local tests for synchronized erasures",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax552819.WalkEntropy",
+          "title": "Information cost of a walk",
+          "type": "lemma"
+        },
+        {
           "id": "Lax552819.Widths",
           "title": "Widths and their certificates",
           "type": "definition"
+        },
+        {
+          "id": "Lax552819.WindowBound",
+          "title": "Bounding the number of informative strings",
+          "type": "lemma"
         },
         {
           "id": "Lax552819.WindowGroups",
@@ -18159,9 +18376,21 @@
           "id": "Lax552819.WireBanks",
           "title": "Compressing the signals and banks of every delivered wire",
           "type": "lemma"
+        },
+        {
+          "id": "Lax552819.WireNetwork",
+          "title": "The bounded-degree network of a monotone circuit",
+          "type": "definition"
+        },
+        {
+          "id": "Lax552819.WireOrder",
+          "title": "Predecessor chains at a shared gate",
+          "type": "definition"
         }
       ],
       "proofs": [
+        "Lax552819Proofs.ArmCatalogue.compile",
+        "Lax552819Proofs.Attachments.prune",
         "Lax552819Proofs.BandwidthPaths.finish",
         "Lax552819Proofs.BankCoarse.coalesce",
         "Lax552819Proofs.BankModel.numbered",
@@ -18176,9 +18405,14 @@
         "Lax552819Proofs.BankSweep.sweep",
         "Lax552819Proofs.CertificateConversion.Canonical.sequence",
         "Lax552819Proofs.CertificateConversion.family",
+        "Lax552819Proofs.CircuitOrder.circuit_gap",
+        "Lax552819Proofs.ColoringHardness.reduce",
+        "Lax552819Proofs.ColumnInformation.strings",
+        "Lax552819Proofs.ColumnMasks.masks",
+        "Lax552819Proofs.ColumnMasks.preserved",
+        "Lax552819Proofs.ComparisonClock.assemble",
         "Lax552819Proofs.CompletionWindows.activeSame",
         "Lax552819Proofs.CompletionWindows.sequence",
-        "Lax552819Proofs.Complexity.on_bounded_optimum",
         "Lax552819Proofs.ContractionStages.interpolate",
         "Lax552819Proofs.ContractionStages.interpolate_union",
         "Lax552819Proofs.ContractionStages.sparse",
@@ -18187,19 +18421,23 @@
         "Lax552819Proofs.Conversion.conversion",
         "Lax552819Proofs.Directory.rank",
         "Lax552819Proofs.Directory.unrank",
+        "Lax552819Proofs.EntropyCut.crossing",
+        "Lax552819Proofs.EntropyCut.walk_bound",
+        "Lax552819Proofs.ErasureClock.visible",
         "Lax552819Proofs.ExactGap.exact_gap",
-        "Lax552819Proofs.ExactGap.smaller_base",
         "Lax552819Proofs.ExactWidthGraphs.exact_width",
         "Lax552819Proofs.FinishSignals.canonical",
         "Lax552819Proofs.FiniteRadius.radius_gap",
-        "Lax552819Proofs.FiniteRadius.subexponential_ratio",
         "Lax552819Proofs.ForestOrder.catalogues_exist",
         "Lax552819Proofs.ForestOrder.instruction_time",
         "Lax552819Proofs.ForestOrder.root_time",
+        "Lax552819Proofs.ForestTime.reduction",
         "Lax552819Proofs.FormulaFan.counts",
         "Lax552819Proofs.FormulaFan.covers",
         "Lax552819Proofs.ForwardCompletion.allForward",
         "Lax552819Proofs.ForwardCompletion.clock",
+        "Lax552819Proofs.FourGap.four_gap",
+        "Lax552819Proofs.FourGap.unbounded",
         "Lax552819Proofs.GameAccess.encoded",
         "Lax552819Proofs.GameAccess.header_at",
         "Lax552819Proofs.GameAccess.lookup",
@@ -18208,62 +18446,32 @@
         "Lax552819Proofs.GateReduction.finite_radius",
         "Lax552819Proofs.GateWindow.compressed",
         "Lax552819Proofs.GateWindow.gate",
-        "Lax552819Proofs.GraphOrder.exponent_300",
-        "Lax552819Proofs.GraphOrder.exponent_supremum",
+        "Lax552819Proofs.GraphOrder.approximation",
         "Lax552819Proofs.GraphOrder.order_gap",
-        "Lax552819Proofs.GridAdjacency.neighbors",
-        "Lax552819Proofs.GridBundles.initial",
-        "Lax552819Proofs.GridCircuit.negative",
-        "Lax552819Proofs.GridCodes.distance",
-        "Lax552819Proofs.GridCodeWriter.write_table",
-        "Lax552819Proofs.GridCoordinates.collapse",
-        "Lax552819Proofs.GridCoordinates.step",
-        "Lax552819Proofs.GridCounting.cell_bound",
-        "Lax552819Proofs.GridEdges.covers",
-        "Lax552819Proofs.GridEdges.generate",
-        "Lax552819Proofs.GridEdgeTime.write_graph",
-        "Lax552819Proofs.GridFinish.core_size",
-        "Lax552819Proofs.GridFinish.finish",
-        "Lax552819Proofs.GridGateStates.contacts",
-        "Lax552819Proofs.GridGateStates.ranks",
-        "Lax552819Proofs.GridGateWorld.forward",
-        "Lax552819Proofs.GridGeometry.across",
-        "Lax552819Proofs.GridGeometry.legitimate",
-        "Lax552819Proofs.GridGeometry.site",
-        "Lax552819Proofs.GridInstance.codes",
-        "Lax552819Proofs.GridInstance.order_bound",
-        "Lax552819Proofs.GridInstance.sound",
-        "Lax552819Proofs.GridLate.fold",
-        "Lax552819Proofs.GridLines.marking",
+        "Lax552819Proofs.GraphScale.state_bounds",
         "Lax552819Proofs.GridNormal.correct",
         "Lax552819Proofs.GridNormal.distinct",
-        "Lax552819Proofs.GridParameters.grid_bounds",
-        "Lax552819Proofs.GridPhysical.wired",
-        "Lax552819Proofs.GridPositive.positive",
-        "Lax552819Proofs.GridReadout.read",
-        "Lax552819Proofs.GridReduction.construct",
-        "Lax552819Proofs.GridSchedule.middle",
-        "Lax552819Proofs.GridSchedule.satisfying",
-        "Lax552819Proofs.GridSnapshot.cell_capacity",
-        "Lax552819Proofs.GridSnapshot.of_partition",
-        "Lax552819Proofs.GridSpatial.coarse",
-        "Lax552819Proofs.GridSpatial.return_pass",
-        "Lax552819Proofs.GridSpatial.tiles",
-        "Lax552819Proofs.GridStrips.first_stage",
-        "Lax552819Proofs.GridTime.before",
-        "Lax552819Proofs.GridTime.gate",
         "Lax552819Proofs.GroupBalls.linear",
+        "Lax552819Proofs.Grouped.grouped",
+        "Lax552819Proofs.InformationTransfer.lists",
         "Lax552819Proofs.InputArms.linear",
         "Lax552819Proofs.InterleavedDelivery.perfect",
         "Lax552819Proofs.LabelRelease.perfect",
         "Lax552819Proofs.LabelSteps.degree",
         "Lax552819Proofs.LabelSteps.move",
-        "Lax552819Proofs.LineGadgets.mark_line",
         "Lax552819Proofs.ListRounding.round",
+        "Lax552819Proofs.LocalColorings.global_coloring",
         "Lax552819Proofs.LocalTests.list_lemma",
+        "Lax552819Proofs.MaskEntropy.budget",
+        "Lax552819Proofs.MatchingConstruction.construction",
+        "Lax552819Proofs.MatchingRounds.implement",
+        "Lax552819Proofs.MatchingTables.schedule",
+        "Lax552819Proofs.MatchingTables.write",
         "Lax552819Proofs.NegativePort.impossible_test",
         "Lax552819Proofs.NegativePort.negative_spec",
+        "Lax552819Proofs.NoiseThresholds.choose",
         "Lax552819Proofs.NormalWriter.write_formula",
+        "Lax552819Proofs.ObservationEntropy.rank",
         "Lax552819Proofs.OrderedStage.binary",
         "Lax552819Proofs.OrderedStage.changed_iff",
         "Lax552819Proofs.OrderedStage.ends",
@@ -18275,6 +18483,7 @@
         "Lax552819Proofs.PinWindows.first",
         "Lax552819Proofs.PinWindows.lastPass",
         "Lax552819Proofs.PinWindows.targeted",
+        "Lax552819Proofs.PointWalks.sample",
         "Lax552819Proofs.PortActivation.ready",
         "Lax552819Proofs.PortAssembly.sound",
         "Lax552819Proofs.PortAssembly.wired",
@@ -18359,23 +18568,39 @@
         "Lax552819Proofs.RelayCompression.perfect",
         "Lax552819Proofs.RestorationBalls.allBalls",
         "Lax552819Proofs.RestorationBalls.shortBall",
+        "Lax552819Proofs.Reweight.compare",
+        "Lax552819Proofs.RootEntropy.root_window",
         "Lax552819Proofs.RoutedPaths.finish",
         "Lax552819Proofs.RoutedPaths.restore",
         "Lax552819Proofs.RoutedTimetable.binary",
         "Lax552819Proofs.RoutedTimetable.ends",
         "Lax552819Proofs.RoutedTimetable.starts",
         "Lax552819Proofs.RouteRadius.route",
-        "Lax552819Proofs.SATGrid.negative",
-        "Lax552819Proofs.SATGrid.size_positive",
+        "Lax552819Proofs.RoutingLayers.fold",
+        "Lax552819Proofs.ScoreComparison.transfer",
+        "Lax552819Proofs.ScorePath.continuous",
         "Lax552819Proofs.SerialDelivery.perfect",
         "Lax552819Proofs.SharpBase.base_construction",
         "Lax552819Proofs.SharpCore.canonical",
+        "Lax552819Proofs.SiteContraction.fold",
+        "Lax552819Proofs.SiteLabels.labels",
+        "Lax552819Proofs.SiteScores.estimates",
+        "Lax552819Proofs.SlotPath.synchronize",
+        "Lax552819Proofs.SparseRounds.width_four",
+        "Lax552819Proofs.StatePrinting.print_graph",
+        "Lax552819Proofs.StateWidths.decode",
+        "Lax552819Proofs.StateWidths.merge",
+        "Lax552819Proofs.StateWidths.positive",
+        "Lax552819Proofs.StateWidths.twin",
         "Lax552819Proofs.SweepRadius.interval",
         "Lax552819Proofs.SweepTrace.formulaParts",
         "Lax552819Proofs.SweepTrace.interval",
+        "Lax552819Proofs.TheoremF.exact_one",
+        "Lax552819Proofs.TheoremF.gap",
+        "Lax552819Proofs.TheoremF.unbounded",
+        "Lax552819Proofs.TheoremF.unbounded_one",
         "Lax552819Proofs.TimedWriter.compile",
         "Lax552819Proofs.TimedWriter.extract",
-        "Lax552819Proofs.TupleCycles.coverage",
         "Lax552819Proofs.VariableDelivery.compress",
         "Lax552819Proofs.VariableDelivery.deliver",
         "Lax552819Proofs.VariableEnds.perfect",
@@ -18387,10 +18612,13 @@
         "Lax552819Proofs.VariableRounds.canonical",
         "Lax552819Proofs.VariableRounds.perfect",
         "Lax552819Proofs.VariableSpine.absorb",
+        "Lax552819Proofs.VisibleSteps.schedule",
+        "Lax552819Proofs.WalkEntropy.cost",
         "Lax552819Proofs.Widths.optimum_le_width",
         "Lax552819Proofs.Widths.positive",
         "Lax552819Proofs.Widths.radius_mono",
         "Lax552819Proofs.Widths.state_le_width",
+        "Lax552819Proofs.WindowBound.few",
         "Lax552819Proofs.WindowGroups.window",
         "Lax552819Proofs.WireBanks.perfect"
       ]
