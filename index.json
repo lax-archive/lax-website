@@ -17708,7 +17708,7 @@
     },
     {
       "id": "lax-552819",
-      "state": "draft",
+      "state": "registered",
       "environment": "v4.33.0",
       "title": "Inapproximability of Twin-Width and Merge-Width",
       "concepts": [
@@ -19599,7 +19599,7 @@
     },
     {
       "id": "lax-610153",
-      "state": "registered",
+      "state": "draft",
       "environment": "v4.33.0",
       "title": "A PTAS for Maximum-Weight Independent Set of Rectangles",
       "concepts": [
@@ -19647,6 +19647,11 @@
           "id": "Lax610153.Banks",
           "title": "The side of a spine occupied by a group",
           "type": "definition"
+        },
+        {
+          "id": "Lax610153.BinaryGuarantee",
+          "title": "Theorem 1.1 on four binary stacks",
+          "type": "theorem"
         },
         {
           "id": "Lax610153.BinaryTime",
@@ -19727,6 +19732,11 @@
           "id": "Lax610153.Corridors",
           "title": "A narrow corridor for direct isolation",
           "type": "definition"
+        },
+        {
+          "id": "Lax610153.CutClaims",
+          "title": "Cuts within a group and across scales",
+          "type": "theorem"
         },
         {
           "id": "Lax610153.CutConstant",
@@ -19884,6 +19894,11 @@
           "type": "definition"
         },
         {
+          "id": "Lax610153.Joining",
+          "title": "Lemma 4.2. Joining the new links",
+          "type": "theorem"
+        },
+        {
           "id": "Lax610153.Levels",
           "title": "Pairing systems across a list of thresholds",
           "type": "definition"
@@ -19959,6 +19974,11 @@
           "type": "definition"
         },
         {
+          "id": "Lax610153.PanelClaims",
+          "title": "Panel tiling and transfer at a stopped scale",
+          "type": "theorem"
+        },
+        {
           "id": "Lax610153.PanelLemma",
           "title": "The panel lemma before choosing sweeps",
           "type": "definition"
@@ -19966,6 +19986,11 @@
         {
           "id": "Lax610153.Panels",
           "title": "Geometric unions of grouped tiles",
+          "type": "definition"
+        },
+        {
+          "id": "Lax610153.PartialDissection",
+          "title": "The active regions of a partial dissection",
           "type": "definition"
         },
         {
@@ -20056,7 +20081,7 @@
         {
           "id": "Lax610153.RectangleTheorems",
           "title": "Weighted rectangles and dissection after ranking",
-          "type": "definition"
+          "type": "theorem"
         },
         {
           "id": "Lax610153.RefinedTable",
@@ -20119,6 +20144,11 @@
           "type": "definition"
         },
         {
+          "id": "Lax610153.ScaleHistory",
+          "title": "Strips and charges through all scales",
+          "type": "definition"
+        },
+        {
           "id": "Lax610153.Schedules",
           "title": "Times of actual arms and the two port clocks",
           "type": "definition"
@@ -20141,7 +20171,7 @@
         {
           "id": "Lax610153.SegmentDissection",
           "title": "The segment dissection lemma",
-          "type": "definition"
+          "type": "theorem"
         },
         {
           "id": "Lax610153.SegmentReduction",
@@ -20162,6 +20192,11 @@
           "id": "Lax610153.Shapes",
           "title": "Cross sections and differences of anchored boxes",
           "type": "definition"
+        },
+        {
+          "id": "Lax610153.ShellClaims",
+          "title": "Representative segments and short separating paths",
+          "type": "theorem"
         },
         {
           "id": "Lax610153.Shells",
@@ -20202,6 +20237,11 @@
           "id": "Lax610153.Spines",
           "title": "Free segments and admissible spines",
           "type": "definition"
+        },
+        {
+          "id": "Lax610153.StageGuarantee",
+          "title": "The five grid stages of Theorem 1.1",
+          "type": "theorem"
         },
         {
           "id": "Lax610153.StripBounds",
@@ -20344,7 +20384,21 @@
           "type": "definition"
         }
       ],
-      "proofs": []
+      "proofs": [
+        "Lax610153Proofs.combine_cuts_across_scales",
+        "Lax610153Proofs.copy_transfer",
+        "Lax610153Proofs.cuts_within_swept_group",
+        "Lax610153Proofs.faster_rectangle_time_of_valid",
+        "Lax610153Proofs.geometric_transfer",
+        "Lax610153Proofs.joining_versions",
+        "Lax610153Proofs.panel_lemma",
+        "Lax610153Proofs.rectangle_approximation",
+        "Lax610153Proofs.rectangle_dissection",
+        "Lax610153Proofs.rectangle_stage_programs",
+        "Lax610153Proofs.representative_segments",
+        "Lax610153Proofs.segment_dissection_lemma",
+        "Lax610153Proofs.short_separating_path"
+      ]
     },
     {
       "id": "lax-614640",
