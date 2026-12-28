@@ -336,9 +336,7 @@ jobs:
           SLUG: ${{ steps.target.outputs.slug }}
         run: echo "### Preview URL"$'\n\n'"https://laxarchive.org/previews/$SLUG/" >> "$GITHUB_STEP_SUMMARY"
 
-      # A failed production rebuild used to be silent: the site stayed up,
-      # stale, and the hourly fallback failed the same way. Now it is an
-      # issue — one, however often the schedule fires, until it is closed.
+      # Checks can fail before the target step has selected a destination.
       - name: Report the failed rebuild
         if: >-
           failure() && github.event_name != 'delete' &&
@@ -348,4 +346,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >-
           node .github/scripts/rebuild-alert.mjs failure
-          "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --issue
+          "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}" --issue
+
+      # Either the current revision was already live or the new one passed
+      # the Pages probe. Previews and cancelled runs cannot clear the alert.
+      - name: Close the rebuild alert after recovery
+        if: success() && steps.target.outputs.mode == 'production'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          node .github/scripts/rebuild-alert.mjs recovered
+          "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}" --issue

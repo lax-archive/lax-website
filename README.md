@@ -544,11 +544,13 @@ parse, or whose pages cannot be rendered, is left out with its reason named,
 and the site is built from the rest. `site:build --build-report FILE` writes
 the list of skipped records; the deploy workflow turns it into run
 annotations and, for production, an issue titled "Website build skipped
-records" (`.github/scripts/rebuild-alert.mjs`). A production rebuild that
-fails outright opens "Website rebuild failed" the same way. Either title is
-opened once and stays the alarm until a maintainer closes it, however often
-the hourly schedule fires; a later failure opens a new issue only while none
-with that title is open.
+records" (`.github/scripts/rebuild-alert.mjs`). A maintainer reviews and
+closes that issue separately.
+
+When a production rebuild fails, GitHub Actions opens "Website rebuild
+failed". Each further failure adds a comment linking to the failed attempt.
+The next successful production run closes the issue once it verifies the
+live Pages revision. Preview builds and cancelled runs leave it open.
 
 The build also writes `404.html` (served by Pages for any missing address —
 a deleted record has no page and lands there), `robots.txt` (crawl

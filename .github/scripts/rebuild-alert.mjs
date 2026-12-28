@@ -1,12 +1,9 @@
-// The deploy workflow's alarm. Two things used to go unnoticed: a production
-// rebuild failing (the site stays up but stale, and the hourly fallback
-// fails the same way, silently) and a record the build left out. Both now
-// become one open issue in this repository — one, because the schedule
-// fires every hour and an alarm that repeats is an alarm nobody reads. A
-// maintainer closes the issue when the cause is fixed; the next alert opens
-// a new one only if none is open under the same title.
+// Track consecutive production failures in one issue until Pages serves the
+// expected revision. A build can publish while skipping a record, so skipped
+// records have their own issue and are reviewed separately.
 //
 //   rebuild-alert.mjs failure <run-url> [--issue]
+//   rebuild-alert.mjs recovered <run-url> [--issue]
 //   rebuild-alert.mjs skipped <run-url> <build-report.json> [--issue]
 //
 // Without --issue (branch previews) the alert is printed and annotated only.
@@ -40,12 +37,13 @@ export function alertFor(kind, runUrl, report = { records: 0, skipped: [] }) {
     return {
       title: FAILURE_TITLE,
       body: [
-        "A production rebuild of the website did not complete, so the site is serving whatever the last successful rebuild published — it stays up, but stale, and every later rebuild (the database dispatch and the hourly fallback alike) fails the same way until the cause is fixed.",
+        "The production rebuild failed. The website may still be serving the last successful deployment.",
         "",
-        `Run: ${runUrl}`,
+        `[View the failed run](${runUrl})`,
         "",
-        "Close this issue once a rebuild goes green. A failed run opens a new issue only while none with this title is open.",
+        "Later failures appear in the comments. The deploy workflow closes this issue after it verifies the live revision.",
       ].join("\n"),
+      followUp: `[Another production rebuild failed](${runUrl}).`,
     };
   }
   if (kind === "skipped") {
@@ -71,13 +69,29 @@ function gh(args, input) {
   return execFileSync("gh", args, { encoding: "utf8", input, stdio: ["pipe", "pipe", "inherit"] });
 }
 
-/** Open the issue unless one with the same title is already open. */
+// Only manage issues opened by Actions, even if someone uses the same title.
+function openAlert(title, run) {
+  const open = JSON.parse(run(["issue", "list", "--state", "open", "--author", "github-actions[bot]",
+    "--limit", "100", "--json", "number,title,url"]));
+  return open.find((issue) => issue.title === title);
+}
+
 export function ensureIssue(alert, run = gh) {
-  const open = JSON.parse(run(["issue", "list", "--state", "open", "--limit", "100", "--json", "number,title,url"]));
-  const existing = open.find((issue) => issue.title === alert.title);
-  if (existing) return { created: false, url: existing.url };
+  const existing = openAlert(alert.title, run);
+  if (existing) {
+    if (alert.followUp) run(["issue", "comment", String(existing.number), "--body", alert.followUp]);
+    return { created: false, url: existing.url };
+  }
   const url = run(["issue", "create", "--title", alert.title, "--body-file", "-"], alert.body).trim();
   return { created: true, url };
+}
+
+export function closeFailureIssue(runUrl, run = gh) {
+  const issue = openAlert(FAILURE_TITLE, run);
+  if (!issue) return;
+  run(["issue", "close", String(issue.number), "--comment",
+    `[The production deployment](${runUrl}) verified the live Pages revision.`]);
+  return issue.url;
 }
 
 function main() {
@@ -85,8 +99,15 @@ function main() {
   const issue = args.includes("--issue");
   const [kind, runUrl, reportFile] = args.filter((argument) => argument !== "--issue");
   if (kind === undefined || runUrl === undefined) {
-    console.error("usage: rebuild-alert.mjs failure <run-url> [--issue] | skipped <run-url> <build-report.json> [--issue]");
+    console.error("usage: rebuild-alert.mjs <failure|recovered|skipped> <run-url> [build-report.json] [--issue]");
     process.exit(2);
+  }
+  if (kind === "recovered") {
+    if (issue) {
+      const url = closeFailureIssue(runUrl);
+      console.log(url ? `closed ${url}` : "no open rebuild failure");
+    }
+    return;
   }
   const report = kind === "skipped" ? readBuildReport(reportFile) : undefined;
   const alert = alertFor(kind, runUrl, report);
@@ -103,7 +124,8 @@ function main() {
     return;
   }
   const result = ensureIssue(alert);
-  console.log(`${result.created ? "opened" : "already open"}: ${result.url}`);
+  const action = result.created ? "opened" : alert.followUp ? "updated" : "already open";
+  console.log(`${action}: ${result.url}`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) main();

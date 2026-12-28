@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { alertFor, annotations, ensureIssue, FAILURE_TITLE, readBuildReport, SKIPPED_TITLE } from "../.github/scripts/rebuild-alert.mjs";
+import { alertFor, annotations, closeFailureIssue, ensureIssue, FAILURE_TITLE, readBuildReport, SKIPPED_TITLE } from "../.github/scripts/rebuild-alert.mjs";
 import { tmpDir } from "./helpers.js";
 
 const run = "https://github.com/lax-archive/lax-website/actions/runs/1";
@@ -31,19 +31,25 @@ describe("the rebuild alert", () => {
   it("describes a failed rebuild as a stale site, with the run to look at", () => {
     const alert = alertFor("failure", run)!;
     expect(alert.title).toBe(FAILURE_TITLE);
-    expect(alert.body).toContain("stays up, but stale");
+    expect(alert.body).toContain("last successful deployment");
     expect(alert.body).toContain(run);
   });
 
-  it("opens one issue per title and never a second while it is open", () => {
-    // The schedule fires hourly; the alarm must not.
+  it("tracks failures in one bot issue and closes only that issue after recovery", () => {
     const calls: string[][] = [];
     const existing = (args: string[]) => {
       calls.push(args);
-      return JSON.stringify([{ number: 4, title: FAILURE_TITLE, url: "https://github.com/lax-archive/lax-website/issues/4" }]);
+      return JSON.stringify([
+        { number: 3, title: SKIPPED_TITLE, url: "https://github.com/lax-archive/lax-website/issues/3" },
+        { number: 4, title: FAILURE_TITLE, url: "https://github.com/lax-archive/lax-website/issues/4" },
+      ]);
     };
     expect(ensureIssue(alertFor("failure", run)!, existing)).toEqual({ created: false, url: "https://github.com/lax-archive/lax-website/issues/4" });
-    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("github-actions[bot]");
+    expect(calls[1]).toEqual(["issue", "comment", "4", "--body", expect.stringContaining(run)]);
+    const recovery = "https://github.com/lax-archive/lax-website/actions/runs/2";
+    closeFailureIssue(recovery, existing);
+    expect(calls[3]).toEqual(["issue", "close", "4", "--comment", expect.stringContaining(recovery)]);
 
     const created: Array<[string[], string | undefined]> = [];
     const none = (args: string[], input?: string) => {
@@ -53,5 +59,8 @@ describe("the rebuild alert", () => {
     expect(ensureIssue(alertFor("failure", run)!, none)).toEqual({ created: true, url: "https://github.com/lax-archive/lax-website/issues/5" });
     expect(created[1]![0]).toEqual(["issue", "create", "--title", FAILURE_TITLE, "--body-file", "-"]);
     expect(created[1]![1]).toContain(run);
+    closeFailureIssue(recovery, none);
+    expect(created).toHaveLength(3);
+    expect(created[2]![0].slice(0, 2)).toEqual(["issue", "list"]);
   });
 });

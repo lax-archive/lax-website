@@ -78,7 +78,7 @@ describe.runIf(Boolean(process.env.GRAPH_CHROME))("standalone submission library
       expect(await page.getAttribute("#submissions-pagination a[rel=next]", "href")).toBe("/submissions/?page=2");
 
       await page.click("#submissions-pagination a[rel=next]");
-      expect(page.url()).toBe(`${origin}/submissions/?page=2`);
+      await page.waitForURL(`${origin}/submissions/?page=2`);
       expect(await shownRows(page)).toEqual(Array.from({ length: 50 }, (_, index) => 50 + index));
       expect(await page.evaluate(() => document.activeElement?.id)).toBe("submissions-list");
       expect((await pagerState(page)).items).toEqual(["a:‹ Previous", "a:1", "a:2*", "a:3", "a:Next ›"]);
@@ -89,26 +89,27 @@ describe.runIf(Boolean(process.env.GRAPH_CHROME))("standalone submission library
       expect(await pagerState(page)).toMatchObject({ range: "Showing 101–120 of 120",
         items: ["a:‹ Previous", "a:1", "a:2", "a:3*", "span:Next ›!"] });
       await page.goBack();
-      expect(page.url()).toBe(`${origin}/submissions/?page=2`);
+      await page.waitForURL(`${origin}/submissions/?page=2`);
       expect((await shownRows(page))[0]).toBe(50);
       await page.goBack();
-      expect(page.url()).toBe(`${origin}/submissions/`);
+      await page.waitForURL(`${origin}/submissions/`);
       expect((await shownRows(page))[0]).toBe(0);
       await page.goForward();
       expect((await shownRows(page))[0]).toBe(50);
 
       // A search starts again on its first page and stays in the address.
+      // The history.replaceState notification can reach Playwright after fill resolves.
       await page.fill("#submissions-search", "number1");
-      expect(page.url()).toBe(`${origin}/submissions/?q=number1`);
+      await page.waitForURL(`${origin}/submissions/?q=number1`);
       expect((await shownRows(page)).length).toBe(31);
       expect((await pagerState(page)).hidden).toBe(true);
       await page.fill("#submissions-search", "");
-      expect(page.url()).toBe(`${origin}/submissions/`);
+      await page.waitForURL(`${origin}/submissions/`);
 
       // A topic also returns to page 1; the page then counts its rows.
       await page.click("#submissions-pagination a[rel=next]");
       await page.click('[data-tag-filter="logic"]');
-      expect(page.url()).toBe(`${origin}/submissions/?tag=logic`);
+      await page.waitForURL(`${origin}/submissions/?tag=logic`);
       expect(await pagerState(page)).toMatchObject({ hidden: true, range: "Showing 1–40 of 40" });
 
       // Addresses are shareable: the search comes back from the URL, and a
@@ -117,7 +118,7 @@ describe.runIf(Boolean(process.env.GRAPH_CHROME))("standalone submission library
       expect(await page.inputValue("#submissions-search")).toBe("number1");
       expect((await shownRows(page)).length).toBe(31);
       await page.goto(`${origin}/submissions/?page=99`);
-      expect(page.url()).toBe(`${origin}/submissions/?page=3`);
+      await page.waitForURL(`${origin}/submissions/?page=3`);
       expect((await shownRows(page))[0]).toBe(100);
 
       // The browser's own find-in-page reveals a hidden="until-found" row
