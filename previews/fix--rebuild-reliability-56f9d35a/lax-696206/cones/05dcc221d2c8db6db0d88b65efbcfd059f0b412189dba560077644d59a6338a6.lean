@@ -1,0 +1,20 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+
+
+-- Lax696206.Trees
+section
+namespace Lax696206.Trees
+
+/-- A `Σ`-tree over the alphabet `α`: a finite, ordered, unranked tree with nodes labelled
+by `α`. -/
+inductive Tree (α : Type) : Type where
+  /-- The tree `a(F)`: an `a`-labelled root with the subtrees `F`, from left to right. -/
+  | node (a : α) (F : List (Tree α)) : Tree α
+
+variable {α : Type}
+
+end Lax696206.Trees
+end

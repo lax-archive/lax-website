@@ -1,0 +1,60 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Algebra.Order.Field.Rat
+import Mathlib.Combinatorics.SimpleGraph.Clique
+import Mathlib.Data.Fin.Basic
+import Mathlib.Data.Finset.Card
+import Mathlib.Data.Finset.Pairwise
+import Mathlib.Data.Finset.Powerset
+import Mathlib.Data.Finset.Prod
+import Mathlib.Data.Finset.Sort
+import Mathlib.Data.Fintype.Basic
+import Mathlib.Data.Int.Interval
+import Mathlib.Data.List.Lex
+import Mathlib.Data.Nat.Basic
+import Mathlib.Data.Prod.Lex
+import Mathlib.Data.Rat.Cast.Order
+import Mathlib.Data.Rat.Floor
+import Mathlib.Data.Real.Basic
+import Mathlib.Data.Set.Card
+import Mathlib.Logic.Relation
+import Mathlib.Order.Interval.Set.Disjoint
+import Mathlib.Topology.Instances.Real.Lemmas
+import Mathlib.Topology.Order.DenselyOrdered
+
+-- Lax610153.Ranking
+section
+namespace Lax610153.Ranking
+end Lax610153.Ranking
+end
+
+-- Lax610153.Definitions
+section
+namespace Lax610153.Definitions
+end Lax610153.Definitions
+end
+
+-- Lax610153.Algorithm
+section
+namespace Lax610153.Algorithm
+end Lax610153.Algorithm
+end
+
+-- Lax610153.WeightedAlgorithm
+section
+namespace Lax610153.WeightedAlgorithm
+
+open Lax610153.Definitions Lax610153.Ranking Lax610153.Algorithm
+
+def commonDen {n : ℕ} (v : Fin n → ℚ) : ℕ := ∏ i, (v i).den
+
+def integral {n : ℕ} (v : Fin n → ℚ) : Vector ℤ n :=
+  let M : ℚ := commonDen v
+  Vector.ofFn fun i => (M * v i).num
+
+end Lax610153.WeightedAlgorithm
+end

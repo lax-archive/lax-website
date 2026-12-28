@@ -1,0 +1,2133 @@
+import Mathlib.Analysis.Convex.StdSimplex
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Topology.Constructions.SumProd
+
+/-!
+---
+title: Generalized triangulations and their dual graphs
+type: definition
+---
+Take finitely many copies of the standard $d$-simplex. Each gluing identifies
+two distinct facet occurrences by a permutation of their vertices. A facet
+occurs in at most one gluing. Unpaired facets give boundary, and two facets
+of the same simplex may be paired. The realization carries the quotient
+topology. The dual multigraph has one vertex per simplex and one edge per
+gluing. Its adjacency relation on distinct vertices records the support of
+the black edges used in a contraction sequence.
+-/
+
+namespace Lax919488.FacePairings
+
+abbrev Corner (d : ℕ) := Fin (d+1)
+abbrev Simplex (d : ℕ) := stdSimplex ℝ (Corner d)
+
+/-- A side of a gluing. Its frame sends the reference facet opposite 0
+to the chosen facet of the cell. -/
+structure Side (d : ℕ) (V : Type) where
+  cell : V
+  frame : Equiv.Perm (Corner d)
+
+def Side.port {d : ℕ} {V : Type} (s : Side d V) := (s.cell, s.frame 0)
+
+/-- The two sides of each gluing are indexed by false and true. -/
+structure Diagram (d : ℕ) (V E : Type) where
+  side : E → Bool → Side d V
+
+def Diagram.IsPairing {d : ℕ} {V E : Type} (T : Diagram d V E) : Prop :=
+  Function.Injective fun p : E × Bool => (T.side p.1 p.2).port
+
+/-- Reindex the barycentric coordinates by a vertex permutation. -/
+def reindex {d : ℕ} (σ : Equiv.Perm (Corner d)) (x : Simplex d) : Simplex d :=
+  ⟨fun i => x.val (σ.symm i), fun _ => x.property.1 _, (σ.symm.sum_comp _).trans x.property.2⟩
+
+inductive Diagram.Gluing {d : ℕ} {V E : Type} (T : Diagram d V E) :
+    (V × Simplex d) → (V × Simplex d) → Prop
+  | face (e : E) (x : Simplex d) (onFace : x.val 0 = 0) :
+      T.Gluing ((T.side e false).cell, reindex (T.side e false).frame x)
+        ((T.side e true).cell, reindex (T.side e true).frame x)
+
+/-- The quotient of the disjoint union of closed geometric simplices. -/
+abbrev Diagram.Realization {d : ℕ} {V E : Type} (T : Diagram d V E) := Quot T.Gluing
+
+instance {d : ℕ} {V E : Type} (T : Diagram d V E) : TopologicalSpace T.Realization :=
+  letI : TopologicalSpace V := ⊥
+  inferInstanceAs (TopologicalSpace (Quot T.Gluing))
+
+def Diagram.chart {d : ℕ} {V E : Type} (T : Diagram d V E) (v : V) (x : Simplex d) :
+    T.Realization := Quot.mk _ (v,x)
+
+def Diagram.dual {d : ℕ} {V E : Type} (T : Diagram d V E) : SimpleGraph V where
+  Adj u v := u ≠ v ∧ ∃ e b, (T.side e b).cell = u ∧ (T.side e (!b)).cell = v
+  symm := by
+    constructor
+    rintro u v ⟨ne,e,b,hu,hv⟩
+    exact ⟨ne.symm,e,!b,hv,by simpa using hu⟩
+  loopless := ⟨fun _ h => h.1 rfl⟩
+
+/-- A homeomorphism of realizations under which every new characteristic
+map embeds into a model simplex of the original triangulation. -/
+def Diagram.Refines {d : ℕ} {V E W F : Type} (U : Diagram d W F) (T : Diagram d V E) : Prop :=
+  ∃ h : U.Realization ≃ₜ T.Realization, ∀ w, ∃ v, ∃ f : C(Simplex d, Simplex d),
+    Topology.IsClosedEmbedding f ∧ ∀ x, h (U.chart w x) = T.chart v (f x)
+
+end Lax919488.FacePairings
+import Lax919488.FacePairings
+import Lax228581.TwinWidth
+
+/-!
+---
+title: Twin-width of a dual multigraph
+type: lemma
+---
+The initial black multiplicity between two cells counts the face gluings
+joining them, including loops. When two parts merge, each surviving part
+has a black edge to the new part if it had a black edge to both old parts.
+It has no edge if it had no edge to either. Every other case gives one red
+edge. Edges between surviving parts keep their multiplicities. The width is
+the maximum red degree, counting red edges with multiplicity.
+
+A contraction sequence for the simple adjacency graph lifts to a sequence
+of the same width for the dual multigraph.
+-/
+
+namespace Lax919488.MultigraphTwinWidth
+
+open FacePairings Lax228581.TwinWidth
+
+noncomputable section
+
+def edgeMultiplicity {d : ℕ} {V E : Type} [Fintype E] (T : Diagram d V E) (u v : V) : ℕ := by
+  classical
+  exact (Finset.univ.filter fun e =>
+    ∃ b, (T.side e b).cell = u ∧ (T.side e (!b)).cell = v).card
+
+structure Entry where
+  black : ℕ
+  red : ℕ
+  deriving DecidableEq
+
+def combine (a b : Entry) : Entry :=
+  if 0 < a.black ∧ 0 < b.black then ⟨1,0⟩
+  else if a = ⟨0,0⟩ ∧ b = ⟨0,0⟩ then ⟨0,0⟩ else ⟨0,1⟩
+
+structure ContractionSequence {d : ℕ} {V E : Type} [Fintype V] [Fintype E] [DecidableEq V]
+    (T : Diagram d V E) (k : ℕ) where
+  steps : ℕ
+  parts : ℕ → Finset (Finset V)
+  edges : ℕ → Finset V → Finset V → Entry
+  symmetric : ∀ i A B, edges i A B = edges i B A
+  initial : parts 0 = singletonPartition V
+  initialEdges : ∀ u v, edges 0 {u} {v} = ⟨edgeMultiplicity T u v,0⟩
+  final : (parts steps).card ≤ 1
+  merge : ∀ i < steps, ∃ A ∈ parts i, ∃ B ∈ parts i, A ≠ B ∧
+    let rest := ((parts i).erase A).erase B
+    let C := A ∪ B
+    parts (i+1) = insert C rest ∧ edges (i+1) C C = ⟨0,0⟩ ∧
+    (∀ D ∈ rest, edges (i+1) C D = combine (edges i A D) (edges i B D)) ∧
+    ∀ D ∈ rest, ∀ F ∈ rest, edges (i+1) D F = edges i D F
+  width : ∀ i ≤ steps, ∀ A ∈ parts i, ∑ B ∈ parts i, (edges i A B).red ≤ k
+
+def WidthAtMost {d : ℕ} {V E : Type} [Fintype V] [Fintype E] [DecidableEq V]
+    (T : Diagram d V E) (k : ℕ) : Prop := Nonempty (ContractionSequence T k)
+
+axiom lift_sequence {d : ℕ} {V E : Type} [Fintype V] [Fintype E] [DecidableEq V]
+    (T : Diagram d V E) {k : ℕ} (h : HasTwinWidthAtMost T.dual k) : WidthAtMost T k
+
+end
+end Lax919488.MultigraphTwinWidth
+import Lax919488.StackedPillows
+
+/-!
+---
+title: Realization of the stacked pillow refinement
+type: lemma
+---
+In positive dimension, inserting any finite stack of pillows at every
+gluing preserves the quotient space. Under the homeomorphism, each new
+simplex embeds as a closed subset of an original model simplex. The empty
+stack works in every dimension.
+-/
+
+namespace Lax919488.PillowSubdivision
+
+open FacePairings StackedPillows
+
+variable {d n m : ℕ} (T : Diagram d (Fin n) (Fin m))
+
+axiom pillow_refinement (s : ℕ) (hd : 0 < d ∨ s = 0) (h : T.IsPairing) :
+  (refine T s).IsPairing ∧ (refine T s).Refines T
+
+end Lax919488.PillowSubdivision
+import Lax919488.StackedPillows
+import Lax228581.TwinWidth
+
+/-!
+---
+title: Contraction sequence for the refined dual graph
+type: lemma
+---
+Replace each dual edge by the path through its pillow simplices. The
+underlying simple graph has a contraction sequence of width at most $4$
+when the stack has $2\lceil\log_2 n\rceil-1$ pillows. For $n\le1$ or $d=0$,
+the trivial refinement suffices. Zipping the two vertices of each pillow
+directly onto the tree gives the same bound with the shorter stacks.
+-/
+
+namespace Lax919488.RefinedDual
+
+open FacePairings StackedPillows
+
+variable {d n m : ℕ} (T : Diagram d (Fin n) (Fin m))
+
+axiom dual_width (h : T.IsPairing) :
+  Lax228581.TwinWidth.HasTwinWidthAtMost (refine T (depth d n)).dual 4
+
+/-- The same routing works with one pillow per level of the binary tree. -/
+axiom short_dual_width (h : T.IsPairing) :
+  Lax228581.TwinWidth.HasTwinWidthAtMost (refine T (shortLayers d n)).dual 4
+
+end Lax919488.RefinedDual
+import Lax919488.PillowSubdivision
+import Lax919488.RefinementSize
+import Lax919488.RefinedDual
+import Lax919488.MultigraphTwinWidth
+
+/-!
+---
+title: Bounded twin-width refinement of triangulations
+type: theorem
+---
+Every generalized triangulation of a $d$-manifold $M$ with $n$ top-dimensional
+simplices has a refinement of $M$ whose dual multigraph has twin-width at
+most $4$. For $d\ge1$ and $n\ge2$, its size is $O(dn\log_2 n)$. The proof
+constructs the refinement for any finite face pairing, so $M$ can be any
+space homeomorphic to its realization.
+-/
+
+namespace Lax919488.RefinementBounds
+
+open FacePairings StackedPillows MultigraphTwinWidth
+
+/-- Theorem 1 with the explicit refinement from equation (1). -/
+axiom bounded_twin_width_refinement {d n m : ℕ} (T : Diagram d (Fin n) (Fin m))
+    {M : Type} [TopologicalSpace M] (h : T.IsPairing) (realizes : Nonempty (T.Realization ≃ₜ M)) :
+    let s := depth d n
+    let U := refine T s
+    let N := Fintype.card (Cell (Fin n) (Fin m) s)
+    U.IsPairing ∧ U.Refines T ∧ Nonempty (U.Realization ≃ₜ M) ∧
+      N ≤ n + (d+1)*n*layers n ∧
+      (1 ≤ d → 2 ≤ n → (N : ℝ) ≤ 7 * d * n * Real.logb 2 n) ∧ WidthAtMost U 4
+
+end Lax919488.RefinementBounds
+import Lax919488.MultigraphTwinWidth
+import Lax919488.StackedPillows
+import Mathlib.Analysis.SpecialFunctions.Log.Base
+
+/-!
+---
+title: Size of the refinement
+type: lemma
+---
+With $n$ simplices and $m$ face gluings, inserting $s$ pillows at each
+gluing gives $n+2sm$ simplices. Counting facet occurrences gives
+$2m\le(d+1)n$. For $d\ge1$ and $n\ge2$, the resulting bound in equation (2)
+is at most $7dn\log_2 n$. With the shorter stacks the estimate improves
+to $2dn\log_2 n$, with dual twin-width at most $4$.
+-/
+
+namespace Lax919488.RefinementSize
+
+open FacePairings StackedPillows MultigraphTwinWidth
+
+variable {d n m : ℕ} (T : Diagram d (Fin n) (Fin m))
+
+axiom size_bound (s : ℕ) (h : T.IsPairing) :
+  Fintype.card (Cell (Fin n) (Fin m) s) = n + 2*s*m ∧
+  n + 2*s*m ≤ n + (d+1)*n*s
+
+axiom logarithmic_bound (d n : ℕ) (hd : 1 ≤ d) (hn : 2 ≤ n) :
+  ((n + (d+1)*n*layers n : ℕ) : ℝ) ≤ 7 * d * n * Real.logb 2 n
+
+/-- Size bound from the abstract using the shorter stacks. -/
+axiom short_size (hd : 1 ≤ d) (hn : 2 ≤ n) (h : T.IsPairing) :
+  (Fintype.card (Cell (Fin n) (Fin m) (shortLayers d n)) : ℝ) ≤ 2 * d * n * Real.logb 2 n
+
+/-- The leading constant in the abstract for the nondegenerate range. -/
+axiom two_d_refinement {d n m : ℕ} (T : Diagram d (Fin n) (Fin m))
+    {M : Type} [TopologicalSpace M] (hd : 1 ≤ d) (hn : 2 ≤ n)
+    (h : T.IsPairing) (realizes : Nonempty (T.Realization ≃ₜ M)) :
+    let s := shortLayers d n
+    let U := refine T s
+    U.IsPairing ∧ U.Refines T ∧ Nonempty (U.Realization ≃ₜ M) ∧
+      (Fintype.card (Cell (Fin n) (Fin m) s) : ℝ) ≤ 2 * d * n * Real.logb 2 n ∧ WidthAtMost U 4
+
+end Lax919488.RefinementSize
+import Lax919488.FacePairings
+import Mathlib.Data.Nat.Log
+
+/-!
+---
+title: Stacked pillow refinement
+type: definition
+---
+Insert $s$ pillows at each face gluing. Each pillow consists of two
+$d$-simplices paired along the $d$ facets containing vertex $0$. Their
+opposite facets attach to their two neighbors. Seam $j$ is the gluing after
+the first $j$ pillows. The two end seams use the frames of the old gluing.
+With $s=0$ the construction recovers the original face pairings.
+-/
+
+namespace Lax919488.StackedPillows
+
+open FacePairings
+
+abbrev Cell (V E : Type) (s : ℕ) := V ⊕ (E × Fin (2*s))
+abbrev Joint (d : ℕ) (E : Type) (s : ℕ) := E × (Fin (s+1) ⊕ (Fin s × Fin d))
+
+def leftHalf {s : ℕ} (j : Fin s) : Fin (2*s) := ⟨2*j.val, by omega⟩
+def rightHalf {s : ℕ} (j : Fin s) : Fin (2*s) := ⟨2*j.val+1, by omega⟩
+
+def originalSide {d s : ℕ} {V E : Type} (a : Side d V) : Side d (Cell V E s) :=
+  ⟨.inl a.cell, a.frame⟩
+
+def seam {d : ℕ} {V E : Type} (T : Diagram d V E) (s : ℕ) (e : E) (j : Fin (s+1)) :
+    Bool → Side d (Cell V E s)
+  | false => if h : j.val = 0 then originalSide (T.side e false)
+      else ⟨.inr (e,rightHalf ⟨j.val-1,by omega⟩), 1⟩
+  | true => if h : j.val < s then ⟨.inr (e,leftHalf ⟨j.val,h⟩), 1⟩
+      else originalSide (T.side e true)
+
+def refine {d : ℕ} {V E : Type} (T : Diagram d V E) (s : ℕ) :
+    Diagram d (Cell V E s) (Joint d E s) where
+  side
+    | (e,.inl j), b => seam T s e j b
+    | (e,.inr (j,i)), b =>
+      ⟨.inr (e, if b then rightHalf j else leftHalf j), Equiv.swap 0 i.succ⟩
+
+/-- The number of pillows in equation (1), truncated at zero. -/
+def layers (n : ℕ) := 2 * Nat.clog 2 n - 1
+
+/-- A zero-dimensional triangulation needs no pillows. -/
+def depth (d n : ℕ) := if d = 0 then 0 else layers n
+
+/-- The shorter stacks used for the leading constant in the abstract. -/
+def shortLayers (d n : ℕ) := if d ≤ 1 ∨ n ≤ 5 then 0 else Nat.clog 2 n
+
+end Lax919488.StackedPillows
+import Lax919488.RefinedDual
+import Lax919488Proofs.Routing
+import Lax919488Proofs.SmallDegree
+import Lax919488Proofs.Pairing
+import Mathlib.Logic.Equiv.Fin.Basic
+
+namespace Lax919488Proofs.DualWidth
+
+open Lax919488.FacePairings Lax919488.StackedPillows Lax919488.RefinedDual
+open Lax228581.TwinWidth Lax919488Proofs.Routing
+
+private theorem reverseNear {a b : ℕ} (h : Near a b) : Near b a := by
+  unfold Near at *
+  omega
+
+private def ancestor (a j : ℕ) := max 1 (a / 2^j)
+
+private theorem up (a j : ℕ) : Near (ancestor a j) (ancestor a (j+1)) := by
+  simp only [ancestor,Nat.pow_succ,← Nat.div_div_eq_div_mul,Near]
+  omega
+
+variable {d n m : ℕ} (T : Diagram d (Fin n) (Fin m))
+
+private def leaf (k : ℕ) (v : Fin n) := 2^k + v.val
+
+private def position (k s : ℕ) (e : Fin m) (i : Fin (2*s)) :=
+  if i.val < s then ancestor (leaf k (T.side e false).cell) (i.val+1)
+  else ancestor (leaf k (T.side e true).cell) (2*s-i.val)
+
+private theorem root {k s : ℕ} (hn : n ≤ 2^k) (ks : k ≤ s) (v : Fin n) :
+    ancestor (leaf k v) s = 1 := by
+  have hs : 2^k ≤ 2^s := Nat.pow_le_pow_right (by decide) ks
+  have hlt : leaf k v < 2 * 2^s := by dsimp [leaf]; omega
+  have hdiv := (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos s)).mpr hlt
+  unfold ancestor
+  omega
+
+private theorem below {k : ℕ} (hk : 0 < k) (hn : n ≤ 2^k) (v : Fin n) {j : ℕ}
+    (hj : 0 < j) : ancestor (leaf k v) j < 2^k := by
+  have p : 1 < 2^k := Nat.one_lt_pow (by omega) (by decide)
+  have two : 2 ≤ 2^j := by exact Nat.one_lt_pow (by omega) (by decide)
+  have lt : leaf k v < (2^k) * 2^j := calc
+    _ < (2^k)*2 := by dsimp [leaf]; omega
+    _ ≤ _ := Nat.mul_le_mul_left _ two
+  have := (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos j)).mpr lt
+  unfold ancestor
+  omega
+
+private theorem next {k s : ℕ} (hn : n ≤ 2^k) (ks : k ≤ s)
+    (e : Fin m) (i j : Fin (2*s)) (h : j.val = i.val+1) :
+    Near (position T k s e i) (position T k s e j) := by
+  unfold position
+  split_ifs with hi hj hj
+  · rw [h]
+    exact up _ _
+  · have a : i.val+1 = s := by omega
+    have b : 2*s-j.val = s := by omega
+    rw [a,b,root hn ks,root hn ks]
+    exact .inl rfl
+  · omega
+  · have eq : 2*s-i.val = (2*s-j.val)+1 := by omega
+    rw [eq]
+    exact reverseNear (up _ _)
+
+private def node (k s : ℕ) : Cell (Fin n) (Fin m) s → ℕ :=
+  Sum.elim (leaf k) fun p => position T k s p.1 p.2
+
+private def rank (s : ℕ) : Cell (Fin n) (Fin m) s → ℕ :=
+  Sum.elim (fun _ => 0) fun p => (finProdFinEquiv p).val + 1
+
+private theorem edgeData {k s : ℕ} (hn : n ≤ 2^k) (hk : 0 < k) (ks : k ≤ s)
+    (e : Fin m) (z : Fin (s+1) ⊕ (Fin s × Fin d)) :
+    let u := ((refine T s).side (e,z) false).cell
+    let v := ((refine T s).side (e,z) true).cell
+    Near (node T k s u) (node T k s v) ∧ (0 < rank s u → 0 < rank s v →
+      rank s u ≤ rank s v + 1 ∧ rank s v ≤ rank s u + 1) := by
+  have hs : 0 < s := by omega
+  have zero (v : Fin n) : ancestor (leaf k v) 0 = leaf k v := by
+    simp [ancestor,leaf,show 1 ≤ 2^k + v.val by have := Nat.two_pow_pos k; omega]
+  rcases z with j|⟨j,f⟩
+  · simp only [refine,seam,originalSide]
+    split_ifs with hj he he
+    · dsimp [node,rank]
+      refine ⟨?_,by simp⟩
+      dsimp [position,leftHalf]
+      simp only [hj,Nat.mul_zero,if_pos hs]
+      simpa [zero] using up (leaf k (T.side e false).cell) 0
+    · omega
+    · dsimp [node,rank]
+      refine ⟨next T hn ks e _ _ (by dsimp [leftHalf,rightHalf]; omega),?_⟩
+      simp [finProdFinEquiv,leftHalf,rightHalf]
+      omega
+    · dsimp [node,rank]
+      refine ⟨?_,by simp⟩
+      have eq : j.val = s := by omega
+      have a : ¬ (2*(j.val-1)+1 < s) := by omega
+      have b : 2*s-(2*(j.val-1)+1) = 1 := by omega
+      simpa [position,rightHalf,a,b,zero] using reverseNear (up (leaf k (T.side e true).cell) 0)
+  · change Near (position T k s e (leftHalf j)) (position T k s e (rightHalf j)) ∧ _
+    refine ⟨next T hn ks e _ _ rfl,?_⟩
+    simp [rank,refine,leftHalf,rightHalf,finProdFinEquiv]
+    omega
+
+private theorem large {k s : ℕ} (hn : n ≤ 2^k) (hk : 0 < k) (ks : k ≤ s) :
+    HasTwinWidthAtMost (refine T s).dual 4 := by
+  apply route_width (G := (refine T s).dual)
+  refine ⟨node T k s,rank s,2^k,?_,?_,?_,?_,?_⟩
+  · rintro (v|⟨e,i⟩)
+    · simp [node,rank,leaf]
+    · simp only [rank,node,Sum.elim_inr,Nat.add_one_ne_zero,false_iff,not_le]
+      unfold position
+      split <;> apply below hk hn <;> omega
+  · rintro (u|u) (v|v) hu hv eq <;> simp_all [rank,node,leaf,Fin.ext_iff]
+  · rintro (u|u) (v|v) hu eq <;> simp_all [rank]
+    exact finProdFinEquiv.injective (Fin.ext eq)
+  · rintro u v ⟨_,⟨e,z⟩,b,rfl,rfl⟩
+    cases b
+    · exact (edgeData T hn hk ks e z).1
+    · exact reverseNear (edgeData T hn hk ks e z).1
+  · rintro u v ⟨_,⟨e,z⟩,b,rfl,rfl⟩ hu hv
+    cases b
+    · exact (edgeData T hn hk ks e z).2 hu hv
+    · exact ((edgeData T hn hk ks e z).2 hv hu).symm
+
+private theorem small {s : ℕ} (hs : s = 0) (hn : n ≤ 1) :
+    HasTwinWidthAtMost (refine T s).dual 4 := by
+  subst s
+  have sseq : Subsingleton (Cell (Fin n) (Fin m) 0) := ⟨by
+    rintro (a|⟨_,i⟩) (b|⟨_,j⟩)
+    · congr 1
+      apply Fin.ext
+      omega
+    all_goals first | exact Fin.elim0 i | exact Fin.elim0 j⟩
+  let v := fun _ : Cell (Fin n) (Fin m) 0 => 0
+  exact Partitions.from_injective _ (p := v) (fun _ _ _ => Subsingleton.elim ..)
+    (Partitions.finish _ 0 (fun _ => rfl))
+
+/-- In dimension zero the formal empty facets can only give a matching.
+Number the endpoints of each matched pair consecutively. -/
+private theorem zero_dimension {n m : ℕ} (T : Diagram 0 (Fin n) (Fin m)) (valid : T.IsPairing) :
+    HasTwinWidthAtMost (refine T 0).dual 4 := by
+  classical
+  let vertex (p : Fin m × Bool) := (T.side p.1 p.2).cell
+  have unique : Function.Injective vertex := by
+    intro p q eq
+    apply valid
+    exact Prod.ext eq (Fin.ext (by
+      have := ((T.side p.1 p.2).frame 0).isLt
+      have := ((T.side q.1 q.2).frame 0).isLt
+      omega))
+  let number (p : Fin m × Bool) := 2*p.1.val + (if p.2 then 2 else 1)
+  have index_ne : Function.Injective number := by
+    rintro ⟨e,a⟩ ⟨f,b⟩ he
+    cases a <;> cases b <;> simp [number] at he ⊢ <;> omega
+  let r (v : Fin n) := if h : ∃ p, vertex p = v then number h.choose else 2*m+v.val+1
+  have port (p : Fin m × Bool) : r (vertex p) = number p := by
+    have hp : ∃ q, vertex q = vertex p := ⟨p,rfl⟩
+    simp only [r,dif_pos hp]
+    rw [unique hp.choose_spec]
+  have low (p : Fin m × Bool) : number p ≤ 2*m := by
+    rcases p with ⟨e,a⟩
+    cases a <;> simp [number]
+    omega
+  have positive (v : Fin n) : 0 < r v := by
+    dsimp [r]; split
+    · unfold number; split <;> omega
+    · omega
+  have inj : Function.Injective r := by
+    intro u v eq
+    unfold r at eq
+    split at eq <;> split at eq
+    · rename_i a b
+      exact a.choose_spec.symm.trans ((congrArg vertex (index_ne eq)).trans b.choose_spec)
+    · rename_i a _
+      have := low a.choose
+      omega
+    · rename_i _ b
+      have := low b.choose
+      omega
+    · apply Fin.ext; omega
+  let old : Cell (Fin n) (Fin m) 0 → Fin n :=
+    Sum.elim id fun p => Fin.elim0 p.2
+  have oi : Function.Injective old := by
+    rintro (u|⟨_,i⟩) (v|⟨_,j⟩) h
+    · exact congrArg Sum.inl h
+    all_goals first | exact Fin.elim0 i | exact Fin.elim0 j
+  apply route_width (G := (refine T 0).dual)
+  refine ⟨fun _ => 0,r ∘ old,1,?_,?_,?_,fun _ _ _ => .inl rfl,?_⟩
+  · intro v; simp [Nat.ne_of_gt (positive (old v))]
+  · intro u _ h; exact (False.elim ((positive (old u)).ne' h))
+  · intro u v _ eq; exact oi (inj eq)
+  · rintro _ _ ⟨_,⟨e,j|⟨i,_⟩⟩,b,rfl,rfl⟩
+    · have eq : j = 0 := Fin.ext (by simp)
+      subst j
+      have B (a : Bool) : old ((refine T 0).side (e,.inl 0) a).cell = vertex (e,a) := by
+        cases a <;> rfl
+      simp only [Function.comp_apply,B,port]
+      cases b <;> simp [number]
+    · exact Fin.elim0 i
+
+/--
+---
+conclusion: Lax919488.RefinedDual.dual_width
+---
+Process the subdivided dual edges one at a time. Place the original vertices
+at leaves of a binary heap and move the interior vertices of each path up
+the source branch and down the target branch. At every intermediate partition
+a tree node has at most 3 tree neighbors and 1 extra neighbor on the current
+path. Finally contract the tree from the leaves inward.
+-/
+theorem dual_width (h : T.IsPairing) :
+    HasTwinWidthAtMost (refine T (depth d n)).dual 4 := by
+  by_cases hd : d = 0
+  · subst d; exact zero_dimension T h
+  rw [depth,if_neg hd]
+  by_cases hn : n ≤ 1
+  · exact small T (by simp [layers,Nat.clog_of_right_le_one hn]) hn
+  · have hk := Nat.clog_pos (b := 2) (n := n) (by decide) (by omega)
+    exact large T (Nat.le_pow_clog (by decide) n) hk (by unfold layers; omega)
+
+/--
+---
+conclusion: Lax919488.RefinedDual.short_dual_width
+---
+Each pillow supplies two interior vertices, which can both be zipped directly
+onto the tree. A stack with one pillow per tree level therefore suffices.
+Graphs on at most 5 vertices and graphs of maximum degree at most 2 already
+have twin-width at most 4.
+-/
+theorem short_dual_width (h : T.IsPairing) :
+    HasTwinWidthAtMost (refine T (shortLayers d n)).dual 4 := by
+  by_cases small : n ≤ 5
+  · rw [shortLayers,if_pos (.inr small)]
+    exact SmallDegree.small_order _ (by simpa [Cell] using small)
+  by_cases dim : d ≤ 1
+  · rw [shortLayers,if_pos (.inl dim)]
+    rcases Nat.le_one_iff_eq_zero_or_eq_one.mp dim with rfl|rfl
+    · exact zero_dimension T h
+    · exact SmallDegree.curve _ (Pairing.valid T h)
+  · rw [shortLayers,if_neg (not_or.mpr ⟨dim,small⟩)]
+    exact large T (Nat.le_pow_clog (by decide) n)
+      (Nat.clog_pos (by decide) (by omega)) le_rfl
+
+end Lax919488Proofs.DualWidth
+import Lax919488.RefinementBounds
+import Mathlib.Tactic
+
+namespace Lax919488Proofs
+
+open Lax919488.FacePairings Lax919488.StackedPillows Lax919488.RefinementBounds
+open Lax919488.PillowSubdivision Lax919488.RefinementSize Lax919488.RefinedDual
+open Lax919488.MultigraphTwinWidth
+
+/--
+---
+conclusion: Lax919488.RefinementBounds.bounded_twin_width_refinement
+---
+Use the stacked pillow refinement, transport the realization homeomorphism
+to the given manifold, and apply the simplex count and dual-width bound.
+-/
+theorem bounded_twin_width_refinement {d n m : ℕ} (T : Diagram d (Fin n) (Fin m))
+    {M : Type} [TopologicalSpace M] (h : T.IsPairing) (realizes : Nonempty (T.Realization ≃ₜ M)) :
+    let s := depth d n
+    let U := refine T s
+    let N := Fintype.card (Cell (Fin n) (Fin m) s)
+    U.IsPairing ∧ U.Refines T ∧ Nonempty (U.Realization ≃ₜ M) ∧
+      N ≤ n + (d+1)*n*layers n ∧
+      (1 ≤ d → 2 ≤ n → (N : ℝ) ≤ 7 * d * n * Real.logb 2 n) ∧ WidthAtMost U 4 := by
+  have hd : 0 < d ∨ depth d n = 0 := by
+    by_cases hd : d = 0
+    · exact .inr (by simp [depth,hd])
+    · exact .inl (Nat.pos_of_ne_zero hd)
+  obtain ⟨paired,sub⟩ := pillow_refinement T (depth d n) hd h
+  obtain ⟨eq,bound⟩ := size_bound T (depth d n) h
+  have le : depth d n ≤ layers n := by unfold depth; split <;> omega
+  have count := eq.le.trans (bound.trans (Nat.add_le_add_left (Nat.mul_le_mul_left _ le) _))
+  exact ⟨paired,sub,⟨sub.choose.trans realizes.some⟩,count,
+    fun hd hn => (Nat.cast_le.mpr count).trans (logarithmic_bound d n hd hn),
+    lift_sequence _ (dual_width T h)⟩
+
+/--
+---
+conclusion: Lax919488.RefinementSize.two_d_refinement
+---
+Use the shorter stacks, their size estimate, and the lifted width-4 sequence.
+-/
+theorem two_d_refinement {d n m : ℕ} (T : Diagram d (Fin n) (Fin m))
+    {M : Type} [TopologicalSpace M] (hd : 1 ≤ d) (hn : 2 ≤ n)
+    (h : T.IsPairing) (realizes : Nonempty (T.Realization ≃ₜ M)) :
+    let s := shortLayers d n
+    let U := refine T s
+    U.IsPairing ∧ U.Refines T ∧ Nonempty (U.Realization ≃ₜ M) ∧
+      (Fintype.card (Cell (Fin n) (Fin m) s) : ℝ) ≤ 2 * d * n * Real.logb 2 n ∧ WidthAtMost U 4 := by
+  obtain ⟨paired,sub⟩ := pillow_refinement T (shortLayers d n) (.inl hd) h
+  exact ⟨paired,sub,⟨sub.choose.trans realizes.some⟩,short_size T hd hn h,
+    lift_sequence _ (short_dual_width T h)⟩
+
+end Lax919488Proofs
+import Lax919488.MultigraphTwinWidth
+import Mathlib.Tactic
+
+namespace Lax919488Proofs.Multiplicities
+
+open Lax919488.FacePairings Lax919488.MultigraphTwinWidth Lax228581.TwinWidth
+
+noncomputable section
+
+variable {d : ℕ} {V E : Type} [Fintype V] [Fintype E] [DecidableEq V] (T : Diagram d V E)
+
+omit [Fintype V] [Fintype E] [DecidableEq V] in
+private theorem flip {e : E} {u v : V}
+    (h : ∃ b, (T.side e b).cell = u ∧ (T.side e (!b)).cell = v) :
+    ∃ b, (T.side e b).cell = v ∧ (T.side e (!b)).cell = u := by
+  obtain ⟨b,hu,hv⟩ := h
+  exact ⟨!b,hv,by simpa using hu⟩
+
+omit [Fintype V] [DecidableEq V] in
+private theorem mult_comm (u v : V) : edgeMultiplicity T u v = edgeMultiplicity T v u := by
+  classical
+  unfold edgeMultiplicity
+  congr 1
+  ext e
+  simp only [Finset.mem_filter,Finset.mem_univ,true_and]
+  exact ⟨flip T,flip T⟩
+
+omit [Fintype V] [DecidableEq V] in
+private theorem support {u v : V} (h : u ≠ v) :
+    T.dual.Adj u v ↔ 0 < edgeMultiplicity T u v := by
+  classical
+  simp [Diagram.dual,edgeMultiplicity,h,Finset.card_pos,Finset.Nonempty]
+
+private def AllEdges (A B : Finset V) : Prop := ∀ u ∈ A, ∀ v ∈ B, T.dual.Adj u v
+private def NoEdges (A B : Finset V) : Prop := ∀ u ∈ A, ∀ v ∈ B, ¬ T.dual.Adj u v
+
+private def entry (A B : Finset V) : Entry := by
+  classical
+  exact if A = B then ⟨if A.card = 1 then ∑ u ∈ A, edgeMultiplicity T u u else 0,0⟩
+    else if AllEdges T A B then
+      ⟨if A.card = 1 ∧ B.card = 1 then max 1 (∑ u ∈ A, ∑ v ∈ B, edgeMultiplicity T u v) else 1,0⟩
+    else if NoEdges T A B then ⟨0,0⟩ else ⟨0,1⟩
+
+omit [Fintype V] in
+private theorem entry_symm (A B : Finset V) : entry T A B = entry T B A := by
+  classical
+  by_cases eq : A = B
+  · rw [eq]
+  have allEq : AllEdges T A B ↔ AllEdges T B A :=
+    ⟨fun h v hv u hu => (h u hu v hv).symm,fun h u hu v hv => (h v hv u hu).symm⟩
+  have noEq : NoEdges T A B ↔ NoEdges T B A :=
+    ⟨fun h v hv u hu ha => h u hu v hv ha.symm,fun h u hu v hv ha => h v hv u hu ha.symm⟩
+  have sumEq : (∑ u ∈ A, ∑ v ∈ B, edgeMultiplicity T u v) =
+      ∑ v ∈ B, ∑ u ∈ A, edgeMultiplicity T v u := by
+    rw [Finset.sum_comm]
+    simp_rw [mult_comm T _ _]
+  simp only [entry,if_neg eq,if_neg (Ne.symm eq),allEq,noEq,sumEq,and_comm (a := A.card=1)]
+
+omit [Fintype V] in
+private theorem singleton_entry (u v : V) : entry T {u} {v} = ⟨edgeMultiplicity T u v,0⟩ := by
+  classical
+  by_cases eq : u=v
+  · subst v; simp [entry]
+  by_cases adj : T.dual.Adj u v
+  · have pos := (support T eq).mp adj
+    simp [entry,eq,AllEdges,adj]; exact pos
+  · have zero : edgeMultiplicity T u v = 0 := Nat.eq_zero_of_not_pos (fun hp => adj ((support T eq).mpr hp))
+    simp [entry,eq,AllEdges,NoEdges,adj,zero]
+
+omit [Fintype V] in
+private theorem black_iff {A B : Finset V} (ne : A ≠ B) :
+    0 < (entry T A B).black ↔ AllEdges T A B := by
+  classical
+  simp only [entry,if_neg ne]
+  split_ifs <;> simp_all
+
+omit [Fintype V] in
+private theorem blank_iff {A B : Finset V} (ne : A ≠ B) (ha : A.Nonempty) (hb : B.Nonempty) :
+    entry T A B = ⟨0,0⟩ ↔ NoEdges T A B := by
+  classical
+  have contra (a : AllEdges T A B) (b : NoEdges T A B) := b _ ha.choose_spec _ hb.choose_spec
+    (a _ ha.choose_spec _ hb.choose_spec)
+  simp only [entry,if_neg ne]
+  split_ifs <;> simp_all [Entry.mk.injEq]
+
+private def Valid (P : Finset (Finset V)) : Prop :=
+  (∀ A ∈ P, A.Nonempty) ∧ ∀ A ∈ P, ∀ B ∈ P, ∀ x ∈ A, x ∈ B → A = B
+
+omit [Fintype E] in
+private theorem stage_valid {k : ℕ} (S : PartitionSequence T.dual k) {i : ℕ}
+    (hi : i ≤ S.stepCount) : Valid (S.partition i) := by
+  classical
+  induction i with
+  | zero =>
+    rw [S.starts]
+    simp [Valid,singletonPartition]
+  | succ i ih =>
+    obtain ⟨A,ha,B,hb,ne,eq⟩ := S.step_merges i (by omega)
+    obtain ⟨non,overlap⟩ := ih (by omega)
+    rw [eq]
+    constructor
+    · intro C hc
+      rcases Finset.mem_insert.mp hc with rfl|hc
+      · exact (non A ha).mono Finset.subset_union_left
+      · exact non C (Finset.mem_of_mem_erase (Finset.mem_of_mem_erase hc))
+    · simp only [Finset.mem_insert,Finset.mem_erase]
+      grind
+
+omit [Fintype V] in
+private theorem union_large {P : Finset (Finset V)} (hp : Valid P) {A B : Finset V}
+    (ha : A ∈ P) (hb : B ∈ P) (ne : A ≠ B) : (A ∪ B).card ≠ 1 := by
+  obtain ⟨x,hx⟩ := hp.1 A ha
+  obtain ⟨y,hy⟩ := hp.1 B hb
+  have xy : x ≠ y := by rintro rfl; exact ne (hp.2 A ha B hb x hx hy)
+  have := Finset.one_lt_card.mpr ⟨x,Finset.mem_union_left B hx,y,Finset.mem_union_right A hy,xy⟩
+  omega
+
+omit [Fintype V] in
+private theorem merged {P : Finset (Finset V)} (hp : Valid P) {A B D : Finset V}
+    (ha : A ∈ P) (hb : B ∈ P) (hd : D ∈ P) (ne : A ≠ B) (ad : A ≠ D) (bd : B ≠ D) :
+    entry T (A ∪ B) D = combine (entry T A D) (entry T B D) := by
+  classical
+  obtain ⟨x,hx⟩ := hp.1 A ha
+  have big := union_large hp ha hb ne
+  have diff : A ∪ B ≠ D := by
+    rintro rfl
+    exact ad (hp.2 A ha _ hd x hx (Finset.mem_union_left B hx))
+  have ae : AllEdges T (A ∪ B) D ↔ AllEdges T A D ∧ AllEdges T B D := by
+    simp [AllEdges,or_imp,forall_and]
+  have no : NoEdges T (A ∪ B) D ↔ NoEdges T A D ∧ NoEdges T B D := by
+    simp [NoEdges,or_imp,forall_and]
+  simp only [combine,black_iff T ad,black_iff T bd,blank_iff T ad (hp.1 _ ha) (hp.1 _ hd),
+    blank_iff T bd (hp.1 _ hb) (hp.1 _ hd)]
+  simp [entry,diff,big,ae,no]
+
+omit [Fintype V] in
+private theorem red_count (P : Finset (Finset V)) (A : Finset V) :
+    ∑ B ∈ P, (entry T A B).red = redDegree T.dual P A := by
+  classical
+  have red (B : Finset V) : (entry T A B).red =
+      if B ≠ A ∧ ¬ Homogeneous T.dual A B then 1 else 0 := by
+    have hom : Homogeneous T.dual A B ↔ AllEdges T A B ∨ NoEdges T A B := Iff.rfl
+    simp only [hom]
+    unfold entry
+    split_ifs <;> simp_all
+  simp only [red,Finset.sum_boole]
+  have eq : {B | B ∈ P ∧ B ≠ A ∧ ¬ Homogeneous T.dual A B} =
+      (↑(P.filter (fun B => B ≠ A ∧ ¬ Homogeneous T.dual A B)) : Set (Finset V)) := by ext; simp
+  rw [redDegree,eq,Set.ncard_coe_finset]
+  congr 1
+
+/--
+---
+conclusion: Lax919488.MultigraphTwinWidth.lift_sequence
+---
+Keep all original multiplicities between singleton parts. After a merge,
+a homogeneous complete pair has one black edge, a homogeneous empty pair
+has none, and a mixed pair has one red edge. These entries satisfy the
+multigraph contraction rules and have the prescribed red degrees.
+-/
+theorem lift_sequence {k : ℕ} (h : HasTwinWidthAtMost T.dual k) : WidthAtMost T k := by
+  classical
+  obtain ⟨S⟩ := h
+  refine ⟨⟨S.stepCount,S.partition,fun _ => entry T,fun _ => entry_symm T,S.starts,
+    singleton_entry T,S.ends,?_,?_⟩⟩
+  · intro i hi
+    obtain ⟨A,ha,B,hb,ne,eq⟩ := S.step_merges i hi
+    have hp := stage_valid T S hi.le
+    have big := union_large hp ha hb ne
+    refine ⟨A,ha,B,hb,ne,eq,by simp [entry,big],?_,fun _ _ _ _ => rfl⟩
+    intro D hd
+    simp only [Finset.mem_erase] at hd
+    exact merged T hp ha hb hd.2.2 ne hd.2.1.symm hd.1.symm
+  · intro i hi A ha
+    rw [red_count]
+    exact S.redDegree_le i hi ha
+
+end
+end Lax919488Proofs.Multiplicities
+import Lax919488.StackedPillows
+import Mathlib.Tactic
+
+namespace Lax919488Proofs.Pairing
+
+open Lax919488.FacePairings Lax919488.StackedPillows
+
+theorem valid {d s : ℕ} {V E : Type} (T : Diagram d V E) (h : T.IsPairing) :
+    (refine T s).IsPairing := by
+  have old (e f : E) (a b : Bool)
+      (hc : (T.side e a).cell = (T.side f b).cell)
+      (hf : (T.side e a).frame 0 = (T.side f b).frame 0) : e = f ∧ a = b :=
+    Prod.mk.inj (h (a₁ := (e,a)) (a₂ := (f,b)) (Prod.ext hc hf))
+  rintro ⟨⟨e,j|⟨j,i⟩⟩,a⟩ ⟨⟨f,k|⟨k,l⟩⟩,b⟩ eq <;> cases a <;> cases b <;>
+    simp only [refine,seam,Side.port,originalSide] at eq <;>
+    split_ifs at eq <;>
+    simp [leftHalf,rightHalf] at eq ⊢ <;>
+    grind [Fin.ext_iff]
+
+end Lax919488Proofs.Pairing
+import Lax228581.TwinWidth
+import Mathlib.Data.Finset.Card
+import Mathlib.Tactic
+
+namespace Lax919488Proofs.Partitions
+
+open Lax228581.TwinWidth
+
+variable {V A : Type} [Fintype V] [DecidableEq V] [DecidableEq A] (G : SimpleGraph V)
+
+def block (p : V → A) (a : A) : Finset V := Finset.univ.filter (p · = a)
+
+def parts (p : V → A) : Finset (Finset V) := Finset.univ.image (fun v => block p (p v))
+
+omit [DecidableEq V] in
+@[simp] theorem mem_block {p : V → A} {v : V} {a : A} : v ∈ block p a ↔ p v = a := by
+  simp [block]
+
+theorem mem_parts {p : V → A} {B : Finset V} :
+    B ∈ parts p ↔ ∃ v, block p (p v) = B := by simp [parts]
+
+def Mixed (p : V → A) (a b : A) : Prop :=
+  a ≠ b ∧ (∃ u v, p u = a ∧ p v = b ∧ G.Adj u v) ∧
+    ∃ u v, p u = a ∧ p v = b ∧ ¬ G.Adj u v
+
+def Bounded (p : V → A) (d : ℕ) : Prop :=
+  ∀ a, ∃ S : Finset A, S.card ≤ d ∧ ∀ b, Mixed G p a b → b ∈ S
+
+theorem degree_bound {p : V → A} {d : ℕ} (h : Bounded G p d) {B : Finset V}
+    (hB : B ∈ parts p) : redDegree G (parts p) B ≤ d := by
+  classical
+  obtain ⟨v, rfl⟩ := mem_parts.mp hB
+  obtain ⟨S, hS, cov⟩ := h (p v)
+  have sub : {C | C ∈ parts p ∧ C ≠ block p (p v) ∧ ¬ Homogeneous G (block p (p v)) C} ⊆
+      (↑(S.image (block p)) : Set (Finset V)) := by
+    intro C ⟨hc, ne, hm⟩
+    obtain ⟨w, rfl⟩ := mem_parts.mp hc
+    apply Finset.mem_image.mpr
+    refine ⟨p w, cov _ ⟨fun e => ne (congrArg (block p) e.symm), ?_, ?_⟩, rfl⟩
+    · by_contra! hn
+      exact hm (.inr (fun u hu z hz => hn u z (mem_block.mp hu) (mem_block.mp hz)))
+    · by_contra! hn
+      exact hm (.inl (fun u hu z hz => hn u z (mem_block.mp hu) (mem_block.mp hz)))
+  exact (Set.ncard_le_ncard sub).trans (by rw [Set.ncard_coe_finset]; exact (Finset.card_image_le.trans hS :
+    (S.image (block p)).card ≤ d))
+
+def move (a b : A) (x : A) : A := if x = a then b else x
+
+theorem move_parts (p : V → A) (a b : A) :
+    parts (move a b ∘ p) = parts p ∨
+      ∃ X ∈ parts p, ∃ Y ∈ parts p, X ≠ Y ∧
+        parts (move a b ∘ p) = insert (X ∪ Y) (((parts p).erase X).erase Y) := by
+  classical
+  by_cases ab : a = b
+  · left
+    congr 1
+    funext x
+    simp [move, ab]; grind
+  have other (v : V) (ha : p v ≠ a) (hb : p v ≠ b) :
+      block (move a b ∘ p) (move a b (p v)) = block p (p v) := by
+    ext z
+    simp only [mem_block, Function.comp_apply, move, if_neg ha]
+    split_ifs <;> grind
+  have joined : block (move a b ∘ p) b = block p a ∪ block p b := by
+    ext z
+    simp only [mem_block, Finset.mem_union, Function.comp_apply, move]
+    split_ifs <;> grind
+  have image_eq : parts (move a b ∘ p) =
+      Finset.univ.image (fun v => if p v = a ∨ p v = b then block p a ∪ block p b
+        else block p (p v)) := by
+    apply Finset.image_congr
+    intro v _
+    dsimp only [Function.comp_apply]
+    split_ifs with h
+    · rcases h with h|h <;> simpa [h, move, ab, Ne.symm ab] using joined
+    · exact other v (fun e => h (.inl e)) (fun e => h (.inr e))
+  rw [image_eq]
+  by_cases ha : ∃ v, p v = a
+  · by_cases hb : ∃ v, p v = b
+    · right
+      obtain ⟨x, hx⟩ := ha
+      obtain ⟨y, hy⟩ := hb
+      have inj {v : V} {t : A} (he : block p (p v) = block p t) : p v = t := by
+        apply mem_block.mp
+        rw [← he]
+        simp
+      have ne : block p a ≠ block p b := by
+        rw [← hx, ← hy]
+        exact fun e => ab (hx.symm.trans ((inj e).trans hy))
+      refine ⟨block p a, mem_parts.mpr ⟨x, by rw [hx]⟩, block p b,
+        mem_parts.mpr ⟨y, by rw [hy]⟩, ne, ?_⟩
+      ext C
+      simp only [Finset.mem_image, Finset.mem_univ, true_and, Finset.mem_insert,
+        Finset.mem_erase, mem_parts]
+      constructor
+      · rintro ⟨v, h⟩
+        split_ifs at h with H
+        · exact .inl h.symm
+        · subst C
+          exact .inr ⟨fun e => H (.inr (inj e)), fun e => H (.inl (inj e)), v, rfl⟩
+      · rintro (rfl | ⟨nb, na, v, rfl⟩)
+        · exact ⟨x, by simp [hx]⟩
+        · exact ⟨v, if_neg (by rintro (h|h); exact na (congrArg _ h); exact nb (congrArg _ h))⟩
+    · left
+      have em : block p b = ∅ := Finset.eq_empty_iff_forall_notMem.mpr (by simpa using hb)
+      apply Finset.image_congr
+      intro v _
+      dsimp only
+      split_ifs with H
+      · rcases H with h|h
+        · simp [em, h]
+        · exact (hb ⟨v,h⟩).elim
+      · rfl
+  · left
+    have em : block p a = ∅ := Finset.eq_empty_iff_forall_notMem.mpr (by simpa using ha)
+    apply Finset.image_congr
+    intro v _
+    dsimp only
+    split_ifs with H
+    · rcases H with h|h
+      · exact (ha ⟨v,h⟩).elim
+      · simp [em, h]
+    · rfl
+
+set_option genSizeOf false in
+set_option genInjectivity false in
+/-- A tail of a contraction sequence, including its initial state. -/
+structure Tail (d : ℕ) (P : Finset (Finset V)) where
+  length : ℕ
+  state : ℕ → Finset (Finset V)
+  first : state 0 = P
+  last : (state length).card ≤ 1
+  step : ∀ i < length, ∃ X ∈ state i, ∃ Y ∈ state i, X ≠ Y ∧
+    state (i+1) = insert (X ∪ Y) (((state i).erase X).erase Y)
+  width : ∀ i ≤ length, ∀ B ∈ state i, redDegree G (state i) B ≤ d
+
+theorem prepend {d : ℕ} {p : V → A} {a b : A} (good : Bounded G p d)
+    (rest : Nonempty (Tail G d (parts (move a b ∘ p)))) : Nonempty (Tail G d (parts p)) := by
+  obtain ⟨T⟩ := rest
+  rcases move_parts p a b with same|merge
+  · exact ⟨same ▸ T⟩
+  refine ⟨⟨T.length+1, fun i => i.casesOn (parts p) T.state, rfl, T.last, ?_, ?_⟩⟩
+  · rintro (_|i) hi
+    · simpa [T.first] using merge
+    · exact T.step i (by omega)
+  · rintro (_|i) hi B hB
+    · exact degree_bound G good hB
+    · exact T.width i (by omega) B hB
+
+theorem finish {d : ℕ} {p : V → A} (a : A) (h : ∀ v, p v = a) :
+    Nonempty (Tail G d (parts p)) := by
+  have sub : parts p ⊆ {block p a} := by
+    intro B hB
+    obtain ⟨v,rfl⟩ := mem_parts.mp hB
+    simp [h v]
+  refine ⟨⟨0, fun _ => parts p, rfl, (Finset.card_le_card sub).trans (by simp), by simp, ?_⟩⟩
+  intro _ _ B hB
+  apply degree_bound G _ hB
+  intro t
+  exact ⟨∅, by simp, by rintro b ⟨ne, ⟨u,v,hu,hv,_⟩,_⟩; exact (ne (by grind)).elim⟩
+
+theorem from_injective {d : ℕ} {p : V → A} (inj : Function.Injective p)
+    (tail : Nonempty (Tail G d (parts p))) : HasTwinWidthAtMost G d := by
+  obtain ⟨T⟩ := tail
+  have start : parts p = singletonPartition V := by
+    apply Finset.image_congr
+    intro v _
+    ext x
+    simp [inj.eq_iff]
+  exact ⟨⟨T.length, T.state, T.first.trans start, T.last, T.step, fun i hi _ => T.width i hi _⟩⟩
+
+end Lax919488Proofs.Partitions
+import Lax919488.FacePairings
+import Mathlib.Topology.Order.Lattice
+import Mathlib.Tactic
+
+namespace Lax919488Proofs.PillowGeometry
+
+open Lax919488.FacePairings
+open scoped BigOperators
+
+noncomputable section
+
+variable {d : ℕ} [NeZero d]
+
+def height (x : Simplex d) : ℝ := x.val 0 / d
+def foot (x : Simplex d) (i : Fin d) : ℝ := x.val i.succ + height x
+def roof (x : Simplex d) : ℝ := Finset.univ.inf' Finset.univ_nonempty (foot x)
+
+private theorem pos : (0 : ℝ) < d := by exact_mod_cast (NeZero.pos d)
+
+omit [NeZero d] in
+private theorem height_nonneg (x : Simplex d) : 0 ≤ height x :=
+  div_nonneg (x.property.1 _) (by positivity)
+
+private theorem height_le (x : Simplex d) : height x ≤ roof x := by
+  apply Finset.le_inf'
+  intro i _
+  dsimp [foot]
+  linarith [x.property.1 i.succ]
+
+private theorem roof_le (x : Simplex d) (i : Fin d) : roof x ≤ foot x i :=
+  Finset.inf'_le _ (Finset.mem_univ i)
+
+private theorem side_iff (x : Simplex d) :
+    height x = roof x ↔ ∃ i : Fin d, x.val i.succ = 0 := by
+  constructor
+  · intro h
+    obtain ⟨i,_,hi⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty (foot x)
+    refine ⟨i,?_⟩
+    change roof x = foot x i at hi
+    dsimp [foot] at hi
+    linarith
+  · rintro ⟨i,hi⟩
+    apply le_antisymm (height_le x)
+    simpa [foot,hi] using roof_le x i
+
+private theorem base_iff (x : Simplex d) : height x = 0 ↔ x.val 0 = 0 := by
+  simp [height, (pos (d := d)).ne']
+
+private theorem sum_foot (x : Simplex d) : ∑ i, foot x i = 1 := by
+  have hx := x.property.2
+  rw [Fin.sum_univ_succ] at hx
+  simp only [foot,Finset.sum_add_distrib,Finset.sum_const,Finset.card_univ,
+    Fintype.card_fin,nsmul_eq_mul,height]
+  field_simp [ne_of_gt (pos (d := d))]
+  linarith
+
+/-- Move on the interval over the same point of the distinguished facet. -/
+def place (x : Simplex d) (t : ℝ) (lo : 0 ≤ t) (hi : t ≤ roof x) : Simplex d :=
+  ⟨Fin.cases ((d : ℝ)*t) (fun i => foot x i-t), by
+    intro i
+    refine Fin.cases (by simpa using mul_nonneg (pos (d := d)).le lo) (fun j => ?_) i
+    simpa using sub_nonneg.mpr (hi.trans (roof_le x j)), by
+    rw [Fin.sum_univ_succ]
+    simp [Finset.sum_sub_distrib,sum_foot]
+    ⟩
+
+@[simp] private theorem place_height (x : Simplex d) (t : ℝ) (lo hi) :
+    height (place x t lo hi) = t := by
+  change (d : ℝ)*t / d = t
+  field_simp [ne_of_gt (pos (d := d))]
+
+@[simp] private theorem place_foot (x : Simplex d) (t : ℝ) (lo hi) :
+    foot (place x t lo hi) = foot x := by
+  funext i
+  change foot x i - t + height (place x t lo hi) = foot x i
+  simp
+
+@[simp] private theorem place_roof (x : Simplex d) (t : ℝ) (lo hi) :
+    roof (place x t lo hi) = roof x := by simp [roof]
+
+private theorem ext {x y : Simplex d} (hf : foot x = foot y) (ht : height x = height y) :
+    x = y := by
+  apply Subtype.ext
+  funext i
+  refine Fin.cases ?_ (fun j => ?_) i
+  · simpa [height, (pos (d := d)).ne'] using ht
+  · have := congrFun hf j
+    dsimp [foot] at this
+    linarith
+
+private def level (i : Fin 3) (r t : ℝ) : ℝ :=
+  if i = 0 then t/3 else if i = 1 then (2*r-t)/3 else (2*r+t)/3
+
+private theorem level_bounds (i : Fin 3) (x : Simplex d) :
+    0 ≤ level i (roof x) (height x) ∧ level i (roof x) (height x) ≤ roof x := by
+  have := height_nonneg x
+  have := height_le x
+  unfold level
+  split_ifs <;> constructor <;> linarith
+
+def tile (i : Fin 3) : C(Simplex d, Simplex d) where
+  toFun x := place x (level i (roof x) (height x))
+    (level_bounds i x).1 (level_bounds i x).2
+  continuous_toFun := by
+    have hh : Continuous (height (d := d)) := (continuous_apply (0 : Corner d)).comp
+      continuous_subtype_val |>.div_const _
+    have hf (j : Fin d) : Continuous (fun x : Simplex d => foot x j) :=
+      ((continuous_apply j.succ).comp continuous_subtype_val).add hh
+    have hr : Continuous (roof (d := d)) :=
+      Continuous.finset_inf'_apply _ (fun j _ => hf j)
+    have ht : Continuous (fun x : Simplex d => level i (roof x) (height x)) := by
+      unfold level
+      split_ifs <;> fun_prop
+    apply Continuous.subtype_mk
+    apply continuous_pi
+    intro j
+    refine Fin.cases ?_ (fun k => ?_) j
+    · exact continuous_const.mul ht
+    · exact (hf k).sub ht
+
+@[simp] private theorem tile_height (i : Fin 3) (x : Simplex d) :
+    height (tile i x) = level i (roof x) (height x) := place_height x _ (level_bounds i x).1 (level_bounds i x).2
+@[simp] private theorem tile_foot (i : Fin 3) (x : Simplex d) :
+    foot (tile i x) = foot x := place_foot x _ (level_bounds i x).1 (level_bounds i x).2
+
+theorem tile_injective (i : Fin 3) : Function.Injective (tile (d := d) i) := by
+  intro x y eq
+  have hf : foot x = foot y := by simpa using congrArg foot eq
+  have hr : roof x = roof y := congrArg (Finset.univ.inf' Finset.univ_nonempty) hf
+  have ht := congrArg height eq
+  simp only [tile_height,hr,level] at ht
+  apply ext hf
+  split_ifs at ht <;> linarith
+
+theorem outer_base (x : Simplex d) (h : x.val 0 = 0) : tile 0 x = x := by
+  apply ext (tile_foot ..)
+  simp [level, (base_iff x).mpr h]
+
+theorem core_side (x : Simplex d) (h : ∃ j : Fin d, x.val j.succ = 0) : tile 2 x = x := by
+  apply ext (tile_foot ..)
+  simp [level, ← (side_iff x).mpr h]
+  ring
+
+theorem seam_base (x : Simplex d) (h : x.val 0 = 0) : tile 2 x = tile 1 x := by
+  apply ext (by simp)
+  simp [level,(base_iff x).mpr h]
+
+theorem pillow_sides (x : Simplex d) (h : ∃ j : Fin d, x.val j.succ = 0) :
+    tile 1 x = tile 0 x := by
+  apply ext (by simp)
+  simp [level,← (side_iff x).mpr h]
+  ring
+
+theorem covers (x : Simplex d) : ∃ i y, tile i y = x := by
+  have lo := height_nonneg x
+  have hi := height_le x
+  have fromLevel (i : Fin 3) (t : ℝ) (ht : 0 ≤ t) (hr : t ≤ roof x)
+      (eqn : level i (roof x) t = height x) : ∃ i y, tile i y = x := by
+    refine ⟨i,place x t ht hr,ext (by simp) ?_⟩
+    simpa using eqn
+  by_cases hl : 3*height x ≤ roof x
+  · apply fromLevel 0 (3*height x) (by linarith) hl
+    simp [level]
+  by_cases hm : 3*height x ≤ 2*roof x
+  · apply fromLevel 1 (2*roof x-3*height x) (by linarith) (by linarith)
+    simp [level]
+  · apply fromLevel 2 (3*height x-2*roof x) (by linarith) (by linarith)
+    simp [level]
+
+/-- Paste the three charts of the cut simplex along their common facets. -/
+theorem paste {X : Type} [TopologicalSpace X] (F : Fin 3 → C(Simplex d,X))
+    (base : ∀ x : Simplex d, x.val 0 = 0 → F 2 x = F 1 x)
+    (side : ∀ x : Simplex d, (∃ j : Fin d, x.val j.succ = 0) → F 1 x = F 0 x) :
+    ∃ g : C(Simplex d,X), ∀ i x, g (tile i x) = F i x := by
+  let q : Fin 3 × Simplex d → Simplex d := fun p => tile p.1 p.2
+  have cq : Continuous q := continuous_prod_of_discrete_left.mpr (fun i => (tile i).continuous)
+  have sq : Function.Surjective q := by
+    intro x
+    obtain ⟨i,y,h⟩ := covers x
+    exact ⟨(i,y),h⟩
+  have hq := cq.isClosedMap.isQuotientMap cq sq
+  let f : C(Fin 3 × Simplex d,X) :=
+    ⟨fun p => F p.1 p.2, continuous_prod_of_discrete_left.mpr fun i => (F i).continuous⟩
+  have equal : ∀ a b, q a = q b → f a = f b := by
+    rintro ⟨i,x⟩ ⟨j,y⟩ eq
+    change tile i x = tile j y at eq
+    have hf : foot x = foot y := by simpa using congrArg foot eq
+    have hr : roof x = roof y := congrArg (Finset.univ.inf' Finset.univ_nonempty) hf
+    have he := congrArg height eq
+    simp only [tile_height,← hr] at he
+    have lx := height_nonneg x
+    have ly := height_nonneg y
+    have ux := height_le x
+    have uy := height_le y
+    rw [← hr] at uy
+    have ht : height x = height y := by
+      fin_cases i <;> fin_cases j <;> simp [level] at he <;> linarith
+    obtain rfl := ext hf ht
+    change F i x = F j x
+    have b (hz : height x = 0) := base x ((base_iff x).mp hz)
+    have s (hs : height x = roof x) := side x ((side_iff x).mp hs)
+    fin_cases i <;> fin_cases j <;> simp [level] at he <;>
+      first | rfl | exact b (by linarith) | exact (b (by linarith)).symm |
+        exact s (by linarith) | exact (s (by linarith)).symm |
+        exact (b (by linarith)).trans (s (by linarith)) |
+        exact ((b (by linarith)).trans (s (by linarith))).symm
+  let Q : C(Fin 3 × Simplex d,Simplex d) := ⟨q,cq⟩
+  have H : Topology.IsQuotientMap Q := hq
+  have he : Function.FactorsThrough f Q := fun {a b} => equal a b
+  exact ⟨H.lift f he, fun i x => DFunLike.congr_fun (H.lift_comp f he) (i,x)⟩
+
+end
+end Lax919488Proofs.PillowGeometry
+import Lax919488.PillowSubdivision
+import Lax919488Proofs.SimplexSubdivision
+import Lax919488Proofs.Pairing
+
+namespace Lax919488Proofs.Realization
+
+open Lax919488.FacePairings Lax919488.StackedPillows Lax919488Proofs.SimplexSubdivision
+
+noncomputable section
+
+variable {d : ℕ} {V E X : Type} [TopologicalSpace X]
+
+def value (F : V → C(Simplex d,X)) (a : Side d V) (x : Simplex d) := F a.cell (frame a.frame x)
+
+def Agrees (T : Diagram d V E) (F : V → C(Simplex d,X)) : Prop :=
+  ∀ e (x : Simplex d), x.val 0 = 0 → value F (T.side e false) x = value F (T.side e true) x
+
+def charts (T : Diagram d V E) (v : V) : C(Simplex d,T.Realization) := by
+  letI : TopologicalSpace V := ⊥
+  exact ⟨T.chart v, continuous_quot_mk.comp (continuous_const.prodMk continuous_id)⟩
+
+theorem chart_agrees (T : Diagram d V E) : Agrees T (charts T) :=
+  fun e x hx => Quot.sound (Diagram.Gluing.face e x hx)
+
+def descend (T : Diagram d V E) (F : V → C(Simplex d,X)) (ok : Agrees T F) :
+    C(T.Realization,X) := by
+  letI : TopologicalSpace V := ⊥
+  letI : DiscreteTopology V := ⟨rfl⟩
+  let f : V × Simplex d → X := fun p => F p.1 p.2
+  have eq : ∀ a b, T.Gluing a b → f a = f b := by
+    rintro _ _ ⟨e,x,hx⟩
+    exact ok e x hx
+  exact ⟨Quot.lift f eq,continuous_quot_lift eq
+    (continuous_prod_of_discrete_left.mpr fun v => (F v).continuous)⟩
+
+/-- The patches in a cell are indexed by the gluings oriented out of it. -/
+abbrev Out (T : Diagram d V E) (v : V) := {e : E // (T.side e false).cell = v}
+
+def source (T : Diagram d V E) (e : E) : Out T (T.side e false).cell := ⟨e,rfl⟩
+
+def basis (T : Diagram d V E) (v : V) (e : Out T v) := (T.side e.val false).frame
+
+def half {s : ℕ} (j : Fin s) (b : Bool) := if b then rightHalf j else leftHalf j
+
+def localCharts (T : Diagram d V E) (s : ℕ) (F : Cell V E s → C(Simplex d,X)) (v : V) :
+    Charts (Out T v) d X where
+  core := F (.inl v)
+  bead e j b := if hj : j<s then F (.inr (e.val,half ⟨j,hj⟩ b)) else F (.inl v)
+
+private theorem seam_left (T : Diagram d V E) (s : ℕ) (F : Cell V E s → C(Simplex d,X))
+    (e : E) (j : Fin (s+1)) (x : Simplex d) :
+    value F (seam T s e j false) x =
+      tip (basis T _) (localCharts T s F _) (source T e) j.val x := by
+  rcases j with ⟨j,hj⟩
+  cases j with
+  | zero => rfl
+  | succ j =>
+    simp [value,seam,tip,localCharts,source,half,show j<s by omega]
+    rfl
+
+private theorem seam_right (T : Diagram d V E) (s : ℕ) (F : Cell V E s → C(Simplex d,X))
+    (e : E) (j : Fin (s+1)) (x : Simplex d) :
+    value F (seam T s e j true) x = if hj : j.val<s then F (.inr (e,leftHalf ⟨j.val,hj⟩)) x
+      else value (fun v => F (.inl v)) (T.side e true) x := by
+  by_cases hj : j.val<s <;> simp [seam,value,hj,originalSide]
+  rfl
+
+private theorem agrees_iff (T : Diagram d V E) (s : ℕ) (F : Cell V E s → C(Simplex d,X)) :
+    Agrees (refine T s) F ↔
+    (∀ v, Matches (basis T v) (fun _ => s) (localCharts T s F v)) ∧
+    ∀ e (x : Simplex d), x.val 0 = 0 →
+      tip (basis T _) (localCharts T s F _) (source T e) s x =
+        value (fun v => F (.inl v)) (T.side e true) x := by
+  constructor
+  · intro H
+    constructor
+    · rintro v ⟨e,rfl⟩ j hj
+      change j < s at hj
+      constructor
+      · intro x hx
+        have he := H (e,.inl ⟨j,by omega⟩) x hx
+        change value F (seam T s e _ false) x = value F (seam T s e _ true) x at he
+        rw [seam_left,seam_right] at he
+        simpa [localCharts,half,hj,source] using he
+      · rintro x ⟨i,hi⟩
+        let p : Equiv.Perm (Corner d) := Equiv.swap 0 i.succ
+        have base : (frame p.symm x).val 0 = 0 := by
+          change x.val (p 0) = 0
+          simpa [p] using hi
+        have he := H (e,.inr (⟨j,hj⟩,i)) (frame p.symm x) base
+        change F (.inr (e,leftHalf _)) (frame p (frame p.symm x)) =
+          F (.inr (e,rightHalf _)) (frame p (frame p.symm x)) at he
+        simpa [localCharts,half,hj] using he
+    · intro e x hx
+      have he := H (e,.inl ⟨s,by omega⟩) x hx
+      change value F (seam T s e _ false) x = value F (seam T s e _ true) x at he
+      simpa only [seam_left,seam_right,lt_irrefl,dite_false] using he
+  · rintro ⟨localOk,finish⟩ ⟨e,j|⟨j,i⟩⟩ x hx
+    · change value F (seam T s e j false) x = value F (seam T s e j true) x
+      rw [seam_left,seam_right]
+      split_ifs with hj
+      · simpa [localCharts,half,source,hj] using ((localOk _ (source T e) j.val hj).1 x hx)
+      · have eq : j.val = s := by omega
+        rw [eq]
+        exact finish e x hx
+    · let p : Equiv.Perm (Corner d) := Equiv.swap 0 i.succ
+      let y := frame p x
+      have side : y.val i.succ = 0 := by
+        change x.val ((Equiv.swap 0 i.succ).symm i.succ) = 0
+        simpa using hx
+      have he := ((localOk _ (source T e) j.val j.isLt).2 y ⟨i,side⟩)
+      change F (.inr (e,leftHalf j)) y = F (.inr (e,rightHalf j)) y
+      simpa [localCharts,source,half,j.isLt] using he
+
+variable (T : Diagram d V E) (s : ℕ)
+
+private def owner : Cell V E s → V := Sum.elim id fun p => (T.side p.1 false).cell
+
+variable (P : ∀ v, Patch (basis T v) (fun _ => s))
+
+private def embedding : Cell V E s → C(Simplex d,Simplex d) :=
+  Sum.elim (fun v => (P v).loc.core) fun ⟨e,i⟩ =>
+    (P _).loc.bead (source T e) (i.val/2) (decide (i.val%2=1))
+
+private theorem embed_half (v : V) (e : Out T v) (j : Fin s) (b : Bool) :
+    embedding T s P (.inr (e.val,half j b)) = (P v).loc.bead e j.val b := by
+  rcases e with ⟨e,rfl⟩
+  cases b <;> simp [embedding,half,leftHalf,rightHalf,source,Nat.mul_add_div, Nat.add_mod]
+
+private theorem embed_source (e : E) (j : Fin s) (b : Bool) :
+    embedding T s P (.inr (e,half j b)) = (P _).loc.bead (source T e) j.val b :=
+  embed_half T s P _ (source T e) j b
+
+private def push (F : V → C(Simplex d,X)) (w : Cell V E s) :=
+  (F (owner T s w)).comp (embedding T s P w)
+
+private theorem pushed_bead (F : V → C(Simplex d,X)) (v : V) (e : Out T v)
+    (j : ℕ) (hj : j<s) (b : Bool) (x : Simplex d) :
+    (localCharts T s (push T s P F) v).bead e j b x = F v ((P v).loc.bead e j b x) := by
+  rcases e with ⟨e,rfl⟩
+  simp only [localCharts,dif_pos hj,push,ContinuousMap.comp_apply]
+  rw [embed_source]
+  rfl
+
+private theorem pushed_tip (F : V → C(Simplex d,X)) (v : V) (e : Out T v)
+    (j : ℕ) (hj : j≤s) (x : Simplex d) :
+    tip (basis T v) (localCharts T s (push T s P F) v) e j x =
+      F v (tip (basis T v) (P v).loc e j x) := by
+  cases j with
+  | zero => rfl
+  | succ j => exact pushed_bead T s P F v e j (by omega) true x
+
+private theorem free_target (h : T.IsPairing) (e : E) (x : Simplex d) (hx : x.val 0 = 0) :
+    (P (T.side e true).cell).loc.core (frame (T.side e true).frame x) =
+      frame (T.side e true).frame x := by
+  apply (P _).free ((T.side e true).frame 0)
+  · rintro ⟨f,hf⟩ eq
+    have bad := h (a₁ := (f,false)) (a₂ := (e,true)) (Prod.ext hf eq)
+    exact Bool.false_ne_true (congrArg Prod.snd bad)
+  · change x.val ((T.side e true).frame.symm ((T.side e true).frame 0)) = 0
+    simpa using hx
+
+private theorem push_agrees (h : T.IsPairing) (F : V → C(Simplex d,X)) (good : Agrees T F) :
+    Agrees (refine T s) (push T s P F) := by
+  apply (agrees_iff ..).mpr
+  constructor
+  · intro v e j hj
+    obtain ⟨seamEq,sideEq⟩ := (P v).compatible e j hj
+    constructor
+    · intro x hx
+      rw [pushed_tip _ _ _ _ _ _ _ hj.le,pushed_bead _ _ _ _ _ _ _ hj,seamEq x hx]
+    · intro x hx
+      rw [pushed_bead _ _ _ _ _ _ _ hj,pushed_bead _ _ _ _ _ _ _ hj,sideEq x hx]
+  · intro e x hx
+    rw [pushed_tip _ _ _ _ _ _ _ le_rfl,(P _).ends _ _ hx]
+    change _ = F _ ((P _).loc.core (frame (T.side e true).frame x))
+    rw [free_target T s P h e x hx]
+    exact good e x hx
+
+private theorem covers_cell (v : V) (x : Simplex d) :
+    ∃ w y, owner T s w = v ∧ embedding T s P w y = x := by
+  rcases (P v).cover x with ⟨y,hy⟩|⟨e,j,hj,b,y,hy⟩
+  · exact ⟨.inl v,y,rfl,hy⟩
+  · refine ⟨.inr (e.val,half ⟨j,hj⟩ b),y,e.property,?_⟩
+    rw [embed_half T s P v e]
+    exact hy
+
+private theorem assemble (h : T.IsPairing) (F : Cell V E s → C(Simplex d,X))
+    (good : Agrees (refine T s) F) :
+    ∃ g : V → C(Simplex d,X), Agrees T g ∧ ∀ w x, g (owner T s w) (embedding T s P w x) = F w x := by
+  obtain ⟨ok,ends⟩ := (agrees_iff ..).mp good
+  choose g core bead using fun v => (P v).extend _ (ok v)
+  have tips (v : V) (e : Out T v) (j : ℕ) (hj : j≤s) (x : Simplex d) :
+      g v (tip (basis T v) (P v).loc e j x) =
+        tip (basis T v) (localCharts T s F v) e j x := by
+    cases j with
+    | zero => apply core
+    | succ j => exact bead v e j (by omega) true x
+  refine ⟨g,?_,?_⟩
+  · intro e x hx
+    let u := (T.side e false).cell
+    let v := (T.side e true).cell
+    change g u (frame (basis T u (source T e)) x) = g v (frame (T.side e true).frame x)
+    rw [← (P u).ends (source T e) x hx,tips _ _ _ le_rfl,ends e x hx]
+    rw [← free_target T s P h e x hx, core]
+    rfl
+  · rintro (v|⟨e,i⟩) x
+    · exact core v x
+    · let j : Fin s := ⟨i.val/2,by omega⟩
+      let b := decide (i.val%2=1)
+      have eq : i = half j b := by
+        apply Fin.ext
+        simp only [half,b,j]
+        split <;> simp_all [leftHalf,rightHalf] <;> omega
+      rw [eq,embed_source]
+      have he := bead _ (source T e) j.val j.isLt b x
+      simpa [localCharts,j.isLt,source,owner] using he
+
+include P in
+theorem refines (h : T.IsPairing) : (refine T s).Refines T := by
+  let U := refine T s
+  let down := descend U _ (push_agrees T s P h (charts T) (chart_agrees _))
+  obtain ⟨g,good,acts⟩ := assemble T s P h (charts U) (chart_agrees U)
+  let up := descend T g good
+  have left (z : U.Realization) : up (down z) = z := by
+    induction z using Quot.ind with
+    | _ a => exact acts a.1 a.2
+  have right (z : T.Realization) : down (up z) = z := by
+    induction z using Quot.ind with
+    | _ a =>
+      obtain ⟨w,y,hw,he⟩ := covers_cell T s P a.1 a.2
+      change down (g a.1 a.2) = T.chart a.1 a.2
+      rw [← hw,← he,acts]
+      rfl
+  refine ⟨⟨⟨down,up,left,right⟩,down.continuous,up.continuous⟩,
+    fun w => ⟨_,embedding T s P w,(embedding T s P w).continuous.isClosedEmbedding ?_,fun _ => rfl⟩⟩
+  cases w with
+  | inl v => exact (P v).coreInj
+  | inr p => exact (P _).beadInj (source T p.1) (p.2.val/2) (by have := p.2.isLt; omega) _
+
+/--
+---
+conclusion: Lax919488.PillowSubdivision.pillow_refinement
+---
+Cut the simplex at the source of each gluing into a smaller core and the two
+halves of a pillow, keeping its other facets fixed. Iterate these cuts.
+The local charts cover each old simplex and paste along exactly the specified
+faces, giving inverse continuous maps on the two quotient realizations.
+-/
+theorem pillow_refinement {d n m : ℕ} (T : Diagram d (Fin n) (Fin m)) (s : ℕ)
+    (hd : 0 < d ∨ s = 0) (h : T.IsPairing) : (refine T s).IsPairing ∧ (refine T s).Refines T := by
+  refine ⟨Pairing.valid T h,?_⟩
+  rcases hd with hd|rfl
+  · let _ : NeZero d := ⟨hd.ne'⟩
+    have get (v : Fin n) : Nonempty (Patch (basis T v) (fun _ => s)) := by
+      apply exists_patch
+      rintro ⟨e,he⟩ ⟨f,hf⟩ eq
+      have E := h (a₁ := (e,false)) (a₂ := (f,false)) (Prod.ext (he.trans hf.symm) eq)
+      exact Subtype.ext (congrArg Prod.fst E)
+    exact refines T s (fun v => (get v).some) h
+  · exact refines T 0 (fun v => emptyPatch (basis T v)) h
+
+end
+end Lax919488Proofs.Realization
+import Lax919488Proofs.Partitions
+
+namespace Lax919488Proofs.Routing
+
+open Lax919488Proofs.Partitions Lax228581.TwinWidth
+
+/-- Equal or neighboring vertices in the binary heap. -/
+def Near (a b : ℕ) : Prop := a = b ∨ a / 2 = b ∨ b / 2 = a
+
+private theorem children {a b : ℕ} (h : Near a b) :
+    b = a ∨ b = a / 2 ∨ b = 2*a ∨ b = 2*a+1 := by
+  unfold Near at h
+  omega
+
+variable {V : Type} [Fintype V] [DecidableEq V] (G : SimpleGraph V)
+
+abbrev Label := ℕ ⊕ ℕ
+
+private def treeLabels (a : ℕ) : Finset Label :=
+  {.inl (a/2), .inl (2*a), .inl (2*a+1)}
+
+private theorem tree_mem {a b : ℕ} (adj : Near a b) (ne : a ≠ b) :
+    Sum.inl b ∈ treeLabels a := by
+  rcases children adj with h|h|h|h <;> simp_all [treeLabels]
+
+private theorem foldTree (n : ℕ) (p : V → ℕ) (bound : ∀ v, p v ≤ n)
+    (edge : ∀ u v, G.Adj u v → Near (p u) (p v)) :
+    Nonempty (Tail G 4 (parts (Sum.inl (β := ℕ) ∘ p))) := by
+  induction n generalizing p with
+  | zero => exact finish G (.inl 0) (by intro v; simp [show p v = 0 by have := bound v; omega])
+  | succ n ih =>
+    let q := move (n+1) ((n+1)/2) ∘ p
+    have small (v : V) : q v ≤ n := by
+      have := bound v
+      simp only [q, Function.comp_apply, move]
+      split <;> omega
+    have near (u v : V) (h : G.Adj u v) : Near (q u) (q v) := by
+      have := bound u
+      have := bound v
+      have he := edge u v h
+      unfold Near at *
+      simp only [q, Function.comp_apply, move]
+      split <;> split <;> omega
+    have eqn : Sum.inl (β := ℕ) ∘ q =
+        move (.inl (n+1)) (.inl ((n+1)/2)) ∘ (Sum.inl ∘ p) := by
+      funext v
+      simp only [q, Function.comp_apply, move, Sum.inl.injEq]
+      split <;> rfl
+    have rest := ih q small near
+    rw [eqn] at rest
+    apply prepend G _ rest
+    rintro (a|a)
+    · refine ⟨treeLabels a, ?_, ?_⟩
+      · exact Finset.card_le_three.trans (by decide)
+      · rintro _ ⟨ne,⟨u,v,hu,hv,h⟩,_⟩
+        obtain rfl := Sum.inl.inj hu
+        rw [← hv]
+        exact tree_mem (edge u v h) (fun e => ne (hv ▸ congrArg Sum.inl e))
+    · exact ⟨∅, by simp, by rintro _ ⟨_,⟨u,v,hu,_,_⟩,_⟩; cases hu⟩
+
+set_option genSizeOf false in
+set_option genInjectivity false in
+/-- Original vertices have rank zero. The other vertices are numbered in the
+order in which their paths are traversed, and are sent to internal tree nodes. -/
+structure Route where
+  node : V → ℕ
+  rank : V → ℕ
+  cutoff : ℕ
+  original : ∀ v, rank v = 0 ↔ cutoff ≤ node v
+  leaves : ∀ u v, rank u = 0 → rank v = 0 → node u = node v → u = v
+  indices : ∀ u v, 0 < rank u → rank u = rank v → u = v
+  walk : ∀ u v, G.Adj u v → Near (node u) (node v)
+  consecutive : ∀ u v, G.Adj u v → 0 < rank u → 0 < rank v →
+    rank u ≤ rank v + 1 ∧ rank v ≤ rank u + 1
+
+variable {G} (R : Route G)
+
+private def label (t : ℕ) (v : V) : Label :=
+  if R.rank v ≤ t then .inl (R.node v) else .inr (R.rank v)
+
+omit [Fintype V] [DecidableEq V] in
+private theorem label_tree {t a : ℕ} {v : V} :
+    label R t v = .inl a ↔ R.rank v ≤ t ∧ R.node v = a := by
+  simp [label]; split <;> simp_all
+
+omit [Fintype V] [DecidableEq V] in
+private theorem label_loose {t a : ℕ} {v : V} :
+    label R t v = .inr a ↔ t < R.rank v ∧ R.rank v = a := by
+  simp [label]; split <;> simp_all
+
+omit [Fintype V] [DecidableEq V] in
+private theorem loose_unique {t a : ℕ} {u v : V} (hu : label R t u = .inr a)
+    (hv : label R t v = .inr a) : u = v := by
+  obtain ⟨_,h⟩ := (label_loose R).mp hu
+  obtain ⟨_,h'⟩ := (label_loose R).mp hv
+  exact R.indices u v (by omega) (h.trans h'.symm)
+
+omit [DecidableEq V] in
+private theorem width (t : ℕ) : Bounded G (label R t) 4 := by
+  classical
+  rintro (a|a)
+  · refine ⟨insert (.inr (t+1)) (treeLabels a), ?_, ?_⟩
+    · exact Finset.card_le_four
+    · rintro (b|b) ⟨ne,⟨u,v,hu,hv,h⟩,⟨w,z,hw,hz,hn⟩⟩
+      · obtain ⟨_,rfl⟩ := (label_tree R).mp hu
+        obtain ⟨_,rfl⟩ := (label_tree R).mp hv
+        exact Finset.mem_insert_of_mem (tree_mem (R.walk u v h) (fun e => ne (congrArg Sum.inl e)))
+      · obtain rfl := loose_unique R hv hz
+        obtain ⟨ru,nu⟩ := (label_tree R).mp hu
+        obtain ⟨_,nw⟩ := (label_tree R).mp hw
+        obtain ⟨rv,rfl⟩ := (label_loose R).mp hv
+        have pu : 0 < R.rank u := by
+          by_contra! zero
+          have zu : R.rank u = 0 := by omega
+          have zw := (R.original w).mpr (by rw [nw, ← nu]; exact (R.original u).mp zu)
+          exact hn ((R.leaves u w zu zw (nu.trans nw.symm)) ▸ h)
+        have := R.consecutive u v h pu (by omega)
+        have eq : R.rank v = t+1 := by omega
+        simp [eq]
+  · by_cases occ : ∃ u, label R t u = .inr a
+    · obtain ⟨x,hx⟩ := occ
+      refine ⟨insert (.inl (R.node x)) (treeLabels (R.node x)), ?_, ?_⟩
+      · exact Finset.card_le_four
+      · rintro (b|b) ⟨_,⟨u,v,hu,hv,h⟩,⟨w,z,hw,hz,hn⟩⟩
+        · obtain rfl := loose_unique R hx hu
+          obtain ⟨_,rfl⟩ := (label_tree R).mp hv
+          by_cases eq : R.node x = R.node v
+          · simp [eq]
+          · exact Finset.mem_insert_of_mem (tree_mem (R.walk x v h) eq)
+        · obtain rfl := loose_unique R hu hw
+          obtain rfl := loose_unique R hv hz
+          exact (hn h).elim
+    · exact ⟨∅, by simp, by rintro _ ⟨_,⟨u,_,hu,_,_⟩,_⟩; exact (occ ⟨u,hu⟩).elim⟩
+
+include R in
+theorem route_width : HasTwinWidthAtMost G 4 := by
+  classical
+  let N := Finset.univ.sup R.rank
+  let K := Finset.univ.sup R.node
+  have last : label R N = Sum.inl ∘ R.node := by
+    funext v
+    exact (label_tree R).mpr ⟨Finset.le_sup (Finset.mem_univ v),rfl⟩
+  have start : Function.Injective (label R 0) := by
+    intro u v h
+    cases eq : label R 0 v with
+    | inl b =>
+      obtain ⟨hu,nu⟩ := (label_tree R).mp (h.trans eq)
+      obtain ⟨hv,nv⟩ := (label_tree R).mp eq
+      exact R.leaves u v (by omega) (by omega) (nu.trans nv.symm)
+    | inr b => exact loose_unique R (h.trans eq) eq
+  apply from_injective G start
+  have down (j : ℕ) : Nonempty (Tail G 4 (parts (label R (N-j)))) := by
+    induction j with
+    | zero =>
+      simp only [Nat.sub_zero,last]
+      exact foldTree G K R.node (fun v => Finset.le_sup (Finset.mem_univ v)) R.walk
+    | succ j ih =>
+      by_cases h : j < N
+      · let t := N-(j+1)
+        have eq : N-j = t+1 := by dsimp [t]; omega
+        rw [eq] at ih
+        by_cases hit : ∃ v, R.rank v = t+1
+        · obtain ⟨v,hv⟩ := hit
+          have next : label R (t+1) = move (.inr (t+1)) (.inl (R.node v)) ∘ label R t := by
+            funext w
+            by_cases hw : R.rank w = t+1
+            · obtain rfl := R.indices v w (by omega) (hv.trans hw.symm)
+              simp [label,move,hw]
+            · simp only [Function.comp_apply,label,move]
+              by_cases hle : R.rank w ≤ t
+              · simp [hle,show R.rank w ≤ t+1 by omega]
+              · simp [hle,show ¬ R.rank w ≤ t+1 by omega,hw]
+          rw [next] at ih
+          exact prepend G (width R t) ih
+        · have eq' : label R (t+1) = label R t := by
+            funext v
+            have hv : R.rank v ≠ t+1 := fun e => hit ⟨v,e⟩
+            simp [label,show (R.rank v ≤ t+1) ↔ R.rank v ≤ t by omega]
+          rw [eq'] at ih
+          exact ih
+      · simpa [show N-(j+1)=N-j by omega] using ih
+  simpa using down N
+
+end Lax919488Proofs.Routing
+import Lax919488Proofs.PillowGeometry
+
+namespace Lax919488Proofs.SimplexSubdivision
+
+open Lax919488.FacePairings Lax919488Proofs.PillowGeometry
+
+noncomputable section
+
+variable {d : ℕ} {E : Type}
+
+def frame (σ : Equiv.Perm (Corner d)) : C(Simplex d,Simplex d) :=
+  ⟨reindex σ,by
+    apply Continuous.subtype_mk
+    exact continuous_pi fun i => (continuous_apply (σ.symm i)).comp continuous_subtype_val⟩
+
+@[simp] theorem frame_inv (σ : Equiv.Perm (Corner d)) (x : Simplex d) :
+    frame σ (frame σ.symm x) = x := by
+  apply Subtype.ext
+  funext i
+  change x.val (σ (σ.symm i)) = x.val i
+  simp
+
+@[simp] theorem inv_frame (σ : Equiv.Perm (Corner d)) (x : Simplex d) :
+    frame σ.symm (frame σ x) = x := frame_inv σ.symm x
+
+theorem frame_injective (p : Equiv.Perm (Corner d)) : Function.Injective (frame p) :=
+  fun {x y} h => by simpa using congrArg (frame p.symm) h
+
+variable (σ : E → Equiv.Perm (Corner d))
+
+set_option genSizeOf false in
+set_option genInjectivity false in
+/-- The core simplex and the two cells of each successive pillow on each arm. -/
+structure Charts (E : Type) (d : ℕ) (X : Type) [TopologicalSpace X] where
+  core : C(Simplex d,X)
+  bead : E → ℕ → Bool → C(Simplex d,X)
+
+variable {X : Type} [TopologicalSpace X]
+
+def tip (A : Charts E d X) (e : E) : ℕ → Simplex d → X
+  | 0 => fun x => A.core (frame (σ e) x)
+  | j+1 => A.bead e j true
+
+def Matches (D : E → ℕ) (A : Charts E d X) : Prop :=
+  ∀ e j, j < D e →
+    (∀ x : Simplex d, x.val 0 = 0 → tip σ A e j x = A.bead e j false x) ∧
+    (∀ x : Simplex d, (∃ i : Fin d, x.val i.succ = 0) → A.bead e j false x = A.bead e j true x)
+
+set_option genSizeOf false in
+set_option genInjectivity false in
+structure Patch (D : E → ℕ) where
+  loc : Charts E d (Simplex d)
+  coreInj : Function.Injective loc.core
+  beadInj : ∀ e j, j < D e → ∀ b, Function.Injective (loc.bead e j b)
+  compatible : Matches σ D loc
+  ends : ∀ e (x : Simplex d), x.val 0 = 0 → tip σ loc e (D e) x = frame (σ e) x
+  free : ∀ f, (∀ e, (σ e) 0 ≠ f) → ∀ x : Simplex d, x.val f = 0 → loc.core x = x
+  cover : ∀ x, (∃ y, loc.core y = x) ∨
+    ∃ e j, j < D e ∧ ∃ b y, loc.bead e j b y = x
+  extend : ∀ {Y : Type} [TopologicalSpace Y] (A : Charts E d Y), Matches σ D A →
+    ∃ q : C(Simplex d,Y), (∀ x, q (loc.core x) = A.core x) ∧
+      ∀ e j, j < D e → ∀ b x, q (loc.bead e j b x) = A.bead e j b x
+
+def emptyPatch : Patch σ (fun _ => 0) where
+  loc := ⟨ContinuousMap.id _,fun _ _ _ => ContinuousMap.id _⟩
+  coreInj := Function.injective_id
+  beadInj := by intro e j h; exact (Nat.not_lt_zero j h).elim
+  compatible := by intro e j h; exact (Nat.not_lt_zero j h).elim
+  ends := by intros; rfl
+  free := by intros; rfl
+  cover := fun x => .inl ⟨x,rfl⟩
+  extend := by intro Y _ A _; exact ⟨A.core,fun _ => rfl,by intro _ j h; omega⟩
+
+variable [NeZero d]
+
+private def coreMap (p : Equiv.Perm (Corner d)) :=
+  (frame p).comp ((tile 2).comp (frame p.symm))
+
+private theorem core_fixed (p : Equiv.Perm (Corner d)) (f : Corner d) (ne : p 0 ≠ f)
+    (x : Simplex d) (hx : x.val f = 0) : coreMap p x = x := by
+  have h : p.symm f ≠ 0 := by intro h; exact ne (by rw [← h,p.apply_symm_apply])
+  obtain ⟨j,hj⟩ := Fin.exists_succ_eq_of_ne_zero h
+  have eq : (frame p.symm x).val j.succ = 0 := by
+    change x.val (p j.succ) = 0
+    rw [hj,p.apply_symm_apply,hx]
+  change frame p (tile 2 (frame p.symm x)) = x
+  rw [core_side _ ⟨j,eq⟩,frame_inv]
+
+private def newBead (p : Equiv.Perm (Corner d)) (b : Bool) : C(Simplex d, Simplex d) :=
+  (frame p).comp (tile (if b then 0 else 1))
+
+private def inc [DecidableEq E] (D : E → ℕ) (a e : E) := if e = a then D e+1 else D e
+
+private def grow [DecidableEq E] {D : E → ℕ} (P : Patch σ D) (a : E) (inj : Function.Injective
+    (fun e => σ e 0)) : Patch σ (inc D a) := by
+  let K := coreMap (σ a)
+  let A : Charts E d (Simplex d) := ⟨K.comp P.loc.core,fun e j b =>
+    if e = a ∧ j = D a then newBead (σ a) b else K.comp (P.loc.bead e j b)⟩
+  have old e j (hj : j < D e) b x : A.bead e j b x = K (P.loc.bead e j b x) := by
+    have no : ¬ (e=a ∧ j=D a) := by rintro ⟨rfl,rfl⟩; omega
+    simp [A,no]
+  have top b x : A.bead a (D a) b x = newBead (σ a) b x := by simp [A]
+  have tip_old e j (hj : j ≤ D e) x : tip σ A e j x = K (tip σ P.loc e j x) := by
+    cases j with
+    | zero => rfl
+    | succ j => exact old e j (by omega) true x
+  have leD e : D e ≤ inc D a e := by unfold inc; split <;> omega
+  have splitIndex e j (hj : j < inc D a e) : j < D e ∨ (e = a ∧ j = D a) := by
+    unfold inc at hj
+    split at hj <;> grind
+  have kinj : Function.Injective K :=
+    (frame_injective _).comp ((tile_injective 2).comp (frame_injective _))
+  refine ⟨A,kinj.comp P.coreInj,?_,?_,?_,?_,?_,?_⟩
+  · intro e j hj b
+    rcases splitIndex e j hj with h|⟨rfl,rfl⟩
+    · intro x y eq
+      rw [old _ _ h,old _ _ h] at eq
+      exact P.beadInj e j h b (kinj eq)
+    · intro x y eq
+      rw [top,top] at eq
+      exact tile_injective _ (frame_injective _ eq)
+  · intro e j hj
+    rcases splitIndex e j hj with h|⟨rfl,rfl⟩
+    · obtain ⟨seam,side⟩ := P.compatible e j h
+      exact ⟨fun x hx => by rw [tip_old _ _ h.le,old _ _ h,seam x hx],
+        fun x hx => by rw [old _ _ h,old _ _ h,side x hx]⟩
+    · constructor
+      · intro x hx
+        rw [tip_old _ _ le_rfl,P.ends _ _ hx,top]
+        simp only [K,coreMap,newBead,ContinuousMap.comp_apply,inv_frame,Bool.false_eq_true,
+          if_false,seam_base x hx]
+      · intro x hx
+        rw [top,top]
+        exact congrArg (frame (σ e)) (pillow_sides x hx)
+  · intro e x hx
+    by_cases he : e = a
+    · subst e
+      rw [show inc D a a = D a+1 by simp [inc],tip,top]
+      exact congrArg (frame _) (outer_base x hx)
+    · rw [inc,if_neg he,tip_old _ _ le_rfl,P.ends _ _ hx]
+      apply core_fixed (σ a) ((σ e) 0) (fun eq => he (inj eq).symm)
+      change x.val ((σ e).symm ((σ e) 0)) = 0
+      simpa using hx
+  · intro f hf x hx
+    change K (P.loc.core x) = x
+    rw [P.free f hf x hx]
+    exact core_fixed _ _ (hf a) x hx
+  · intro x
+    obtain ⟨i,y,hy⟩ := covers (frame (σ a).symm x)
+    have pasted : frame (σ a) (tile i y) = x := by rw [hy,frame_inv]
+    fin_cases i
+    · exact .inr ⟨a,D a,by simp [inc],true,y,(top ..).trans pasted⟩
+    · exact .inr ⟨a,D a,by simp [inc],false,y,(top ..).trans pasted⟩
+    · have hK : K (frame (σ a) y) = x := by simpa [K,coreMap] using pasted
+      rcases P.cover (frame (σ a) y) with ⟨z,hz⟩|⟨e,j,hj,b,z,hz⟩
+      · exact .inl ⟨z,(congrArg K hz).trans hK⟩
+      · exact .inr ⟨e,j,hj.trans_le (leD e),b,z,(old _ _ hj ..).trans ((congrArg K hz).trans hK)⟩
+  · intro Y _ B hB
+    obtain ⟨q,hq,hb⟩ := P.extend B (fun e j hj => hB e j (hj.trans_le (leD e)))
+    have htip e j (hj : j ≤ D e) x : q (tip σ P.loc e j x) = tip σ B e j x := by
+      cases j with
+      | zero => apply hq
+      | succ j => exact hb e j (by omega) true x
+    let F : Fin 3 → C(Simplex d,Y) := ![B.bead a (D a) true,B.bead a (D a) false,q.comp (frame (σ a))]
+    obtain ⟨g,hg⟩ := paste F (by
+      intro x hx
+      change q (frame (σ a) x) = B.bead a (D a) false x
+      rw [← P.ends a x hx,htip _ _ le_rfl]
+      exact (hB a (D a) (by simp [inc])).1 x hx)
+      (fun x hx => (hB a (D a) (by simp [inc])).2 x hx)
+    let Q := g.comp (frame (σ a).symm)
+    have core x : Q (K x) = q x := by
+      change g (frame (σ a).symm (frame (σ a) (tile 2 (frame (σ a).symm x)))) = _
+      rw [inv_frame,hg]
+      exact congrArg q (frame_inv _ _)
+    refine ⟨Q,fun x => (core _).trans (hq x),?_⟩
+    intro e j hj b x
+    rcases splitIndex e j hj with h|⟨rfl,rfl⟩
+    · rw [old _ _ h,core,hb _ _ h]
+    · rw [top]
+      change g (frame (σ e).symm (frame (σ e) (tile _ x))) = _
+      rw [inv_frame,hg]
+      cases b <;> rfl
+
+theorem exists_patch [Fintype E] (inj : Function.Injective (fun e => σ e 0)) (D : E → ℕ) :
+    Nonempty (Patch σ D) := by
+  classical
+  induction hn : ∑ e, D e using Nat.strong_induction_on generalizing D with
+  | h n ih =>
+    by_cases zero : ∀ e, D e = 0
+    · rw [show D = fun _ => 0 by funext e; exact zero e]
+      exact ⟨emptyPatch σ⟩
+    · obtain ⟨a,ha⟩ := not_forall.mp zero
+      let D' := Function.update D a (D a-1)
+      have eq : inc D' a = D := by
+        funext e
+        by_cases he : e=a <;> simp [inc,D',he,Nat.sub_add_cancel (Nat.one_le_iff_ne_zero.mpr ha)]
+      have lt : ∑ e, D' e < n := by
+        rw [← hn]
+        apply Finset.sum_lt_sum
+        · intro e _
+          by_cases he : e=a <;> simp [D',he]
+        · exact ⟨a,Finset.mem_univ _,by simp [D']; omega⟩
+      obtain ⟨P⟩ := ih _ lt D' rfl
+      exact eq ▸ ⟨grow σ P a inj⟩
+
+end
+end Lax919488Proofs.SimplexSubdivision
+import Lax919488.RefinementSize
+import Mathlib.Tactic
+
+namespace Lax919488Proofs.Size
+
+open Lax919488.FacePairings Lax919488.StackedPillows
+
+/--
+---
+conclusion: Lax919488.RefinementSize.size_bound
+---
+Each gluing contributes $2s$ new simplices. Its two facet occurrences are
+distinct from those of every other gluing, so $2m\le (d+1)n$.
+-/
+theorem size_bound {d n m : ℕ} (T : Diagram d (Fin n) (Fin m)) (s : ℕ) (h : T.IsPairing) :
+    Fintype.card (Cell (Fin n) (Fin m) s) = n + 2*s*m ∧ n + 2*s*m ≤ n + (d+1)*n*s := by
+  have bound := Fintype.card_le_of_injective _ h
+  simp only [Fintype.card_prod,Fintype.card_bool,Fintype.card_fin] at bound
+  constructor
+  · simp [Cell,Nat.mul_comm]
+  · exact Nat.add_le_add_left (by nlinarith only [Nat.mul_le_mul_right s bound]) n
+
+/--
+---
+conclusion: Lax919488.RefinementSize.logarithmic_bound
+---
+For $n\ge2$, the ceiling logarithm is at most the floor logarithm plus $1$.
+Thus the number of layers is at most $3\lfloor\log_2 n\rfloor$.
+-/
+theorem logarithmic_bound (d n : ℕ) (hd : 1 ≤ d) (hn : 2 ≤ n) :
+    ((n + (d+1)*n*layers n : ℕ) : ℝ) ≤ 7 * d * n * Real.logb 2 n := by
+  have pos := Nat.log_pos (by decide : 1 < 2) hn
+  have upper := Nat.clog_le_of_le_pow (b := 2) (Nat.lt_pow_succ_log_self (by decide : 1 < 2) n).le
+  have layer : layers n ≤ 3 * Nat.log 2 n := by unfold layers; omega
+  have baseline : 1*n*1 ≤ d*n*Nat.log 2 n := by gcongr; omega
+  have estimate : n + (d+1)*n*layers n ≤ 7*d*n*Nat.log 2 n := calc
+    _ ≤ n + (2*d)*n*(3*Nat.log 2 n) := by gcongr; omega
+    _ ≤ _ := by nlinarith only [baseline]
+  calc
+    _ ≤ ((7*d*n*Nat.log 2 n : ℕ) : ℝ) := by exact_mod_cast estimate
+    _ ≤ _ := by
+      push_cast
+      gcongr
+      exact_mod_cast Real.natLog_le_logb n 2
+
+/-- Integer powers certify the few lower bounds on logarithms needed close
+to a change in the ceiling logarithm. -/
+private theorem lower_log (p q a n : ℕ) (h : 2^p ≤ a^q) (ha : a ≤ n) :
+    (p : ℝ) ≤ q * Real.logb 2 n := by
+  have power : (2 : ℝ)^p ≤ (n : ℝ)^q := by exact_mod_cast h.trans (Nat.pow_le_pow_left ha _)
+  have log := Real.logb_le_logb_of_le (b := 2) (by norm_num) (by positivity) power
+  simpa only [Real.logb_pow,Real.logb_self_eq_one (by norm_num : (1:ℝ)<2),mul_one] using log
+
+private theorem per_simplex {d n : ℕ} (hd : 2 ≤ d) (hn : 6 ≤ n) (except : ¬(d=2 ∧ n=9)) :
+    1 + ((d:ℝ)+1)*(Nat.clog 2 n : ℝ) ≤ 2*d*Real.logb 2 n := by
+  let k := Nat.clog 2 n
+  let L := Real.logb 2 n
+  change 1 + ((d:ℝ)+1)*(k:ℝ) ≤ 2*d*L
+  have D : (2:ℝ) ≤ d := by exact_mod_cast hd
+  have estimate (K : ℕ) (b : ℝ) (hK : k ≤ K) (coeff : 1+((d:ℝ)+1)*K ≤ 2*d*b)
+      (hb : b ≤ L) : 1+((d:ℝ)+1)*k ≤ 2*d*L := calc
+    _ ≤ 1+((d:ℝ)+1)*K := by gcongr
+    _ ≤ _ := coeff
+    _ ≤ _ := by gcongr
+  by_cases high : 5 ≤ k
+  · have K : (5:ℝ) ≤ k := by exact_mod_cast high
+    have hle : k ≤ Nat.log 2 n + 1 :=
+      Nat.clog_le_of_le_pow (Nat.lt_pow_succ_log_self (by decide : 1<2) n).le
+    have realle : (k:ℝ) ≤ (Nat.log 2 n : ℝ) + 1 := by exact_mod_cast hle
+    have logle : (Nat.log 2 n : ℝ) ≤ L := by exact_mod_cast Real.natLog_le_logb n 2
+    apply estimate k (k-1) le_rfl
+    · nlinarith only [mul_nonneg (sub_nonneg.mpr D) (sub_nonneg.mpr K),D,K]
+    · linarith
+  by_cases eight : n ≤ 8
+  · apply estimate 3 (5/2) (Nat.clog_le_of_le_pow (by simpa using eight))
+    · push_cast; linarith
+    · have := lower_log 5 2 6 n (by decide) hn
+      dsimp [L]; norm_num at this; linarith
+  by_cases nine : n=9
+  · have three : (3:ℝ) ≤ d := by exact_mod_cast (show 3≤d by omega)
+    apply estimate 4 3 (by omega)
+    · push_cast; linarith
+    · have := lower_log 3 1 8 n (by decide) (by omega)
+      simpa [L] using this
+  · apply estimate 4 (13/4) (by omega)
+    · push_cast; linarith
+    · have := lower_log 13 4 10 n (by decide) (by omega)
+      dsimp [L]; norm_num at this; linarith
+
+/--
+---
+conclusion: Lax919488.RefinementSize.short_size
+---
+For large stacks the inequality follows from the ceiling logarithm being
+at most one above the floor logarithm. At the first few levels use integer
+power comparisons. At $d=2$, $n=9$ the facet count gives at most 13 gluings.
+-/
+theorem short_size {d n m : ℕ} (T : Diagram d (Fin n) (Fin m)) (hd : 1 ≤ d) (hn : 2 ≤ n)
+    (h : T.IsPairing) :
+    (Fintype.card (Cell (Fin n) (Fin m) (shortLayers d n)) : ℝ) ≤ 2*d*n*Real.logb 2 n := by
+  obtain ⟨eq,bd⟩ := Lax919488.RefinementSize.size_bound T (shortLayers d n) h
+  rw [eq]
+  by_cases flat : d ≤ 1 ∨ n ≤ 5
+  · rw [shortLayers,if_pos flat]
+    simp only [Nat.mul_zero,Nat.zero_mul,Nat.add_zero]
+    have L : (1:ℝ) ≤ Real.logb 2 n := by simpa using lower_log 1 1 2 n (by decide) hn
+    have D : (1:ℝ) ≤ d := by exact_mod_cast hd
+    calc
+      (n:ℝ) = 1 * 1 * n * 1 := by ring
+      _ ≤ 2 * d * n * Real.logb 2 n := by gcongr; norm_num
+  · rw [shortLayers,if_neg flat] at bd ⊢
+    by_cases special : d=2 ∧ n=9
+    · obtain ⟨rfl,rfl⟩ := special
+      have facets := (Lax919488.RefinementSize.size_bound T 1 h).2
+      have M : m ≤ 13 := by omega
+      have k : Nat.clog 2 9 = 4 := by decide
+      have b : 9+2*Nat.clog 2 9*m ≤ 113 := by rw [k]; omega
+      have l := lower_log 19 6 9 9 (by decide) le_rfl
+      calc
+        _ ≤ (113:ℝ) := by exact_mod_cast b
+        _ ≤ _ := by norm_num at l ⊢; linarith
+    · have coeff := per_simplex (d := d) (n := n) (by omega) (by omega) special
+      calc
+        _ ≤ ((n+(d+1)*n*Nat.clog 2 n : ℕ) : ℝ) := by exact_mod_cast bd
+        _ = (n:ℝ) * (1+((d:ℝ)+1)*(Nat.clog 2 n : ℝ)) := by push_cast; ring
+        _ ≤ n * (2*d*Real.logb 2 n) := by gcongr
+        _ = _ := by ring
+
+end Lax919488Proofs.Size
+import Lax919488Proofs.Partitions
+import Lax919488.StackedPillows
+
+namespace Lax919488Proofs.SmallDegree
+
+open Lax919488Proofs.Partitions Lax228581.TwinWidth Lax919488.FacePairings
+
+noncomputable section
+variable {V : Type} [Fintype V] [DecidableEq V] (G : SimpleGraph V)
+
+private def active (p : V → V) := Finset.univ.image p
+
+@[simp] private theorem in_active {p : V → V} {a : V} : a ∈ active p ↔ ∃ v, p v = a := by
+  simp [active]
+
+private theorem shrink {p : V → V} {a b : V} (hb : b ∈ active p) (ab : a ≠ b) :
+    active (move a b ∘ p) = (active p).erase a := by
+  ext c
+  simp only [in_active,Finset.mem_erase,Function.comp_apply,move] at *
+  constructor
+  · rintro ⟨v,hv⟩
+    split_ifs at hv with ea
+    · subst c; exact ⟨ab.symm,hb⟩
+    · exact ⟨hv ▸ ea,v,hv⟩
+  · rintro ⟨ne,v,rfl⟩
+    exact ⟨v,if_neg ne⟩
+
+private theorem reduce (OK : (V → V) → Prop) (width : ∀ p, OK p → Bounded G p 4)
+    (step : ∀ p, OK p → 1 < (active p).card → ∃ a ∈ active p, ∃ b ∈ active p,
+      a ≠ b ∧ OK (move a b ∘ p)) {p : V → V} (good : OK p) : Nonempty (Tail G 4 (parts p)) := by
+  classical
+  induction hN : (active p).card using Nat.strong_induction_on generalizing p with
+  | h n ih =>
+    by_cases more : 1 < (active p).card
+    · obtain ⟨a,ha,b,hb,ab,next⟩ := step p good more
+      apply prepend G (width p good)
+      apply ih _ _ next rfl
+      rw [shrink hb ab,Finset.card_erase_of_mem ha]
+      omega
+    · have sub : parts p ⊆ (active p).image (block p) := by
+        intro B hB
+        obtain ⟨v,rfl⟩ := mem_parts.mp hB
+        exact Finset.mem_image.mpr ⟨p v,in_active.mpr ⟨v,rfl⟩,rfl⟩
+      have size := (Finset.card_le_card sub).trans Finset.card_image_le
+      exact ⟨⟨0,fun _ => parts p,rfl,by omega,by simp,fun _ _ _ h => degree_bound G (width p good) h⟩⟩
+
+theorem small_order (h : Fintype.card V ≤ 5) : HasTwinWidthAtMost G 4 := by
+  classical
+  apply from_injective G (p := id) Function.injective_id
+  apply reduce G (fun _ => True) _ _ trivial
+  · intro p _ a
+    by_cases ha : a ∈ active p
+    · refine ⟨(active p).erase a,?_,?_⟩
+      · have hc : (active p).card ≤ Fintype.card V := Finset.card_le_univ _
+        rw [Finset.card_erase_of_mem ha]
+        omega
+      · rintro b ⟨ne,⟨u,v,_,hv,_⟩,_⟩
+        exact Finset.mem_erase.mpr ⟨ne.symm,in_active.mpr ⟨v,hv⟩⟩
+    · exact ⟨∅,by simp,by rintro b ⟨_,⟨u,_,hu,_,_⟩,_⟩; exact (ha (in_active.mpr ⟨u,hu⟩)).elim⟩
+  · intro p _ more
+    obtain ⟨a,ha,b,hb,ab⟩ := Finset.one_lt_card.mp more
+    exact ⟨a,ha,b,hb,ab,trivial⟩
+
+private def nbr (p : V → V) (a : V) : Finset V := by
+  classical
+  exact Finset.univ.filter fun b => a ≠ b ∧ ∃ u v, p u = a ∧ p v = b ∧ G.Adj u v
+
+@[simp] private theorem mem_nbr {p : V → V} {a b : V} : b ∈ nbr G p a ↔
+    a ≠ b ∧ ∃ u v, p u = a ∧ p v = b ∧ G.Adj u v := by classical simp [nbr]
+
+private theorem nbr_symm {p : V → V} {a b : V} (h : b ∈ nbr G p a) : a ∈ nbr G p b := by
+  obtain ⟨ne,u,v,hu,hv,edge⟩ := (mem_nbr G).mp h
+  exact (mem_nbr G).mpr ⟨ne.symm,v,u,hv,hu,edge.symm⟩
+
+private theorem after {p : V → V} {a b : V}
+    (degree : ∀ c, (nbr G p c).card ≤ 2)
+    (choice : b ∈ nbr G p a ∨ ∀ c, nbr G p c = ∅) :
+    ∀ c, (nbr G (move a b ∘ p) c).card ≤ 2 := by
+  classical
+  intro c
+  by_cases cb : c = b
+  · subst c
+    have sub : nbr G (move a b ∘ p) b ⊆ ((nbr G p a).erase b) ∪ ((nbr G p b).erase a) := by
+      intro t ht
+      obtain ⟨ne,u,v,hu,hv,edge⟩ := (mem_nbr G).mp ht
+      simp only [Function.comp_apply,move] at hu hv
+      by_cases va : p v = a
+      · simp_all
+      rw [if_neg va] at hv
+      subst t
+      split_ifs at hu with ua
+      · exact Finset.mem_union_left _ (Finset.mem_erase.mpr ⟨ne.symm,
+          (mem_nbr G).mpr ⟨Ne.symm va,u,v,ua,rfl,edge⟩⟩)
+      · exact Finset.mem_union_right _ (Finset.mem_erase.mpr ⟨va,
+          (mem_nbr G).mpr ⟨ne,u,v,hu,rfl,edge⟩⟩)
+    have hc := (Finset.card_le_card sub).trans (Finset.card_union_le _ _)
+    rcases choice with adj|none
+    · rw [Finset.card_erase_of_mem adj,Finset.card_erase_of_mem (nbr_symm G adj)] at hc
+      have := degree a
+      have := degree b
+      omega
+    · simpa [none] using hc.trans (by simp [none] : ((nbr G p a).erase b).card + ((nbr G p b).erase a).card ≤ 2)
+  · have sub : nbr G (move a b ∘ p) c ⊆ (nbr G p c).image (move a b) := by
+      intro t ht
+      obtain ⟨ne,u,v,hu,hv,edge⟩ := (mem_nbr G).mp ht
+      change move a b (p u) = c at hu
+      change move a b (p v) = t at hv
+      have orig : p u = c := by unfold move at hu; split at hu <;> grind
+      have diff : c ≠ p v := by
+        rintro rfl
+        exact ne (hu.symm.trans ((congrArg (move a b) orig).trans hv))
+      exact Finset.mem_image.mpr ⟨p v,(mem_nbr G).mpr ⟨diff,u,v,orig,rfl,edge⟩,hv⟩
+    exact (Finset.card_le_card sub).trans (Finset.card_image_le.trans (degree c))
+
+private theorem max_degree_two (degree : ∀ a, (nbr G id a).card ≤ 2) : HasTwinWidthAtMost G 4 := by
+  classical
+  apply from_injective G (p := id) Function.injective_id
+  apply reduce G (fun p => ∀ c, (nbr G p c).card ≤ 2) _ _ degree
+  · intro p h a
+    exact ⟨nbr G p a,(h a).trans (by decide),fun b h => (mem_nbr G).mpr ⟨h.1,h.2.1⟩⟩
+  · intro p h more
+    by_cases edge : ∃ a b, b ∈ nbr G p a
+    · obtain ⟨a,b,adj⟩ := edge
+      obtain ⟨ab,u,v,hu,hv,_⟩ := (mem_nbr G).mp adj
+      exact ⟨a,in_active.mpr ⟨u,hu⟩,b,in_active.mpr ⟨v,hv⟩,ab,after G h (.inl adj)⟩
+    · obtain ⟨a,ha,b,hb,ab⟩ := Finset.one_lt_card.mp more
+      have none c := Finset.eq_empty_iff_forall_notMem.mpr (fun b hb => edge ⟨c,b,hb⟩)
+      exact ⟨a,ha,b,hb,ab,after G h (.inr none)⟩
+
+theorem curve {E : Type} (T : Diagram 1 V E) (valid : T.IsPairing) : HasTwinWidthAtMost T.dual 4 := by
+  classical
+  apply max_degree_two
+  intro a
+  let S := nbr T.dual id a
+  have ports (b : S) : ∃ p : E × Bool,
+      (T.side p.1 p.2).cell = a ∧ (T.side p.1 (!p.2)).cell = b.val := by
+    obtain ⟨_,u,v,hu,hv,_,e,c,h₁,h₂⟩ := (mem_nbr T.dual).mp b.property
+    exact ⟨(e,c),h₁.trans hu,h₂.trans hv⟩
+  choose p hp using ports
+  let facet (b : S) := (T.side (p b).1 (p b).2).frame 0
+  have inj : Function.Injective facet := by
+    intro b c eq
+    have pe := valid (a₁ := p b) (a₂ := p c) (Prod.ext ((hp b).1.trans (hp c).1.symm) eq)
+    exact Subtype.ext ((hp b).2.symm.trans (pe ▸ (hp c).2))
+  have bound := Fintype.card_le_of_injective facet inj
+  rw [Fintype.card_coe] at bound
+  exact bound.trans_eq (Fintype.card_fin 2)
+
+end
+end Lax919488Proofs.SmallDegree

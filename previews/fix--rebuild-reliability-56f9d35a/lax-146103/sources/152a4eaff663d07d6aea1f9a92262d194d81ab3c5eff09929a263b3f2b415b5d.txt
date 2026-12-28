@@ -1,0 +1,2742 @@
+import Lax146103.NFAToMSO
+import Lax146103.MSOToNFA
+
+/-!
+---
+title: Büchi-Elgot-Trakhtenbrot theorem for finite words
+type: theorem
+---
+
+Over a finite alphabet, a language of finite words is recognizable by a
+nondeterministic finite automaton if and only if it is definable by a monadic
+second-order sentence in the ordered word structure with one unary predicate
+for each letter.
+-/
+
+namespace Lax146103.MSOAutomataEquivalence
+
+open Lax146103.MSOSyntax
+open Lax146103.WordStructure
+open Lax146103.NFARecognizable
+
+universe u
+
+axiom nfaRecognizable_iff_msoDefinable {Sigma : Type u} [Fintype Sigma]
+    (L : _root_.Language Sigma) :
+  NFARecognizable L ↔
+    ∃ phi : MSOSyntax.Sentence (wordLanguage Sigma), L = sentenceLanguage phi
+
+end Lax146103.MSOAutomataEquivalence
+import Lax146103.MSOSyntax
+
+/-!
+---
+title: Semantics of monadic second-order logic
+type: definition
+---
+
+The satisfaction relation for monadic second-order formulas over an arbitrary
+first-order structure.  First-order terms and relation symbols are interpreted
+by mathlib's first-order semantics, while a monadic valuation assigns a set of
+elements to every monadic variable.
+-/
+
+namespace Lax146103.MSOSemantics
+
+open FirstOrder
+open FirstOrder.Language
+open FirstOrder.Language.Structure
+open Lax146103.MSOSyntax
+
+universe u v w
+
+variable {L : Language.{u, v}} {M : Type w} [L.Structure M]
+
+/-- Extend a valuation by putting a newly bound variable at index zero. -/
+def consVal {n : Nat} (x : M) (v : Fin n → M) : Fin (n + 1) → M :=
+  Fin.cases x v
+
+/-- Satisfaction of an MSO formula under first-order and monadic valuations. -/
+def Realize : {n m : Nat} → Formula L n m → (Fin n → M) →
+    (Fin m → Set M) → Prop
+  | _, _, .falsum, _, _ => False
+  | _, _, .equal t₁ t₂, v, _ => t₁.realize v = t₂.realize v
+  | _, _, .rel r ts, v, _ => RelMap r (fun i => (ts i).realize v)
+  | _, _, .mem t X, v, V => t.realize v ∈ V X
+  | _, _, .or phi psi, v, V => Realize phi v V ∨ Realize psi v V
+  | _, _, .neg phi, v, V => ¬Realize phi v V
+  | _, _, .exFO phi, v, V => ∃ x : M, Realize phi (consVal x v) V
+  | _, _, .exSO phi, v, V => ∃ X : Set M, Realize phi v (consVal X V)
+
+end Lax146103.MSOSemantics
+import Mathlib.ModelTheory.Semantics
+
+/-!
+---
+title: Monadic second-order syntax
+type: definition
+---
+
+Monadic second-order formulas over an arbitrary first-order language.  A formula
+in context `(n, m)` has `n` first-order variables and `m` monadic second-order
+variables.  First-order terms are the terms of the underlying first-order
+language.  Disjunction and negation are primitive; conjunction and the other
+usual connectives are derived operations.
+-/
+
+namespace Lax146103.MSOSyntax
+
+open FirstOrder
+
+universe u v
+
+/-- Monadic second-order formulas over `L`, intrinsically scoped by the numbers
+of available first-order and monadic variables. -/
+inductive Formula (L : Language.{u, v}) : Nat → Nat → Type (max u v)
+  | falsum {n m : Nat} : Formula L n m
+  | equal {n m : Nat} : L.Term (Fin n) → L.Term (Fin n) → Formula L n m
+  | rel {n m k : Nat} : L.Relations k → (Fin k → L.Term (Fin n)) → Formula L n m
+  | mem {n m : Nat} : L.Term (Fin n) → Fin m → Formula L n m
+  | or {n m : Nat} : Formula L n m → Formula L n m → Formula L n m
+  | neg {n m : Nat} : Formula L n m → Formula L n m
+  | exFO {n m : Nat} : Formula L (n + 1) m → Formula L n m
+  | exSO {n m : Nat} : Formula L n (m + 1) → Formula L n m
+
+/-- An MSO sentence has no free variables of either sort. -/
+abbrev Sentence (L : Language.{u, v}) := Formula L 0 0
+
+namespace Formula
+
+variable {L : Language.{u, v}} {n m : Nat}
+
+/-- Derived conjunction. -/
+def and (phi psi : Formula L n m) : Formula L n m :=
+  .neg (.or (.neg phi) (.neg psi))
+
+/-- Derived truth. -/
+def verum : Formula L n m := .neg .falsum
+
+/-- Derived implication. -/
+def imp (phi psi : Formula L n m) : Formula L n m :=
+  .or (.neg phi) psi
+
+/-- Derived biconditional. -/
+def iff (phi psi : Formula L n m) : Formula L n m :=
+  and (imp phi psi) (imp psi phi)
+
+/-- Derived universal first-order quantification. -/
+def allFO (phi : Formula L (n + 1) m) : Formula L n m :=
+  .neg (.exFO (.neg phi))
+
+/-- Derived universal monadic second-order quantification. -/
+def allSO (phi : Formula L n (m + 1)) : Formula L n m :=
+  .neg (.exSO (.neg phi))
+
+end Formula
+
+end Lax146103.MSOSyntax
+import Lax146103.NFARecognizable
+import Lax146103.WordStructure
+
+/-!
+---
+title: MSO-definable word languages are NFA-recognizable
+type: theorem
+---
+
+Every monadic second-order sentence over finite words on a finite alphabet is
+recognized by a nondeterministic finite automaton.
+-/
+
+namespace Lax146103.MSOToNFA
+
+open Lax146103.MSOSyntax
+open Lax146103.WordStructure
+open Lax146103.NFARecognizable
+
+universe u
+
+axiom mso_definable_is_nfaRecognizable {Sigma : Type u} [Fintype Sigma]
+    (phi : MSOSyntax.Sentence (wordLanguage Sigma)) :
+  NFARecognizable (sentenceLanguage phi)
+
+end Lax146103.MSOToNFA
+import Mathlib.Computability.NFA
+
+/-!
+---
+title: Recognition by a finite nondeterministic automaton
+type: definition
+---
+
+A language is NFA-recognizable when it is accepted by a mathlib
+nondeterministic automaton whose state type is finite.
+-/
+
+namespace Lax146103.NFARecognizable
+
+universe u
+
+/-- Recognition by an NFA with a finite state type. -/
+def NFARecognizable {Sigma : Type u} (L : _root_.Language Sigma) : Prop :=
+  ∃ Q : Type, ∃ _ : Fintype Q, ∃ M : NFA Sigma Q, M.accepts = L
+
+end Lax146103.NFARecognizable
+import Lax146103.NFARecognizable
+import Lax146103.WordStructure
+
+/-!
+---
+title: Finite automata are MSO-definable
+type: theorem
+---
+
+Every nondeterministic finite automaton over a finite alphabet has a monadic
+second-order sentence that holds on exactly the words accepted by the
+automaton.
+-/
+
+namespace Lax146103.NFAToMSO
+
+open Lax146103.MSOSyntax
+open Lax146103.WordStructure
+
+universe u
+
+axiom nfa_definable_by_mso {Sigma : Type u} [Fintype Sigma]
+    {Q : Type} [Fintype Q] (M : NFA Sigma Q) :
+  ∃ phi : MSOSyntax.Sentence (wordLanguage Sigma), M.accepts = sentenceLanguage phi
+
+end Lax146103.NFAToMSO
+import Lax146103.MSOSemantics
+import Mathlib.Computability.NFA
+
+/-!
+---
+title: Words as finite relational structures
+type: definition
+---
+
+A word over an alphabet `Sigma` is viewed as a structure whose elements are its
+positions, ordered by their natural order, with one unary predicate for each
+letter.  The predicate belonging to `a` holds exactly at positions carrying
+the letter `a`.  These properties uniquely determine the structure; no
+particular construction of it is part of the concept.
+-/
+
+namespace Lax146103.WordStructure
+
+open FirstOrder
+open FirstOrder.Language
+open Lax146103.MSOSyntax
+open Lax146103.MSOSemantics
+
+universe u
+
+/-- Relation symbols of the language of words over `Sigma`. -/
+inductive WordRelation (Sigma : Type u) : Nat → Type u
+  | letter (a : Sigma) : WordRelation Sigma 1
+  | le : WordRelation Sigma 2
+
+/-- The first-order language with order and one unary predicate per letter. -/
+def wordLanguage (Sigma : Type u) : FirstOrder.Language.{0, u} where
+  Functions := fun _ => Empty
+  Relations := WordRelation Sigma
+
+/-- A structure has the relational content of `w` when its unary letter
+relations record exactly the letters of `w` and its order relation is the
+natural order on positions. -/
+def IsWordStructure {Sigma : Type u} (w : List Sigma)
+    (S : (wordLanguage Sigma).Structure (Fin w.length)) : Prop :=
+  (∀ (a : Sigma) (xs : Fin 1 → Fin w.length),
+      @FirstOrder.Language.Structure.RelMap
+        (wordLanguage Sigma) (Fin w.length) S 1 (WordRelation.letter a) xs ↔
+        w.get (xs 0) = a) ∧
+  (∀ xs : Fin 2 → Fin w.length,
+      @FirstOrder.Language.Structure.RelMap
+        (wordLanguage Sigma) (Fin w.length) S 2 WordRelation.le xs ↔
+        xs 0 ≤ xs 1)
+
+/-- The relational content of a word determines a unique first-order
+structure on its positions. -/
+axiom existsUnique_wordStructure {Sigma : Type u} (w : List Sigma) :
+  ∃! S : (wordLanguage Sigma).Structure (Fin w.length), IsWordStructure w S
+
+/-- Satisfaction of a closed MSO sentence by a word, expressed using any
+structure with the uniquely determined relational content of that word. -/
+def WordModels {Sigma : Type u} (w : List Sigma)
+    (phi : MSOSyntax.Sentence (wordLanguage Sigma)) : Prop :=
+  ∀ S : (wordLanguage Sigma).Structure (Fin w.length), IsWordStructure w S →
+    @MSOSemantics.Realize (wordLanguage Sigma) (Fin w.length) S 0 0 phi
+      (fun i : Fin 0 => Fin.elim0 i) (fun i : Fin 0 => Fin.elim0 i)
+
+/-- The language of words satisfying an MSO sentence. -/
+def sentenceLanguage {Sigma : Type u} (phi : MSOSyntax.Sentence (wordLanguage Sigma)) :
+    _root_.Language Sigma :=
+  {w | WordModels w phi}
+
+end Lax146103.WordStructure
+import Lax146103.WordStructure
+
+namespace Lax146103Proofs
+
+open FirstOrder
+open FirstOrder.Language
+open Lax146103.MSOSyntax
+open Lax146103.MSOSemantics
+open Lax146103.WordStructure
+
+universe u
+
+/-- A letter decorated by the first-order and monadic variables true at its
+position. -/
+abbrev MarkedLetter (Sigma : Type u) (n m : Nat) :=
+  Sigma × Set (Fin n ⊕ Fin m)
+
+/-- A structure has the relational content of a marked word when it interprets
+only the underlying alphabet letters and the natural order, ignoring all
+variable markers. -/
+def IsMarkedWordStructure {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m))
+    (S : (wordLanguage Sigma).Structure (Fin w.length)) : Prop :=
+  (∀ (a : Sigma) (xs : Fin 1 → Fin w.length),
+      @FirstOrder.Language.Structure.RelMap
+        (wordLanguage Sigma) (Fin w.length) S 1 (WordRelation.letter a) xs ↔
+        (w.get (xs 0)).1 = a) ∧
+  (∀ xs : Fin 2 → Fin w.length,
+      @FirstOrder.Language.Structure.RelMap
+        (wordLanguage Sigma) (Fin w.length) S 2 WordRelation.le xs ↔
+        xs 0 ≤ xs 1)
+
+/-- A marked word exactly represents the supplied valuations. -/
+def Represents {Sigma : Type u} {n m : Nat} (w : List (MarkedLetter Sigma n m))
+    (v : Fin n → Fin w.length) (V : Fin m → Set (Fin w.length)) : Prop :=
+  (∀ (i : Fin w.length) (x : Fin n),
+      Sum.inl x ∈ (w.get i).2 ↔ v x = i) ∧
+  (∀ (i : Fin w.length) (X : Fin m),
+      Sum.inr X ∈ (w.get i).2 ↔ i ∈ V X)
+
+/-- A marked word is valid if it represents some pair of valuations. -/
+def ValidMarked {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) : Prop :=
+  ∃ (v : Fin n → Fin w.length) (V : Fin m → Set (Fin w.length)), Represents w v V
+
+/-- Satisfaction of an open formula by a represented marked word and its
+valuations. -/
+def MarkedRealize {Sigma : Type u} {n m : Nat} (w : List (MarkedLetter Sigma n m))
+    (phi : Formula (wordLanguage Sigma) n m)
+    (v : Fin n → Fin w.length) (V : Fin m → Set (Fin w.length)) : Prop :=
+  ∀ S : (wordLanguage Sigma).Structure (Fin w.length), IsMarkedWordStructure w S →
+    @Realize (wordLanguage Sigma) (Fin w.length) S n m phi v V
+
+/-- The valid marked encodings whose represented valuations satisfy `phi`. -/
+def formulaLanguage {Sigma : Type u} {n m : Nat}
+    (phi : Formula (wordLanguage Sigma) n m) :
+    _root_.Language (MarkedLetter Sigma n m) :=
+  {w | ∃ (v : Fin n → Fin w.length) (V : Fin m → Set (Fin w.length)),
+    Represents w v V ∧ MarkedRealize w phi v V}
+
+/-- The language of valid marked encodings. -/
+def validMarkedLanguage (Sigma : Type u) (n m : Nat) :
+    _root_.Language (MarkedLetter Sigma n m) :=
+  {w | ValidMarked w}
+
+end Lax146103Proofs
+import Lax146103Proofs.MSOToNFA
+import Lax146103Proofs.NFAToMSO
+
+namespace Lax146103Proofs
+
+open FirstOrder
+open Lax146103
+open Lax146103.MSOSyntax
+open Lax146103.MSOSemantics
+open Lax146103.WordStructure
+open Lax146103.NFARecognizable
+open Lax146103.NFAToMSO
+open Lax146103.MSOToNFA
+
+universe u
+
+/--
+---
+conclusion: Lax146103.MSOAutomataEquivalence.nfaRecognizable_iff_msoDefinable
+---
+-/
+theorem nfaRecognizable_iff_msoDefinable_proof {Sigma : Type u} [Fintype Sigma]
+    (L : _root_.Language Sigma) :
+    NFARecognizable L ↔
+      ∃ phi : MSOSyntax.Sentence (wordLanguage Sigma), L = sentenceLanguage phi := by
+  constructor
+  · rintro ⟨Q, instQ, M, hM⟩
+    letI : Fintype Q := instQ
+    obtain ⟨phi, hphi⟩ := nfa_definable_by_mso_proof M
+    exact ⟨phi, hM.symm.trans hphi⟩
+  · rintro ⟨phi, rfl⟩
+    exact mso_definable_is_nfaRecognizable_proof phi
+
+end Lax146103Proofs
+import Lax146103Proofs.SemanticTransport
+import Lax146103Proofs.Structures
+import Lax146103Proofs.ValidMarkedWordsRegular
+
+-- Preserve Lean 4.30 elaboration of dependent indices during this port.
+set_option backward.isDefEq.respectTransparency false
+
+namespace Lax146103Proofs
+
+open FirstOrder
+open FirstOrder.Language
+open Lax146103
+open Lax146103.MSOSyntax
+open Lax146103.MSOSemantics
+open Lax146103.WordStructure
+open Lax146103.NFARecognizable
+open Lax146103.NFAToMSO
+open Lax146103.MSOToNFA
+
+universe u
+
+/-! ## Elementary facts about marked valuations -/
+
+theorem represents_unique {Sigma : Type u} {n m : Nat}
+    {w : List (MarkedLetter Sigma n m)}
+    {v v' : Fin n → Fin w.length} {V V' : Fin m → Set (Fin w.length)}
+    (h : Represents w v V) (h' : Represents w v' V') : v = v' ∧ V = V' := by
+  rcases h with ⟨hv, hV⟩
+  rcases h' with ⟨hv', hV'⟩
+  constructor
+  · funext x
+    have hx := (hv (v x) x).mp ((hv (v x) x).mpr rfl)
+    exact (hv' (v x) x).mp ((hv (v x) x).mpr rfl) |>.symm
+  · funext X
+    ext i
+    exact (hV i X).symm.trans (hV' i X)
+
+/-- In the function-free word language every term is a variable. -/
+def wordTermVar {Sigma : Type u} {n : Nat} :
+    (wordLanguage Sigma).Term (Fin n) → Fin n
+  | .var x => x
+  | .func f _ => nomatch f
+
+@[simp] theorem wordTerm_eq_var {Sigma : Type u} {n : Nat}
+    (t : (wordLanguage Sigma).Term (Fin n)) :
+    t = .var (wordTermVar t) := by
+  cases t with
+  | var x => rfl
+  | func f _ => exact nomatch f
+
+@[simp] theorem wordTerm_realize {Sigma : Type u} {n : Nat} {M : Type*}
+    [((wordLanguage Sigma).Structure M)]
+    (t : (wordLanguage Sigma).Term (Fin n)) (v : Fin n → M) :
+    t.realize v = v (wordTermVar t) := by
+  rw [wordTerm_eq_var t]
+  rfl
+
+/-! ## Small finite automata for the atomic formulas -/
+
+/-- A DFA which remembers whether an input letter satisfying `p` has occurred. -/
+def somewhereDFA {Alpha : Type u} (p : Alpha → Bool) : DFA Alpha Bool where
+  step seen a := seen || p a
+  start := false
+  accept := {true}
+
+theorem somewhereDFA_evalFrom {Alpha : Type u} (p : Alpha → Bool)
+    (w : List Alpha) (seen : Bool) :
+    (somewhereDFA p).evalFrom seen w = (seen || w.any p) := by
+  induction w generalizing seen with
+  | nil => simp [somewhereDFA]
+  | cons a w ih =>
+      rw [DFA.evalFrom_cons, ih]
+      simp [somewhereDFA, Bool.or_assoc]
+
+theorem somewhereDFA_accepts_iff {Alpha : Type u} (p : Alpha → Bool)
+    (w : List Alpha) :
+    w ∈ (somewhereDFA p).accepts ↔ ∃ a ∈ w, p a = true := by
+  rw [DFA.mem_accepts]
+  rw [show (somewhereDFA p).eval w = (false || w.any p) by
+    exact somewhereDFA_evalFrom p w false]
+  simp [somewhereDFA, List.any_eq_true]
+
+/-- A finite summary for whether an `x`-marked position has occurred and
+whether a later (or equal) `y`-marked position has then occurred. -/
+def orderDFA {Alpha : Type u} (px py : Alpha → Bool) : DFA Alpha (Bool × Bool) where
+  step s a :=
+    let seen := s.1 || px a
+    (seen, s.2 || (seen && py a))
+  start := (false, false)
+  accept := {s | s.2 = true}
+
+/-- There are positions satisfying `p` and `q`, in that order (equality is
+allowed). -/
+def OrderedOccurrence {Alpha : Type u} (p q : Alpha → Prop) (w : List Alpha) : Prop :=
+  ∃ i j : Fin w.length, i ≤ j ∧ p (w.get i) ∧ q (w.get j)
+
+theorem orderedOccurrence_cons {Alpha : Type u} (p q : Alpha → Prop)
+    (a : Alpha) (w : List Alpha) :
+    OrderedOccurrence p q (a :: w) ↔
+      (p a ∧ (q a ∨ ∃ b ∈ w, q b)) ∨ OrderedOccurrence p q w := by
+  constructor
+  · rintro ⟨i, j, hij, hi, hj⟩
+    obtain rfl | ⟨i, rfl⟩ := i.eq_zero_or_eq_succ
+    · left
+      refine ⟨by simpa using hi, ?_⟩
+      obtain rfl | ⟨j, rfl⟩ := j.eq_zero_or_eq_succ
+      · exact Or.inl (by simpa using hj)
+      · exact Or.inr ⟨w.get j, List.get_mem w j, by simpa using hj⟩
+    · obtain rfl | ⟨j, rfl⟩ := j.eq_zero_or_eq_succ
+      · exact False.elim (by simpa using hij)
+      · right
+        exact ⟨i, j, Fin.succ_le_succ_iff.mp hij, by simpa using hi, by simpa using hj⟩
+  · rintro (⟨ha, hq⟩ | h)
+    · rcases hq with hqa | ⟨b, hb, hqb⟩
+      · exact ⟨0, 0, by simp, by simpa using ha, by simpa using hqa⟩
+      · obtain ⟨j, rfl⟩ := List.mem_iff_get.mp hb
+        exact ⟨0, j.succ, by simp, by simpa using ha, by simpa using hqb⟩
+    · rcases h with ⟨i, j, hij, hi, hj⟩
+      exact ⟨i.succ, j.succ, Fin.succ_le_succ_iff.mpr hij,
+        by simpa using hi, by simpa using hj⟩
+
+theorem orderDFA_evalFrom_snd {Alpha : Type u} (px py : Alpha → Bool)
+    (w : List Alpha) (s : Bool × Bool) :
+    ((orderDFA px py).evalFrom s w).2 = true ↔
+      s.2 = true ∨
+      (s.1 = true ∧ ∃ a ∈ w, py a = true) ∨
+      OrderedOccurrence (fun a => px a = true) (fun a => py a = true) w := by
+  induction w generalizing s with
+  | nil => simp [OrderedOccurrence]
+  | cons a w ih =>
+      rw [DFA.evalFrom_cons, ih]
+      rw [orderedOccurrence_cons]
+      simp only [orderDFA, Bool.or_eq_true, Bool.and_eq_true, List.mem_cons,
+        exists_eq_or_imp]
+      by_cases hs2 : s.2 = true <;> by_cases hs1 : s.1 = true <;>
+        by_cases hpx : px a = true <;> by_cases hpy : py a = true <;>
+        simp [hs2, hs1, hpx, hpy]
+
+theorem orderDFA_accepts_iff {Alpha : Type u} (px py : Alpha → Bool)
+    (w : List Alpha) :
+    w ∈ (orderDFA px py).accepts ↔
+      OrderedOccurrence (fun a => px a = true) (fun a => py a = true) w := by
+  rw [DFA.mem_accepts]
+  change ((orderDFA px py).evalFrom (false, false) w).2 = true ↔ _
+  rw [orderDFA_evalFrom_snd]
+  simp
+
+noncomputable def markerBool {Sigma : Type u} {n m : Nat}
+    (z : Fin n ⊕ Fin m) : MarkedLetter Sigma n m → Bool := by
+  classical
+  exact fun a => decide (z ∈ a.2)
+
+@[simp] theorem markerBool_eq_true {Sigma : Type u} {n m : Nat}
+    (z : Fin n ⊕ Fin m) (a : MarkedLetter Sigma n m) :
+    markerBool z a = true ↔ z ∈ a.2 := by
+  classical
+  simp [markerBool]
+
+noncomputable def bothMarkerBool {Sigma : Type u} {n m : Nat}
+    (z z' : Fin n ⊕ Fin m) : MarkedLetter Sigma n m → Bool := by
+  classical
+  exact fun a => decide (z ∈ a.2 ∧ z' ∈ a.2)
+
+@[simp] theorem bothMarkerBool_eq_true {Sigma : Type u} {n m : Nat}
+    (z z' : Fin n ⊕ Fin m) (a : MarkedLetter Sigma n m) :
+    bothMarkerBool z z' a = true ↔ z ∈ a.2 ∧ z' ∈ a.2 := by
+  classical
+  simp [bothMarkerBool]
+
+noncomputable def letterMarkerBool {Sigma : Type u} [DecidableEq Sigma]
+    {n m : Nat} (a : Sigma) (x : Fin n) : MarkedLetter Sigma n m → Bool := by
+  classical
+  exact fun b => decide (b.1 = a ∧ Sum.inl x ∈ b.2)
+
+@[simp] theorem letterMarkerBool_eq_true {Sigma : Type u} [DecidableEq Sigma]
+    {n m : Nat} (a : Sigma) (x : Fin n) (b : MarkedLetter Sigma n m) :
+    letterMarkerBool a x b = true ↔ b.1 = a ∧ Sum.inl x ∈ b.2 := by
+  classical
+  simp [letterMarkerBool]
+
+theorem somewhere_two_fo_iff {Sigma : Type u} {n m : Nat}
+    {w : List (MarkedLetter Sigma n m)} {v : Fin n → Fin w.length}
+    {V : Fin m → Set (Fin w.length)} (h : Represents w v V) (x y : Fin n) :
+    (∃ a ∈ w, Sum.inl x ∈ a.2 ∧ Sum.inl y ∈ a.2) ↔ v x = v y := by
+  rcases h with ⟨hv, _⟩
+  constructor
+  · rintro ⟨a, ha, hx, hy⟩
+    obtain ⟨i, rfl⟩ := List.mem_iff_get.mp ha
+    exact (hv i x).mp hx |>.trans ((hv i y).mp hy).symm
+  · intro hxy
+    refine ⟨w.get (v x), List.get_mem w (v x), ?_, ?_⟩
+    · exact (hv (v x) x).mpr rfl
+    · exact (hv (v x) y).mpr hxy.symm
+
+theorem somewhere_fo_so_iff {Sigma : Type u} {n m : Nat}
+    {w : List (MarkedLetter Sigma n m)} {v : Fin n → Fin w.length}
+    {V : Fin m → Set (Fin w.length)} (h : Represents w v V) (x : Fin n) (X : Fin m) :
+    (∃ a ∈ w, Sum.inl x ∈ a.2 ∧ Sum.inr X ∈ a.2) ↔ v x ∈ V X := by
+  rcases h with ⟨hv, hV⟩
+  constructor
+  · rintro ⟨a, ha, hx, hX⟩
+    obtain ⟨i, rfl⟩ := List.mem_iff_get.mp ha
+    rw [(hv i x).mp hx]
+    exact (hV i X).mp hX
+  · intro hx
+    refine ⟨w.get (v x), List.get_mem w (v x),
+      (hv (v x) x).mpr rfl, (hV (v x) X).mpr hx⟩
+
+theorem somewhere_letter_iff {Sigma : Type u} {n m : Nat}
+    {w : List (MarkedLetter Sigma n m)} {v : Fin n → Fin w.length}
+    {V : Fin m → Set (Fin w.length)} (h : Represents w v V) (a : Sigma) (x : Fin n) :
+    (∃ b ∈ w, b.1 = a ∧ Sum.inl x ∈ b.2) ↔ (w.get (v x)).1 = a := by
+  rcases h with ⟨hv, _⟩
+  constructor
+  · rintro ⟨b, hb, hba, hx⟩
+    obtain ⟨i, rfl⟩ := List.mem_iff_get.mp hb
+    rw [(hv i x).mp hx]
+    exact hba
+  · intro ha
+    exact ⟨w.get (v x), List.get_mem w (v x), ha, (hv (v x) x).mpr rfl⟩
+
+theorem ordered_fo_iff {Sigma : Type u} {n m : Nat}
+    {w : List (MarkedLetter Sigma n m)} {v : Fin n → Fin w.length}
+    {V : Fin m → Set (Fin w.length)} (h : Represents w v V) (x y : Fin n) :
+    OrderedOccurrence (fun a => Sum.inl x ∈ a.2) (fun a => Sum.inl y ∈ a.2) w ↔
+      v x ≤ v y := by
+  rcases h with ⟨hv, _⟩
+  constructor
+  · rintro ⟨i, j, hij, hx, hy⟩
+    simpa only [(hv i x).mp hx, (hv j y).mp hy] using hij
+  · intro hxy
+    exact ⟨v x, v y, hxy, (hv (v x) x).mpr rfl, (hv (v y) y).mpr rfl⟩
+
+/-! ## Regularity of the atomic and Boolean cases -/
+
+theorem somewhereDFA_isRegular {Alpha : Type u} (p : Alpha → Bool) :
+    (somewhereDFA p).accepts.IsRegular :=
+  ⟨Bool, inferInstance, somewhereDFA p, rfl⟩
+
+theorem orderDFA_isRegular {Alpha : Type u} (px py : Alpha → Bool) :
+    (orderDFA px py).accepts.IsRegular :=
+  ⟨Bool × Bool, inferInstance, orderDFA px py, rfl⟩
+
+theorem emptyLanguage_isRegular {Alpha : Type u} :
+    (0 : _root_.Language Alpha).IsRegular := by
+  let M : DFA Alpha Unit :=
+    { step := fun _ _ => ()
+      start := ()
+      accept := ∅ }
+  exact ⟨Unit, inferInstance, M, by ext w; simp [M, DFA.mem_accepts]⟩
+
+theorem formulaLanguage_falsum {Sigma : Type u} {n m : Nat} :
+    formulaLanguage (MSOSyntax.Formula.falsum : MSOSyntax.Formula (wordLanguage Sigma) n m) = 0 := by
+  ext w
+  change (∃ v V, Represents w v V ∧
+    MarkedRealize w (MSOSyntax.Formula.falsum : MSOSyntax.Formula (wordLanguage Sigma) n m) v V) ↔ False
+  constructor
+  · rintro ⟨v, V, hrep, hfalse⟩
+    exact (markedRealize_iff_realize w _ v V).mp hfalse
+  · exact False.elim
+
+theorem formulaLanguage_equal {Sigma : Type u} {n m : Nat}
+    (t₁ t₂ : (wordLanguage Sigma).Term (Fin n)) :
+    formulaLanguage (MSOSyntax.Formula.equal t₁ t₂ : MSOSyntax.Formula (wordLanguage Sigma) n m) =
+      validMarkedLanguage Sigma n m ⊓
+        (somewhereDFA (bothMarkerBool (Sum.inl (wordTermVar t₁))
+          (Sum.inl (wordTermVar t₂)))).accepts := by
+  classical
+  ext w
+  simp only [Language.mem_inf, Set.mem_inter_iff]
+  constructor
+  · rintro ⟨v, V, hrep, hreal⟩
+    refine ⟨⟨v, V, hrep⟩, ?_⟩
+    rw [somewhereDFA_accepts_iff]
+    simp only [bothMarkerBool_eq_true]
+    apply (somewhere_two_fo_iff hrep _ _).mpr
+    letI := markedWordStructure w
+    rw [markedRealize_iff_realize] at hreal
+    change t₁.realize v = t₂.realize v at hreal
+    simpa only [wordTerm_realize] using hreal
+  · rintro ⟨⟨v, V, hrep⟩, hsome⟩
+    refine ⟨v, V, hrep, ?_⟩
+    rw [somewhereDFA_accepts_iff] at hsome
+    simp only [bothMarkerBool_eq_true] at hsome
+    have hxy := (somewhere_two_fo_iff hrep _ _).mp hsome
+    letI := markedWordStructure w
+    rw [markedRealize_iff_realize]
+    change t₁.realize v = t₂.realize v
+    simpa only [wordTerm_realize] using hxy
+
+theorem formulaLanguage_mem {Sigma : Type u} {n m : Nat}
+    (t : (wordLanguage Sigma).Term (Fin n)) (X : Fin m) :
+    formulaLanguage (MSOSyntax.Formula.mem t X : MSOSyntax.Formula (wordLanguage Sigma) n m) =
+      validMarkedLanguage Sigma n m ⊓
+        (somewhereDFA (bothMarkerBool (Sum.inl (wordTermVar t)) (Sum.inr X))).accepts := by
+  classical
+  ext w
+  simp only [Language.mem_inf, Set.mem_inter_iff]
+  constructor
+  · rintro ⟨v, V, hrep, hreal⟩
+    refine ⟨⟨v, V, hrep⟩, ?_⟩
+    rw [somewhereDFA_accepts_iff]
+    simp only [bothMarkerBool_eq_true]
+    apply (somewhere_fo_so_iff hrep _ _).mpr
+    letI := markedWordStructure w
+    rw [markedRealize_iff_realize] at hreal
+    change t.realize v ∈ V X at hreal
+    simpa only [wordTerm_realize] using hreal
+  · rintro ⟨⟨v, V, hrep⟩, hsome⟩
+    refine ⟨v, V, hrep, ?_⟩
+    rw [somewhereDFA_accepts_iff] at hsome
+    simp only [bothMarkerBool_eq_true] at hsome
+    have hx := (somewhere_fo_so_iff hrep _ _).mp hsome
+    letI := markedWordStructure w
+    rw [markedRealize_iff_realize]
+    change t.realize v ∈ V X
+    simpa only [wordTerm_realize] using hx
+
+theorem formulaLanguage_letter {Sigma : Type u} [DecidableEq Sigma] {n m : Nat}
+    (a : Sigma) (t : (wordLanguage Sigma).Term (Fin n)) :
+    formulaLanguage
+        (MSOSyntax.Formula.rel (WordRelation.letter a) (fun _ => t) :
+          MSOSyntax.Formula (wordLanguage Sigma) n m) =
+      validMarkedLanguage Sigma n m ⊓
+        (somewhereDFA (letterMarkerBool a (wordTermVar t))).accepts := by
+  classical
+  ext w
+  simp only [Language.mem_inf, Set.mem_inter_iff]
+  constructor
+  · rintro ⟨v, V, hrep, hreal⟩
+    refine ⟨⟨v, V, hrep⟩, ?_⟩
+    rw [somewhereDFA_accepts_iff]
+    simp only [letterMarkerBool_eq_true]
+    apply (somewhere_letter_iff hrep _ _).mpr
+    letI := markedWordStructure w
+    rw [markedRealize_iff_realize] at hreal
+    change (w.get (t.realize v)).1 = a at hreal
+    simpa only [wordTerm_realize] using hreal
+  · rintro ⟨⟨v, V, hrep⟩, hsome⟩
+    refine ⟨v, V, hrep, ?_⟩
+    rw [somewhereDFA_accepts_iff] at hsome
+    simp only [letterMarkerBool_eq_true] at hsome
+    have hx := (somewhere_letter_iff hrep _ _).mp hsome
+    letI := markedWordStructure w
+    rw [markedRealize_iff_realize]
+    change (w.get (t.realize v)).1 = a
+    simpa only [wordTerm_realize] using hx
+
+theorem formulaLanguage_le {Sigma : Type u} {n m : Nat}
+    (t₁ t₂ : (wordLanguage Sigma).Term (Fin n)) :
+    formulaLanguage
+        (MSOSyntax.Formula.rel WordRelation.le (fun i => Fin.cases t₁ (fun _ => t₂) i) :
+          MSOSyntax.Formula (wordLanguage Sigma) n m) =
+      validMarkedLanguage Sigma n m ⊓
+        (orderDFA (markerBool (Sum.inl (wordTermVar t₁)))
+          (markerBool (Sum.inl (wordTermVar t₂)))).accepts := by
+  classical
+  ext w
+  simp only [Language.mem_inf, Set.mem_inter_iff]
+  constructor
+  · rintro ⟨v, V, hrep, hreal⟩
+    refine ⟨⟨v, V, hrep⟩, ?_⟩
+    rw [orderDFA_accepts_iff]
+    simp only [markerBool_eq_true]
+    apply (ordered_fo_iff hrep _ _).mpr
+    letI := markedWordStructure w
+    rw [markedRealize_iff_realize] at hreal
+    change t₁.realize v ≤ t₂.realize v at hreal
+    simpa only [wordTerm_realize] using hreal
+  · rintro ⟨⟨v, V, hrep⟩, horder⟩
+    refine ⟨v, V, hrep, ?_⟩
+    rw [orderDFA_accepts_iff] at horder
+    simp only [markerBool_eq_true] at horder
+    have hxy := (ordered_fo_iff hrep _ _).mp horder
+    letI := markedWordStructure w
+    rw [markedRealize_iff_realize]
+    change t₁.realize v ≤ t₂.realize v
+    simpa only [wordTerm_realize] using hxy
+
+theorem formulaLanguage_or {Sigma : Type u} {n m : Nat}
+    (phi psi : MSOSyntax.Formula (wordLanguage Sigma) n m) :
+    formulaLanguage (.or phi psi) = formulaLanguage phi + formulaLanguage psi := by
+  ext w
+  simp only [Language.mem_add]
+  constructor
+  · rintro ⟨v, V, hrep, hreal⟩
+    obtain hphi | hpsi := (markedRealize_or w phi psi v V).mp hreal
+    · exact Or.inl ⟨v, V, hrep, hphi⟩
+    · exact Or.inr ⟨v, V, hrep, hpsi⟩
+  · rintro (⟨v, V, hrep, hphi⟩ | ⟨v, V, hrep, hpsi⟩)
+    · exact ⟨v, V, hrep, (markedRealize_or w phi psi v V).mpr (Or.inl hphi)⟩
+    · exact ⟨v, V, hrep, (markedRealize_or w phi psi v V).mpr (Or.inr hpsi)⟩
+
+theorem formulaLanguage_neg {Sigma : Type u} {n m : Nat}
+    (phi : MSOSyntax.Formula (wordLanguage Sigma) n m) :
+    formulaLanguage (.neg phi) =
+      validMarkedLanguage Sigma n m ⊓ (formulaLanguage phi)ᶜ := by
+  classical
+  ext w
+  simp only [Language.mem_inf, Set.mem_inter_iff, Set.mem_compl_iff]
+  constructor
+  · rintro ⟨v, V, hrep, hreal⟩
+    have hnphi := (markedRealize_neg w phi v V).mp hreal
+    refine ⟨⟨v, V, hrep⟩, ?_⟩
+    rintro ⟨v', V', hrep', hphi⟩
+    obtain ⟨rfl, rfl⟩ := represents_unique hrep hrep'
+    exact hnphi hphi
+  · rintro ⟨⟨v, V, hrep⟩, hnot⟩
+    refine ⟨v, V, hrep, (markedRealize_neg w phi v V).mpr ?_⟩
+    intro hphi
+    exact hnot ⟨v, V, hrep, hphi⟩
+
+/-! ## Projection of a bound-variable track -/
+
+/-- Forget the marker for the newly bound first-order variable, shifting the
+remaining first-order marker indices down by one. -/
+def dropFO {Sigma : Type u} {n m : Nat} :
+    MarkedLetter Sigma (n + 1) m → MarkedLetter Sigma n m :=
+  fun a => (a.1, {z | match z with
+    | Sum.inl x => Sum.inl x.succ ∈ a.2
+    | Sum.inr X => Sum.inr X ∈ a.2})
+
+@[simp] theorem dropFO_fst {Sigma : Type u} {n m : Nat}
+    (a : MarkedLetter Sigma (n + 1) m) : (dropFO a).1 = a.1 := rfl
+
+@[simp] theorem mem_dropFO_inl {Sigma : Type u} {n m : Nat}
+    (a : MarkedLetter Sigma (n + 1) m) (x : Fin n) :
+    Sum.inl x ∈ (dropFO a).2 ↔ Sum.inl x.succ ∈ a.2 := Iff.rfl
+
+@[simp] theorem mem_dropFO_inr {Sigma : Type u} {n m : Nat}
+    (a : MarkedLetter Sigma (n + 1) m) (X : Fin m) :
+    Sum.inr X ∈ (dropFO a).2 ↔ Sum.inr X ∈ a.2 := Iff.rfl
+
+/-- Forget the marker for the newly bound monadic variable, shifting the
+remaining monadic marker indices down by one. -/
+def dropSO {Sigma : Type u} {n m : Nat} :
+    MarkedLetter Sigma n (m + 1) → MarkedLetter Sigma n m :=
+  fun a => (a.1, {z | match z with
+    | Sum.inl x => Sum.inl x ∈ a.2
+    | Sum.inr X => Sum.inr X.succ ∈ a.2})
+
+@[simp] theorem dropSO_fst {Sigma : Type u} {n m : Nat}
+    (a : MarkedLetter Sigma n (m + 1)) : (dropSO a).1 = a.1 := rfl
+
+@[simp] theorem mem_dropSO_inl {Sigma : Type u} {n m : Nat}
+    (a : MarkedLetter Sigma n (m + 1)) (x : Fin n) :
+    Sum.inl x ∈ (dropSO a).2 ↔ Sum.inl x ∈ a.2 := Iff.rfl
+
+@[simp] theorem mem_dropSO_inr {Sigma : Type u} {n m : Nat}
+    (a : MarkedLetter Sigma n (m + 1)) (X : Fin m) :
+    Sum.inr X ∈ (dropSO a).2 ↔ Sum.inr X.succ ∈ a.2 := Iff.rfl
+
+/-- The position equivalence induced by mapping `dropFO` over a word. -/
+noncomputable def dropFOEquiv {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma (n + 1) m)) :
+    @FirstOrder.Language.Equiv (wordLanguage Sigma)
+      (Fin w.length) (Fin (w.map dropFO).length)
+      (markedWordStructure w) (markedWordStructure (w.map dropFO)) := by
+  letI : (wordLanguage Sigma).Structure (Fin w.length) := markedWordStructure w
+  letI : (wordLanguage Sigma).Structure (Fin (w.map dropFO).length) :=
+    markedWordStructure (w.map dropFO)
+  let hlen : w.length = (w.map dropFO).length := by simp
+  let e : Fin w.length ≃ Fin (w.map dropFO).length := finCongr hlen
+  have he (i : Fin w.length) : (e i).val = i.val := by simp [e]
+  refine ⟨e, ?_, ?_⟩
+  · intro k f xs
+    exact nomatch f
+  · intro k r xs
+    cases r with
+    | letter a =>
+        change ((w.map dropFO).get (e (xs 0))).1 = a ↔ (w.get (xs 0)).1 = a
+        simp [e, dropFO]
+    | le =>
+        change e (xs 0) ≤ e (xs 1) ↔ xs 0 ≤ xs 1
+        simp only [Fin.le_iff_val_le_val, he]
+
+/-- The position equivalence induced by mapping `dropSO` over a word. -/
+noncomputable def dropSOEquiv {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n (m + 1))) :
+    @FirstOrder.Language.Equiv (wordLanguage Sigma)
+      (Fin w.length) (Fin (w.map dropSO).length)
+      (markedWordStructure w) (markedWordStructure (w.map dropSO)) := by
+  letI : (wordLanguage Sigma).Structure (Fin w.length) := markedWordStructure w
+  letI : (wordLanguage Sigma).Structure (Fin (w.map dropSO).length) :=
+    markedWordStructure (w.map dropSO)
+  let hlen : w.length = (w.map dropSO).length := by simp
+  let e : Fin w.length ≃ Fin (w.map dropSO).length := finCongr hlen
+  have he (i : Fin w.length) : (e i).val = i.val := by simp [e]
+  refine ⟨e, ?_, ?_⟩
+  · intro k f xs
+    exact nomatch f
+  · intro k r xs
+    cases r with
+    | letter a =>
+        change ((w.map dropSO).get (e (xs 0))).1 = a ↔ (w.get (xs 0)).1 = a
+        simp [e, dropSO]
+    | le =>
+        change e (xs 0) ≤ e (xs 1) ↔ xs 0 ≤ xs 1
+        simp only [Fin.le_iff_val_le_val, he]
+
+/-- Add a first-order marker at the chosen position and shift all old
+first-order marker indices up by one. -/
+def addFOLetter {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (x : Fin w.length) (i : Fin w.length) :
+    MarkedLetter Sigma (n + 1) m :=
+  ((w.get i).1, {z | match z with
+    | Sum.inl y => Fin.cases (i = x) (fun y => Sum.inl y ∈ (w.get i).2) y
+    | Sum.inr X => Sum.inr X ∈ (w.get i).2})
+
+/-- Add a chosen first-order valuation track to a marked word. -/
+def addFO {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (x : Fin w.length) :
+    List (MarkedLetter Sigma (n + 1) m) :=
+  List.ofFn (addFOLetter w x)
+
+/-- Positions of `addFO w x` are canonically the positions of `w`. -/
+def addFOPosEquiv {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (x : Fin w.length) :
+    Fin (addFO w x).length ≃ Fin w.length :=
+  finCongr (by simp [addFO])
+
+@[simp] theorem addFOPosEquiv_coe {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (x : Fin w.length)
+    (i : Fin (addFO w x).length) :
+    ((addFOPosEquiv w x i : Fin w.length) : Nat) = i := rfl
+
+@[simp] theorem addFO_get {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (x : Fin w.length)
+    (i : Fin (addFO w x).length) :
+    (addFO w x).get i = addFOLetter w x (addFOPosEquiv w x i) := by
+  unfold addFO
+  rw [List.get_ofFn]
+  congr
+
+@[simp] theorem dropFO_addFOLetter {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (x i : Fin w.length) :
+    dropFO (addFOLetter w x i) = w.get i := by
+  apply Prod.ext
+  · rfl
+  · ext z
+    cases z with
+    | inl y => simp [dropFO, addFOLetter]
+    | inr X => rfl
+
+@[simp] theorem map_dropFO_addFO {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (x : Fin w.length) :
+    (addFO w x).map dropFO = w := by
+  rw [addFO, ← List.ofFn_comp']
+  simp
+
+/-- Add a monadic marker according to the chosen set and shift all old
+monadic marker indices up by one. -/
+def addSOLetter {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (X : Set (Fin w.length)) (i : Fin w.length) :
+    MarkedLetter Sigma n (m + 1) :=
+  ((w.get i).1, {z | match z with
+    | Sum.inl x => Sum.inl x ∈ (w.get i).2
+    | Sum.inr Y => Fin.cases (i ∈ X) (fun Y => Sum.inr Y ∈ (w.get i).2) Y})
+
+/-- Add a chosen monadic valuation track to a marked word. -/
+def addSO {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (X : Set (Fin w.length)) :
+    List (MarkedLetter Sigma n (m + 1)) :=
+  List.ofFn (addSOLetter w X)
+
+/-- Positions of `addSO w X` are canonically the positions of `w`. -/
+def addSOPosEquiv {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (X : Set (Fin w.length)) :
+    Fin (addSO w X).length ≃ Fin w.length :=
+  finCongr (by simp [addSO])
+
+@[simp] theorem addSOPosEquiv_coe {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (X : Set (Fin w.length))
+    (i : Fin (addSO w X).length) :
+    ((addSOPosEquiv w X i : Fin w.length) : Nat) = i := rfl
+
+@[simp] theorem addSO_get {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (X : Set (Fin w.length))
+    (i : Fin (addSO w X).length) :
+    (addSO w X).get i = addSOLetter w X (addSOPosEquiv w X i) := by
+  unfold addSO
+  rw [List.get_ofFn]
+  congr
+
+@[simp] theorem dropSO_addSOLetter {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (X : Set (Fin w.length)) (i : Fin w.length) :
+    dropSO (addSOLetter w X i) = w.get i := by
+  apply Prod.ext
+  · rfl
+  · ext z
+    cases z with
+    | inl x => rfl
+    | inr Y => simp [dropSO, addSOLetter]
+
+@[simp] theorem map_dropSO_addSO {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (X : Set (Fin w.length)) :
+    (addSO w X).map dropSO = w := by
+  rw [addSO, ← List.ofFn_comp']
+  simp
+
+theorem represents_dropFO {Sigma : Type u} {n m : Nat}
+    {w : List (MarkedLetter Sigma (n + 1) m)}
+    {v : Fin (n + 1) → Fin w.length} {V : Fin m → Set (Fin w.length)}
+    (h : Represents w v V) :
+    Represents (w.map dropFO)
+      (fun x => dropFOEquiv w (v x.succ))
+      (fun X => dropFOEquiv w '' V X) := by
+  letI : (wordLanguage Sigma).Structure (Fin w.length) := markedWordStructure w
+  letI : (wordLanguage Sigma).Structure (Fin (w.map dropFO).length) :=
+    markedWordStructure (w.map dropFO)
+  let e : Fin w.length ≃[wordLanguage Sigma] Fin (w.map dropFO).length := dropFOEquiv w
+  constructor
+  · intro i x
+    obtain ⟨j, rfl⟩ := e.surjective i
+    change Sum.inl x ∈ ((w.map dropFO).get (e j)).2 ↔ e (v x.succ) = e j
+    rw [e.injective.eq_iff]
+    simpa [e, dropFOEquiv, dropFO] using! h.1 j x.succ
+  · intro i X
+    obtain ⟨j, rfl⟩ := e.surjective i
+    change Sum.inr X ∈ ((w.map dropFO).get (e j)).2 ↔ e j ∈ e '' V X
+    simpa [e, dropFOEquiv, dropFO, e.injective.eq_iff] using! h.2 j X
+
+theorem represents_dropSO {Sigma : Type u} {n m : Nat}
+    {w : List (MarkedLetter Sigma n (m + 1))}
+    {v : Fin n → Fin w.length} {V : Fin (m + 1) → Set (Fin w.length)}
+    (h : Represents w v V) :
+    Represents (w.map dropSO)
+      (fun x => dropSOEquiv w (v x))
+      (fun X => dropSOEquiv w '' V X.succ) := by
+  letI : (wordLanguage Sigma).Structure (Fin w.length) := markedWordStructure w
+  letI : (wordLanguage Sigma).Structure (Fin (w.map dropSO).length) :=
+    markedWordStructure (w.map dropSO)
+  let e : Fin w.length ≃[wordLanguage Sigma] Fin (w.map dropSO).length := dropSOEquiv w
+  constructor
+  · intro i x
+    obtain ⟨j, rfl⟩ := e.surjective i
+    change Sum.inl x ∈ ((w.map dropSO).get (e j)).2 ↔ e (v x) = e j
+    rw [e.injective.eq_iff]
+    simpa [e, dropSOEquiv, dropSO] using! h.1 j x
+  · intro i X
+    obtain ⟨j, rfl⟩ := e.surjective i
+    change Sum.inr X ∈ ((w.map dropSO).get (e j)).2 ↔ e j ∈ e '' V X.succ
+    simpa [e, dropSOEquiv, dropSO, e.injective.eq_iff] using! h.2 j X.succ
+
+/-- Adding a first-order track does not change the underlying word
+structure. -/
+noncomputable def addFOEquiv {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (x : Fin w.length) :
+    @FirstOrder.Language.Equiv (wordLanguage Sigma)
+      (Fin (addFO w x).length) (Fin w.length)
+      (markedWordStructure (addFO w x)) (markedWordStructure w) := by
+  letI : (wordLanguage Sigma).Structure (Fin (addFO w x).length) :=
+    markedWordStructure (addFO w x)
+  letI : (wordLanguage Sigma).Structure (Fin w.length) := markedWordStructure w
+  let e := addFOPosEquiv w x
+  have he (i : Fin (addFO w x).length) : (e i).val = i.val := rfl
+  refine ⟨e, ?_, ?_⟩
+  · intro k f xs
+    exact nomatch f
+  · intro k r xs
+    cases r with
+    | letter a =>
+        change (w.get (e (xs 0))).1 = a ↔ ((addFO w x).get (xs 0)).1 = a
+        rw [addFO_get]
+        rfl
+    | le =>
+        change e (xs 0) ≤ e (xs 1) ↔ xs 0 ≤ xs 1
+        simp only [Fin.le_iff_val_le_val, he]
+
+/-- Adding a monadic track does not change the underlying word structure. -/
+noncomputable def addSOEquiv {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) (X : Set (Fin w.length)) :
+    @FirstOrder.Language.Equiv (wordLanguage Sigma)
+      (Fin (addSO w X).length) (Fin w.length)
+      (markedWordStructure (addSO w X)) (markedWordStructure w) := by
+  letI : (wordLanguage Sigma).Structure (Fin (addSO w X).length) :=
+    markedWordStructure (addSO w X)
+  letI : (wordLanguage Sigma).Structure (Fin w.length) := markedWordStructure w
+  let e := addSOPosEquiv w X
+  have he (i : Fin (addSO w X).length) : (e i).val = i.val := rfl
+  refine ⟨e, ?_, ?_⟩
+  · intro k f xs
+    exact nomatch f
+  · intro k r xs
+    cases r with
+    | letter a =>
+        change (w.get (e (xs 0))).1 = a ↔ ((addSO w X).get (xs 0)).1 = a
+        rw [addSO_get]
+        rfl
+    | le =>
+        change e (xs 0) ≤ e (xs 1) ↔ xs 0 ≤ xs 1
+        simp only [Fin.le_iff_val_le_val, he]
+
+theorem represents_addFO {Sigma : Type u} {n m : Nat}
+    {w : List (MarkedLetter Sigma n m)}
+    {v : Fin n → Fin w.length} {V : Fin m → Set (Fin w.length)}
+    (h : Represents w v V) (x : Fin w.length) :
+    Represents (addFO w x)
+      (fun y => (addFOPosEquiv w x).symm (MSOSemantics.consVal x v y))
+      (fun X => (addFOPosEquiv w x).symm '' V X) := by
+  let e := addFOPosEquiv w x
+  constructor
+  · intro i y
+    rw [addFO_get]
+    refine Fin.cases ?_ (fun z => ?_) y
+    · change e i = x ↔ e.symm x = i
+      constructor
+      · intro hi
+        apply e.injective
+        simpa using hi.symm
+      · intro hi
+        have := congrArg e hi
+        simpa using this.symm
+    · change Sum.inl z ∈ (w.get (e i)).2 ↔ e.symm (v z) = i
+      rw [h.1 (e i) z]
+      constructor
+      · intro hi
+        apply e.injective
+        simpa using hi
+      · intro hi
+        have := congrArg e hi
+        simpa using this
+  · intro i X
+    rw [addFO_get]
+    change Sum.inr X ∈ (w.get (e i)).2 ↔ e.symm (e i) ∈ e.symm '' V X
+    rw [h.2 (e i) X]
+    simp [e]
+
+theorem represents_addSO {Sigma : Type u} {n m : Nat}
+    {w : List (MarkedLetter Sigma n m)}
+    {v : Fin n → Fin w.length} {V : Fin m → Set (Fin w.length)}
+    (h : Represents w v V) (X : Set (Fin w.length)) :
+    Represents (addSO w X)
+      (fun x => (addSOPosEquiv w X).symm (v x))
+      (fun Y => (addSOPosEquiv w X).symm '' MSOSemantics.consVal X V Y) := by
+  let e := addSOPosEquiv w X
+  constructor
+  · intro i x
+    rw [addSO_get]
+    change Sum.inl x ∈ (w.get (e i)).2 ↔ e.symm (v x) = i
+    rw [h.1 (e i) x]
+    change v x = e i ↔ e.symm (v x) = i
+    constructor
+    · intro hi
+      apply e.injective
+      simpa using hi
+    · intro hi
+      have := congrArg e hi
+      simpa using this
+  · intro i Y
+    rw [addSO_get]
+    refine Fin.cases ?_ (fun Z => ?_) Y
+    · change e i ∈ X ↔ i ∈ e.symm '' X
+      simp [e]
+    · change Sum.inr Z ∈ (w.get (e i)).2 ↔ i ∈ e.symm '' V Z
+      rw [h.2 (e i) Z]
+      simp [e]
+
+theorem formulaLanguage_exFO {Sigma : Type u} {n m : Nat}
+    (phi : MSOSyntax.Formula (wordLanguage Sigma) (n + 1) m) :
+    formulaLanguage (.exFO phi) = Language.map dropFO (formulaLanguage phi) := by
+  classical
+  ext w
+  constructor
+  · rintro ⟨v, V, hrep, hreal⟩
+    letI : (wordLanguage Sigma).Structure (Fin w.length) := markedWordStructure w
+    rw [markedRealize_iff_realize] at hreal
+    change ∃ x : Fin w.length,
+      MSOSemantics.Realize phi (MSOSemantics.consVal x v) V at hreal
+    obtain ⟨x, hx⟩ := hreal
+    let u := addFO w x
+    letI : (wordLanguage Sigma).Structure (Fin u.length) := markedWordStructure u
+    let e : Fin u.length ≃[wordLanguage Sigma] Fin w.length := addFOEquiv w x
+    let v' : Fin (n + 1) → Fin u.length :=
+      fun y => e.symm (MSOSemantics.consVal x v y)
+    let V' : Fin m → Set (Fin u.length) := fun X => e.symm '' V X
+    have hrep' : Represents u v' V' := by
+      simpa [u, e, v', V'] using! represents_addFO hrep x
+    have hv : e ∘ v' = MSOSemantics.consVal x v := by
+      funext y
+      simp [v']
+    have hV : (fun X => e '' V' X) = V := by
+      funext X
+      ext i
+      simp [V']
+    have hphi' : MSOSemantics.Realize phi v' V' := by
+      apply (MSOSemantics.realize_equiv e phi v' V').mp
+      rw [hv, hV]
+      exact hx
+    change w ∈ Set.image (List.map dropFO) (formulaLanguage phi)
+    refine ⟨u, ⟨v', V', hrep', ?_⟩, ?_⟩
+    · exact (markedRealize_iff_realize u phi v' V').mpr hphi'
+    · simpa [u] using map_dropFO_addFO w x
+  · change w ∈ Set.image (List.map dropFO) (formulaLanguage phi) → _
+    rintro ⟨u, ⟨v, V, hrep, hphi⟩, rfl⟩
+    letI : (wordLanguage Sigma).Structure (Fin u.length) := markedWordStructure u
+    letI : (wordLanguage Sigma).Structure (Fin (u.map dropFO).length) :=
+      markedWordStructure (u.map dropFO)
+    let e : Fin u.length ≃[wordLanguage Sigma] Fin (u.map dropFO).length := dropFOEquiv u
+    let v' : Fin n → Fin (u.map dropFO).length := fun x => e (v x.succ)
+    let V' : Fin m → Set (Fin (u.map dropFO).length) := fun X => e '' V X
+    refine ⟨v', V', by simpa [e, v', V'] using represents_dropFO hrep, ?_⟩
+    rw [markedRealize_iff_realize]
+    change ∃ x : Fin (u.map dropFO).length,
+      MSOSemantics.Realize phi (MSOSemantics.consVal x v') V'
+    refine ⟨e (v 0), ?_⟩
+    have hv : MSOSemantics.consVal (e (v 0)) v' = e ∘ v := by
+      funext y
+      refine Fin.cases ?_ (fun z => ?_) y
+      · simp [MSOSemantics.consVal]
+      · rfl
+    rw [hv]
+    rw [markedRealize_iff_realize] at hphi
+    exact (MSOSemantics.realize_equiv e phi v V).mpr hphi
+
+theorem formulaLanguage_exSO {Sigma : Type u} {n m : Nat}
+    (phi : MSOSyntax.Formula (wordLanguage Sigma) n (m + 1)) :
+    formulaLanguage (.exSO phi) = Language.map dropSO (formulaLanguage phi) := by
+  classical
+  ext w
+  constructor
+  · rintro ⟨v, V, hrep, hreal⟩
+    letI : (wordLanguage Sigma).Structure (Fin w.length) := markedWordStructure w
+    rw [markedRealize_iff_realize] at hreal
+    change ∃ X : Set (Fin w.length),
+      MSOSemantics.Realize phi v (MSOSemantics.consVal X V) at hreal
+    obtain ⟨X, hX⟩ := hreal
+    let u := addSO w X
+    letI : (wordLanguage Sigma).Structure (Fin u.length) := markedWordStructure u
+    let e : Fin u.length ≃[wordLanguage Sigma] Fin w.length := addSOEquiv w X
+    let v' : Fin n → Fin u.length := fun x => e.symm (v x)
+    let V' : Fin (m + 1) → Set (Fin u.length) :=
+      fun Y => e.symm '' MSOSemantics.consVal X V Y
+    have hrep' : Represents u v' V' := by
+      simpa [u, e, v', V'] using! represents_addSO hrep X
+    have hv : e ∘ v' = v := by
+      funext x
+      simp [v']
+    have hV : (fun Y => e '' V' Y) = MSOSemantics.consVal X V := by
+      funext Y
+      ext i
+      simp [V']
+    have hphi' : MSOSemantics.Realize phi v' V' := by
+      apply (MSOSemantics.realize_equiv e phi v' V').mp
+      rw [hv, hV]
+      exact hX
+    change w ∈ Set.image (List.map dropSO) (formulaLanguage phi)
+    refine ⟨u, ⟨v', V', hrep', ?_⟩, ?_⟩
+    · exact (markedRealize_iff_realize u phi v' V').mpr hphi'
+    · simpa [u] using map_dropSO_addSO w X
+  · change w ∈ Set.image (List.map dropSO) (formulaLanguage phi) → _
+    rintro ⟨u, ⟨v, V, hrep, hphi⟩, rfl⟩
+    letI : (wordLanguage Sigma).Structure (Fin u.length) := markedWordStructure u
+    letI : (wordLanguage Sigma).Structure (Fin (u.map dropSO).length) :=
+      markedWordStructure (u.map dropSO)
+    let e : Fin u.length ≃[wordLanguage Sigma] Fin (u.map dropSO).length := dropSOEquiv u
+    let v' : Fin n → Fin (u.map dropSO).length := fun x => e (v x)
+    let V' : Fin m → Set (Fin (u.map dropSO).length) := fun X => e '' V X.succ
+    refine ⟨v', V', by simpa [e, v', V'] using represents_dropSO hrep, ?_⟩
+    rw [markedRealize_iff_realize]
+    change ∃ X : Set (Fin (u.map dropSO).length),
+      MSOSemantics.Realize phi v' (MSOSemantics.consVal X V')
+    refine ⟨e '' V 0, ?_⟩
+    have hV : MSOSemantics.consVal (e '' V 0) V' = fun Y => e '' V Y := by
+      funext Y
+      refine Fin.cases rfl (fun _ => rfl) Y
+    rw [hV]
+    rw [markedRealize_iff_realize] at hphi
+    exact (MSOSemantics.realize_equiv e phi v V).mpr hphi
+
+theorem formulaLanguage_isRegular_proof {Sigma : Type u} [Fintype Sigma] {n m : Nat}
+    (phi : MSOSyntax.Formula (wordLanguage Sigma) n m) :
+    (formulaLanguage phi).IsRegular := by
+  classical
+  induction phi with
+  | falsum =>
+      rw [formulaLanguage_falsum]
+      exact emptyLanguage_isRegular
+  | @equal n' m' t₁ t₂ =>
+      rw [formulaLanguage_equal]
+      exact (validMarkedLanguage_isRegular_proof (Sigma := Sigma) n' m').inf
+        (somewhereDFA_isRegular _)
+  | @rel n' m' k r ts =>
+      cases r with
+      | letter a =>
+          let t := ts 0
+          have hts : ts = fun _ => t := by
+            funext i
+            have hi : i = 0 := Fin.eq_zero i
+            subst i
+            rfl
+          rw [hts, formulaLanguage_letter]
+          exact (validMarkedLanguage_isRegular_proof (Sigma := Sigma) n' m').inf
+            (somewhereDFA_isRegular _)
+      | le =>
+          let t₁ := ts 0
+          let t₂ := ts 1
+          have hts : ts = fun i => Fin.cases t₁ (fun _ => t₂) i := by
+            funext i
+            obtain rfl | ⟨j, rfl⟩ := i.eq_zero_or_eq_succ
+            · rfl
+            · have hj : j = 0 := Fin.eq_zero j
+              subst j
+              rfl
+          rw [hts, formulaLanguage_le]
+          exact (validMarkedLanguage_isRegular_proof (Sigma := Sigma) n' m').inf
+            (orderDFA_isRegular _ _)
+  | @mem n' m' t X =>
+      rw [formulaLanguage_mem]
+      exact (validMarkedLanguage_isRegular_proof (Sigma := Sigma) n' m').inf
+        (somewhereDFA_isRegular _)
+  | or phi psi ihphi ihpsi =>
+      rw [formulaLanguage_or]
+      exact ihphi.add ihpsi
+  | @neg n' m' phi ih =>
+      rw [formulaLanguage_neg]
+      exact (validMarkedLanguage_isRegular_proof (Sigma := Sigma) n' m').inf ih.compl
+  | exFO phi ih =>
+      rw [formulaLanguage_exFO]
+      exact Language.IsRegular.map ih dropFO
+  | exSO phi ih =>
+      rw [formulaLanguage_exSO]
+      exact Language.IsRegular.map ih dropSO
+
+end Lax146103Proofs
+import Lax146103.MSOSemantics
+
+namespace Lax146103Proofs.MSOSemantics
+
+open FirstOrder
+open FirstOrder.Language
+open FirstOrder.Language.Structure
+open Lax146103.MSOSyntax
+open Lax146103.MSOSemantics
+
+universe u v w
+
+variable {L : FirstOrder.Language.{u, v}} {M : Type w} [L.Structure M]
+
+@[simp] theorem realize_falsum {n m : Nat} {v : Fin n → M} {V : Fin m → Set M} :
+    Realize (Lax146103.MSOSyntax.Formula.falsum : Lax146103.MSOSyntax.Formula L n m) v V ↔
+      False := Iff.rfl
+
+@[simp] theorem realize_equal {n m : Nat} {t₁ t₂ : L.Term (Fin n)}
+    {v : Fin n → M} {V : Fin m → Set M} :
+    Realize (.equal t₁ t₂) v V ↔ t₁.realize v = t₂.realize v := Iff.rfl
+
+@[simp] theorem realize_rel {n m k : Nat} {r : L.Relations k}
+    {ts : Fin k → L.Term (Fin n)} {v : Fin n → M} {V : Fin m → Set M} :
+    Realize (.rel r ts) v V ↔ RelMap r (fun i => (ts i).realize v) := Iff.rfl
+
+@[simp] theorem realize_mem {n m : Nat} {t : L.Term (Fin n)} {X : Fin m}
+    {v : Fin n → M} {V : Fin m → Set M} :
+    Realize (.mem t X) v V ↔ t.realize v ∈ V X := Iff.rfl
+
+@[simp] theorem realize_or {n m : Nat} {phi psi : Lax146103.MSOSyntax.Formula L n m}
+    {v : Fin n → M} {V : Fin m → Set M} :
+    Realize (.or phi psi) v V ↔ Realize phi v V ∨ Realize psi v V := Iff.rfl
+
+@[simp] theorem realize_neg {n m : Nat} {phi : Lax146103.MSOSyntax.Formula L n m}
+    {v : Fin n → M} {V : Fin m → Set M} :
+    Realize (.neg phi) v V ↔ ¬Realize phi v V := Iff.rfl
+
+@[simp] theorem realize_exFO {n m : Nat} {phi : Lax146103.MSOSyntax.Formula L (n + 1) m}
+    {v : Fin n → M} {V : Fin m → Set M} :
+    Realize (.exFO phi) v V ↔ ∃ x : M, Realize phi (consVal x v) V := Iff.rfl
+
+@[simp] theorem realize_exSO {n m : Nat} {phi : Lax146103.MSOSyntax.Formula L n (m + 1)}
+    {v : Fin n → M} {V : Fin m → Set M} :
+    Realize (.exSO phi) v V ↔ ∃ X : Set M, Realize phi v (consVal X V) := Iff.rfl
+
+@[simp] theorem realize_and {n m : Nat} {phi psi : Lax146103.MSOSyntax.Formula L n m}
+    {v : Fin n → M} {V : Fin m → Set M} :
+    Realize (Lax146103.MSOSyntax.Formula.and phi psi) v V ↔
+      Realize phi v V ∧ Realize psi v V := by
+  simp [Lax146103.MSOSyntax.Formula.and, Realize]
+
+@[simp] theorem realize_verum {n m : Nat} {v : Fin n → M} {V : Fin m → Set M} :
+    Realize (Lax146103.MSOSyntax.Formula.verum : Lax146103.MSOSyntax.Formula L n m) v V ↔ True := by
+  simp [Lax146103.MSOSyntax.Formula.verum, Realize]
+
+@[simp] theorem realize_imp {n m : Nat} {phi psi : Lax146103.MSOSyntax.Formula L n m}
+    {v : Fin n → M} {V : Fin m → Set M} :
+    Realize (Lax146103.MSOSyntax.Formula.imp phi psi) v V ↔
+      (Realize phi v V → Realize psi v V) := by
+  simp only [Lax146103.MSOSyntax.Formula.imp, Realize]
+  tauto
+
+@[simp] theorem realize_allFO {n m : Nat} {phi : Lax146103.MSOSyntax.Formula L (n + 1) m}
+    {v : Fin n → M} {V : Fin m → Set M} :
+    Realize (Lax146103.MSOSyntax.Formula.allFO phi) v V ↔
+      ∀ x : M, Realize phi (consVal x v) V := by
+  simp [Lax146103.MSOSyntax.Formula.allFO, Realize]
+
+@[simp] theorem realize_allSO {n m : Nat} {phi : Lax146103.MSOSyntax.Formula L n (m + 1)}
+    {v : Fin n → M} {V : Fin m → Set M} :
+    Realize (Lax146103.MSOSyntax.Formula.allSO phi) v V ↔
+      ∀ X : Set M, Realize phi v (consVal X V) := by
+  simp [Lax146103.MSOSyntax.Formula.allSO, Realize]
+
+end Lax146103Proofs.MSOSemantics
+import Lax146103Proofs.MSOFormulaRegularity
+
+namespace Lax146103Proofs
+
+open FirstOrder
+open FirstOrder.Language
+open Lax146103
+open Lax146103.MSOSyntax
+open Lax146103.MSOSemantics
+open Lax146103.WordStructure
+open Lax146103.NFARecognizable
+open Lax146103.NFAToMSO
+open Lax146103.MSOToNFA
+
+universe u
+
+/-- A plain alphabet letter with the (necessarily empty) zero-variable marker
+set. -/
+def noMarkerLetter {Sigma : Type u} (a : Sigma) : MarkedLetter Sigma 0 0 :=
+  (a, ∅)
+
+/-- A word and its zero-variable marked copy carry isomorphic word
+structures. -/
+noncomputable def noMarkerEquiv {Sigma : Type u} (w : List Sigma) :
+    @FirstOrder.Language.Equiv (wordLanguage Sigma)
+      (Fin w.length) (Fin (w.map noMarkerLetter).length)
+      (wordStructure w) (markedWordStructure (w.map noMarkerLetter)) := by
+  letI : (wordLanguage Sigma).Structure (Fin w.length) := wordStructure w
+  letI : (wordLanguage Sigma).Structure (Fin (w.map noMarkerLetter).length) :=
+    markedWordStructure (w.map noMarkerLetter)
+  let hlen : w.length = (w.map noMarkerLetter).length := by simp
+  let e : Fin w.length ≃ Fin (w.map noMarkerLetter).length := finCongr hlen
+  have he (i : Fin w.length) : (e i).val = i.val := by simp [e]
+  refine ⟨e, ?_, ?_⟩
+  · intro k f xs
+    exact nomatch f
+  · intro k r xs
+    cases r with
+    | letter a =>
+        change ((w.map noMarkerLetter).get (e (xs 0))).1 = a ↔ w.get (xs 0) = a
+        simp [e, noMarkerLetter]
+    | le =>
+        change e (xs 0) ≤ e (xs 1) ↔ xs 0 ≤ xs 1
+        simp only [Fin.le_iff_val_le_val, he]
+
+theorem represents_noMarker {Sigma : Type u} (w : List Sigma) :
+    Represents (w.map noMarkerLetter)
+      (fun x : Fin 0 => Fin.elim0 x)
+      (fun X : Fin 0 => Fin.elim0 X) := by
+  constructor
+  · intro i x
+    exact Fin.elim0 x
+  · intro i X
+    exact Fin.elim0 X
+
+theorem sentenceLanguage_eq_comap_formulaLanguage {Sigma : Type u}
+    (phi : MSOSyntax.Sentence (wordLanguage Sigma)) :
+    sentenceLanguage phi =
+      ({w | w.map noMarkerLetter ∈ formulaLanguage phi} : _root_.Language Sigma) := by
+  classical
+  ext w
+  constructor
+  · intro hw
+    letI : (wordLanguage Sigma).Structure (Fin w.length) := wordStructure w
+    letI : (wordLanguage Sigma).Structure (Fin (w.map noMarkerLetter).length) :=
+      markedWordStructure (w.map noMarkerLetter)
+    let e : Fin w.length ≃[wordLanguage Sigma] Fin (w.map noMarkerLetter).length :=
+      noMarkerEquiv w
+    let v : Fin 0 → Fin (w.map noMarkerLetter).length := fun x => Fin.elim0 x
+    let V : Fin 0 → Set (Fin (w.map noMarkerLetter).length) := fun X => Fin.elim0 X
+    refine ⟨v, V, represents_noMarker w, ?_⟩
+    rw [markedRealize_iff_realize]
+    change MSOSemantics.Realize phi v V
+    have hv : e ∘ (fun x : Fin 0 => Fin.elim0 x) = v := Subsingleton.elim _ _
+    have hV : (fun X => e '' (fun X : Fin 0 => Fin.elim0 X) X) = V :=
+      Subsingleton.elim _ _
+    rw [← hv, ← hV]
+    exact (MSOSemantics.realize_equiv e phi
+      (fun x : Fin 0 => Fin.elim0 x)
+      (fun X : Fin 0 => Fin.elim0 X)).mpr ((wordModels_iff_realize w phi).mp hw)
+  · rintro ⟨v, V, hrep, hphi⟩
+    letI : (wordLanguage Sigma).Structure (Fin w.length) := wordStructure w
+    letI : (wordLanguage Sigma).Structure (Fin (w.map noMarkerLetter).length) :=
+      markedWordStructure (w.map noMarkerLetter)
+    let e : Fin w.length ≃[wordLanguage Sigma] Fin (w.map noMarkerLetter).length :=
+      noMarkerEquiv w
+    have hv : v = fun x : Fin 0 => Fin.elim0 x := Subsingleton.elim _ _
+    have hV : V = fun X : Fin 0 => Fin.elim0 X := Subsingleton.elim _ _
+    subst v
+    subst V
+    rw [markedRealize_iff_realize] at hphi
+    change MSOSemantics.Realize phi
+      (fun x : Fin 0 => Fin.elim0 x) (fun X : Fin 0 => Fin.elim0 X) at hphi
+    have hv : e ∘ (fun x : Fin 0 => Fin.elim0 x) =
+        (fun x : Fin 0 => Fin.elim0 x) := Subsingleton.elim _ _
+    have hV : (fun X => e '' (fun X : Fin 0 => Fin.elim0 X) X) =
+        (fun X : Fin 0 => Fin.elim0 X) := Subsingleton.elim _ _
+    apply (wordModels_iff_realize w phi).mpr
+    apply (MSOSemantics.realize_equiv e phi
+      (fun x : Fin 0 => Fin.elim0 x)
+      (fun X : Fin 0 => Fin.elim0 X)).mp
+    rw [hv, hV]
+    exact hphi
+
+/--
+---
+conclusion: Lax146103.MSOToNFA.mso_definable_is_nfaRecognizable
+---
+-/
+theorem mso_definable_is_nfaRecognizable_proof {Sigma : Type u} [Fintype Sigma]
+    (phi : MSOSyntax.Sentence (wordLanguage Sigma)) :
+    NFARecognizable (sentenceLanguage phi) := by
+  have hreg := Language.IsRegular.comap
+    (formulaLanguage_isRegular_proof phi) (noMarkerLetter : Sigma → MarkedLetter Sigma 0 0)
+  rw [← sentenceLanguage_eq_comap_formulaLanguage] at hreg
+  exact (nfaRecognizable_iff_isRegular _).mpr hreg
+
+end Lax146103Proofs
+import Lax146103Proofs.SemanticTransport
+import Lax146103Proofs.Structures
+
+namespace Lax146103Proofs
+
+open FirstOrder
+open FirstOrder.Language
+open Lax146103
+open Lax146103.MSOSyntax
+open Lax146103.MSOSemantics
+open Lax146103.WordStructure
+open Lax146103.NFARecognizable
+open Lax146103.NFAToMSO
+open Lax146103.MSOToNFA
+
+universe u
+
+namespace RunFormula
+
+/-- A formula which records a proposition decided while constructing the
+finite automaton formula. -/
+noncomputable def holds {Sigma : Type u} {n m : Nat} (P : Prop) :
+    MSOSyntax.Formula (wordLanguage Sigma) n m := by
+  classical
+  exact if P then .verum else .falsum
+
+theorem realize_holds {Sigma : Type u} {n m : Nat} (P : Prop)
+    {M : Type*} [((wordLanguage Sigma).Structure M)]
+    (v : Fin n → M) (V : Fin m → Set M) :
+    MSOSemantics.Realize (holds (Sigma := Sigma) P) v V ↔ P := by
+  classical
+  by_cases h : P <;> simp [holds, h]
+
+/-- Finite disjunction indexed by `Fin k`. -/
+def anyFin {Sigma : Type u} {n m : Nat} :
+    (k : Nat) → (Fin k → MSOSyntax.Formula (wordLanguage Sigma) n m) →
+      MSOSyntax.Formula (wordLanguage Sigma) n m
+  | 0, _ => .falsum
+  | k + 1, f => .or (f 0) (anyFin k (fun i => f i.succ))
+
+/-- Finite conjunction indexed by `Fin k`. -/
+def allFin {Sigma : Type u} {n m : Nat} :
+    (k : Nat) → (Fin k → MSOSyntax.Formula (wordLanguage Sigma) n m) →
+      MSOSyntax.Formula (wordLanguage Sigma) n m
+  | 0, _ => .verum
+  | k + 1, f => .and (f 0) (allFin k (fun i => f i.succ))
+
+theorem realize_anyFin {Sigma : Type u} {n m k : Nat}
+    (f : Fin k → MSOSyntax.Formula (wordLanguage Sigma) n m)
+    {M : Type*} [((wordLanguage Sigma).Structure M)]
+    (v : Fin n → M) (V : Fin m → Set M) :
+    MSOSemantics.Realize (anyFin k f) v V ↔
+      ∃ i : Fin k, MSOSemantics.Realize (f i) v V := by
+  induction k with
+  | zero => simp [anyFin]
+  | succ k ih =>
+      simp only [anyFin, MSOSemantics.realize_or, ih]
+      constructor
+      · rintro (h | ⟨i, hi⟩)
+        · exact ⟨0, h⟩
+        · exact ⟨i.succ, hi⟩
+      · rintro ⟨i, hi⟩
+        obtain rfl | ⟨j, rfl⟩ := i.eq_zero_or_eq_succ
+        · exact Or.inl hi
+        · exact Or.inr ⟨j, hi⟩
+
+theorem realize_allFin {Sigma : Type u} {n m k : Nat}
+    (f : Fin k → MSOSyntax.Formula (wordLanguage Sigma) n m)
+    {M : Type*} [((wordLanguage Sigma).Structure M)]
+    (v : Fin n → M) (V : Fin m → Set M) :
+    MSOSemantics.Realize (allFin k f) v V ↔
+      ∀ i : Fin k, MSOSemantics.Realize (f i) v V := by
+  induction k with
+  | zero => simp [allFin]
+  | succ k ih =>
+      simp only [allFin, MSOSemantics.realize_and, ih]
+      constructor
+      · rintro ⟨h0, hs⟩ i
+        refine Fin.cases h0 (fun j => hs j) i
+      · intro h
+        exact ⟨h 0, fun i => h i.succ⟩
+
+/-- Close all monadic variables, binding marker `0`, then `1`, and so on. -/
+def closeSO {Sigma : Type u} {n : Nat} :
+    (m : Nat) → MSOSyntax.Formula (wordLanguage Sigma) n m →
+      MSOSyntax.Formula (wordLanguage Sigma) n 0
+  | 0, phi => phi
+  | m + 1, phi => closeSO m (.exSO phi)
+
+theorem realize_closeSO {Sigma : Type u} {n m : Nat}
+    (phi : MSOSyntax.Formula (wordLanguage Sigma) n m)
+    {M : Type*} [((wordLanguage Sigma).Structure M)]
+    (v : Fin n → M) :
+    MSOSemantics.Realize (closeSO m phi) v (fun i : Fin 0 => Fin.elim0 i) ↔
+      ∃ V : Fin m → Set M, MSOSemantics.Realize phi v V := by
+  induction m with
+  | zero =>
+      constructor
+      · intro h
+        exact ⟨fun i => Fin.elim0 i, h⟩
+      · rintro ⟨V, h⟩
+        simpa only [Subsingleton.elim V (fun i : Fin 0 => Fin.elim0 i)] using! h
+  | succ m ih =>
+      rw [closeSO, ih]
+      simp only [MSOSemantics.realize_exSO]
+      constructor
+      · rintro ⟨V, X, h⟩
+        exact ⟨MSOSemantics.consVal X V, h⟩
+      · rintro ⟨W, hW⟩
+        let V : Fin m → Set M := fun i => W i.succ
+        refine ⟨V, W 0, ?_⟩
+        have hcons : MSOSemantics.consVal (W 0) V = W := by
+          funext i
+          refine Fin.cases rfl (fun _ => rfl) i
+        rwa [hcons]
+
+def var {Sigma : Type u} {n : Nat} (x : Fin n) :
+    (wordLanguage Sigma).Term (Fin n) := .var x
+
+def mem {Sigma : Type u} {n m : Nat} (x : Fin n) (X : Fin m) :
+    MSOSyntax.Formula (wordLanguage Sigma) n m := .mem (var x) X
+
+def letter {Sigma : Type u} {n m : Nat} (a : Sigma) (x : Fin n) :
+    MSOSyntax.Formula (wordLanguage Sigma) n m :=
+  .rel (WordRelation.letter a) (fun _ => var x)
+
+def le {Sigma : Type u} {n m : Nat} (x y : Fin n) :
+    MSOSyntax.Formula (wordLanguage Sigma) n m :=
+  .rel WordRelation.le (fun i => Fin.cases (var x) (fun _ => var y) i)
+
+def eq {Sigma : Type u} {n m : Nat} (x y : Fin n) :
+    MSOSyntax.Formula (wordLanguage Sigma) n m := .equal (var x) (var y)
+
+def lt {Sigma : Type u} {n m : Nat} (x y : Fin n) :
+    MSOSyntax.Formula (wordLanguage Sigma) n m := .and (le x y) (.neg (eq x y))
+
+/-- `x` is the first position. -/
+def first {Sigma : Type u} {n m : Nat} (x : Fin n) :
+    MSOSyntax.Formula (wordLanguage Sigma) n m :=
+  .allFO (le x.succ 0)
+
+/-- `x` is the last position. -/
+def last {Sigma : Type u} {n m : Nat} (x : Fin n) :
+    MSOSyntax.Formula (wordLanguage Sigma) n m :=
+  .allFO (le 0 x.succ)
+
+/-- `y` is the position immediately following `x`. -/
+def successor {Sigma : Type u} {n m : Nat} (x y : Fin n) :
+    MSOSyntax.Formula (wordLanguage Sigma) n m :=
+  .and (lt x y) (.neg (.exFO (.and (lt x.succ 0) (lt 0 y.succ))))
+
+def Adjacent {n : Nat} (i j : Fin n) : Prop :=
+  i < j ∧ ¬∃ z : Fin n, i < z ∧ z < j
+
+theorem realize_mem {Sigma : Type u} {n m : Nat} (x : Fin n) (X : Fin m)
+    {M : Type*} [((wordLanguage Sigma).Structure M)]
+    (v : Fin n → M) (V : Fin m → Set M) :
+    MSOSemantics.Realize (mem (Sigma := Sigma) x X) v V ↔ v x ∈ V X := Iff.rfl
+
+theorem realize_eq {Sigma : Type u} {n m : Nat} (x y : Fin n)
+    {M : Type*} [((wordLanguage Sigma).Structure M)]
+    (v : Fin n → M) (V : Fin m → Set M) :
+    MSOSemantics.Realize (eq (Sigma := Sigma) x y) v V ↔ v x = v y := Iff.rfl
+
+theorem realize_letter {Sigma : Type u} {n m : Nat}
+    (w : List Sigma) (a : Sigma) (x : Fin n)
+    (v : Fin n → Fin w.length) (V : Fin m → Set (Fin w.length)) :
+    @MSOSemantics.Realize _ (Fin w.length) (wordStructure w) _ _ (letter a x) v V ↔
+      w.get (v x) = a := Iff.rfl
+
+theorem realize_le {Sigma : Type u} {n m : Nat}
+    (w : List Sigma) (x y : Fin n)
+    (v : Fin n → Fin w.length) (V : Fin m → Set (Fin w.length)) :
+    @MSOSemantics.Realize _ (Fin w.length) (wordStructure w) _ _ (le x y) v V ↔
+      v x ≤ v y := Iff.rfl
+
+theorem realize_lt {Sigma : Type u} {n m : Nat}
+    (w : List Sigma) (x y : Fin n)
+    (v : Fin n → Fin w.length) (V : Fin m → Set (Fin w.length)) :
+    @MSOSemantics.Realize _ (Fin w.length) (wordStructure w) _ _ (lt x y) v V ↔
+      v x < v y := by
+  simp only [lt, MSOSemantics.realize_and, realize_le, MSOSemantics.realize_neg,
+    realize_eq, lt_iff_le_and_ne]
+
+theorem realize_first {Sigma : Type u} {n m : Nat}
+    (w : List Sigma) (x : Fin n)
+    (v : Fin n → Fin w.length) (V : Fin m → Set (Fin w.length)) :
+    @MSOSemantics.Realize _ (Fin w.length) (wordStructure w) _ _ (first x) v V ↔
+      ∀ y : Fin w.length, v x ≤ y := by
+  simp only [first, MSOSemantics.realize_allFO, realize_le]
+  rfl
+
+theorem realize_last {Sigma : Type u} {n m : Nat}
+    (w : List Sigma) (x : Fin n)
+    (v : Fin n → Fin w.length) (V : Fin m → Set (Fin w.length)) :
+    @MSOSemantics.Realize _ (Fin w.length) (wordStructure w) _ _ (last x) v V ↔
+      ∀ y : Fin w.length, y ≤ v x := by
+  simp only [last, MSOSemantics.realize_allFO, realize_le]
+  rfl
+
+theorem realize_successor {Sigma : Type u} {n m : Nat}
+    (w : List Sigma) (x y : Fin n)
+    (v : Fin n → Fin w.length) (V : Fin m → Set (Fin w.length)) :
+    @MSOSemantics.Realize _ (Fin w.length) (wordStructure w) _ _ (successor x y) v V ↔
+      Adjacent (v x) (v y) := by
+  simp only [successor, MSOSemantics.realize_and, realize_lt,
+    MSOSemantics.realize_neg, MSOSemantics.realize_exFO]
+  rfl
+
+/-- The fixed enumeration of a finite type used to associate monadic
+variables with automaton states (and finite disjunctions with letters). -/
+noncomputable def enum (A : Type*) [Fintype A] : Fin (Fintype.card A) ≃ A :=
+  (Fintype.equivFin A).symm
+
+variable {Sigma : Type u} [Fintype Sigma]
+variable {Q : Type} [Fintype Q]
+
+def someState (x : Fin 1) :
+    MSOSyntax.Formula (wordLanguage Sigma) 1 (Fintype.card Q) :=
+  anyFin (Fintype.card Q) (fun q => mem x q)
+
+noncomputable def uniqueState (x : Fin 1) :
+    MSOSyntax.Formula (wordLanguage Sigma) 1 (Fintype.card Q) :=
+  .and (someState x)
+    (allFin (Fintype.card Q) fun q =>
+      allFin (Fintype.card Q) fun r =>
+        .imp (.and (mem x q) (mem x r)) (holds (q = r)))
+
+noncomputable def partitionFormula :
+    MSOSyntax.Formula (wordLanguage Sigma) 0 (Fintype.card Q) :=
+  .allFO (uniqueState 0)
+
+noncomputable def initialFormula (M : NFA Sigma Q) :
+    MSOSyntax.Formula (wordLanguage Sigma) 0 (Fintype.card Q) :=
+  .allFO (.imp (first 0)
+    (anyFin (Fintype.card Q) fun q =>
+      .and (mem 0 q) (holds (enum Q q ∈ M.start))))
+
+noncomputable def transitionFormula (M : NFA Sigma Q) :
+    MSOSyntax.Formula (wordLanguage Sigma) 0 (Fintype.card Q) :=
+  .allFO (.allFO (.imp (successor 1 0)
+    (anyFin (Fintype.card Q) fun q =>
+      anyFin (Fintype.card Q) fun r =>
+        anyFin (Fintype.card Sigma) fun a =>
+          .and (mem 1 q) (.and (mem 0 r) (.and (letter (enum Sigma a) 1)
+            (holds (enum Q r ∈ M.step (enum Q q) (enum Sigma a))))))))
+
+noncomputable def finalFormula (M : NFA Sigma Q) :
+    MSOSyntax.Formula (wordLanguage Sigma) 0 (Fintype.card Q) :=
+  .allFO (.imp (last 0)
+    (anyFin (Fintype.card Q) fun q =>
+      anyFin (Fintype.card Sigma) fun a =>
+        .and (mem 0 q) (.and (letter (enum Sigma a) 0)
+          (holds (∃ t ∈ M.accept, t ∈ M.step (enum Q q) (enum Sigma a))))))
+
+noncomputable def runBody (M : NFA Sigma Q) :
+    MSOSyntax.Formula (wordLanguage Sigma) 0 (Fintype.card Q) :=
+  .and partitionFormula
+    (.and (initialFormula M) (.and (transitionFormula M) (finalFormula M)))
+
+def nonemptyFormula : MSOSyntax.Sentence (wordLanguage Sigma) :=
+  .exFO .verum
+
+def emptyFormula : MSOSyntax.Sentence (wordLanguage Sigma) :=
+  .neg nonemptyFormula
+
+noncomputable def runSentence (M : NFA Sigma Q) :
+    MSOSyntax.Sentence (wordLanguage Sigma) :=
+  .or (.and (holds (∃ q ∈ M.start, q ∈ M.accept)) emptyFormula)
+    (.and nonemptyFormula (closeSO (Fintype.card Q) (runBody M)))
+
+def StatePartition {A : Type*} (V : Fin (Fintype.card Q) → Set A) : Prop :=
+  ∀ i : A, ∃! q : Fin (Fintype.card Q), i ∈ V q
+
+def InitialCondition (M : NFA Sigma Q) (w : List Sigma)
+    (V : Fin (Fintype.card Q) → Set (Fin w.length)) : Prop :=
+  ∀ i : Fin w.length, (∀ j : Fin w.length, i ≤ j) →
+    ∃ q : Fin (Fintype.card Q), i ∈ V q ∧ enum Q q ∈ M.start
+
+def TransitionCondition (M : NFA Sigma Q) (w : List Sigma)
+    (V : Fin (Fintype.card Q) → Set (Fin w.length)) : Prop :=
+  ∀ i j : Fin w.length, Adjacent i j →
+    ∃ q r : Fin (Fintype.card Q), ∃ a : Fin (Fintype.card Sigma),
+      i ∈ V q ∧ j ∈ V r ∧ w.get i = enum Sigma a ∧
+        enum Q r ∈ M.step (enum Q q) (enum Sigma a)
+
+def FinalCondition (M : NFA Sigma Q) (w : List Sigma)
+    (V : Fin (Fintype.card Q) → Set (Fin w.length)) : Prop :=
+  ∀ i : Fin w.length, (∀ j : Fin w.length, j ≤ i) →
+    ∃ q : Fin (Fintype.card Q), ∃ a : Fin (Fintype.card Sigma),
+      i ∈ V q ∧ w.get i = enum Sigma a ∧
+        ∃ t ∈ M.accept, t ∈ M.step (enum Q q) (enum Sigma a)
+
+def RunValuation (M : NFA Sigma Q) (w : List Sigma)
+    (V : Fin (Fintype.card Q) → Set (Fin w.length)) : Prop :=
+  StatePartition V ∧ InitialCondition M w V ∧
+    TransitionCondition M w V ∧ FinalCondition M w V
+
+theorem realize_someState (x : Fin 1) {A : Type*}
+    [((wordLanguage Sigma).Structure A)] (v : Fin 1 → A)
+    (V : Fin (Fintype.card Q) → Set A) :
+    MSOSemantics.Realize (someState (Sigma := Sigma) (Q := Q) x) v V ↔
+      ∃ q : Fin (Fintype.card Q), v x ∈ V q := by
+  simp [someState, realize_anyFin, realize_mem]
+
+theorem realize_uniqueState (x : Fin 1) {A : Type*}
+    [((wordLanguage Sigma).Structure A)] (v : Fin 1 → A)
+    (V : Fin (Fintype.card Q) → Set A) :
+    MSOSemantics.Realize (uniqueState (Sigma := Sigma) (Q := Q) x) v V ↔
+      ∃! q : Fin (Fintype.card Q), v x ∈ V q := by
+  simp only [uniqueState, MSOSemantics.realize_and, realize_someState,
+    realize_allFin, MSOSemantics.realize_imp, realize_mem, realize_holds]
+  constructor
+  · rintro ⟨⟨q, hq⟩, hu⟩
+    refine ⟨q, hq, ?_⟩
+    intro r hr
+    exact hu r q ⟨hr, hq⟩
+  · rintro ⟨q, hq, hu⟩
+    refine ⟨⟨q, hq⟩, ?_⟩
+    intro r s hrs
+    exact (hu r hrs.1).trans (hu s hrs.2).symm
+
+theorem realize_partitionFormula (w : List Sigma)
+    (V : Fin (Fintype.card Q) → Set (Fin w.length)) :
+    @MSOSemantics.Realize _ (Fin w.length) (wordStructure w) _ _
+      (partitionFormula (Sigma := Sigma) (Q := Q))
+      (fun i : Fin 0 => Fin.elim0 i) V ↔ StatePartition V := by
+  simp only [partitionFormula, MSOSemantics.realize_allFO, realize_uniqueState]
+  rfl
+
+theorem realize_initialFormula (M : NFA Sigma Q) (w : List Sigma)
+    (V : Fin (Fintype.card Q) → Set (Fin w.length)) :
+    @MSOSemantics.Realize _ (Fin w.length) (wordStructure w) _ _
+      (initialFormula M) (fun i : Fin 0 => Fin.elim0 i) V ↔
+      InitialCondition M w V := by
+  simp only [initialFormula, MSOSemantics.realize_allFO, MSOSemantics.realize_imp,
+    realize_first, realize_anyFin, MSOSemantics.realize_and, realize_mem, realize_holds]
+  rfl
+
+theorem realize_transitionFormula (M : NFA Sigma Q) (w : List Sigma)
+    (V : Fin (Fintype.card Q) → Set (Fin w.length)) :
+    @MSOSemantics.Realize _ (Fin w.length) (wordStructure w) _ _
+      (transitionFormula M) (fun i : Fin 0 => Fin.elim0 i) V ↔
+      TransitionCondition M w V := by
+  simp only [transitionFormula, MSOSemantics.realize_allFO,
+    MSOSemantics.realize_imp, realize_successor, realize_anyFin,
+    MSOSemantics.realize_and, realize_mem, realize_letter, realize_holds]
+  rfl
+
+theorem realize_finalFormula (M : NFA Sigma Q) (w : List Sigma)
+    (V : Fin (Fintype.card Q) → Set (Fin w.length)) :
+    @MSOSemantics.Realize _ (Fin w.length) (wordStructure w) _ _
+      (finalFormula M) (fun i : Fin 0 => Fin.elim0 i) V ↔
+      FinalCondition M w V := by
+  simp only [finalFormula, MSOSemantics.realize_allFO, MSOSemantics.realize_imp,
+    realize_last, realize_anyFin, MSOSemantics.realize_and, realize_mem,
+    realize_letter, realize_holds]
+  rfl
+
+theorem realize_runBody (M : NFA Sigma Q) (w : List Sigma)
+    (V : Fin (Fintype.card Q) → Set (Fin w.length)) :
+    @MSOSemantics.Realize _ (Fin w.length) (wordStructure w) _ _
+      (runBody M) (fun i : Fin 0 => Fin.elim0 i) V ↔ RunValuation M w V := by
+  simp only [runBody, MSOSemantics.realize_and, realize_partitionFormula,
+    realize_initialFormula, realize_transitionFormula, realize_finalFormula,
+    RunValuation]
+
+def FirstPos {n : Nat} (i : Fin n) : Prop := ∀ j : Fin n, i ≤ j
+def LastPos {n : Nat} (i : Fin n) : Prop := ∀ j : Fin n, j ≤ i
+
+def PositionRun (M : NFA Sigma Q) (w : List Sigma)
+    (r : Fin w.length → Q) : Prop :=
+  (∀ i : Fin w.length, FirstPos i → r i ∈ M.start) ∧
+  (∀ i j : Fin w.length, Adjacent i j → r j ∈ M.step (r i) (w.get i)) ∧
+  (∀ i : Fin w.length, LastPos i →
+    ∃ t ∈ M.accept, t ∈ M.step (r i) (w.get i))
+
+theorem runValuation_iff_exists_positionRun (M : NFA Sigma Q) (w : List Sigma) :
+    (∃ V : Fin (Fintype.card Q) → Set (Fin w.length), RunValuation M w V) ↔
+      ∃ r : Fin w.length → Q, PositionRun M w r := by
+  classical
+  constructor
+  · rintro ⟨V, hpart, hinit, htrans, hfinal⟩
+    let idx : Fin w.length → Fin (Fintype.card Q) :=
+      fun i => Classical.choose (hpart i)
+    let r : Fin w.length → Q := fun i => enum Q (idx i)
+    have hidx (i : Fin w.length) : i ∈ V (idx i) :=
+      Classical.choose_spec (hpart i) |>.1
+    have huniq (i : Fin w.length) (q : Fin (Fintype.card Q)) (hq : i ∈ V q) :
+        q = idx i :=
+      Classical.choose_spec (hpart i) |>.2 q hq
+    refine ⟨r, ?_, ?_, ?_⟩
+    · intro i hi
+      obtain ⟨q, hq, hstart⟩ := hinit i hi
+      have hqi := huniq i q hq
+      simpa [r, hqi] using hstart
+    · intro i j hij
+      obtain ⟨q, s, a, hq, hs, ha, hstep⟩ := htrans i j hij
+      have hqi := huniq i q hq
+      have hsj := huniq j s hs
+      rw [hqi, hsj] at hstep
+      rw [ha]
+      simpa [r] using hstep
+    · intro i hi
+      obtain ⟨q, a, hq, ha, t, ht, hstep⟩ := hfinal i hi
+      have hqi := huniq i q hq
+      refine ⟨t, ht, ?_⟩
+      rw [ha]
+      simpa [r, hqi] using hstep
+  · rintro ⟨r, hinit, htrans, hfinal⟩
+    let V : Fin (Fintype.card Q) → Set (Fin w.length) :=
+      fun q => {i | enum Q q = r i}
+    refine ⟨V, ?_, ?_, ?_, ?_⟩
+    · intro i
+      refine ⟨(enum Q).symm (r i), ?_, ?_⟩
+      · simp [V]
+      · intro q hq
+        change enum Q q = r i at hq
+        exact (enum Q).injective (by simpa using hq)
+    · intro i hi
+      refine ⟨(enum Q).symm (r i), by simp [V], ?_⟩
+      simpa using hinit i hi
+    · intro i j hij
+      refine ⟨(enum Q).symm (r i), (enum Q).symm (r j),
+        (enum Sigma).symm (w.get i), by simp [V], by simp [V], by simp, ?_⟩
+      simpa using htrans i j hij
+    · intro i hi
+      obtain ⟨t, ht, hstep⟩ := hfinal i hi
+      refine ⟨(enum Q).symm (r i), (enum Sigma).symm (w.get i),
+        by simp [V], by simp, t, ht, ?_⟩
+      simpa using hstep
+
+theorem firstPos_iff_eq_zero {n : Nat} (i : Fin (n + 1)) :
+    FirstPos i ↔ i = 0 := by
+  constructor
+  · intro h
+    apply Fin.ext
+    have hi := h 0
+    exact Nat.eq_zero_of_le_zero hi
+  · rintro rfl
+    exact fun _ => Fin.zero_le _
+
+theorem lastPos_iff_eq_last {n : Nat} (i : Fin (n + 1)) :
+    LastPos i ↔ i = Fin.last n := by
+  constructor
+  · intro h
+    apply le_antisymm (Fin.le_last i)
+    exact h (Fin.last n)
+  · rintro rfl
+    exact Fin.le_last
+
+theorem adjacent_iff_val_succ {n : Nat} (i j : Fin n) :
+    Adjacent i j ↔ i.val + 1 = j.val := by
+  constructor
+  · rintro ⟨hij, hnone⟩
+    have hle : i.val + 1 ≤ j.val := by omega
+    apply Nat.le_antisymm hle
+    by_contra h
+    have hmid : i.val + 1 < j.val := by omega
+    let z : Fin n := ⟨i.val + 1, lt_trans hmid j.isLt⟩
+    exact hnone ⟨z, by change i.val < i.val + 1; omega, by simpa [z] using! hmid⟩
+  · intro h
+    constructor
+    · exact Fin.mk_lt_mk.mpr (by omega)
+    · rintro ⟨z, hiz, hzj⟩
+      have : i.val < z.val ∧ z.val < j.val := ⟨hiz, hzj⟩
+      omega
+
+theorem adjacent_zero_one {n : Nat} :
+    Adjacent (0 : Fin (n + 2)) (1 : Fin (n + 2)) := by
+  rw [adjacent_iff_val_succ]
+  rfl
+
+theorem adjacent_succ {n : Nat} (i j : Fin n) :
+    Adjacent i j ↔ Adjacent i.succ j.succ := by
+  simp only [adjacent_iff_val_succ, Fin.val_succ]
+  constructor <;> omega
+
+/-- The state occupied immediately before each letter along a nonempty NFA
+path. -/
+def pathBefore (M : NFA Sigma Q) :
+    {s t : Q} → {w : List Sigma} → M.Path s t w → Fin w.length → Q
+  | _, _, _, .nil _ => fun i => Fin.elim0 i
+  | _, _, _, .cons next s _ _ _ _ p => Fin.cases s (pathBefore M p)
+
+@[simp] theorem pathBefore_cons_zero {M : NFA Sigma Q} {s t next : Q}
+    {a : Sigma} {w : List Sigma} (h : next ∈ M.step s a) (p : M.Path next t w) :
+    pathBefore M (.cons next s t a w h p) 0 = s := rfl
+
+@[simp] theorem pathBefore_cons_succ {M : NFA Sigma Q} {s t next : Q}
+    {a : Sigma} {w : List Sigma} (h : next ∈ M.step s a) (p : M.Path next t w)
+    (i : Fin w.length) :
+    pathBefore M (.cons next s t a w h p) i.succ = pathBefore M p i := rfl
+
+theorem pathBefore_transition {M : NFA Sigma Q} {s t : Q} {w : List Sigma}
+    (p : M.Path s t w) (i j : Fin w.length) (hij : Adjacent i j) :
+    pathBefore M p j ∈ M.step (pathBefore M p i) (w.get i) := by
+  induction p with
+  | nil s => exact Fin.elim0 i
+  | cons next s t a x hstep p ih =>
+      obtain rfl | ⟨i, rfl⟩ := i.eq_zero_or_eq_succ
+      · obtain rfl | ⟨j, rfl⟩ := j.eq_zero_or_eq_succ
+        · exact False.elim (by
+            have := (adjacent_iff_val_succ 0 0).mp hij
+            simp at this)
+        · have hj : j.val = 0 := by
+            have := (adjacent_iff_val_succ 0 j.succ).mp hij
+            change 1 = j.val + 1 at this
+            omega
+          cases p with
+          | nil next => exact Fin.elim0 j
+          | cons next' next t b x hnext p =>
+              have hj0 : j = 0 := Fin.ext hj
+              subst j
+              simpa [pathBefore] using! hstep
+      · obtain rfl | ⟨j, rfl⟩ := j.eq_zero_or_eq_succ
+        · exact False.elim (by
+            have := (adjacent_iff_val_succ i.succ 0).mp hij
+            simp at this)
+        · apply ih i j
+          exact (adjacent_succ i j).mpr hij
+
+theorem pathBefore_zero {M : NFA Sigma Q} {s t : Q} {a : Sigma} {w : List Sigma}
+    (p : M.Path s t (a :: w)) : pathBefore M p 0 = s := by
+  cases p
+  rfl
+
+theorem pathBefore_lastStep_aux {M : NFA Sigma Q} {s t : Q} {w : List Sigma}
+    (p : M.Path s t w) :
+    match w with
+    | [] => True
+    | a :: x =>
+        t ∈ M.step (pathBefore M p (Fin.last x.length))
+          ((a :: x).get (Fin.last x.length)) := by
+  induction p with
+  | nil => trivial
+  | cons next s t a x hstep p ih =>
+      cases x with
+      | nil =>
+          cases p with
+          | nil => simpa [pathBefore] using hstep
+      | cons b x => simpa [pathBefore] using! ih
+
+theorem pathBefore_lastStep {M : NFA Sigma Q} {s t : Q} {a : Sigma} {w : List Sigma}
+    (p : M.Path s t (a :: w)) :
+    t ∈ M.step (pathBefore M p (Fin.last w.length)) ((a :: w).get (Fin.last w.length)) := by
+  exact pathBefore_lastStep_aux p
+
+theorem positionRun_of_path {M : NFA Sigma Q} {s t : Q} {a : Sigma} {w : List Sigma}
+    (hs : s ∈ M.start) (ht : t ∈ M.accept) (p : M.Path s t (a :: w)) :
+    PositionRun M (a :: w) (pathBefore M p) := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro i hi
+    have hi0 := (firstPos_iff_eq_zero i).mp hi
+    subst i
+    simpa [pathBefore_zero p] using hs
+  · intro i j hij
+    exact pathBefore_transition p i j hij
+  · intro i hi
+    have hilast := (lastPos_iff_eq_last i).mp hi
+    subst i
+    exact ⟨t, ht, pathBefore_lastStep p⟩
+
+theorem path_of_positionRun (M : NFA Sigma Q) (a : Sigma) (w : List Sigma)
+    (r : Fin (a :: w).length → Q)
+    (htrans : ∀ i j : Fin (a :: w).length, Adjacent i j →
+      r j ∈ M.step (r i) ((a :: w).get i))
+    (hfinal : ∀ i : Fin (a :: w).length, LastPos i →
+      ∃ t ∈ M.accept, t ∈ M.step (r i) ((a :: w).get i)) :
+    ∃ t ∈ M.accept, Nonempty (M.Path (r 0) t (a :: w)) := by
+  induction w generalizing a with
+  | nil =>
+      obtain ⟨t, ht, hstep⟩ := hfinal 0 ((lastPos_iff_eq_last 0).mpr rfl)
+      exact ⟨t, ht, ⟨NFA.Path.cons t (r 0) t a [] hstep (.nil t)⟩⟩
+  | cons b w ih =>
+      let r' : Fin (b :: w).length → Q := fun i => r i.succ
+      have htrans' : ∀ i j : Fin (b :: w).length, Adjacent i j →
+          r' j ∈ M.step (r' i) ((b :: w).get i) := by
+        intro i j hij
+        simpa [r'] using htrans i.succ j.succ ((adjacent_succ i j).mp hij)
+      have hfinal' : ∀ i : Fin (b :: w).length, LastPos i →
+          ∃ t ∈ M.accept, t ∈ M.step (r' i) ((b :: w).get i) := by
+        intro i hi
+        apply hfinal i.succ
+        have hilast := (lastPos_iff_eq_last i).mp hi
+        apply (lastPos_iff_eq_last i.succ).mpr
+        subst i
+        apply Fin.ext
+        rfl
+      obtain ⟨t, ht, ⟨p⟩⟩ := ih b r' htrans' hfinal'
+      have hstep : r 1 ∈ M.step (r 0) a := by
+        exact htrans 0 1 adjacent_zero_one
+      refine ⟨t, ht, ⟨NFA.Path.cons (r 1) (r 0) t a (b :: w) hstep ?_⟩⟩
+      simpa [r'] using p
+
+theorem exists_positionRun_iff_accepts (M : NFA Sigma Q) (a : Sigma) (w : List Sigma) :
+    (∃ r : Fin (a :: w).length → Q, PositionRun M (a :: w) r) ↔
+      a :: w ∈ M.accepts := by
+  constructor
+  · rintro ⟨r, hinit, htrans, hfinal⟩
+    obtain ⟨t, ht, hp⟩ := path_of_positionRun M a w r htrans hfinal
+    apply NFA.accepts_iff_exists_path.mpr
+    refine ⟨r 0, ?_, t, ht, hp⟩
+    exact hinit 0 ((firstPos_iff_eq_zero 0).mpr rfl)
+  · intro h
+    obtain ⟨s, hs, t, ht, ⟨p⟩⟩ := NFA.accepts_iff_exists_path.mp h
+    exact ⟨pathBefore M p, positionRun_of_path hs ht p⟩
+
+theorem realize_nonemptyFormula (w : List Sigma) :
+    WordModels w (nonemptyFormula (Sigma := Sigma)) ↔ w ≠ [] := by
+  rw [wordModels_iff_realize]
+  cases w with
+  | nil => simp [nonemptyFormula]
+  | cons a w => simp [nonemptyFormula]
+
+theorem realize_emptyFormula (w : List Sigma) :
+    WordModels w (emptyFormula (Sigma := Sigma)) ↔ w = [] := by
+  rw [wordModels_iff_realize]
+  cases w with
+  | nil => simp [emptyFormula, nonemptyFormula]
+  | cons a w => simp [emptyFormula, nonemptyFormula]
+
+theorem empty_mem_accepts (M : NFA Sigma Q) :
+    [] ∈ M.accepts ↔ ∃ q ∈ M.start, q ∈ M.accept := by
+  rw [NFA.accepts_iff_exists_path]
+  constructor
+  · rintro ⟨s, hs, t, ht, ⟨p⟩⟩
+    cases p
+    exact ⟨s, hs, ht⟩
+  · rintro ⟨q, hq, hqa⟩
+    exact ⟨q, hq, q, hqa, ⟨.nil q⟩⟩
+
+theorem realize_closedRun (M : NFA Sigma Q) (w : List Sigma) :
+    @MSOSemantics.Realize _ (Fin w.length) (wordStructure w) _ _
+      (closeSO (Fintype.card Q) (runBody M))
+      (fun i : Fin 0 => Fin.elim0 i) (fun i : Fin 0 => Fin.elim0 i) ↔
+      ∃ V : Fin (Fintype.card Q) → Set (Fin w.length), RunValuation M w V := by
+  rw [realize_closeSO]
+  apply exists_congr
+  intro V
+  exact realize_runBody M w V
+
+theorem runSentence_correct (M : NFA Sigma Q) (w : List Sigma) :
+    WordModels w (runSentence M) ↔ w ∈ M.accepts := by
+  rw [wordModels_iff_realize]
+  cases w with
+  | nil =>
+      have he : @MSOSemantics.Realize _ (Fin [].length) (wordStructure []) _ _
+          (emptyFormula (Sigma := Sigma))
+          (fun i : Fin 0 => Fin.elim0 i) (fun i : Fin 0 => Fin.elim0 i) ↔
+          ([] : List Sigma) = [] :=
+        (wordModels_iff_realize [] (emptyFormula (Sigma := Sigma))).symm.trans
+          (realize_emptyFormula [])
+      have hn : @MSOSemantics.Realize _ (Fin [].length) (wordStructure []) _ _
+          (nonemptyFormula (Sigma := Sigma))
+          (fun i : Fin 0 => Fin.elim0 i) (fun i : Fin 0 => Fin.elim0 i) ↔
+          ([] : List Sigma) ≠ [] :=
+        (wordModels_iff_realize [] (nonemptyFormula (Sigma := Sigma))).symm.trans
+          (realize_nonemptyFormula [])
+      simp only [runSentence, MSOSemantics.realize_or,
+        MSOSemantics.realize_and, realize_holds, he, hn]
+      simp only [ne_eq, eq_self, not_true_eq_false, false_and, or_false, and_true]
+      exact (empty_mem_accepts M).symm
+  | cons a w =>
+      have he : @MSOSemantics.Realize _ (Fin (a :: w).length)
+          (wordStructure (a :: w)) _ _ (emptyFormula (Sigma := Sigma))
+          (fun i : Fin 0 => Fin.elim0 i) (fun i : Fin 0 => Fin.elim0 i) ↔
+          a :: w = [] :=
+        (wordModels_iff_realize (a :: w) (emptyFormula (Sigma := Sigma))).symm.trans
+          (realize_emptyFormula (a :: w))
+      have hn : @MSOSemantics.Realize _ (Fin (a :: w).length)
+          (wordStructure (a :: w)) _ _ (nonemptyFormula (Sigma := Sigma))
+          (fun i : Fin 0 => Fin.elim0 i) (fun i : Fin 0 => Fin.elim0 i) ↔
+          a :: w ≠ [] :=
+        (wordModels_iff_realize (a :: w) (nonemptyFormula (Sigma := Sigma))).symm.trans
+          (realize_nonemptyFormula (a :: w))
+      have hc := realize_closedRun M (a :: w)
+      simp only [runSentence, MSOSemantics.realize_or,
+        MSOSemantics.realize_and, realize_holds, he, hn, hc,
+        runValuation_iff_exists_positionRun]
+      constructor
+      · rintro (⟨_, hfalse⟩ | ⟨_, hr⟩)
+        · exact False.elim (List.cons_ne_nil a w hfalse)
+        · exact (exists_positionRun_iff_accepts M a w).mp hr
+      · intro h
+        exact Or.inr ⟨List.cons_ne_nil a w, (exists_positionRun_iff_accepts M a w).mpr h⟩
+
+end RunFormula
+
+open RunFormula
+
+/--
+---
+conclusion: Lax146103.NFAToMSO.nfa_definable_by_mso
+---
+-/
+theorem nfa_definable_by_mso_proof {Sigma : Type u} [Fintype Sigma]
+    {Q : Type} [Fintype Q] (M : NFA Sigma Q) :
+    ∃ phi : MSOSyntax.Sentence (wordLanguage Sigma), M.accepts = sentenceLanguage phi := by
+  refine ⟨runSentence M, ?_⟩
+  ext w
+  exact (runSentence_correct M w).symm
+
+end Lax146103Proofs
+import Lax146103
+
+-- Preserve Lean 4.30 elaboration of dependent indices during this port.
+set_option backward.isDefEq.respectTransparency false
+
+namespace Lax146103Proofs
+
+open Set
+
+universe u v w
+
+namespace NFA
+
+/-- Relabel the input alphabet of an NFA existentially. -/
+def mapAlphabet {Alpha : Type u} {Beta : Type v} {Q : Type w}
+    (M : NFA Alpha Q) (f : Alpha → Beta) : NFA Beta Q where
+  step q b := {q' | ∃ a : Alpha, f a = b ∧ q' ∈ M.step q a}
+  start := M.start
+  accept := M.accept
+
+theorem mapAlphabet_stepSet {Alpha : Type u} {Beta : Type v} {Q : Type w}
+    (M : NFA Alpha Q) (f : Alpha → Beta) (S : Set Q) (b : Beta) :
+    (mapAlphabet M f).stepSet S b =
+      ⋃ (a : Alpha) (_ : f a = b), M.stepSet S a := by
+  ext q
+  simp only [NFA.mem_stepSet, mapAlphabet, Set.mem_setOf_eq, Set.mem_iUnion]
+  constructor
+  · rintro ⟨s, hs, a, ha, hq⟩
+    exact ⟨a, ha, s, hs, hq⟩
+  · rintro ⟨a, ha, s, hs, hq⟩
+    exact ⟨s, hs, a, ha, hq⟩
+
+theorem mem_evalFrom_mapAlphabet_iff {Alpha : Type u} {Beta : Type v} {Q : Type w}
+    (M : NFA Alpha Q) (f : Alpha → Beta) (S : Set Q) (y : List Beta) (q : Q) :
+    q ∈ (mapAlphabet M f).evalFrom S y ↔
+      ∃ x : List Alpha, x.map f = y ∧ q ∈ M.evalFrom S x := by
+  induction y generalizing S with
+  | nil =>
+      simp
+  | cons b y ih =>
+      rw [NFA.evalFrom_cons, ih, mapAlphabet_stepSet]
+      constructor
+      · rintro ⟨x, hx, hq⟩
+        rw [M.evalFrom_iUnion₂] at hq
+        simp only [Set.mem_iUnion] at hq
+        obtain ⟨a, ha, hq⟩ := hq
+        exact ⟨a :: x, by simp [ha, hx], hq⟩
+      · rintro ⟨x, hx, hq⟩
+        cases x with
+        | nil => simp at hx
+        | cons a x =>
+            simp only [List.map_cons, List.cons.injEq] at hx
+            refine ⟨x, hx.2, ?_⟩
+            rw [M.evalFrom_iUnion₂]
+            simp only [Set.mem_iUnion]
+            exact ⟨a, hx.1, hq⟩
+
+theorem accepts_mapAlphabet {Alpha : Type u} {Beta : Type v} {Q : Type w}
+    (M : NFA Alpha Q) (f : Alpha → Beta) :
+    (mapAlphabet M f).accepts = Language.map f M.accepts := by
+  ext y
+  rw [NFA.mem_accepts]
+  change (∃ q ∈ M.accept, q ∈ (mapAlphabet M f).evalFrom M.start y) ↔ _
+  simp only [mem_evalFrom_mapAlphabet_iff]
+  constructor
+  · rintro ⟨q, hqa, x, hxy, hqx⟩
+    change y ∈ Set.image (List.map f) M.accepts
+    exact ⟨x, ⟨q, hqa, hqx⟩, hxy⟩
+  · change y ∈ Set.image (List.map f) M.accepts → _
+    rintro ⟨x, ⟨q, hqa, hqx⟩, hxy⟩
+    exact ⟨q, hqa, x, hxy, hqx⟩
+
+end NFA
+
+namespace Language.IsRegular
+
+/-- Regular languages are closed under inverse letter maps. -/
+theorem comap {Alpha : Type u} {Beta : Type v} {L : Language Beta}
+    (h : L.IsRegular) (f : Alpha → Beta) :
+    Language.IsRegular ({x | x.map f ∈ L} : Language Alpha) := by
+  obtain ⟨Q, _, M, hM⟩ := h
+  refine ⟨Q, inferInstance, M.comap f, ?_⟩
+  calc
+    (M.comap f).accepts = List.map f ⁻¹' M.accepts := M.accepts_comap f
+    _ = {x | x.map f ∈ L} := by
+      rw [hM]
+      ext x
+      rfl
+
+/-- Regular languages are closed under direct letter maps. -/
+theorem map {Alpha : Type u} {Beta : Type v} {L : Language Alpha}
+    (h : L.IsRegular) (f : Alpha → Beta) :
+    (Language.map f L).IsRegular := by
+  obtain ⟨Q, _, M, hM⟩ := h
+  let N := NFA.mapAlphabet M.toNFA f
+  refine ⟨Set Q, inferInstance, N.toDFA, ?_⟩
+  rw [NFA.toDFA_correct, NFA.accepts_mapAlphabet, DFA.toNFA_correct, hM]
+
+end Language.IsRegular
+
+/-- Recognition by a finite NFA is equivalent to mathlib regularity. -/
+theorem nfaRecognizable_iff_isRegular {Alpha : Type u} (L : Language Alpha) :
+    Lax146103.NFARecognizable.NFARecognizable L ↔ L.IsRegular := by
+  constructor
+  · rintro ⟨Q, _, M, hM⟩
+    exact ⟨Set Q, inferInstance, M.toDFA, by simpa [hM] using M.toDFA_correct⟩
+  · rintro ⟨Q, _, M, hM⟩
+    exact ⟨Q, inferInstance, M.toNFA, by simpa [hM] using M.toNFA_correct⟩
+
+end Lax146103Proofs
+import Lax146103
+import Lax146103Proofs.MSOSemantics
+
+namespace Lax146103Proofs
+
+open FirstOrder
+open FirstOrder.Language
+
+universe u v w w'
+
+namespace MSOSemantics
+
+variable {L : FirstOrder.Language.{u, v}} {M : Type w} {N : Type w'}
+variable [L.Structure M] [L.Structure N]
+
+/-- MSO satisfaction is invariant under an isomorphism of first-order
+structures, with monadic valuations transported by direct image. -/
+theorem realize_equiv (e : M ≃[L] N) :
+    {n m : Nat} → (phi : Lax146103.MSOSyntax.Formula L n m) →
+      (v : Fin n → M) → (V : Fin m → Set M) →
+      Lax146103.MSOSemantics.Realize phi (e ∘ v) (fun X => e '' V X) ↔
+        Lax146103.MSOSemantics.Realize phi v V
+  | _, _, .falsum, _, _ => Iff.rfl
+  | _, _, .equal t₁ t₂, v, _ => by
+      simp only [Lax146103.MSOSemantics.Realize, HomClass.realize_term]
+      exact e.injective.eq_iff
+  | _, _, .rel r ts, v, _ => by
+      simp only [Lax146103.MSOSemantics.Realize, HomClass.realize_term]
+      exact StrongHomClass.map_rel e r (fun i => (ts i).realize v)
+  | _, _, .mem t X, v, V => by
+      simp only [Lax146103.MSOSemantics.Realize, HomClass.realize_term]
+      constructor
+      · rintro ⟨x, hx, he⟩
+        exact e.injective he ▸ hx
+      · intro hx
+        exact ⟨t.realize v, hx, rfl⟩
+  | _, _, .or phi psi, v, V => by
+      simp only [Lax146103.MSOSemantics.Realize]
+      rw [realize_equiv e phi v V, realize_equiv e psi v V]
+  | _, _, .neg phi, v, V => by
+      simp only [Lax146103.MSOSemantics.Realize]
+      rw [realize_equiv e phi v V]
+  | _, _, .exFO phi, v, V => by
+      simp only [Lax146103.MSOSemantics.Realize]
+      constructor
+      · rintro ⟨y, hy⟩
+        refine ⟨e.symm y, ?_⟩
+        have hv : Lax146103.MSOSemantics.consVal y (e ∘ v) =
+            e ∘ Lax146103.MSOSemantics.consVal (e.symm y) v := by
+          funext i
+          refine Fin.cases ?_ (fun j => ?_) i
+          · simp [Lax146103.MSOSemantics.consVal]
+          · rfl
+        rw [hv] at hy
+        exact (realize_equiv e phi _ V).mp hy
+      · rintro ⟨x, hx⟩
+        refine ⟨e x, ?_⟩
+        have hv : Lax146103.MSOSemantics.consVal (e x) (e ∘ v) =
+            e ∘ Lax146103.MSOSemantics.consVal x v := by
+          funext i
+          refine Fin.cases rfl (fun _ => rfl) i
+        rw [hv]
+        exact (realize_equiv e phi _ V).mpr hx
+  | _, _, .exSO phi, v, V => by
+      simp only [Lax146103.MSOSemantics.Realize]
+      constructor
+      · rintro ⟨Y, hY⟩
+        let X : Set M := e ⁻¹' Y
+        refine ⟨X, ?_⟩
+        have hsets : Lax146103.MSOSemantics.consVal Y (fun Z => e '' V Z) =
+            fun Z => e '' Lax146103.MSOSemantics.consVal X V Z := by
+          funext i
+          refine Fin.cases ?_ (fun _ => rfl) i
+          ext y
+          change y ∈ Y ↔ y ∈ e '' X
+          constructor
+          · intro hy
+            refine ⟨e.symm y, ?_, e.apply_symm_apply y⟩
+            simpa [X] using hy
+          · rintro ⟨x, hx, rfl⟩
+            simpa [X] using hx
+        rw [hsets] at hY
+        exact (realize_equiv e phi v _).mp hY
+      · rintro ⟨X, hX⟩
+        refine ⟨e '' X, ?_⟩
+        have hsets : Lax146103.MSOSemantics.consVal (e '' X) (fun Z => e '' V Z) =
+            fun Z => e '' Lax146103.MSOSemantics.consVal X V Z := by
+          funext i
+          refine Fin.cases rfl (fun _ => rfl) i
+        rw [hsets]
+        exact (realize_equiv e phi v _).mpr hX
+
+end MSOSemantics
+
+end Lax146103Proofs
+import Lax146103
+import Lax146103Proofs.MarkedWords
+
+namespace Lax146103Proofs
+
+open FirstOrder
+open FirstOrder.Language
+open Lax146103.MSOSyntax
+open Lax146103.MSOSemantics
+open Lax146103.WordStructure
+
+universe u
+
+/-! ## Word structures -/
+
+/-- A concrete witness for the uniquely characterized structure of a word. -/
+@[reducible] def wordStructure {Sigma : Type u} (w : List Sigma) :
+    (wordLanguage Sigma).Structure (Fin w.length) where
+  funMap := fun f => nomatch f
+  RelMap := fun r xs => by
+    cases r with
+    | letter a => exact w.get (xs 0) = a
+    | le => exact xs 0 ≤ xs 1
+
+theorem wordStructure_spec {Sigma : Type u} (w : List Sigma) :
+    IsWordStructure w (wordStructure w) :=
+  ⟨fun _ _ => Iff.rfl, fun _ => Iff.rfl⟩
+
+theorem wordStructure_unique {Sigma : Type u} (w : List Sigma)
+    (S : (wordLanguage Sigma).Structure (Fin w.length))
+    (hS : IsWordStructure w S) : S = wordStructure w := by
+  apply FirstOrder.Language.Structure.ext
+  · funext k f xs
+    exact nomatch f
+  · funext k r xs
+    cases r with
+    | letter a => exact propext (hS.1 a xs)
+    | le => exact propext (hS.2 xs)
+
+/--
+---
+conclusion: Lax146103.WordStructure.existsUnique_wordStructure
+---
+-/
+theorem existsUnique_wordStructure_proof {Sigma : Type u} (w : List Sigma) :
+    ∃! S : (wordLanguage Sigma).Structure (Fin w.length), IsWordStructure w S :=
+  ⟨wordStructure w, wordStructure_spec w, wordStructure_unique w⟩
+
+@[simp] theorem wordModels_iff_realize {Sigma : Type u} (w : List Sigma)
+    (phi : Lax146103.MSOSyntax.Sentence (wordLanguage Sigma)) :
+    WordModels w phi ↔
+      @Realize (wordLanguage Sigma) (Fin w.length) (wordStructure w) 0 0 phi
+        (fun i : Fin 0 => Fin.elim0 i) (fun i : Fin 0 => Fin.elim0 i) := by
+  constructor
+  · intro h
+    exact h (wordStructure w) (wordStructure_spec w)
+  · intro h S hS
+    rw [wordStructure_unique w S hS]
+    exact h
+
+/-! ## Marked-word structures -/
+
+/-- A concrete witness for the uniquely characterized structure underlying a
+marked word. -/
+@[reducible] def markedWordStructure {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) :
+    (wordLanguage Sigma).Structure (Fin w.length) where
+  funMap := fun f => nomatch f
+  RelMap := fun r xs => by
+    cases r with
+    | letter a => exact (w.get (xs 0)).1 = a
+    | le => exact xs 0 ≤ xs 1
+
+theorem markedWordStructure_spec {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) :
+    IsMarkedWordStructure w (markedWordStructure w) :=
+  ⟨fun _ _ => Iff.rfl, fun _ => Iff.rfl⟩
+
+theorem markedWordStructure_unique {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m))
+    (S : (wordLanguage Sigma).Structure (Fin w.length))
+    (hS : IsMarkedWordStructure w S) : S = markedWordStructure w := by
+  apply FirstOrder.Language.Structure.ext
+  · funext k f xs
+    exact nomatch f
+  · funext k r xs
+    cases r with
+    | letter a => exact propext (hS.1 a xs)
+    | le => exact propext (hS.2 xs)
+
+theorem existsUnique_markedWordStructure_proof {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) :
+    ∃! S : (wordLanguage Sigma).Structure (Fin w.length), IsMarkedWordStructure w S :=
+  ⟨markedWordStructure w, markedWordStructure_spec w, markedWordStructure_unique w⟩
+
+@[simp] theorem markedRealize_iff_realize {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m))
+    (phi : Formula (wordLanguage Sigma) n m)
+    (v : Fin n → Fin w.length) (V : Fin m → Set (Fin w.length)) :
+    MarkedRealize w phi v V ↔
+      @Realize (wordLanguage Sigma) (Fin w.length) (markedWordStructure w) n m phi v V := by
+  constructor
+  · intro h
+    exact h (markedWordStructure w) (markedWordStructure_spec w)
+  · intro h S hS
+    rw [markedWordStructure_unique w S hS]
+    exact h
+
+@[simp] theorem markedRealize_or {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m))
+    (phi psi : Formula (wordLanguage Sigma) n m)
+    (v : Fin n → Fin w.length) (V : Fin m → Set (Fin w.length)) :
+    MarkedRealize w (.or phi psi) v V ↔
+      MarkedRealize w phi v V ∨ MarkedRealize w psi v V := by
+  rw [markedRealize_iff_realize, markedRealize_iff_realize,
+    markedRealize_iff_realize]
+  rfl
+
+@[simp] theorem markedRealize_neg {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m))
+    (phi : Formula (wordLanguage Sigma) n m)
+    (v : Fin n → Fin w.length) (V : Fin m → Set (Fin w.length)) :
+    MarkedRealize w (.neg phi) v V ↔ ¬MarkedRealize w phi v V := by
+  rw [markedRealize_iff_realize, markedRealize_iff_realize]
+  rfl
+
+end Lax146103Proofs
+import Lax146103Proofs.Regular
+import Lax146103Proofs.MarkedWords
+
+-- Preserve Lean 4.30 elaboration of dependent indices during this port.
+set_option backward.isDefEq.respectTransparency false
+
+namespace Lax146103Proofs
+
+open Lax146103
+open Lax146103.MSOSyntax
+open Lax146103.MSOSemantics
+open Lax146103.WordStructure
+open Lax146103.NFARecognizable
+open Lax146103.NFAToMSO
+open Lax146103.MSOToNFA
+
+universe u
+
+/-- A predicate holds at exactly one position of a list. -/
+def ExactlyOnce {Alpha : Type u} (p : Alpha → Prop) : List Alpha → Prop
+  | [] => False
+  | a :: w =>
+      (p a ∧ ∀ b ∈ w, ¬p b) ∨ (¬p a ∧ ExactlyOnce p w)
+
+/-- A predicate holds nowhere in a list. -/
+def Nowhere {Alpha : Type u} (p : Alpha → Prop) (w : List Alpha) : Prop :=
+  ∀ a ∈ w, ¬p a
+
+theorem nowhere_cons {Alpha : Type u} {p : Alpha → Prop} {a : Alpha} {w : List Alpha} :
+    Nowhere p (a :: w) ↔ ¬p a ∧ Nowhere p w := by
+  simp [Nowhere]
+
+theorem exactlyOnce_iff_unique_fin {Alpha : Type u} (p : Alpha → Prop) (w : List Alpha) :
+    ExactlyOnce p w ↔
+      ∃ i : Fin w.length, ∀ j : Fin w.length, p (w.get j) ↔ j = i := by
+  induction w with
+  | nil => simp [ExactlyOnce]
+  | cons a w ih =>
+      constructor
+      · intro h
+        rcases h with h | h
+        · refine ⟨0, ?_⟩
+          intro j
+          refine Fin.cases ?_ (fun k => ?_) j
+          · simp [h.1]
+          · simp only [List.get_eq_getElem, List.getElem_cons_succ]
+            constructor
+            · intro hp
+              exact False.elim (h.2 (w.get k) (List.get_mem w k) hp)
+            · intro hk
+              exact False.elim (Fin.succ_ne_zero k hk)
+        · obtain ⟨i, hi⟩ := ih.mp h.2
+          refine ⟨i.succ, ?_⟩
+          intro j
+          refine Fin.cases ?_ (fun k => ?_) j
+          · constructor
+            · exact fun hp => False.elim (h.1 hp)
+            · exact fun hz => False.elim (Fin.succ_ne_zero i hz.symm)
+          · simpa using hi k
+      · rintro ⟨i, hi⟩
+        obtain rfl | ⟨k, rfl⟩ := i.eq_zero_or_eq_succ
+        · left
+          constructor
+          · simpa using (hi 0).mpr rfl
+          · intro b hb hpb
+            obtain ⟨k, rfl⟩ := List.mem_iff_get.mp hb
+            have hs : (Fin.succ k : Fin (w.length + 1)) = 0 :=
+              (hi k.succ).mp (by simpa using hpb)
+            exact Fin.succ_ne_zero k hs
+        · right
+          constructor
+          · intro hpa
+            have hz : (0 : Fin (w.length + 1)) = k.succ :=
+              (hi 0).mp (by simpa using hpa)
+            exact Fin.succ_ne_zero k hz.symm
+          · apply ih.mpr
+            refine ⟨k, ?_⟩
+            intro j
+            simpa using hi j.succ
+
+/-- The three possible occurrence counts relevant to exact-once recognition. -/
+inductive OccurrenceCount
+  | zero
+  | one
+  | many
+  deriving DecidableEq, Fintype
+
+namespace OccurrenceCount
+
+/-- Add one occurrence, saturating at `many`. -/
+def add (s : OccurrenceCount) (present : Bool) : OccurrenceCount :=
+  if present then
+    match s with
+    | zero => one
+    | one | many => many
+  else s
+
+end OccurrenceCount
+
+/-- A DFA recognizing that `p` holds at exactly one input position. -/
+def exactlyOnceDFA {Alpha : Type u} (p : Alpha → Bool) : DFA Alpha OccurrenceCount where
+  step s a := s.add (p a)
+  start := .zero
+  accept := {.one}
+
+theorem exactlyOnceDFA_evalFrom {Alpha : Type u} (p : Alpha → Bool)
+    (w : List Alpha) (s : OccurrenceCount) :
+    (exactlyOnceDFA p).evalFrom s w = .one ↔
+      match s with
+      | .zero => ExactlyOnce (fun a => p a = true) w
+      | .one => Nowhere (fun a => p a = true) w
+      | .many => False := by
+  induction w generalizing s with
+  | nil => cases s <;> simp [ExactlyOnce, Nowhere]
+  | cons a w ih =>
+      rw [DFA.evalFrom_cons]
+      change (exactlyOnceDFA p).evalFrom (s.add (p a)) w = .one ↔ _
+      cases s <;> cases h : p a <;>
+        simp [OccurrenceCount.add, h, ih, ExactlyOnce, Nowhere]
+
+theorem exactlyOnceDFA_eval {Alpha : Type u} (p : Alpha → Bool) (w : List Alpha) :
+    (exactlyOnceDFA p).eval w = .one ↔
+      ExactlyOnce (fun a => p a = true) w := by
+  exact exactlyOnceDFA_evalFrom p w .zero
+
+/-- The Boolean first-order marker at a decorated letter. -/
+noncomputable def foMarker {Sigma : Type u} {n m : Nat} (x : Fin n) :
+    MarkedLetter Sigma n m → Bool := by
+  classical
+  exact fun a => decide (Sum.inl x ∈ a.2)
+
+@[simp] theorem foMarker_eq_true {Sigma : Type u} {n m : Nat} (x : Fin n)
+    (a : MarkedLetter Sigma n m) :
+    foMarker x a = true ↔ Sum.inl x ∈ a.2 := by
+  classical
+  simp [foMarker]
+
+/-- The product counter DFA for validity of all first-order markers. -/
+noncomputable def validMarkedDFA (Sigma : Type u) (n m : Nat) :
+    DFA (MarkedLetter Sigma n m) (Fin n → OccurrenceCount) := by
+  classical
+  exact
+    { step := fun s a x => s x |>.add (foMarker x a)
+      start := fun _ => .zero
+      accept := {s | ∀ x, s x = .one} }
+
+theorem validMarkedDFA_evalFrom_apply (Sigma : Type u) (n m : Nat)
+    (w : List (MarkedLetter Sigma n m)) (s : Fin n → OccurrenceCount) (x : Fin n) :
+    (validMarkedDFA Sigma n m).evalFrom s w x =
+      (exactlyOnceDFA (foMarker x)).evalFrom (s x) w := by
+  classical
+  induction w generalizing s with
+  | nil => rfl
+  | cons a w ih =>
+      rw [DFA.evalFrom_cons, DFA.evalFrom_cons, ih]
+      rfl
+
+theorem validMarkedDFA_eval_apply (Sigma : Type u) (n m : Nat)
+    (w : List (MarkedLetter Sigma n m)) (x : Fin n) :
+    (validMarkedDFA Sigma n m).eval w x =
+      (exactlyOnceDFA (foMarker x)).eval w := by
+  exact validMarkedDFA_evalFrom_apply Sigma n m w _ x
+
+theorem validMarkedDFA_accepts_iff (Sigma : Type u) (n m : Nat)
+    (w : List (MarkedLetter Sigma n m)) :
+    w ∈ (validMarkedDFA Sigma n m).accepts ↔
+      ∀ x : Fin n, ExactlyOnce (fun a => Sum.inl x ∈ a.2) w := by
+  classical
+  rw [DFA.mem_accepts]
+  change (∀ x, (validMarkedDFA Sigma n m).eval w x = .one) ↔ _
+  constructor
+  · intro h x
+    have hx := h x
+    rw [validMarkedDFA_eval_apply, exactlyOnceDFA_eval] at hx
+    simpa using hx
+  · intro h x
+    rw [validMarkedDFA_eval_apply, exactlyOnceDFA_eval]
+    simpa using h x
+
+theorem validMarked_iff_exactlyOnce {Sigma : Type u} {n m : Nat}
+    (w : List (MarkedLetter Sigma n m)) :
+    ValidMarked w ↔
+      ∀ x : Fin n, ExactlyOnce (fun a => Sum.inl x ∈ a.2) w := by
+  classical
+  constructor
+  · rintro ⟨v, V, hv, hV⟩ x
+    apply (exactlyOnce_iff_unique_fin _ _).mpr
+    exact ⟨v x, fun j => (hv j x).trans eq_comm⟩
+  · intro h
+    have hx : ∀ x : Fin n, ∃ i : Fin w.length,
+        ∀ j : Fin w.length, Sum.inl x ∈ (w.get j).2 ↔ j = i :=
+      fun x => (exactlyOnce_iff_unique_fin _ _).mp (h x)
+    let v : Fin n → Fin w.length := fun x => Classical.choose (hx x)
+    let V : Fin m → Set (Fin w.length) :=
+      fun X => {i | Sum.inr X ∈ (w.get i).2}
+    refine ⟨v, V, ?_, ?_⟩
+    · intro i x
+      exact (Classical.choose_spec (hx x) i).trans eq_comm
+    · intro i X
+      rfl
+
+theorem validMarkedLanguage_isRegular_proof {Sigma : Type u} [Fintype Sigma] (n m : Nat) :
+    (validMarkedLanguage Sigma n m).IsRegular := by
+  refine ⟨Fin n → OccurrenceCount, inferInstance, validMarkedDFA Sigma n m, ?_⟩
+  ext w
+  change (w ∈ (validMarkedDFA Sigma n m).accepts) ↔ ValidMarked w
+  rw [validMarkedDFA_accepts_iff, validMarked_iff_exactlyOnce]
+
+end Lax146103Proofs

@@ -1,0 +1,2684 @@
+import Mathlib.Data.Fintype.Prod
+
+/-!
+---
+title: Necklaces and their fair splittings
+type: definition
+---
+An open necklace consists of *n* beads in a row, each of one of *t* types.
+It is divided among *q* thieves by giving each bead to one of them; a *cut*
+is needed between two consecutive beads that are given to different
+thieves. The division is *fair* if each thief receives the same number of
+beads of each type.
+
+A fair division with *s* cuts is what is called a *q*-splitting of size *s*
+in N. Alon, *Splitting necklaces*, Advances in Mathematics 63 (1987),
+Section 1: the necklace is partitioned into *q* parts consisting of *s* + 1
+intervals in all, after merging the consecutive intervals given to the same
+thief.
+
+# Formalization notes
+
+The beads are the elements `0, …, n - 1` of `Fin n`. A necklace is a
+function `c : Fin n → Fin t` giving the types, and a division is a function
+`a : Fin n → Fin q` giving the thieves.
+-/
+
+namespace Lax131068.Necklace
+
+variable {n t q : ℕ}
+
+/-- The number of cuts of a division: the pairs of consecutive beads given
+to different thieves. -/
+def cuts (a : Fin n → Fin q) : ℕ :=
+  (Finset.univ.filter fun b : Fin n × Fin n =>
+    b.1.val + 1 = b.2.val ∧ a b.1 ≠ a b.2).card
+
+/-- The number of beads of type `i` of the necklace `c`. -/
+def beads (c : Fin n → Fin t) (i : Fin t) : ℕ :=
+  (Finset.univ.filter fun b => c b = i).card
+
+/-- The number of beads of type `i` given to the thief `j`. -/
+def share (c : Fin n → Fin t) (a : Fin n → Fin q) (i : Fin t) (j : Fin q) : ℕ :=
+  (Finset.univ.filter fun b => c b = i ∧ a b = j).card
+
+/-- Each of the `q` thieves receives one `q`-th of the beads of each type. -/
+def IsFair (c : Fin n → Fin t) (a : Fin n → Fin q) : Prop :=
+  ∀ i j, q * share c a i j = beads c i
+
+end Lax131068.Necklace
+import Lax131068.Necklace
+
+/-!
+---
+title: The necklace splitting theorem
+type: theorem
+---
+Let *q* ≥ 1. Every open necklace with beads of *t* types, the number of
+beads of each type being a multiple of *q*, can be cut at *t*(*q* − 1)
+places at most, and the resulting intervals distributed among *q* thieves,
+so that each thief receives the same number of beads of each type.
+
+This is the first part of Theorem 1.1 of N. Alon, *Splitting necklaces*,
+Advances in Mathematics 63 (1987). The second part of that theorem, which
+says that the number *t*(*q* − 1) is best possible, is not considered here.
+For *q* = 2 the theorem is due to C. H. Goldberg and D. B. West, *Bisection
+of circle colorings*, SIAM Journal on Algebraic and Discrete Methods 6
+(1985); see also N. Alon and D. B. West, *The Borsuk–Ulam theorem and
+bisection of necklaces*, Proceedings of the American Mathematical Society 98
+(1986), Proposition 2.1.
+-/
+
+namespace Lax131068.NecklaceSplitting
+
+open Lax131068.Necklace
+
+/-- The necklace splitting theorem (Alon 1987, Theorem 1.1). -/
+axiom necklace_splitting (n t q : ℕ) (hq : 0 < q) (c : Fin n → Fin t)
+    (hc : ∀ i, q ∣ beads c i) :
+    ∃ a : Fin n → Fin q, cuts a ≤ t * (q - 1) ∧ IsFair c a
+
+end Lax131068.NecklaceSplitting
+import Mathlib.Data.ZMod.Defs
+
+/-!
+---
+title: The complex K of products of paths of a star
+type: definition
+---
+Let *n* ≥ 1 and *p* ≥ 2 be integers. Let *R* be the star with centre *o*
+and *p* paths of length *n* starting from *o*, indexed by ℤ_*p*. For
+1 ≤ *k* ≤ *n*, the vertex at distance *k* from *o* on the path *r* is
+written (*k*, *r*). The vertices (*n*, *r*) are the ends of *R*.
+
+A *cell* is a finite sequence of *factors*, each of them being a vertex
+(*k*, *r*) of *R* other than *o*, or an edge of *R*. Its dimension is the
+number of factors that are edges. A *facet* of a cell is obtained by
+replacing one edge by one of its two ends, or by removing this edge if the
+chosen end is the centre *o*. Let *K* consist of the cells having at least
+one factor that is an end (*n*, *r*) of *R*. A facet of a cell of *K* is a
+cell of *K*. The group ℤ_*p* acts on cells by shifting the indices of the
+paths: *a* sends (*k*, *r*) to (*k*, *r* + *a*), and the edges accordingly.
+No cell of *K* is fixed by a nonzero *a*.
+
+For a fixed bound *N* on the number of factors, these are the cells of the
+complex used in Section 3.2 of F. Meunier, *Simplotopal maps and necklace
+splitting*, Discrete Mathematics 323 (2014), except that the factors equal
+to *o* are omitted here. A cell of Meunier's complex is a product of exactly
+*N* vertices or edges of *R*, and two of them that differ only in the
+positions of the factors *o* give the same sequence.
+
+# Formalization notes
+
+A path is indexed by `r : ZMod p`. The factor `edge k r` is the edge of the
+path `r` between the vertices at distances `k` and `k + 1` from the centre.
+Distances are natural numbers, and `Factor.IsIn n` says that a factor
+belongs to the star with paths of length `n`.
+-/
+
+namespace Lax131068.StarComplex
+
+/-- A factor of a cell: a vertex other than the centre, or an edge. -/
+inductive Factor (p : ℕ) : Type
+  /-- The vertex at distance `k` from the centre on the path `r`. -/
+  | vertex (k : ℕ) (r : ZMod p)
+  /-- The edge of the path `r` between the distances `k` and `k + 1`. -/
+  | edge (k : ℕ) (r : ZMod p)
+
+/-- A cell is a finite sequence of factors. -/
+abbrev Cell (p : ℕ) : Type := List (Factor p)
+
+variable {p : ℕ}
+
+/-- The factor belongs to the star with paths of length `n`. -/
+def Factor.IsIn (n : ℕ) : Factor p → Prop
+  | vertex k _ => 1 ≤ k ∧ k ≤ n
+  | edge k _ => k < n
+
+/-- The path `r` of a factor becomes the path `r + a`. -/
+def Factor.shift (a : ZMod p) : Factor p → Factor p
+  | vertex k r => vertex k (r + a)
+  | edge k r => edge k (r + a)
+
+/-- The action of `a : ZMod p` on cells. -/
+def shift (a : ZMod p) (c : Cell p) : Cell p := c.map (Factor.shift a)
+
+/-- The vertex at distance `k` on the path `r`, as a sequence of at most one
+factor: the centre, for `k = 0`, is omitted. -/
+def point (k : ℕ) (r : ZMod p) : Cell p :=
+  if k = 0 then [] else [.vertex k r]
+
+/-- `f` is a facet of `c`: an edge of `c` is replaced by one of its ends. -/
+def IsFacet (f c : Cell p) : Prop :=
+  ∃ (u v : Cell p) (k : ℕ) (r : ZMod p), c = u ++ [.edge k r] ++ v ∧
+    (f = u ++ point k r ++ v ∨ f = u ++ point (k + 1) r ++ v)
+
+/-- The cells of `K` with at most `N` factors, for paths of length `n`: some
+factor is the end of a path. -/
+def InK (n N : ℕ) (c : Cell p) : Prop :=
+  (∀ x ∈ c, x.IsIn n) ∧ (∃ r, Factor.vertex n r ∈ c) ∧ c.length ≤ N
+
+end Lax131068.StarComplex
+import Lax131068.StarComplex
+
+/-!
+---
+title: A Tucker lemma for ℤ_p
+type: theorem
+---
+Let *p* ≥ 2, *n* ≥ 1 and *M* be integers, and consider the cells of *K*
+with at most *M* + 1 factors; their dimension is at most *M*, since each
+cell of *K* has a factor that is the end of a path, a vertex. Give each of
+these cells a label (*m*(*c*), *ρ*(*c*)) in ℤ_*p* × {0, …, *M* − 1}, such
+that *m* is equivariant: *m*(*a* · *c*) = *m*(*c*) + *a* for *a* in ℤ_*p*.
+Then some cell *c* has a facet *f* such that *m*(*f*) ≠ *m*(*c*) and
+*ρ*(*f*) ≥ *ρ*(*c*).
+
+This is a combinatorial form, for the complex *K*, of Dold's theorem, which
+says that there is no equivariant map from a sufficiently connected space
+to a space of smaller dimension on which ℤ_*p* acts freely. Indeed, if the
+conclusion fails even for the faces *f* of *c*, and not only for its
+facets, the labels define an equivariant simplicial map from the
+barycentric subdivision of *K*, of dimension *M*, to the join of *M* copies
+of ℤ_*p*, of dimension *M* − 1.
+
+The integer *p* need not be prime. For *p* = 2 the statement is close to
+Tucker's lemma. Other versions of Tucker's lemma for ℤ_*p* are Lemma 5.3 of
+G. M. Ziegler, *Generalized Kneser coloring theorems with combinatorial
+proofs*, Inventiones Mathematicae 147 (2002), Theorem 2 of F. Meunier, *A
+ℤ_q-Fan theorem*, technical report (2006), for labellings in
+ℤ_*q* × {1, …, *m*} of the vertices of equivariant triangulations and *q*
+odd, Theorem 5.4 of B. Hanke, R. Sanyal, C. Schultz and G. M. Ziegler,
+*Combinatorial Stokes formulas via minimal resolutions*, Journal of
+Combinatorial Theory, Series A 116 (2009),
+and Theorem 3.3 of F. Meunier, *Simplotopal maps and necklace splitting*,
+Discrete Mathematics 323 (2014), which is about vertex maps of a complex
+similar to *K*.
+
+# Formalization notes
+
+The labels `m` and `ρ` are defined on all sequences, but only their values
+on the cells of *K* with at most `M + 1` factors matter: the hypotheses are
+restricted to them, and the facet `f` is one of them as well as `c`.
+-/
+
+namespace Lax131068.ZpTucker
+
+open Lax131068.StarComplex
+
+/-- A Tucker lemma for `ℤ_p`. -/
+axiom zp_tucker (p n M : ℕ) (hp : 2 ≤ p) (hn : 0 < n)
+    (m : Cell p → ZMod p) (ρ : Cell p → ℕ)
+    (hm : ∀ c, InK n (M + 1) c → ∀ a, m (shift a c) = m c + a)
+    (hρ : ∀ c, InK n (M + 1) c → ρ c < M) :
+    ∃ c f, InK n (M + 1) c ∧ IsFacet f c ∧ m f ≠ m c ∧ ρ c ≤ ρ f
+
+end Lax131068.ZpTucker
+import Lax131068.StarComplex
+import Lax131068Proofs.Chains
+
+/-!
+# Chains on cells, and the hemispheres
+
+Paragraphs "Chains on cells" and "Hemispheres" of the proof of the Tucker lemma in the paper.
+-/
+
+namespace Lax131068Proofs.CellChains
+
+open Finset Lax131068.StarComplex Lax131068Proofs.Chains
+
+variable {p : ℕ}
+
+/-- The chains on cells. -/
+abbrev CChain (p : ℕ) : Type := Cell p →₀ ZMod p
+
+/-- The factor is an edge. -/
+def Factor.isEdge : Factor p → Bool
+  | .vertex _ _ => false
+  | .edge _ _ => true
+
+/-- The dimension of a cell, its number of edges. -/
+def dim (c : Cell p) : ℕ := c.countP Factor.isEdge
+
+/-- The product `u c` of the paper, on the left, by a fixed cell `u`. -/
+noncomputable def pre (u : Cell p) : CChain p →ₗ[ZMod p] CChain p :=
+  Finsupp.lmapDomain (ZMod p) (ZMod p) (u ++ ·)
+
+/-- The boundary of a cell: the signed sum of its facets, with the product rule
+`∂ (x c) = (∂ x) c + (-1)^(dim x) x (∂ c)` and `∂ [k, r] = (k + 1, r) - (k, r)`. -/
+noncomputable def bd : Cell p → CChain p
+  | [] => 0
+  | .vertex k r :: c => pre [.vertex k r] (bd c)
+  | .edge k r :: c =>
+    Finsupp.single (point (k + 1) r ++ c) 1 - Finsupp.single (point k r ++ c) 1 -
+      pre [.edge k r] (bd c)
+
+/-- The boundary of chains on cells, extended linearly. -/
+noncomputable def bdL : CChain p →ₗ[ZMod p] CChain p :=
+  Finsupp.linearCombination (ZMod p) bd
+
+/-- The action of `ZMod p` on the chains on cells. -/
+noncomputable abbrev act (a : ZMod p) : CChain p →ₗ[ZMod p] CChain p := actG shift a
+
+/-! ## Basic computations -/
+
+theorem point_zero (r : ZMod p) : point 0 r = [] := by simp [point]
+
+theorem point_of_ne {k : ℕ} (hk : k ≠ 0) (r : ZMod p) : point k r = [.vertex k r] := by
+  simp [point, hk]
+
+theorem mem_point {x : Factor p} {k : ℕ} {r : ZMod p} :
+    x ∈ point k r ↔ k ≠ 0 ∧ x = .vertex k r := by
+  unfold point; split_ifs with h <;> simp [h]
+
+theorem shift_append (a : ZMod p) (u v : Cell p) : shift a (u ++ v) = shift a u ++ shift a v :=
+  List.map_append
+
+theorem shift_cons (a : ZMod p) (x : Factor p) (c : Cell p) :
+    shift a (x :: c) = x.shift a :: shift a c := rfl
+
+theorem shift_point (a : ZMod p) (k : ℕ) (r : ZMod p) :
+    shift a (point k r) = point k (r + a) := by
+  unfold point; split_ifs <;> rfl
+
+theorem pre_single (u c : Cell p) (b : ZMod p) :
+    pre u (Finsupp.single c b) = Finsupp.single (u ++ c) b := by
+  simp [pre, Finsupp.mapDomain_single]
+
+theorem pre_nil (x : CChain p) : pre [] x = x := by
+  simp only [pre, Finsupp.lmapDomain_apply, List.nil_append]
+  exact Finsupp.mapDomain_id
+
+theorem pre_point_zero (r : ZMod p) (x : CChain p) : pre (point 0 r) x = x := by
+  rw [point_zero, pre_nil]
+
+theorem act_single (a : ZMod p) (c : Cell p) (b : ZMod p) :
+    act a (Finsupp.single c b) = Finsupp.single (shift a c) b := by
+  simp [actG, Finsupp.mapDomain_single]
+
+/-- The action on a product. -/
+theorem act_pre (a : ZMod p) (u : Cell p) (x : CChain p) :
+    act a (pre u x) = pre (shift a u) (act a x) := by
+  simp only [actG, pre, Finsupp.lmapDomain_apply, ← Finsupp.mapDomain_comp]
+  congr 1
+  funext c
+  exact shift_append a u c
+
+theorem bdL_single (c : Cell p) (b : ZMod p) : bdL (Finsupp.single c b) = b • bd c := by
+  simp [bdL, Finsupp.linearCombination_single]
+
+theorem bdL_single_one (c : Cell p) : bdL (Finsupp.single c 1) = bd c := by
+  rw [bdL_single, one_smul]
+
+/-- Two linear maps on the chains on cells that agree on the cells agree. -/
+theorem ext_cells {M : Type*} [AddCommGroup M] [Module (ZMod p) M]
+    {f g : CChain p →ₗ[ZMod p] M}
+    (h : ∀ c, f (Finsupp.single c 1) = g (Finsupp.single c 1)) (x : CChain p) : f x = g x := by
+  have : f = g := by
+    refine Finsupp.lhom_ext fun c b => ?_
+    have e : Finsupp.single c b = b • Finsupp.single c (1 : ZMod p) := by
+      rw [Finsupp.smul_single, smul_eq_mul, mul_one]
+    rw [e, map_smul, map_smul, h]
+  rw [this]
+
+/-- The boundary of the product by a vertex. -/
+theorem bdL_pre_vertex (k : ℕ) (r : ZMod p) (x : CChain p) :
+    bdL (pre [.vertex k r] x) = pre [.vertex k r] (bdL x) := by
+  refine ext_cells (f := bdL ∘ₗ pre [.vertex k r]) (g := pre [.vertex k r] ∘ₗ bdL)
+    (fun c => ?_) x
+  simp only [LinearMap.comp_apply, pre_single, bdL_single_one]
+  rfl
+
+theorem bd_point_append (k : ℕ) (r : ZMod p) (c : Cell p) :
+    bd (point k r ++ c) = pre (point k r) (bd c) := by
+  by_cases hk : k = 0
+  · subst hk; simp only [point_zero, List.nil_append, pre_nil]
+  · rw [point_of_ne hk]; rfl
+
+/-- The product rule for the product by an edge. -/
+theorem bdL_pre_edge (k : ℕ) (r : ZMod p) (x : CChain p) :
+    bdL (pre [.edge k r] x) =
+      pre (point (k + 1) r) x - pre (point k r) x - pre [.edge k r] (bdL x) := by
+  refine ext_cells (f := bdL ∘ₗ pre [.edge k r])
+    (g := pre (point (k + 1) r) - pre (point k r) - pre [.edge k r] ∘ₗ bdL) (fun c => ?_) x
+  simp only [LinearMap.comp_apply, LinearMap.sub_apply, pre_single, bdL_single_one]
+  rfl
+
+theorem isAct_shift : IsAct (shift (p := p)) := by
+  constructor
+  intro a b c
+  simp only [shift, List.map_map]
+  congr 1
+  funext x
+  cases x <;> simp [Factor.shift, add_assoc]
+
+/-! ## Supports and dimensions -/
+
+theorem mem_support_sub {x y : CChain p} {f : Cell p} (h : f ∈ (x - y).support) :
+    f ∈ x.support ∨ f ∈ y.support := by
+  by_contra hc
+  simp only [not_or, Finsupp.mem_support_iff, not_not] at hc
+  simp [Finsupp.mem_support_iff, hc.1, hc.2] at h
+
+theorem mem_support_add {x y : CChain p} {f : Cell p} (h : f ∈ (x + y).support) :
+    f ∈ x.support ∨ f ∈ y.support := by
+  by_contra hc
+  simp only [not_or, Finsupp.mem_support_iff, not_not] at hc
+  simp [Finsupp.mem_support_iff, hc.1, hc.2] at h
+
+theorem mem_support_single {c f : Cell p} {b : ZMod p} (h : f ∈ (Finsupp.single c b).support) :
+    f = c := by
+  simpa using Finsupp.support_single_subset h
+
+theorem exists_of_mem_support_mapDomain {g : Cell p → Cell p} {x : CChain p} {f : Cell p}
+    (h : f ∈ (Finsupp.mapDomain g x).support) : ∃ c ∈ x.support, f = g c := by
+  classical
+  have := Finsupp.mapDomain_support h
+  simp only [Finset.mem_image] at this
+  obtain ⟨c, hc, rfl⟩ := this
+  exact ⟨c, hc, rfl⟩
+
+theorem mem_support_pre {u f : Cell p} {x : CChain p} (h : f ∈ (pre u x).support) :
+    ∃ c ∈ x.support, f = u ++ c :=
+  exists_of_mem_support_mapDomain h
+
+theorem dim_cons_vertex (k : ℕ) (r : ZMod p) (c : Cell p) : dim (.vertex k r :: c) = dim c := by
+  simp [dim, Factor.isEdge]
+
+theorem dim_cons_edge (k : ℕ) (r : ZMod p) (c : Cell p) : dim (.edge k r :: c) = dim c + 1 := by
+  simp only [dim, List.countP_cons, Factor.isEdge, if_true]
+
+theorem dim_point_append (k : ℕ) (r : ZMod p) (c : Cell p) : dim (point k r ++ c) = dim c := by
+  unfold point; split_ifs
+  · rfl
+  · exact dim_cons_vertex k r c
+
+theorem dim_shift (a : ZMod p) (c : Cell p) : dim (shift a c) = dim c := by
+  induction c with
+  | nil => rfl
+  | cons x c ih =>
+    cases x with
+    | vertex k r => simp only [shift_cons, Factor.shift, dim_cons_vertex]; exact ih
+    | edge k r => simp only [shift_cons, Factor.shift, dim_cons_edge]; rw [← ih]
+
+theorem isFacet_cons {f c : Cell p} (x : Factor p) (h : IsFacet f c) :
+    IsFacet (x :: f) (x :: c) := by
+  obtain ⟨u, v, k, r, rfl, hf⟩ := h
+  refine ⟨x :: u, v, k, r, rfl, ?_⟩
+  rcases hf with rfl | rfl
+  · exact Or.inl rfl
+  · exact Or.inr rfl
+
+theorem isFacet_point (j k : ℕ) (r : ZMod p) (c : Cell p) (hj : j = k ∨ j = k + 1) :
+    IsFacet (point j r ++ c) (.edge k r :: c) := by
+  refine ⟨[], c, k, r, rfl, ?_⟩
+  rcases hj with rfl | rfl
+  · exact Or.inl (by simp)
+  · exact Or.inr (by simp)
+
+/-! ## Lemma "Chains on cells" -/
+
+/-- `∂ ∂ = 0` (Lemma "Chains on cells" (a)). -/
+theorem bdL_bd (c : Cell p) : bdL (bd c) = 0 := by
+  induction c with
+  | nil => simp [bd]
+  | cons x c ih =>
+    cases x with
+    | vertex k r => simp only [bd, bdL_pre_vertex, ih, map_zero]
+    | edge k r =>
+      simp only [bd, map_sub, bdL_single_one, bd_point_append, bdL_pre_edge, ih, map_zero,
+        sub_zero, sub_self]
+
+theorem bdL_bdL (x : CChain p) : bdL (bdL x) = 0 := by
+  refine ext_cells (f := bdL ∘ₗ bdL) (g := 0) (fun c => ?_) x
+  simp [bdL_single_one, bdL_bd]
+
+/-- The sum of the coefficients of a boundary is `0` (Lemma "Chains on cells" (a)). -/
+theorem sum_bd (c : Cell p) : (bd c).sum (fun _ a => a) = 0 := by
+  have htot : ∀ y : CChain p,
+      y.sum (fun _ a => a) = Finsupp.linearCombination (ZMod p) (fun _ => (1 : ZMod p)) y := by
+    intro y
+    simp [Finsupp.linearCombination_apply]
+  have hpre : ∀ (u : Cell p) (y : CChain p),
+      Finsupp.linearCombination (ZMod p) (fun _ => (1 : ZMod p)) (pre u y) =
+        Finsupp.linearCombination (ZMod p) (fun _ => (1 : ZMod p)) y := by
+    intro u y
+    refine ext_cells (f := Finsupp.linearCombination (ZMod p) (fun _ => (1 : ZMod p)) ∘ₗ pre u)
+      (g := Finsupp.linearCombination (ZMod p) (fun _ => (1 : ZMod p))) (fun c => ?_) y
+    simp [pre_single, Finsupp.linearCombination_single]
+  rw [htot]
+  induction c with
+  | nil => simp [bd]
+  | cons x c ih =>
+    cases x with
+    | vertex k r => simp only [bd, hpre, ih]
+    | edge k r =>
+      simp only [bd, map_sub, hpre, ih, Finsupp.linearCombination_single]
+      simp
+
+/-- The cells of `∂ c` are facets of `c`, with one edge less ("Thus `∂ c` is a signed sum
+of the facets of `c`" in the paper). -/
+theorem mem_support_bd {c f : Cell p} (h : f ∈ (bd c).support) :
+    IsFacet f c ∧ dim f + 1 = dim c := by
+  induction c generalizing f with
+  | nil => simp [bd] at h
+  | cons x c ih =>
+    cases x with
+    | vertex k r =>
+      obtain ⟨g, hg, rfl⟩ := mem_support_pre h
+      obtain ⟨h1, h2⟩ := ih hg
+      exact ⟨isFacet_cons _ h1, by simp only [List.singleton_append, dim_cons_vertex, h2]⟩
+    | edge k r =>
+      rcases mem_support_sub h with h | h
+      · rcases mem_support_sub h with h | h
+        · rw [mem_support_single h]
+          exact ⟨isFacet_point _ _ _ _ (Or.inr rfl), by rw [dim_point_append, dim_cons_edge]⟩
+        · rw [mem_support_single h]
+          exact ⟨isFacet_point _ _ _ _ (Or.inl rfl), by rw [dim_point_append, dim_cons_edge]⟩
+      · obtain ⟨g, hg, rfl⟩ := mem_support_pre h
+        obtain ⟨h1, h2⟩ := ih hg
+        exact ⟨isFacet_cons _ h1, by simp only [List.singleton_append, dim_cons_edge, h2]⟩
+
+/-- The boundary commutes with the action (Lemma "Chains on cells" (b)). -/
+theorem bd_shift (a : ZMod p) (c : Cell p) : bd (shift a c) = act a (bd c) := by
+  induction c with
+  | nil => simp [bd, shift]
+  | cons x c ih =>
+    cases x with
+    | vertex k r =>
+      rw [shift_cons]
+      simp only [Factor.shift, bd, ih, act_pre]
+      rfl
+    | edge k r =>
+      rw [shift_cons]
+      simp only [Factor.shift, bd, ih, act_pre, map_sub, act_single, shift_append, shift_point]
+      rfl
+
+/-- The boundary commutes with the action, on chains (Lemma "Chains on cells" (b)). -/
+theorem bdL_act (a : ZMod p) (x : CChain p) : bdL (act a x) = act a (bdL x) := by
+  refine ext_cells (f := bdL ∘ₗ act a) (g := act a ∘ₗ bdL) (fun c => ?_) x
+  simp only [LinearMap.comp_apply, act_single, bdL_single_one, bd_shift]
+
+/-! ## The cells of K -/
+
+variable {n : ℕ}
+
+theorem inK_mono {N N' : ℕ} {c : Cell p} (h : InK n N c) (hN : N ≤ N') : InK n N' c :=
+  ⟨h.1, h.2.1, h.2.2.trans hN⟩
+
+/-- Replacing an edge of a cell of K by one of its ends gives a cell of K. -/
+theorem inK_point {N k j : ℕ} {r : ZMod p} {u v : Cell p} (hj : j ≤ n)
+    (h : InK n N (u ++ [.edge k r] ++ v)) : InK n N (u ++ point j r ++ v) := by
+  obtain ⟨hin, ⟨r', hr'⟩, hlen⟩ := h
+  refine ⟨?_, ⟨r', ?_⟩, ?_⟩
+  · intro x hx
+    simp only [List.mem_append] at hx
+    rcases hx with (hx | hx) | hx
+    · exact hin x (by simp [hx])
+    · obtain ⟨hj0, rfl⟩ := mem_point.mp hx
+      exact ⟨Nat.one_le_iff_ne_zero.mpr hj0, hj⟩
+    · exact hin x (by simp [hx])
+  · simp only [List.mem_append, List.mem_singleton, reduceCtorEq, or_false] at hr' ⊢
+    rcases hr' with hr' | hr'
+    · exact Or.inl (Or.inl hr')
+    · exact Or.inr hr'
+  · simp only [List.length_append, List.length_singleton] at hlen ⊢
+    have : (point j r).length ≤ 1 := by unfold point; split_ifs <;> simp
+    omega
+
+/-- A facet of a cell of K is a cell of K (Lemma "Chains on cells" (d)). -/
+theorem inK_facet {N : ℕ} {c f : Cell p} (hc : InK n N c) (hf : IsFacet f c) :
+    InK n N f := by
+  obtain ⟨u, v, k, r, rfl, hf⟩ := hf
+  have hk : k < n := hc.1 (.edge k r) (by simp)
+  rcases hf with rfl | rfl
+  · exact inK_point hk.le hc
+  · exact inK_point hk hc
+
+/-- The product of a cell of K and a cell of the star, with the cell of K on the left, is a
+cell of K (Lemma "Chains on cells" (d)). -/
+theorem inK_append_left {N N' : ℕ} {u c : Cell p} (hu : InK n N u) (hc : ∀ x ∈ c, x.IsIn n)
+    (hlen : c.length ≤ N') : InK n (N + N') (u ++ c) := by
+  obtain ⟨h1, ⟨r, hr⟩, h3⟩ := hu
+  refine ⟨?_, ⟨r, List.mem_append_left _ hr⟩, by simp only [List.length_append]; omega⟩
+  intro x hx
+  rcases List.mem_append.mp hx with hx | hx
+  · exact h1 x hx
+  · exact hc x hx
+
+/-- The product of a cell of the star and a cell of K, with the cell of K on the right, is a
+cell of K (Lemma "Chains on cells" (d)). -/
+theorem inK_append_right {N N' : ℕ} {c u : Cell p} (hc : ∀ x ∈ c, x.IsIn n)
+    (hlen : c.length ≤ N') (hu : InK n N u) : InK n (N' + N) (c ++ u) := by
+  obtain ⟨h1, ⟨r, hr⟩, h3⟩ := hu
+  refine ⟨?_, ⟨r, List.mem_append_right _ hr⟩, by simp only [List.length_append]; omega⟩
+  intro x hx
+  rcases List.mem_append.mp hx with hx | hx
+  · exact hc x hx
+  · exact h1 x hx
+
+/-! ## Hemispheres -/
+
+variable [NeZero p]
+
+/-- The map `σ_d` on the chains on cells. -/
+noncomputable abbrev sig (d : ℕ) : CChain p →ₗ[ZMod p] CChain p := sigma shift d
+
+variable (n)
+
+/-- The product by the path `0`, `E = ∑_{k < n} [k, 0]`, on the left. -/
+noncomputable def preE : CChain p →ₗ[ZMod p] CChain p :=
+  ∑ k : Fin n, pre [.edge (k : ℕ) 0]
+
+/-- The chains `q_d` of the paper: `q_0 = E`, `q_{d+1} = E (σ_d q_d)`. -/
+noncomputable def q : ℕ → CChain p
+  | 0 => preE n (Finsupp.single [] 1)
+  | d + 1 => preE n (sig d (q d))
+
+/-- The hemispheres `h_d = ∂ q_d + σ_{d-1} q_{d-1}` of the paper, with
+`σ_{-1} q_{-1} = 1`, the empty cell. -/
+noncomputable def hemi : ℕ → CChain p
+  | 0 => bdL (q n 0) + Finsupp.single [] 1
+  | d + 1 => bdL (q n (d + 1)) + sig d (q n d)
+
+omit [NeZero p] in
+theorem preE_apply (x : CChain p) : preE n x = ∑ k : Fin n, pre [.edge (k : ℕ) 0] x :=
+  LinearMap.sum_apply _ _ _
+
+omit [NeZero p] in
+/-- The product rule for the product by the path `E`: `∂ (E x) = v x - x - E ∂ x`, with `v`
+the end `(n, 0)` of `E` (the point `point n 0`). -/
+theorem bdL_preE (x : CChain p) :
+    bdL (preE n x) = pre (point n 0) x - x - preE n (bdL x) := by
+  rw [preE_apply, map_sum]
+  simp only [bdL_pre_edge]
+  rw [Finset.sum_sub_distrib, ← preE_apply,
+    Fin.sum_univ_eq_sum_range (fun k => pre (point (k + 1) 0) x - pre (point k 0) x),
+    Finset.sum_range_sub (fun k => pre (point k (0 : ZMod p)) x), pre_point_zero]
+
+omit [NeZero p] in
+theorem preE_zero : preE (p := p) 0 = 0 := by
+  simp [preE]
+
+theorem q_zero_left (d : ℕ) : q (p := p) 0 d = 0 := by
+  cases d <;> simp [q, preE_zero]
+
+variable {n} in
+/-- `∂` commutes with `σ_d`. -/
+theorem bdL_sig (d : ℕ) (x : CChain p) : bdL (sig d x) = sig d (bdL x) :=
+  sigma_comm bdL (fun a y => bdL_act a y) d x
+
+/-- `h_0 = v`, the end of the path `0`. -/
+theorem hemi_zero (hn : 0 < n) : hemi n 0 = Finsupp.single [.vertex n 0] (1 : ZMod p) := by
+  simp only [hemi, q, bdL_preE, bdL_single_one, bd, map_zero, sub_zero, sub_add_cancel,
+    pre_single, List.append_nil, point_of_ne hn.ne']
+
+/-- `σ_d ∂ q_d = σ_d h_d` (Lemma "Hemispheres" (b)). -/
+theorem sig_bd_q (d : ℕ) : sig d (bdL (q (p := p) n d)) = sig d (hemi n d) := by
+  cases d with
+  | zero =>
+    show sig 0 (bdL (q n 0)) = sig 0 (bdL (q n 0) + Finsupp.single [] 1)
+    rw [map_add, sigma_fixed 0 [] (fun _ => rfl) 1, add_zero]
+  | succ d =>
+    show sig (d + 1) (bdL (q n (d + 1))) = sig (d + 1) (bdL (q n (d + 1)) + sig d (q n d))
+    rw [map_add, sigma_succ_sigma isAct_shift, add_zero]
+
+/-- `∂ h_{d+1} = σ_d h_d` (Lemma "Hemispheres" (a)). -/
+theorem bd_hemi (d : ℕ) : bdL (hemi (p := p) n (d + 1)) = sig d (hemi n d) := by
+  show bdL (bdL (q n (d + 1)) + sig d (q n d)) = sig d (hemi n d)
+  rw [map_add, bdL_bdL, zero_add, bdL_sig, sig_bd_q]
+
+/-- `h_{d+1} = v (σ_d q_d) - E (σ_d h_d)` (Lemma "Hemispheres" (b)). -/
+theorem hemi_succ (d : ℕ) :
+    hemi (p := p) n (d + 1) = pre [.vertex n 0] (sig d (q n d)) - preE n (sig d (hemi n d)) := by
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · show bdL (q 0 (d + 1)) + sig d (q 0 d) = _
+    simp [q_zero_left, preE_zero]
+  · show bdL (preE n (sig d (q n d))) + sig d (q n d) = _
+    rw [bdL_preE, bdL_sig, sig_bd_q, point_of_ne hn.ne', sub_right_comm, sub_add_cancel]
+
+/-! ## The cells of the hemispheres -/
+
+/-- All the cells of the chain `x` satisfy `P`. -/
+def SuppIn (P : Cell p → Prop) (x : CChain p) : Prop := ∀ c ∈ x.support, P c
+
+omit [NeZero p] in
+theorem suppIn_zero (P : Cell p → Prop) : SuppIn P 0 := by
+  intro c hc; simp at hc
+
+omit [NeZero p] in
+theorem suppIn_add {P : Cell p → Prop} {x y : CChain p} (hx : SuppIn P x) (hy : SuppIn P y) :
+    SuppIn P (x + y) := fun _ hc => (mem_support_add hc).elim (hx _) (hy _)
+
+omit [NeZero p] in
+theorem suppIn_sub {P : Cell p → Prop} {x y : CChain p} (hx : SuppIn P x) (hy : SuppIn P y) :
+    SuppIn P (x - y) := fun _ hc => (mem_support_sub hc).elim (hx _) (hy _)
+
+omit [NeZero p] in
+theorem suppIn_single {P : Cell p → Prop} {c : Cell p} (hc : P c) (b : ZMod p) :
+    SuppIn P (Finsupp.single c b) := fun _ h => (mem_support_single h) ▸ hc
+
+omit [NeZero p] in
+theorem suppIn_pre {P P' : Cell p → Prop} {u : Cell p} {x : CChain p} (hx : SuppIn P x)
+    (h : ∀ c, P c → P' (u ++ c)) : SuppIn P' (pre u x) := by
+  intro f hf
+  obtain ⟨c, hc, rfl⟩ := mem_support_pre hf
+  exact h c (hx c hc)
+
+omit [NeZero p] in
+theorem suppIn_act {P : Cell p → Prop} (hP : ∀ a c, P c → P (shift a c)) (a : ZMod p)
+    {x : CChain p} (hx : SuppIn P x) : SuppIn P (act a x) := by
+  intro f hf
+  obtain ⟨c, hc, rfl⟩ := exists_of_mem_support_mapDomain hf
+  exact hP a c (hx c hc)
+
+omit [NeZero p] in
+theorem suppIn_sum {P : Cell p → Prop} {ι : Type*} (s : Finset ι) (g : ι → CChain p)
+    (h : ∀ i ∈ s, SuppIn P (g i)) : SuppIn P (∑ i ∈ s, g i) :=
+  Finset.sum_induction g (SuppIn P) (fun _ _ => suppIn_add) (suppIn_zero P) h
+
+variable {n} in
+theorem suppIn_sig {P : Cell p → Prop} (hP : ∀ a c, P c → P (shift a c)) (d : ℕ)
+    {x : CChain p} (hx : SuppIn P x) : SuppIn P (sig d x) := by
+  show SuppIn P (sigma shift d x)
+  unfold sigma
+  split_ifs
+  · rw [LinearMap.sum_apply]
+    exact suppIn_sum _ _ (fun a _ => suppIn_act hP a hx)
+  · rw [LinearMap.sub_apply, LinearMap.id_apply]
+    exact suppIn_sub (suppIn_act hP 1 hx) hx
+
+omit [NeZero p] in
+theorem suppIn_preE {P P' : Cell p → Prop} {x : CChain p} (hx : SuppIn P x)
+    (h : ∀ k < n, ∀ c, P c → P' (.edge k 0 :: c)) : SuppIn P' (preE n x) := by
+  rw [preE_apply]
+  exact suppIn_sum _ _ (fun k _ => suppIn_pre hx (fun c hc => h k k.2 c hc))
+
+omit [NeZero p] in
+theorem isIn_shift (a : ZMod p) (x : Factor p) : (x.shift a).IsIn n ↔ x.IsIn n := by
+  cases x <;> rfl
+
+omit [NeZero p] in
+theorem forall_isIn_shift (a : ZMod p) {c : Cell p} (h : ∀ x ∈ c, x.IsIn n) :
+    ∀ x ∈ shift a c, x.IsIn n := by
+  intro y hy
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
+  exact (isIn_shift n a x).mpr (h x hx)
+
+/-- The cells of `q_d`: `d + 1` factors, all edges of the star. -/
+def PQ (d : ℕ) (c : Cell p) : Prop := (∀ x ∈ c, x.IsIn n) ∧ dim c = d + 1 ∧ c.length ≤ d + 1
+
+/-- The cells of `h_d`: cells of K with `d + 1` factors and `d` edges. -/
+def PH (d : ℕ) (c : Cell p) : Prop := InK n (d + 1) c ∧ dim c = d
+
+omit [NeZero p] in
+theorem pQ_shift (d : ℕ) (a : ZMod p) (c : Cell p) (h : PQ n d c) : PQ n d (shift a c) :=
+  ⟨forall_isIn_shift n a h.1, by rw [dim_shift]; exact h.2.1, by
+    rw [shift, List.length_map]; exact h.2.2⟩
+
+omit [NeZero p] in
+theorem pH_shift (d : ℕ) (a : ZMod p) (c : Cell p) (h : PH n d c) : PH n d (shift a c) := by
+  obtain ⟨⟨h1, ⟨r, hr⟩, h3⟩, h4⟩ := h
+  refine ⟨⟨forall_isIn_shift n a h1, ⟨r + a, ?_⟩, ?_⟩, ?_⟩
+  · exact List.mem_map_of_mem (f := Factor.shift a) hr
+  · rw [shift, List.length_map]; exact h3
+  · rw [dim_shift]; exact h4
+
+theorem suppIn_q (d : ℕ) : SuppIn (PQ n d) (q (p := p) n d) := by
+  induction d with
+  | zero =>
+    refine suppIn_preE n (P := fun c => c = []) (suppIn_single (P := fun c => c = []) rfl 1) ?_
+    rintro k hk c rfl
+    exact ⟨by simpa [Factor.IsIn] using hk, by rw [dim_cons_edge]; rfl, by simp⟩
+  | succ d ih =>
+    refine suppIn_preE n (suppIn_sig (pQ_shift n d) d ih) ?_
+    rintro k hk c ⟨h1, h2, h3⟩
+    refine ⟨?_, by rw [dim_cons_edge, h2], by simp [h3]⟩
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact hk
+    · exact h1 x hx
+
+theorem suppIn_hemi (hn : 0 < n) (d : ℕ) : SuppIn (PH n d) (hemi (p := p) n d) := by
+  induction d with
+  | zero =>
+    rw [hemi_zero n hn]
+    refine suppIn_single ⟨⟨?_, ⟨0, by simp⟩, by simp⟩, by simp [dim, Factor.isEdge]⟩ 1
+    intro x hx
+    rw [List.mem_singleton.mp hx]
+    exact ⟨hn, le_rfl⟩
+  | succ d ih =>
+    rw [hemi_succ]
+    refine suppIn_sub (suppIn_pre (suppIn_sig (pQ_shift n d) d (suppIn_q n d)) ?_)
+      (suppIn_preE n (suppIn_sig (pH_shift n d) d ih) ?_)
+    · rintro c ⟨h1, h2, h3⟩
+      have hv : InK n 1 [Factor.vertex n (0 : ZMod p)] :=
+        ⟨fun x hx => by rw [List.mem_singleton.mp hx]; exact ⟨hn, le_rfl⟩, ⟨0, by simp⟩, by simp⟩
+      refine ⟨inK_mono (inK_append_left hv h1 h3) (by omega), by
+        rw [List.singleton_append, dim_cons_vertex, h2]⟩
+    · rintro k hk c ⟨hc, h4⟩
+      have he : ∀ x ∈ [Factor.edge k (0 : ZMod p)], x.IsIn n := fun x hx => by
+        rw [List.mem_singleton.mp hx]; exact hk
+      refine ⟨inK_mono (inK_append_right he (le_refl 1) hc) (by omega), by
+        rw [dim_cons_edge, h4]⟩
+
+/-- The cells of `h_d` are cells of K with `d + 1` factors and `d` edges (Lemma
+"Hemispheres" (c)). -/
+theorem mem_support_hemi (hn : 0 < n) (d : ℕ) {c : Cell p} (hc : c ∈ (hemi n d).support) :
+    InK n (d + 1) c ∧ dim c = d := by
+  exact suppIn_hemi n hn d c hc
+
+end Lax131068Proofs.CellChains
+import Mathlib.LinearAlgebra.Finsupp.LinearCombination
+import Mathlib.Data.ZMod.Basic
+import Mathlib.Algebra.BigOperators.Fin
+
+/-!
+# Chains with coefficients in `ZMod p`
+
+A chain on a type `α` is a finitely supported function `α →₀ ZMod p`, a formal linear
+combination of elements of `α`. An action `sh` of `ZMod p` on `α` acts on the chains, and
+`sigma sh d` is the map `σ_d` of the paper: the sum over the orbit for `d` even, and the
+difference `ν - id` for `d` odd, where `ν` is the action of `1`.
+-/
+
+namespace Lax131068Proofs.Chains
+
+open Finset
+
+variable {p : ℕ} {α β : Type*}
+
+/-- The action of `a` on the chains, extended linearly from `sh a`. -/
+noncomputable def actG (sh : ZMod p → α → α) (a : ZMod p) :
+    (α →₀ ZMod p) →ₗ[ZMod p] (α →₀ ZMod p) :=
+  Finsupp.lmapDomain (ZMod p) (ZMod p) (sh a)
+
+/-- `sh` is an action of `ZMod p`. -/
+structure IsAct (sh : ZMod p → α → α) : Prop where
+  add : ∀ a b x, sh (a + b) x = sh b (sh a x)
+
+/-- The action on the chains composes as the action on `α`. -/
+theorem actG_actG {sh : ZMod p → α → α} (hs : IsAct sh) (a b : ZMod p) (x : α →₀ ZMod p) :
+    actG sh b (actG sh a x) = actG sh (a + b) x := by
+  simp only [actG, Finsupp.lmapDomain_apply, ← Finsupp.mapDomain_comp]
+  congr 1
+  funext y
+  exact (hs.add a b y).symm
+
+variable [NeZero p]
+
+/-- The map `σ_d` of the paper: the sum over the orbit for `d` even, the difference
+`ν - id` for `d` odd. -/
+noncomputable def sigma (sh : ZMod p → α → α) (d : ℕ) :
+    (α →₀ ZMod p) →ₗ[ZMod p] (α →₀ ZMod p) :=
+  if d % 2 = 0 then ∑ a : ZMod p, actG sh a else actG sh 1 - LinearMap.id
+
+/-- For `d` even, `σ_d` is the sum over the orbit. -/
+theorem sigma_eq_orbit (sh : ZMod p → α → α) {d : ℕ} (h : d % 2 = 0) :
+    sigma sh d = ∑ a : ZMod p, actG sh a := by
+  unfold sigma; rw [if_pos h]
+
+/-- For `d` odd, `σ_d` is `ν - id`. -/
+theorem sigma_eq_diff (sh : ZMod p → α → α) {d : ℕ} (h : d % 2 = 1) :
+    sigma sh d = actG sh 1 - LinearMap.id := by
+  unfold sigma; rw [if_neg (by omega)]
+
+/-- The sum over the orbit is invariant under the action, on the left. -/
+theorem actG_sum {sh : ZMod p → α → α} (hs : IsAct sh) (b : ZMod p) (x : α →₀ ZMod p) :
+    actG sh b (∑ a : ZMod p, actG sh a x) = ∑ a : ZMod p, actG sh a x := by
+  rw [map_sum]
+  simp only [actG_actG hs]
+  exact Fintype.sum_equiv (Equiv.addRight b) _ _ (fun _ => rfl)
+
+/-- The sum over the orbit is invariant under the action, on the right. -/
+theorem sum_actG {sh : ZMod p → α → α} (hs : IsAct sh) (b : ZMod p) (x : α →₀ ZMod p) :
+    ∑ a : ZMod p, actG sh a (actG sh b x) = ∑ a : ZMod p, actG sh a x := by
+  simp only [actG_actG hs]
+  exact Fintype.sum_equiv (Equiv.addLeft b) _ _ (fun _ => rfl)
+
+/-- `D N = 0`, with `N` the sum over the orbit and `D = ν - id`. -/
+theorem diff_orbit {sh : ZMod p → α → α} (hs : IsAct sh) (x : α →₀ ZMod p) :
+    (actG sh 1 - LinearMap.id : (α →₀ ZMod p) →ₗ[ZMod p] (α →₀ ZMod p))
+      ((∑ a : ZMod p, actG sh a) x) = 0 := by
+  rw [LinearMap.sub_apply, LinearMap.id_apply, LinearMap.sum_apply, actG_sum hs, sub_self]
+
+/-- `N D = 0`, with `N` the sum over the orbit and `D = ν - id`. -/
+theorem orbit_diff {sh : ZMod p → α → α} (hs : IsAct sh) (x : α →₀ ZMod p) :
+    (∑ a : ZMod p, actG sh a)
+      ((actG sh 1 - LinearMap.id : (α →₀ ZMod p) →ₗ[ZMod p] (α →₀ ZMod p)) x) = 0 := by
+  rw [LinearMap.sub_apply, map_sub, LinearMap.id_apply, LinearMap.sum_apply, LinearMap.sum_apply, sum_actG hs,
+    sub_self]
+
+theorem sigma_add_two (sh : ZMod p → α → α) (d : ℕ) : sigma sh (d + 2) = sigma sh d := by
+  unfold sigma
+  rw [show (d + 2) % 2 = d % 2 by omega]
+
+/-- The sum over the orbit and the difference compose to `0`: `σ_{d+1} σ_d = 0`
+(Lemma "Chains on cells" (b), and on sequences). -/
+theorem sigma_succ_sigma {sh : ZMod p → α → α} (hs : IsAct sh) (d : ℕ) (x : α →₀ ZMod p) :
+    sigma sh (d + 1) (sigma sh d x) = 0 := by
+  rcases Nat.mod_two_eq_zero_or_one d with h | h
+  · rw [sigma_eq_diff sh (d := d + 1) (by omega), sigma_eq_orbit sh h]
+    exact diff_orbit hs x
+  · rw [sigma_eq_orbit sh (d := d + 1) (by omega), sigma_eq_diff sh h]
+    exact orbit_diff hs x
+
+/-- A linear map that commutes with the action commutes with `σ_d` (Lemma "Chains on
+cells" (b), and on sequences). -/
+theorem sigma_comm {shα : ZMod p → α → α} {shβ : ZMod p → β → β}
+    (f : (α →₀ ZMod p) →ₗ[ZMod p] (β →₀ ZMod p))
+    (hf : ∀ a x, f (actG shα a x) = actG shβ a (f x)) (d : ℕ) (x : α →₀ ZMod p) :
+    f (sigma shα d x) = sigma shβ d (f x) := by
+  unfold sigma
+  split_ifs
+  · simp [LinearMap.sum_apply, map_sum, hf]
+  · simp [hf]
+
+/-- A fixed point is killed by `σ_d`: the sum over its orbit is `p` times itself. For the
+empty cell, this is `σ_d 1 = 0` (Lemma "Chains on cells" (c)). -/
+theorem sigma_fixed {sh : ZMod p → α → α} (d : ℕ) (x : α) (hx : ∀ a, sh a x = x)
+    (c : ZMod p) : sigma sh d (Finsupp.single x c) = 0 := by
+  have hfix : ∀ a, actG sh a (Finsupp.single x c) = Finsupp.single x c := by
+    intro a
+    simp [actG, Finsupp.mapDomain_single, hx]
+  unfold sigma
+  split_ifs
+  · rw [LinearMap.sum_apply]
+    simp only [hfix, Finset.sum_const, Finset.card_univ, ZMod.card]
+    rw [← Nat.cast_smul_eq_nsmul (ZMod p), ZMod.natCast_self, zero_smul]
+  · simp [hfix]
+
+end Lax131068Proofs.Chains
+import Mathlib.Algebra.Field.ZMod
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Lax131068.ZpTucker
+
+/-!
+# Splitting a necklace between a prime number of thieves
+
+For a prime number `p` of thieves, the proof follows F. Meunier, *Simplotopal maps and necklace
+splitting*, Discrete Mathematics 323 (2014), with the Tucker lemma for `ℤ_p`. The factors of a
+cell are cuts: the vertex at distance `k` on the path `r` is a cut before the bead `k`, with the
+thief `r`, and an edge is a cut that moves across a bead. A bead is given to the thief of the first
+cut after it. A cell thus gives a nonempty set `owners` of thieves to each bead, and a choice of
+one thief for each bead corresponds to a vertex of the cell. For each type, the winner of a choice
+is the thief with the most beads of this type, ties being broken by the first bead. The label of a
+cell is computed from the sets of winners of its choices: its first component is a barycentre in
+`ℤ_p` of the first set that is not full, where `p` prime is used, and its second component is the
+sum of the sizes of the sets minus one. By the Tucker lemma, all sets are full for some cell, and a
+count of the beads that have several possible owners shows that some choice is fair
+(`fair_choice`).
+
+The beads are the integers `b < n`, and a necklace is a map `c : ℕ → Fin t`, whose values at
+`b ≥ n` are ignored.
+-/
+
+namespace Lax131068Proofs.NecklacePrime
+
+open Lax131068.StarComplex Finset
+open scoped Classical
+
+/-! ## Barycentres in `ZMod p` -/
+
+section Barycentre
+
+variable {p : ℕ} [Fact p.Prime]
+
+/-- A proper subset of `ZMod p` has fewer than `p` elements. -/
+theorem card_lt_p {S : Finset (ZMod p)} (h : S ≠ univ) : #S < p := by
+  have := card_lt_card (ssubset_univ_iff.mpr h)
+  rwa [card_univ, ZMod.card] at this
+
+/-- The barycentre of a set of elements of `ZMod p`. -/
+noncomputable def bary (S : Finset (ZMod p)) : ZMod p := (∑ x ∈ S, x) / (#S : ZMod p)
+
+/-- The barycentre commutes with the translations, for a nonempty proper subset. -/
+theorem bary_shift (S : Finset (ZMod p)) (k : ZMod p) (h0 : S.Nonempty) (h1 : S ≠ univ) :
+    bary (S.image (· + k)) = bary S + k := by
+  have hinj : Function.Injective (· + k : ZMod p → ZMod p) := add_left_injective k
+  have hc : (#S : ZMod p) ≠ 0 := by
+    rw [Ne, ZMod.natCast_eq_zero_iff]
+    exact Nat.not_dvd_of_pos_of_lt h0.card_pos (card_lt_p h1)
+  unfold bary
+  rw [card_image_of_injective _ hinj, sum_image (fun x _ y _ h => hinj h), sum_add_distrib,
+    sum_const, nsmul_eq_mul, add_div, mul_div_cancel_left₀ _ hc]
+
+end Barycentre
+
+/-! ## Owners of the beads -/
+
+section Owners
+
+variable {p : ℕ}
+
+/-- The thieves who can have the bead `b`. -/
+def owners : Cell p → ℕ → Finset (ZMod p)
+  | [], _ => ∅
+  | .vertex k r :: s, b => if b < k then {r} else owners s b
+  | .edge k r :: s, b => if b < k then {r} else if b = k then insert r (owners s b) else owners s b
+
+/-- Some factor of the cell is the end of a path. -/
+def Full (n : ℕ) (s : Cell p) : Prop := ∃ r, Factor.vertex n r ∈ s
+
+/-- The owners only depend monotonically on the end of the cell. -/
+theorem owners_append_mono (u : Cell p) {s s' : Cell p} {b : ℕ} (h : owners s b ⊆ owners s' b) :
+    owners (u ++ s) b ⊆ owners (u ++ s') b := by
+  induction u with
+  | nil => exact h
+  | cons x u ih =>
+    cases x with
+    | vertex k r =>
+      simp only [List.cons_append, owners]
+      split_ifs
+      · exact Subset.refl _
+      · exact ih
+    | edge k r =>
+      simp only [List.cons_append, owners]
+      split_ifs
+      · exact Subset.refl _
+      · exact insert_subset_insert _ ih
+      · exact ih
+
+/-- Replacing an edge by one of its ends removes owners. -/
+theorem owners_point_sub (k : ℕ) (r : ZMod p) (v : Cell p) (b : ℕ) :
+    owners (point k r ++ v) b ⊆ owners (.edge k r :: v) b ∧
+      owners (point (k + 1) r ++ v) b ⊆ owners (.edge k r :: v) b := by
+  constructor
+  · unfold point
+    split_ifs with hk
+    · subst hk
+      simp only [List.nil_append, owners]
+      split_ifs <;> first | omega | exact subset_insert _ _ | exact Subset.refl _
+    · simp only [List.cons_append, List.nil_append, owners]
+      split_ifs <;> first | omega | exact subset_insert _ _ | exact Subset.refl _
+  · simp only [point, Nat.add_one_ne_zero, if_false, List.cons_append, List.nil_append, owners]
+    split_ifs <;> first | omega | exact Subset.refl _ | simp
+
+/-- The owners for a facet are owners for the cell. -/
+theorem owners_facet {f s : Cell p} (hf : IsFacet f s) (b : ℕ) : owners f b ⊆ owners s b := by
+  obtain ⟨u, v, k, r, rfl, rfl | rfl⟩ := hf <;>
+  · rw [List.append_assoc, List.append_assoc]
+    apply owners_append_mono
+    first
+      | exact (owners_point_sub k r v b).1
+      | exact (owners_point_sub k r v b).2
+
+/-- The owners for a shifted cell. -/
+theorem owners_shift (z : ZMod p) (s : Cell p) (b : ℕ) :
+    owners (shift z s) b = (owners s b).image (· + z) := by
+  induction s with
+  | nil => simp [shift, owners]
+  | cons x s ih =>
+    simp only [shift] at ih ⊢
+    cases x with
+    | vertex k r =>
+      simp only [List.map_cons, Factor.shift, owners]
+      split_ifs <;> simp [ih]
+    | edge k r =>
+      simp only [List.map_cons, Factor.shift, owners]
+      split_ifs <;> simp [ih, image_insert]
+
+/-- Each bead has an owner, for a cell of `K`. -/
+theorem owners_nonempty {n : ℕ} {s : Cell p} (fs : Full n s) {b : ℕ} (hb : b < n) :
+    (owners s b).Nonempty := by
+  induction s with
+  | nil => obtain ⟨r, hr⟩ := fs; simp at hr
+  | cons x s ih =>
+    obtain ⟨r, hr⟩ := fs
+    rcases List.mem_cons.mp hr with hx | hs
+    · subst hx; simp [owners, hb]
+    · have ih := ih ⟨r, hs⟩
+      cases x with
+      | vertex k r' =>
+        simp only [owners]
+        split_ifs
+        · simp
+        · exact ih
+      | edge k r' =>
+        simp only [owners]
+        split_ifs
+        · simp
+        · simp
+        · exact ih
+
+/-- A facet of a cell of `K` is a cell of `K`. -/
+theorem full_facet {n : ℕ} {f s : Cell p} (hf : IsFacet f s) (fs : Full n s) : Full n f := by
+  obtain ⟨r', hr⟩ := fs
+  obtain ⟨u, v, k, r, rfl, rfl | rfl⟩ := hf <;>
+  · refine ⟨r', ?_⟩
+    simp only [List.mem_append, List.mem_singleton, reduceCtorEq, or_false] at hr ⊢
+    rcases hr with h | h <;> simp [h]
+
+/-- Adding a factor adds at most one owner in all. -/
+theorem owners_cons_sum (n : ℕ) (x : Factor p) (s : Cell p) :
+    ∑ b ∈ range n, (#(owners (x :: s) b) - 1) ≤ ∑ b ∈ range n, (#(owners s b) - 1) + 1 := by
+  cases x with
+  | vertex k r =>
+    refine le_trans (sum_le_sum fun b _ => ?_) (Nat.le_add_right _ _)
+    simp only [owners]
+    split_ifs <;> simp
+  | edge k r =>
+    calc ∑ b ∈ range n, (#(owners (.edge k r :: s) b) - 1)
+        ≤ ∑ b ∈ range n, ((#(owners s b) - 1) + if b = k then 1 else 0) := by
+          refine sum_le_sum fun b _ => ?_
+          rcases lt_trichotomy b k with h | rfl | h
+          · simp [owners, h, h.ne]
+          · have := card_insert_le r (owners s b)
+            simp only [owners, lt_irrefl, if_false, if_true]
+            omega
+          · simp [owners, not_lt.mpr h.le, h.ne']
+      _ ≤ _ := by
+          rw [sum_add_distrib, sum_ite_eq']
+          split_ifs <;> simp
+
+/-- The number of extra owners of a cell of `K` is less than its number of factors. -/
+theorem slack_le {n : ℕ} {s : Cell p} (fs : Full n s) :
+    ∑ b ∈ range n, (#(owners s b) - 1) + 1 ≤ s.length := by
+  induction s with
+  | nil => obtain ⟨r, hr⟩ := fs; simp at hr
+  | cons x s ih =>
+    by_cases hx : ∃ r, x = .vertex n r
+    · obtain ⟨r, rfl⟩ := hx
+      rw [sum_eq_zero fun b hb => by simp [owners, mem_range.mp hb]]
+      simp
+    · have fs' : Full n s := by
+        obtain ⟨r, hr⟩ := fs
+        rcases List.mem_cons.mp hr with h | h
+        · exact absurd ⟨r, h.symm⟩ hx
+        · exact ⟨r, h⟩
+      have := owners_cons_sum n x s
+      have := ih fs'
+      simp only [List.length_cons]
+      omega
+
+/-! ## From choices to cuts -/
+
+/-- The owner of the bead `b` for a list of cuts (position, thief): the thief of the first cut
+after the bead. -/
+def owner : List (ℕ × ZMod p) → ℕ → ZMod p
+  | [], _ => 0
+  | x :: v, b => if b < x.1 then x.2 else owner v b
+
+/-- The owner changes only at the position of a cut. -/
+theorem owner_cut (v : List (ℕ × ZMod p)) (b : ℕ) (h : owner v b ≠ owner v (b + 1)) :
+    b + 1 ∈ v.map Prod.fst := by
+  induction v with
+  | nil => simp [owner] at h
+  | cons x v ih =>
+    simp only [owner] at h
+    simp only [List.map_cons, List.mem_cons]
+    rcases lt_trichotomy (b + 1) x.1 with h1 | h1 | h1
+    · rw [if_pos (by omega), if_pos h1] at h
+      exact absurd rfl h
+    · exact Or.inl h1
+    · rw [if_neg (by omega), if_neg (by omega)] at h
+      exact Or.inr (ih h)
+
+/-- A choice of owners on the beads of `B` is realized by cuts, one for each factor of the cell. -/
+theorem realize {n : ℕ} (s : Cell p) (a : ℕ → ZMod p) (B : ℕ → Prop)
+    (aB : ∀ b, B b → a b ∈ owners s b) :
+    ∃ v : List (ℕ × ZMod p), v.length = s.length ∧ (Full n s → n ∈ v.map Prod.fst) ∧
+      ∀ b, B b → owner v b = a b := by
+  induction s generalizing B with
+  | nil =>
+    exact ⟨[], rfl, fun ⟨r, hr⟩ => by simp at hr, fun b hb => by simpa [owners] using aB b hb⟩
+  | cons x s ih =>
+    cases x with
+    | vertex k r =>
+      obtain ⟨v, sv, fv, ov⟩ := ih (fun b => B b ∧ k ≤ b) fun b ⟨hb, kb⟩ => by
+        have := aB b hb
+        simp only [owners, if_neg (by omega : ¬ b < k)] at this
+        exact this
+      refine ⟨(k, r) :: v, by simp [sv], fun ⟨r', hr'⟩ => ?_, fun b hb => ?_⟩
+      · rcases List.mem_cons.mp hr' with h | h
+        · cases h
+          simp
+        · simp [fv ⟨r', h⟩]
+      · simp only [owner]
+        split_ifs with h
+        · have := aB b hb
+          simp only [owners, if_pos h, mem_singleton] at this
+          exact this.symm
+        · exact ov b ⟨hb, by omega⟩
+    | edge k r =>
+      obtain ⟨v, sv, fv, ov⟩ :=
+        ih (fun b => B b ∧ (if B k ∧ a k = r then k + 1 else k) ≤ b) fun b ⟨hb, kb⟩ => by
+          have := aB b hb
+          have hk : k ≤ b := by split_ifs at kb <;> omega
+          simp only [owners, if_neg (by omega : ¬ b < k)] at this
+          split_ifs at this with hbk
+          · subst hbk
+            rcases mem_insert.mp this with h | h
+            · rw [if_pos ⟨hb, h⟩] at kb
+              omega
+            · exact h
+          · exact this
+      refine ⟨((if B k ∧ a k = r then k + 1 else k), r) :: v, by simp [sv], fun ⟨r', hr'⟩ => ?_,
+        fun b hb => ?_⟩
+      · rcases List.mem_cons.mp hr' with h | h
+        · cases h
+        · simp [fv ⟨r', h⟩]
+      · simp only [owner]
+        by_cases hc : B k ∧ a k = r
+        · simp only [if_pos hc]
+          split_ifs with h
+          · by_cases hbk : b < k
+            · have := aB b hb
+              simp only [owners, if_pos hbk, mem_singleton] at this
+              exact this.symm
+            · have : b = k := by omega
+              subst this
+              exact hc.2.symm
+          · exact ov b ⟨hb, by rw [if_pos hc]; omega⟩
+        · simp only [if_neg hc]
+          split_ifs with h
+          · have := aB b hb
+            simp only [owners, if_pos h, mem_singleton] at this
+            exact this.symm
+          · exact ov b ⟨hb, by rw [if_neg hc]; omega⟩
+
+/-- Cuts with a cut at the end `n` give fewer changes of owner than cuts. -/
+theorem owner_cuts {n : ℕ} (v : List (ℕ × ZMod p)) (nv : n ∈ v.map Prod.fst) :
+    #{i ∈ range (n - 1) | owner v i ≠ owner v (i + 1)} < v.length := by
+  calc #{i ∈ range (n - 1) | owner v i ≠ owner v (i + 1)}
+      ≤ #((v.map Prod.fst).toFinset.filter (· < n)) := by
+        apply card_le_card_of_injOn (· + 1)
+        · intro i hi
+          simp only [mem_coe, mem_filter, mem_range] at hi
+          simp only [mem_coe, mem_filter, List.mem_toFinset]
+          exact ⟨owner_cut v i hi.2, by omega⟩
+        · intro i _ j _ h
+          simpa using h
+    _ < #(v.map Prod.fst).toFinset := by
+        apply card_lt_card
+        rw [filter_ssubset]
+        exact ⟨n, List.mem_toFinset.mpr nv, by simp⟩
+    _ ≤ v.length := by simpa using List.toFinset_card_le (v.map Prod.fst)
+
+end Owners
+
+/-! ## A prime number of thieves -/
+
+section Prime
+
+variable {p : ℕ} (n : ℕ) {t : ℕ} (c : ℕ → Fin t)
+
+/-- Choices of an owner for each bead. -/
+def choice (s : Cell p) (a : ℕ → ZMod p) : Prop := ∀ b < n, a b ∈ owners s b
+
+/-- Number of beads of type `k` of the thief `r`. -/
+def share (a : ℕ → ZMod p) (k : Fin t) (r : ZMod p) : ℕ := #{b ∈ range n | c b = k ∧ a b = r}
+
+/-- The thief `r` has the most beads of type `k`. -/
+def is_max (a : ℕ → ZMod p) (k : Fin t) (r : ZMod p) : Prop :=
+  ∀ r', share n c a k r' ≤ share n c a k r
+
+/-- `r` is the winner for the type `k`: the owner of the first bead of type `k` whose owner has
+the most beads of type `k`. -/
+def wins (a : ℕ → ZMod p) (k : Fin t) (r : ZMod p) : Prop :=
+  ∃ b < n, c b = k ∧ a b = r ∧ is_max n c a k r ∧ ∀ b' < b, c b' = k → ¬ is_max n c a k (a b')
+
+/-- The winners for the type `k` of the choices of a cell. -/
+noncomputable def winners [Fact p.Prime] (s : Cell p) (k : Fin t) : Finset (ZMod p) :=
+  univ.filter fun r => ∃ a, choice n s a ∧ wins n c a k r
+
+/-- The shifts by `x` and `-x` cancel. -/
+theorem shift_neg_shift (x : ZMod p) (s : Cell p) : shift (-x) (shift x s) = s := by
+  simp only [shift, List.map_map]
+  conv_rhs => rw [← List.map_id s]
+  apply List.map_congr_left
+  intro f _
+  cases f <;> simp [Factor.shift]
+
+/-- Some bead has the type `k`. -/
+def used (k : Fin t) : Prop := ∃ b < n, c b = k
+
+/-- The number of beads of type `k` that the thief `r` can have. -/
+def may (s : Cell p) (k : Fin t) (r : ZMod p) : ℕ := #{b ∈ range n | c b = k ∧ r ∈ owners s b}
+
+/-- The number of extra owners of the beads of type `k`. -/
+def slack (s : Cell p) (k : Fin t) : ℕ := ∑ b ∈ range n with c b = k, (#(owners s b) - 1)
+
+variable [Fact p.Prime]
+
+/-- The winners increase with the owners. -/
+theorem winners_sub {s s' : Cell p} (k : Fin t) (h : ∀ b, owners s b ⊆ owners s' b) :
+    winners n c s k ⊆ winners n c s' k := by
+  intro r hr
+  simp only [winners, mem_filter, mem_univ, true_and] at hr ⊢
+  obtain ⟨a, ca, wa⟩ := hr
+  exact ⟨a, fun b hb => h b (ca b hb), wa⟩
+
+/-- The shifted winners are winners of the shifted cell. -/
+theorem winners_shift_sub (y : ZMod p) (s : Cell p) (k : Fin t) :
+    (winners n c s k).image (· + y) ⊆ winners n c (shift y s) k := by
+  intro r' hr'
+  obtain ⟨r, hr, rfl⟩ := mem_image.mp hr'
+  simp only [winners, mem_filter, mem_univ, true_and] at hr ⊢
+  obtain ⟨a, ca, b, hb, cb, ab, ta, fb⟩ := hr
+  have share_y : ∀ r', share n c (fun b => a b + y) k (r' + y) = share n c a k r' := by
+    intro r'
+    unfold share
+    congr 1
+    apply filter_congr
+    intro b _
+    simp
+  have max_y : ∀ r', is_max n c (fun b => a b + y) k (r' + y) ↔ is_max n c a k r' := by
+    intro r'
+    constructor
+    · intro h r2
+      rw [← share_y, ← share_y]
+      exact h _
+    · intro h r2
+      rw [← sub_add_cancel r2 y, share_y, share_y]
+      exact h _
+  refine ⟨fun b => a b + y, fun b' hb' => ?_, b, hb, cb, by simp [ab], (max_y r).2 ta,
+    fun b' hb' cb' => ?_⟩
+  · rw [owners_shift]
+    exact mem_image_of_mem _ (ca b' hb')
+  · show ¬ is_max n c (fun b => a b + y) k (a b' + y)
+    rw [max_y]
+    exact fb b' hb' cb'
+
+/-- The winners of a shifted cell. -/
+theorem winners_shift (x : ZMod p) (s : Cell p) (k : Fin t) :
+    winners n c (shift x s) k = (winners n c s k).image (· + x) := by
+  refine Subset.antisymm (fun r hr => ?_) (winners_shift_sub n c x s k)
+  have := winners_shift_sub n c (-x) (shift x s) k (mem_image_of_mem (· + -x) hr)
+  rw [shift_neg_shift] at this
+  exact mem_image.mpr ⟨r + -x, this, by simp⟩
+
+/-- A used type has a winner, for a cell of `K`. -/
+theorem winners_nonempty {s : Cell p} {k : Fin t} (fs : Full n s) (uk : used n c k) :
+    (winners n c s k).Nonempty := by
+  obtain ⟨b0, hb0, cb0⟩ := uk
+  let a : ℕ → ZMod p := fun b => if h : b < n then (owners_nonempty fs h).choose else 0
+  have ca : choice n s a := fun b hb => by
+    simp only [a, dif_pos hb]
+    exact (owners_nonempty fs hb).choose_spec
+  obtain ⟨r0, -, r0max⟩ := exists_max_image univ (share n c a k) univ_nonempty
+  have hpos : 0 < share n c a k r0 :=
+    lt_of_lt_of_le (card_pos.mpr ⟨b0, by simp [hb0, cb0]⟩) (r0max (a b0) (mem_univ _))
+  obtain ⟨b1, hb1⟩ := card_pos.mp hpos
+  simp only [mem_filter, mem_range] at hb1
+  have P1 : ∃ b, b < n ∧ c b = k ∧ is_max n c a k (a b) :=
+    ⟨b1, hb1.1, hb1.2.1, by rw [hb1.2.2]; exact fun r => r0max r (mem_univ _)⟩
+  have hm := Nat.find_spec P1
+  refine ⟨a (Nat.find P1), ?_⟩
+  simp only [winners, mem_filter, mem_univ, true_and]
+  exact ⟨a, ca, Nat.find P1, hm.1, hm.2.1, rfl, hm.2.2,
+    fun b' hb' cb' tb' => Nat.find_min P1 hb' ⟨by omega, cb', tb'⟩⟩
+
+/-- The type `k` is used and some thief is not a winner for it. -/
+def bad (s : Cell p) (k : Fin t) : Prop := used n c k ∧ winners n c s k ≠ univ
+
+/-- The first component of the label of a cell: the barycentre of the winners for a bad type. -/
+noncomputable def label (s : Cell p) : ZMod p :=
+  if h : ∃ k, bad n c s k then bary (winners n c s h.choose) else 0
+
+/-- The second component of the label of a cell: the sum over the used types of the number of
+winners minus one. -/
+noncomputable def label_rk (s : Cell p) : ℕ :=
+  ∑ k ∈ univ.filter (used n c), (#(winners n c s k) - 1)
+
+/-- The set of winners is full for a cell if and only if it is full for a shifted cell. -/
+theorem winners_shift_univ (z : ZMod p) (s : Cell p) (k : Fin t) :
+    winners n c (shift z s) k = univ ↔ winners n c s k = univ := by
+  rw [winners_shift, ← card_eq_iff_eq_univ, ← card_eq_iff_eq_univ,
+    card_image_of_injective _ (add_left_injective z)]
+
+/-- The bad types of a shifted cell. -/
+theorem bad_shift (z : ZMod p) (s : Cell p) : bad n c (shift z s) = bad n c s := by
+  funext k
+  exact propext (and_congr_right' (not_congr (winners_shift_univ n c z s k)))
+
+/-- The label is equivariant, when every cell of `K` has a bad type. -/
+theorem label_shift
+    (h : ∀ s : Cell p, InK n (#(univ.filter (used n c)) * (p - 1) + 1) s → ∃ k, bad n c s k)
+    {s : Cell p} (Ks : InK n (#(univ.filter (used n c)) * (p - 1) + 1) s) (z : ZMod p) :
+    label n c (shift z s) = label n c s + z := by
+  obtain ⟨k, hk⟩ := h s Ks
+  unfold label
+  rw [bad_shift]
+  simp only [dif_pos (⟨k, hk⟩ : ∃ k, bad n c s k)]
+  rw [winners_shift]
+  have hs := (⟨k, hk⟩ : ∃ k, bad n c s k).choose_spec
+  exact bary_shift _ _ (winners_nonempty n c Ks.2.1 hs.1) hs.2
+
+/-- The second component of the label is less than the dimension bound, when every cell of `K`
+has a bad type. -/
+theorem label_rk_lt
+    (h : ∀ s : Cell p, InK n (#(univ.filter (used n c)) * (p - 1) + 1) s → ∃ k, bad n c s k)
+    {s : Cell p} (Ks : InK n (#(univ.filter (used n c)) * (p - 1) + 1) s) :
+    label_rk n c s < #(univ.filter (used n c)) * (p - 1) := by
+  obtain ⟨k0, u0, W0⟩ := h s Ks
+  unfold label_rk
+  rw [← smul_eq_mul, ← sum_const]
+  apply sum_lt_sum
+  · intro k _
+    have := card_le_univ (winners n c s k)
+    rw [ZMod.card] at this
+    omega
+  · refine ⟨k0, by simpa using u0, ?_⟩
+    have h1 := card_lt_p W0
+    have h2 := (winners_nonempty n c Ks.2.1 u0).card_pos
+    omega
+
+/-- For a facet, the label is the same, or its second component decreases. -/
+theorem label_facet {s f : Cell p} (fs : Full n s) (hf : IsFacet f s) :
+    label n c f = label n c s ∨ label_rk n c f < label_rk n c s := by
+  have ff := full_facet hf fs
+  have Wfs : ∀ k, winners n c f k ⊆ winners n c s k :=
+    fun k => winners_sub n c k (owners_facet hf)
+  by_cases e : ∀ k, used n c k → winners n c f k = winners n c s k
+  · left
+    have hb : bad n c f = bad n c s := by
+      funext k
+      apply propext
+      simp only [bad]
+      constructor <;> rintro ⟨uk, W⟩ <;> refine ⟨uk, ?_⟩ <;> simpa [e k uk] using W
+    unfold label
+    rw [hb]
+    split_ifs with hk
+    · rw [e _ hk.choose_spec.1]
+    · rfl
+  · right
+    push Not at e
+    obtain ⟨k0, u0, W0⟩ := e
+    unfold label_rk
+    apply sum_lt_sum
+    · intro k _
+      have := card_le_card (Wfs k)
+      omega
+    · refine ⟨k0, by simpa using u0, ?_⟩
+      have h1 := card_lt_card (Finset.ssubset_iff_subset_ne.mpr ⟨Wfs k0, W0⟩)
+      have h2 := (winners_nonempty n c ff u0).card_pos
+      omega
+
+/-- By the Tucker lemma, some cell of `K` has no bad type. -/
+theorem tucker_bad (hn : 0 < n) :
+    ¬ ∀ s : Cell p, InK n (#(univ.filter (used n c)) * (p - 1) + 1) s → ∃ k, bad n c s k := by
+  intro h
+  obtain ⟨s, f, Ks, hf, hne, hle⟩ := Lax131068.ZpTucker.zp_tucker p n _
+    (Fact.out : p.Prime).two_le hn (label n c) (label_rk n c)
+    (fun s Ks z => label_shift n c h Ks z) (fun s Ks => label_rk_lt n c h Ks)
+  rcases label_facet n c Ks.2.1 hf with e | e
+  · exact hne e
+  · omega
+
+/-! ### Fair choices -/
+
+section Fair
+
+variable {s : Cell p} {k : Fin t} {C : ℕ}
+
+omit [Fact p.Prime] in
+/-- A choice gives the thief `r` some of the beads that it can have. -/
+theorem share_sub {a : ℕ → ZMod p} (ca : choice n s a) (k : Fin t) (r : ZMod p) :
+    {b ∈ range n | c b = k ∧ a b = r} ⊆ {b ∈ range n | c b = k ∧ r ∈ owners s b} := by
+  intro b hb
+  simp only [mem_filter, mem_range] at hb ⊢
+  exact ⟨hb.1, hb.2.1, hb.2.2 ▸ ca b hb.1⟩
+
+omit [Fact p.Prime] in
+/-- The share of a thief is at most the number of beads it can have. -/
+theorem share_le {a : ℕ → ZMod p} (ca : choice n s a) (k : Fin t) (r : ZMod p) :
+    share n c a k r ≤ may n c s k r :=
+  card_le_card (share_sub n c ca k r)
+
+omit [Fact p.Prime] in
+/-- If the share of a thief is the number of beads it can have, it has all of them. -/
+theorem share_eq {a : ℕ → ZMod p} (ca : choice n s a) (k : Fin t) (r : ZMod p)
+    (h : share n c a k r = may n c s k r) :
+    ∀ b < n, c b = k → r ∈ owners s b → a b = r := by
+  have e := eq_of_subset_of_card_le (share_sub n c ca k r) (le_of_eq h.symm)
+  intro b hb cb rb
+  have : b ∈ ({b ∈ range n | c b = k ∧ a b = r} : Finset ℕ) := by
+    rw [e]
+    simp [hb, cb, rb]
+  exact (mem_filter.mp this).2.2
+
+/-- Sum over the thieves of the number of beads they can have. -/
+theorem sum_may (fs : Full n s) (Ck : #{b ∈ range n | c b = k} = p * C) :
+    ∑ r, may n c s k r = p * C + slack n c s k := by
+  calc ∑ r, may n c s k r = ∑ b ∈ range n with c b = k, #(owners s b) := by
+        unfold may
+        simp only [card_filter]
+        rw [sum_comm, sum_filter]
+        refine sum_congr rfl fun b _ => ?_
+        by_cases h : c b = k
+        · simp [h]
+        · simp [h]
+    _ = ∑ b ∈ range n with c b = k, (1 + (#(owners s b) - 1)) := by
+        refine sum_congr rfl fun b hb => ?_
+        have := (owners_nonempty fs (mem_range.mp (mem_filter.mp hb).1)).card_pos
+        omega
+    _ = p * C + slack n c s k := by
+        rw [sum_add_distrib, sum_const, smul_eq_mul, mul_one, Ck]
+        rfl
+
+/-- Sum over the thieves of their shares. -/
+theorem sum_share (a : ℕ → ZMod p) (k : Fin t) :
+    ∑ r, share n c a k r = #{b ∈ range n | c b = k} := by
+  unfold share
+  simp only [card_filter]
+  rw [sum_comm]
+  refine sum_congr rfl fun b _ => ?_
+  by_cases h : c b = k <;> simp [h]
+
+/-- Every thief is the winner of some choice. -/
+theorem winner (Wk : winners n c s k = univ) (r : ZMod p) :
+    ∃ a, choice n s a ∧ wins n c a k r ∧ is_max n c a k r := by
+  have : r ∈ winners n c s k := Wk ▸ mem_univ r
+  simp only [winners, mem_filter, mem_univ, true_and] at this
+  obtain ⟨a, ca, wa⟩ := this
+  have ta : is_max n c a k r := by
+    obtain ⟨_, _, _, _, ta, _⟩ := wa
+    exact ta
+  exact ⟨a, ca, wa, ta⟩
+
+/-- A thief with the most beads has at least its fair share. -/
+theorem is_max_ge (Ck : #{b ∈ range n | c b = k} = p * C) {a : ℕ → ZMod p} {r : ZMod p}
+    (ta : is_max n c a k r) : C ≤ share n c a k r := by
+  have h := sum_le_sum fun r' (_ : r' ∈ (univ : Finset (ZMod p))) => ta r'
+  rw [sum_share, Ck, sum_const, card_univ, ZMod.card, smul_eq_mul] at h
+  exact Nat.le_of_mul_le_mul_left h (Fact.out : p.Prime).pos
+
+/-- If a thief with the most beads can have only its fair share, the choice is fair. -/
+theorem tight (Ck : #{b ∈ range n | c b = k} = p * C) {a : ℕ → ZMod p} {r : ZMod p}
+    (ca : choice n s a) (ta : is_max n c a k r) (Mr : may n c s k r = C) :
+    ∀ r', share n c a k r' = C := by
+  have le : ∀ r' ∈ (univ : Finset (ZMod p)), share n c a k r' ≤ C := fun r' _ =>
+    (ta r').trans ((share_le n c ca k r).trans Mr.le)
+  have hs : ∑ r', share n c a k r' = ∑ _r' : ZMod p, C := by
+    rw [sum_share, Ck, sum_const, card_univ, ZMod.card, smul_eq_mul]
+  intro r'
+  exact (sum_eq_sum_iff_of_le le).mp hs r' (mem_univ _)
+
+/-- Every thief can have at least its fair share. -/
+theorem may_ge (Wk : winners n c s k = univ) (Ck : #{b ∈ range n | c b = k} = p * C)
+    (r : ZMod p) : C ≤ may n c s k r := by
+  obtain ⟨a, ca, -, ta⟩ := winner n c Wk r
+  exact (is_max_ge n c Ck ta).trans (share_le n c ca k r)
+
+/-- At most one thief can have only its fair share. -/
+theorem tight_uniq (Wk : winners n c s k = univ) (Ck : #{b ∈ range n | c b = k} = p * C)
+    {r r' : ZMod p} (Mr : may n c s k r = C) (Mr' : may n c s k r' = C) : r = r' := by
+  have first : ∀ (a : ℕ → ZMod p) (b b' : ℕ), (∀ r, share n c a k r = C) →
+      (∀ b' < b, c b' = k → ¬ is_max n c a k (a b')) → c b' = k → b ≤ b' := by
+    intro a b b' cC fb cb'
+    by_contra hlt
+    push Not at hlt
+    exact fb b' hlt cb' fun r2 => by rw [cC, cC]
+  obtain ⟨a, ca, ⟨b, hb, cb, ab, _, fb⟩, ta⟩ := winner n c Wk r
+  obtain ⟨a', ca', ⟨b', hb', cb', ab', _, fb'⟩, ta'⟩ := winner n c Wk r'
+  have cC := tight n c Ck ca ta Mr
+  have cC' := tight n c Ck ca' ta' Mr'
+  have eb : b = b' := le_antisymm (first a b b' cC fb cb') (first a' b' b cC' fb' cb)
+  subst eb
+  have := share_eq n c ca' k r ((cC' r).trans Mr.symm) b hb cb (ab ▸ ca b hb)
+  exact this.symm.trans ab'
+
+/-- If all thieves are winners, there are at least `p - 1` extra owners. -/
+theorem slack_ge (fs : Full n s) (Wk : winners n c s k = univ)
+    (Ck : #{b ∈ range n | c b = k} = p * C) : p - 1 ≤ slack n c s k := by
+  have one : #(univ.filter fun r => may n c s k r = C) ≤ 1 :=
+    card_le_one.mpr fun r hr r' hr' =>
+      tight_uniq n c Wk Ck (mem_filter.mp hr).2 (mem_filter.mp hr').2
+  have hsplit := card_filter_add_card_filter_not (s := (univ : Finset (ZMod p)))
+    (fun r => may n c s k r = C)
+  rw [card_univ, ZMod.card] at hsplit
+  have h1 := sum_filter_add_sum_filter_not (univ : Finset (ZMod p))
+    (fun r => may n c s k r = C) (may n c s k)
+  have h2 : ∑ r ∈ univ with may n c s k r = C, may n c s k r =
+      #(univ.filter fun r => may n c s k r = C) * C := by
+    rw [sum_congr rfl fun r hr => (mem_filter.mp hr).2, sum_const, smul_eq_mul]
+  have h3 : #(univ.filter fun r => ¬ may n c s k r = C) * (C + 1) ≤
+      ∑ r ∈ univ with ¬ may n c s k r = C, may n c s k r := by
+    rw [← smul_eq_mul, ← sum_const]
+    exact sum_le_sum fun r hr => by
+      have := may_ge n c Wk Ck r
+      have := (mem_filter.mp hr).2
+      omega
+  rw [sum_may n c fs Ck] at h1
+  have hp : p * C = #(univ.filter fun r => may n c s k r = C) * C +
+      #(univ.filter fun r => ¬ may n c s k r = C) * C := by
+    rw [← add_mul, hsplit]
+  rw [mul_add, mul_one] at h3
+  omega
+
+/-- If there are at most `p - 1` extra owners, some choice is fair. -/
+theorem fair_choice (fs : Full n s) (Wk : winners n c s k = univ)
+    (Ck : #{b ∈ range n | c b = k} = p * C) (sl : slack n c s k ≤ p - 1) :
+    ∃ a, choice n s a ∧ ∀ r, share n c a k r = C := by
+  by_cases h : ∃ r, may n c s k r = C
+  · obtain ⟨r, Mr⟩ := h
+    obtain ⟨a, ca, -, ta⟩ := winner n c Wk r
+    exact ⟨a, ca, tight n c Ck ca ta Mr⟩
+  · push Not at h
+    have le : ∑ _r : ZMod p, (C + 1) ≤ ∑ r, may n c s k r :=
+      sum_le_sum fun r _ => by
+        have := may_ge n c Wk Ck r
+        have := h r
+        omega
+    rw [sum_const, card_univ, ZMod.card, smul_eq_mul, sum_may n c fs Ck, mul_add, mul_one] at le
+    have := (Fact.out : p.Prime).pos
+    omega
+
+end Fair
+
+/-! ### Fair splitting -/
+
+/-- A cell of `K` with no bad type gives cuts that split the necklace fairly. -/
+theorem fair_vertex (div : ∀ k, p ∣ #{b ∈ range n | c b = k}) (s : Cell p)
+    (Ks : InK n (#(univ.filter (used n c)) * (p - 1) + 1) s)
+    (Ws : ∀ k, used n c k → winners n c s k = univ) :
+    ∃ v : List (ℕ × ZMod p), v.length ≤ #(univ.filter (used n c)) * (p - 1) + 1 ∧
+      n ∈ v.map Prod.fst ∧
+      ∀ k r, #{b ∈ range n | c b = k ∧ owner v b = r} = #{b ∈ range n | c b = k} / p := by
+  obtain ⟨-, fs, sM⟩ := Ks
+  set U := univ.filter (used n c) with hU
+  have Ck : ∀ k, #{b ∈ range n | c b = k} = p * (#{b ∈ range n | c b = k} / p) :=
+    fun k => (Nat.mul_div_cancel' (div k)).symm
+  have sl_ge : ∀ k, used n c k → p - 1 ≤ slack n c s k :=
+    fun k uk => slack_ge n c fs (Ws k uk) (Ck k)
+  have sl_sum : ∑ k ∈ U, slack n c s k ≤ #U * (p - 1) := by
+    have h1 : ∑ k ∈ U, slack n c s k ≤ ∑ k, slack n c s k := sum_le_sum_of_subset (subset_univ U)
+    have h2 : ∑ k, slack n c s k = ∑ b ∈ range n, (#(owners s b) - 1) := sum_fiberwise _ _ _
+    have h3 := slack_le fs
+    omega
+  have sl_le : ∀ k, used n c k → slack n c s k ≤ p - 1 := by
+    intro k uk
+    have hk : k ∈ U := by simpa [hU] using uk
+    have h1 := add_sum_erase U (slack n c s) hk
+    have h2 : ∑ k' ∈ U.erase k, (p - 1) ≤ ∑ k' ∈ U.erase k, slack n c s k' :=
+      sum_le_sum fun k' hk' => sl_ge k' (by simpa [hU] using (mem_erase.mp hk').2)
+    rw [sum_const, card_erase_of_mem hk, smul_eq_mul] at h2
+    have h3 : #U * (p - 1) = (#U - 1) * (p - 1) + (p - 1) := by
+      obtain ⟨m, hm⟩ : ∃ m, #U = m + 1 := ⟨#U - 1, by have := card_pos.mpr ⟨k, hk⟩; omega⟩
+      rw [hm, Nat.add_sub_cancel, add_mul, one_mul]
+    omega
+  have ch : ∀ k, ∃ a : ℕ → ZMod p, used n c k →
+      choice n s a ∧ ∀ r, share n c a k r = #{b ∈ range n | c b = k} / p := by
+    intro k
+    by_cases uk : used n c k
+    · obtain ⟨a, ca, aC⟩ := fair_choice n c fs (Ws k uk) (Ck k) (sl_le k uk)
+      exact ⟨a, fun _ => ⟨ca, aC⟩⟩
+    · exact ⟨fun _ => 0, fun h => absurd h uk⟩
+  choose A hA using ch
+  have ca' : ∀ b, b < n → A (c b) b ∈ owners s b := fun b hb => (hA (c b) ⟨b, hb, rfl⟩).1 b hb
+  obtain ⟨v, sv, fv, ov⟩ := realize (n := n) s (fun b => A (c b) b) (· < n) ca'
+  refine ⟨v, sv.trans_le sM, fv fs, fun k r => ?_⟩
+  by_cases uk : used n c k
+  · rw [← (hA k uk).2 r]
+    unfold share
+    congr 1
+    apply filter_congr
+    intro b hb
+    rw [ov b (mem_range.mp hb)]
+    constructor <;> rintro ⟨h1, h2⟩ <;> subst h1 <;> exact ⟨rfl, h2⟩
+  · have e : ∀ b ∈ range n, ¬ c b = k := fun b hb h => uk ⟨b, mem_range.mp hb, h⟩
+    rw [filter_false_of_mem fun b hb h => e b hb h.1, filter_false_of_mem e]
+    simp
+
+end Prime
+
+/-- The predicate "(t, q) splittable" for a set `Q` of `q` thieves and every number `t` of types
+(Alon 1987, Theorem 1.1): every necklace with a multiple of `q` beads of each type has a fair
+division between the thieves of `Q` with at most `t (q - 1)` cuts. The beads are the integers
+`i < n`. -/
+def Splits (Q : Type) [Fintype Q] [DecidableEq Q] : Prop :=
+  ∀ (t n : ℕ) (c : ℕ → Fin t), (∀ k, Fintype.card Q ∣ #{i ∈ range n | c i = k}) →
+    ∃ a : ℕ → Q, #{i ∈ range (n - 1) | a i ≠ a (i + 1)} ≤ t * (Fintype.card Q - 1) ∧
+      ∀ k j, #{i ∈ range n | c i = k ∧ a i = j} = #{i ∈ range n | c i = k} / Fintype.card Q
+
+/-- The theorem for a prime number of thieves (Alon 1987, Proposition 3.1). -/
+theorem splits_prime (p : ℕ) [Fact p.Prime] : Splits (ZMod p) := by
+  intro t n c div
+  rw [ZMod.card] at div ⊢
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · exact ⟨fun _ => 0, by simp, by simp⟩
+  have nb := tucker_bad (p := p) n c hn
+  push Not at nb
+  obtain ⟨s, Ks, hs⟩ := nb
+  have Ws : ∀ k, used n c k → winners n c s k = univ := fun k uk => by
+    by_contra h
+    exact hs k ⟨uk, h⟩
+  obtain ⟨v, sv, nv, fv⟩ := fair_vertex n c div s Ks Ws
+  refine ⟨owner v, ?_, fv⟩
+  have h1 := owner_cuts v nv
+  have h2 : #(univ.filter (used n c)) ≤ t := (card_filter_le _ _).trans (by simp)
+  exact (Nat.le_of_lt_succ (h1.trans_le sv)).trans (Nat.mul_le_mul_right (p - 1) h2)
+
+end Lax131068Proofs.NecklacePrime
+import Mathlib.Tactic.Ring
+import Mathlib.Data.Nat.Nth
+import Lax131068Proofs.NecklacePrime
+import Lax131068.NecklaceSplitting
+
+/-!
+# Alon's theorem on the splitting of necklaces
+
+A necklace of `n` beads of `t` types, with a multiple of `q` beads of each type, can be cut at
+`t (q - 1)` places at most, such that the pieces are distributed between `q` thieves and each thief
+receives the same number of beads of each type (N. Alon, *Splitting necklaces*, Advances in
+Mathematics 63 (1987)).
+
+If `q = p` is prime, this is `splits_prime`, which uses the Tucker lemma for `ℤ_p`. In general,
+the pieces obtained for `q₁` thieves are put together to form `q₁` necklaces, which are split
+between `q₂` thieves (`splits_prod`).
+-/
+
+namespace Lax131068Proofs.NecklaceSplitting
+
+open Finset Lax131068.Necklace
+open Lax131068Proofs.NecklacePrime (Splits splits_prime)
+
+/-- The theorem only depends on the number of thieves. -/
+theorem splits_card {Q Q' : Type} [Fintype Q] [DecidableEq Q] [Fintype Q'] [DecidableEq Q']
+    (e : Fintype.card Q = Fintype.card Q') (sQ : Splits Q) : Splits Q' := by
+  intro t n c div
+  rw [← e] at div ⊢
+  obtain ⟨a, ca, fa⟩ := sQ t n c div
+  let f := Fintype.equivOfCardEq e
+  refine ⟨fun i => f (a i), ?_, fun k j => ?_⟩
+  · simpa only [ne_eq, f.injective.eq_iff] using ca
+  · rw [← fa k (f.symm j)]
+    congr 1
+    apply filter_congr
+    intro i _
+    rw [Equiv.eq_symm_apply]
+
+/-- The elements of `P` before `n`, counted by their rank `Nat.count P i`. -/
+theorem rnk_card (P : ℕ → Prop) [DecidablePred P] (Φ : ℕ → Prop) [DecidablePred Φ] (n : ℕ) :
+    #{i ∈ range n | P i ∧ Φ (Nat.count P i)} = #{m ∈ range (Nat.count P n) | Φ m} := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [range_add_one, filter_insert, Nat.count_succ]
+    by_cases hP : P n
+    · rw [if_pos hP, range_add_one, filter_insert]
+      by_cases hΦ : Φ (Nat.count P n)
+      · rw [if_pos ⟨hP, hΦ⟩, if_pos hΦ, card_insert_of_notMem (by simp),
+          card_insert_of_notMem (by simp), ih]
+      · rw [if_neg (fun h => hΦ h.2), if_neg hΦ, ih]
+    · rw [if_neg (fun h => hP h.1), if_neg hP, add_zero, ih]
+
+/-- The beads of a subnecklace, given by the elements of `P`, are counted on the necklace. -/
+theorem nth_card (P : ℕ → Prop) [DecidablePred P] (Φ : ℕ → ℕ → Prop) [DecidableRel Φ] (n : ℕ) :
+    #{m ∈ range (Nat.count P n) | Φ (Nat.nth P m) m} =
+      #{i ∈ range n | P i ∧ Φ i (Nat.count P i)} := by
+  rw [← rnk_card P (fun m => Φ (Nat.nth P m) m) n]
+  congr 1
+  apply filter_congr
+  intro i _
+  constructor
+  · rintro ⟨hP, h⟩
+    exact ⟨hP, by rwa [Nat.nth_count hP] at h⟩
+  · rintro ⟨hP, h⟩
+    exact ⟨hP, by rwa [Nat.nth_count hP]⟩
+
+/-- Consecutive elements of `P` have consecutive ranks. -/
+theorem rnk_path (P : ℕ → Prop) [DecidablePred P] (Φ : ℕ → Prop) [DecidablePred Φ] (n : ℕ) :
+    #{i ∈ range (n - 1) | P i ∧ P (i + 1) ∧ Φ (Nat.count P i)} ≤
+      #{m ∈ range (Nat.count P n - 1) | Φ m} := by
+  apply card_le_card_of_injOn (Nat.count P)
+  · intro i hi
+    simp only [mem_coe, mem_filter, mem_range] at hi ⊢
+    obtain ⟨hin, hP, hP1, hΦ⟩ := hi
+    have h1 : Nat.count P (i + 1) = Nat.count P i + 1 := by rw [Nat.count_succ, if_pos hP]
+    have h2 : Nat.count P (i + 1) < Nat.count P n := Nat.count_strict_mono hP1 (by omega)
+    exact ⟨by omega, hΦ⟩
+  · intro i hi j hj h
+    simp only [mem_coe, mem_filter] at hi hj
+    exact Nat.count_injective hi.2.1 hj.2.1 h
+
+/-- The product step (Alon 1987, Proposition 3.2): the pieces given to each thief of `Q1` form a
+necklace, which is split between the thieves of `Q2`. -/
+theorem splits_prod {Q1 Q2 : Type} [Fintype Q1] [DecidableEq Q1] [Fintype Q2] [DecidableEq Q2]
+    (h1 : 0 < Fintype.card Q1) (h2 : 0 < Fintype.card Q2) (s1 : Splits Q1) (s2 : Splits Q2) :
+    Splits (Q1 × Q2) := by
+  intro t n c div
+  rw [Fintype.card_prod] at div ⊢
+  set q1 := Fintype.card Q1
+  set q2 := Fintype.card Q2
+  have div1 : ∀ k, q1 ∣ #{i ∈ range n | c i = k} :=
+    fun k => dvd_trans (dvd_mul_right _ _) (div k)
+  obtain ⟨a1, cuts1, fair1⟩ := s1 t n c div1
+  have c'k : ∀ r k, #{m ∈ range (Nat.count (fun i => a1 i = r) n) |
+      c (Nat.nth (fun i => a1 i = r) m) = k} = #{i ∈ range n | c i = k} / q1 := by
+    intro r k
+    rw [nth_card (fun i => a1 i = r) (fun i _ => c i = k), ← fair1 k r]
+    congr 1
+    apply filter_congr
+    intro i _
+    exact and_comm
+  have b_ex : ∀ r, ∃ b : ℕ → Q2,
+      #{m ∈ range (Nat.count (fun i => a1 i = r) n - 1) | b m ≠ b (m + 1)} ≤ t * (q2 - 1) ∧
+      ∀ k j, #{m ∈ range (Nat.count (fun i => a1 i = r) n) |
+        c (Nat.nth (fun i => a1 i = r) m) = k ∧ b m = j} = #{i ∈ range n | c i = k} / q1 / q2 := by
+    intro r
+    obtain ⟨b, cb, fb⟩ := s2 t _ (fun m => c (Nat.nth (fun i => a1 i = r) m)) fun k => by
+      rw [c'k]
+      exact Nat.dvd_div_of_mul_dvd (div k)
+    exact ⟨b, cb, fun k j => by rw [fb, c'k]⟩
+  choose B hB using b_ex
+  let S : Q1 → Finset ℕ := fun r => {i ∈ range (n - 1) | a1 i = r ∧ a1 (i + 1) = r ∧
+    B r (Nat.count (fun i => a1 i = r) i) ≠ B r (Nat.count (fun i => a1 i = r) i + 1)}
+  set a : ℕ → Q1 × Q2 := fun i => (a1 i, B (a1 i) (Nat.count (fun i' => a1 i' = a1 i) i)) with ha
+  refine ⟨a, ?_, ?_⟩
+  · calc #{i ∈ range (n - 1) | a i ≠ a (i + 1)}
+        ≤ #({i ∈ range (n - 1) | a1 i ≠ a1 (i + 1)} ∪ univ.biUnion S) := by
+          apply card_le_card
+          intro i hi
+          simp only [mem_filter, mem_range] at hi
+          rw [mem_union, mem_biUnion]
+          by_cases e : a1 i = a1 (i + 1)
+          · right
+            refine ⟨a1 i, mem_univ _, ?_⟩
+            refine mem_filter.mpr ⟨mem_range.mpr hi.1, rfl, e.symm, fun hB => hi.2 ?_⟩
+            have hc : Nat.count (fun i' => a1 i' = a1 i) (i + 1) =
+                Nat.count (fun i' => a1 i' = a1 i) i + 1 := by
+              rw [Nat.count_succ, if_pos rfl]
+            simp only [ha]
+            rw [← e, hc, hB]
+          · left
+            simp [hi.1, e]
+      _ ≤ #{i ∈ range (n - 1) | a1 i ≠ a1 (i + 1)} + ∑ r, #(S r) :=
+          (card_union_le _ _).trans (Nat.add_le_add_left card_biUnion_le _)
+      _ ≤ t * (q1 - 1) + ∑ _r : Q1, t * (q2 - 1) :=
+          Nat.add_le_add cuts1 (sum_le_sum fun r _ =>
+            (rnk_path (fun i => a1 i = r) (fun m => B r m ≠ B r (m + 1)) n).trans (hB r).1)
+      _ = t * (q1 * q2 - 1) := by
+          rw [sum_const, card_univ, smul_eq_mul]
+          change t * (q1 - 1) + q1 * (t * (q2 - 1)) = t * (q1 * q2 - 1)
+          obtain ⟨x, hx⟩ : ∃ x, q1 = x + 1 := ⟨q1 - 1, by omega⟩
+          obtain ⟨y, hy⟩ : ∃ y, q2 = y + 1 := ⟨q2 - 1, by omega⟩
+          rw [hx, hy, show (x + 1) * (y + 1) = x * y + x + y + 1 by ring]
+          simp only [Nat.add_sub_cancel]
+          ring
+  · rintro k ⟨r, j⟩
+    rw [← Nat.div_div_eq_div_mul, ← (hB r).2 k j,
+      nth_card (fun i => a1 i = r) (fun i m => c i = k ∧ B r m = j)]
+    congr 1
+    apply filter_congr
+    intro i _
+    simp only [ha, Prod.mk.injEq]
+    constructor
+    · rintro ⟨hc, rfl, hb⟩
+      exact ⟨rfl, hc, hb⟩
+    · rintro ⟨rfl, hc, hb⟩
+      exact ⟨hc, rfl, hb⟩
+
+/-- The theorem for `q` thieves, by induction on `q`. -/
+theorem splits_ord (q : ℕ) (hq : 0 < q) : Splits (Fin q) := by
+  induction q using Nat.strong_induction_on with
+  | _ q IH =>
+  rcases Nat.lt_or_ge q 2 with hq1 | hq2
+  · obtain rfl : q = 1 := by omega
+    apply splits_card (Q := Unit) (by simp)
+    intro t n c _
+    exact ⟨fun _ => (), by simp, by simp⟩
+  · have hp := Nat.minFac_prime (show q ≠ 1 by omega)
+    have := Fact.mk hp
+    have hpos : 0 < q / q.minFac := Nat.div_pos (Nat.minFac_le hq) hp.pos
+    apply splits_card (Q := ZMod q.minFac × Fin (q / q.minFac))
+    · rw [Fintype.card_prod, ZMod.card, Fintype.card_fin, Nat.mul_div_cancel' (Nat.minFac_dvd q),
+        Fintype.card_fin]
+    · exact splits_prod (by rw [ZMod.card]; exact hp.pos) (by rw [Fintype.card_fin]; exact hpos)
+        (splits_prime _) (IH _ (Nat.div_lt_self hq hp.one_lt) hpos)
+
+/-- The beads of `Fin n`, as integers. -/
+theorem card_fin_filter (n : ℕ) (Φ : ℕ → Prop) [DecidablePred Φ] :
+    #{b : Fin n | Φ b.val} = #{i ∈ range n | Φ i} := by
+  apply card_bij (fun b _ => b.val)
+  · intro b hb
+    simp only [mem_filter, mem_univ, true_and] at hb
+    simp [hb]
+  · intro b _ b' _ h
+    exact Fin.ext h
+  · intro i hi
+    simp only [mem_filter, mem_range] at hi
+    exact ⟨⟨i, hi.1⟩, by simp [hi.2], rfl⟩
+
+/--
+---
+conclusion: Lax131068.NecklaceSplitting.necklace_splitting
+---
+The beads are numbered by integers and the theorem is proved for `q` thieves by induction on
+`q`: for a prime number of thieves by the Tucker lemma for `ℤ_p`, and for a product of two numbers
+of thieves by splitting again the pieces given to each thief.
+-/
+theorem necklace_splitting (n t q : ℕ) (hq : 0 < q) (c : Fin n → Fin t)
+    (hc : ∀ i, q ∣ beads c i) :
+    ∃ a : Fin n → Fin q, cuts a ≤ t * (q - 1) ∧ IsFair c a := by
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · exact ⟨fun b => b.elim0, by simp [cuts], fun i j => by simp [share, beads]⟩
+  let c' : ℕ → Fin t := fun i => if h : i < n then c ⟨i, h⟩ else c ⟨0, hn⟩
+  have hc' : ∀ b : Fin n, c' b.val = c b := fun b => by simp [c', b.isLt]
+  have hbeads : ∀ k, beads c k = #{i ∈ range n | c' i = k} := by
+    intro k
+    rw [← card_fin_filter n (fun i => c' i = k)]
+    unfold beads
+    congr 1
+    apply filter_congr
+    intro b _
+    rw [hc']
+  obtain ⟨a, ha, hf⟩ := splits_ord q hq t n c' fun k => by
+    rw [Fintype.card_fin, ← hbeads]
+    exact hc k
+  rw [Fintype.card_fin] at ha hf
+  refine ⟨fun b => a b.val, le_trans ?_ ha, fun i j => ?_⟩
+  · unfold cuts
+    apply card_le_card_of_injOn (fun x => x.1.val)
+    · intro x hx
+      simp only [mem_coe, mem_filter, mem_univ, true_and] at hx
+      simp only [mem_coe, mem_filter, mem_range]
+      have := x.2.isLt
+      refine ⟨by omega, ?_⟩
+      rw [hx.1]
+      exact hx.2
+    · intro x hx y hy h
+      simp only [mem_coe, mem_filter, mem_univ, true_and] at hx hy
+      have h' : x.1.val = y.1.val := h
+      exact Prod.ext (Fin.ext h') (Fin.ext (by omega))
+  · have : share c (fun b => a b.val) i j = #{x ∈ range n | c' x = i ∧ a x = j} := by
+      rw [← card_fin_filter n (fun x => c' x = i ∧ a x = j)]
+      unfold share
+      congr 1
+      apply filter_congr
+      intro b _
+      rw [hc']
+    rw [this, hf, hbeads, Nat.mul_div_cancel' (by rw [← hbeads]; exact hc i)]
+
+#print axioms necklace_splitting
+
+end Lax131068Proofs.NecklaceSplitting
+import Lax131068Proofs.Chains
+
+/-!
+# Chains on sequences of elements of `ZMod p`
+
+Paragraph "Chains on sequences" of the proof of the Tucker lemma in the paper: the boundary,
+the cones, the degenerate chains, and Lemma "Exactness".
+-/
+
+namespace Lax131068Proofs.SeqChains
+
+open Finset Lax131068Proofs.Chains
+
+variable {p : ℕ}
+
+/-- The chains on sequences. -/
+abbrev SChain (p : ℕ) : Type := List (ZMod p) →₀ ZMod p
+
+/-- The action of `a` on sequences: `s + a`. -/
+def shS (a : ZMod p) (s : List (ZMod p)) : List (ZMod p) := s.map (· + a)
+
+/-- Shifting twice is shifting by the sum. -/
+theorem shS_shS (a b : ZMod p) (s : List (ZMod p)) : shS a (shS b s) = shS (b + a) s := by
+  simp [shS, Function.comp_def, add_assoc]
+
+/-- Shifting by `0` does nothing. -/
+theorem shS_zero (s : List (ZMod p)) : shS 0 s = s := by
+  simp [shS]
+
+/-- Shifting a sequence is injective. -/
+theorem shS_injective (a : ZMod p) : Function.Injective (shS a) :=
+  List.map_injective_iff.2 (add_left_injective a)
+
+/-- The cone `x * t`: `x` is put in front of the sequences of `t`. -/
+noncomputable def cone (x : ZMod p) : SChain p →ₗ[ZMod p] SChain p :=
+  Finsupp.lmapDomain (ZMod p) (ZMod p) (x :: ·)
+
+/-- The boundary of a sequence, the alternating sum of the sequences obtained by removing
+one element, written with the cone formula. -/
+noncomputable def bdS : List (ZMod p) → SChain p
+  | [] => 0
+  | [_] => 0
+  | [x, y] => Finsupp.single [y] 1 - Finsupp.single [x] 1
+  | x :: y :: z :: s => Finsupp.single (y :: z :: s) 1 - cone x (bdS (y :: z :: s))
+
+/-- The boundary of chains on sequences, extended linearly. -/
+noncomputable def bdSL : SChain p →ₗ[ZMod p] SChain p :=
+  Finsupp.linearCombination (ZMod p) bdS
+
+/-- The sum of the coefficients of the sequences of length `1`. -/
+noncomputable def eps : SChain p →ₗ[ZMod p] ZMod p :=
+  Finsupp.linearCombination (ZMod p) fun s => if s.length = 1 then 1 else 0
+
+/-! ## Elementary computations -/
+
+/-- The cone of a single sequence. -/
+theorem cone_single (x : ZMod p) (s : List (ZMod p)) (c : ZMod p) :
+    cone x (Finsupp.single s c) = Finsupp.single (x :: s) c := by
+  simp [cone, Finsupp.mapDomain_single]
+
+/-- The boundary of a single sequence. -/
+theorem bdSL_single (s : List (ZMod p)) (c : ZMod p) :
+    bdSL (Finsupp.single s c) = c • bdS s := by
+  simp [bdSL, Finsupp.linearCombination_single]
+
+/-- The action on a single sequence. -/
+theorem actG_single (a : ZMod p) (s : List (ZMod p)) (c : ZMod p) :
+    actG shS a (Finsupp.single s c) = Finsupp.single (shS a s) c := by
+  simp [actG, Finsupp.mapDomain_single]
+
+/-- `eps` on a single sequence. -/
+theorem eps_single (s : List (ZMod p)) (c : ZMod p) :
+    eps (Finsupp.single s c) = if s.length = 1 then c else 0 := by
+  simp [eps, Finsupp.linearCombination_single]
+
+/-- The coefficient of the action: `(a • t)(s) = t(s - a)`. -/
+theorem actG_apply (a : ZMod p) (t : SChain p) (s : List (ZMod p)) :
+    actG shS a t s = t (shS (-a) s) := by
+  have hs : s = shS a (shS (-a) s) := by simp [shS_shS, shS_zero]
+  conv_lhs => rw [hs]
+  rw [actG, Finsupp.lmapDomain_apply, Finsupp.mapDomain_apply (shS_injective a)]
+
+/-- The cone formula on sequences, in dimension at least `1`. -/
+theorem bdS_cons_cons (x y : ZMod p) (r : List (ZMod p)) (hr : r ≠ []) :
+    bdS (x :: y :: r) = Finsupp.single (y :: r) 1 - cone x (bdS (y :: r)) := by
+  obtain ⟨z, r, rfl⟩ := List.exists_cons_of_ne_nil hr
+  rw [bdS]
+
+/-- A sequence in the support of `mapDomain f t` is the image of a sequence of the support
+of `t`. -/
+theorem mem_support_mapDomain {f : List (ZMod p) → List (ZMod p)} {t : SChain p}
+    {s : List (ZMod p)} (hs : s ∈ (Finsupp.mapDomain f t).support) :
+    ∃ u ∈ t.support, f u = s := by
+  classical
+  simpa using Finsupp.mapDomain_support hs
+
+/-- The cone of a chain has no empty sequence. -/
+theorem cone_apply_nil (x : ZMod p) (u : SChain p) : cone x u [] = 0 := by
+  rw [cone, Finsupp.lmapDomain_apply]
+  exact Finsupp.mapDomain_of_notMem_range _ _ (by simp)
+
+/-- The boundary of a sequence has no empty sequence. -/
+theorem bdS_apply_nil : ∀ s : List (ZMod p), bdS s [] = 0
+  | [] => rfl
+  | [_] => rfl
+  | [x, y] => by simp [bdS]
+  | x :: y :: z :: s => by simp [bdS, cone_apply_nil]
+
+/-- The sequences of the boundary of a sequence are one shorter. -/
+theorem bdS_support : ∀ (s : List (ZMod p)), ∀ u ∈ (bdS s).support, u.length + 1 = s.length
+  | [] => by simp [bdS]
+  | [_] => by simp [bdS]
+  | [x, y] => by
+    classical
+    intro u hu
+    rcases Finset.mem_union.1 (Finsupp.support_sub hu) with h | h <;>
+      · rw [Finsupp.mem_support_iff, Finsupp.single_apply] at h
+        split_ifs at h with h'
+        · subst h'; rfl
+        · exact absurd rfl h
+  | x :: y :: z :: s => by
+    classical
+    intro u hu
+    rw [bdS] at hu
+    rcases Finset.mem_union.1 (Finsupp.support_sub hu) with h | h
+    · rw [Finsupp.mem_support_iff, Finsupp.single_apply] at h
+      split_ifs at h with h'
+      · subst h'; rfl
+      · exact absurd rfl h
+    · rw [cone, Finsupp.lmapDomain_apply] at h
+      obtain ⟨v, hv, rfl⟩ := mem_support_mapDomain h
+      have := bdS_support (y :: z :: s) v hv
+      simp only [List.length_cons] at this ⊢
+      omega
+
+/-- `eps` of a cone is the coefficient of the empty sequence. -/
+theorem eps_cone (x : ZMod p) (u : SChain p) : eps (cone x u) = u [] := by
+  induction u using Finsupp.induction_linear with
+  | zero => simp
+  | add f g hf hg => simp [hf, hg]
+  | single s c => simp [cone_single, eps_single, Finsupp.single_apply]
+
+/-- `eps` kills the boundary of a sequence. -/
+theorem eps_bdS : ∀ s : List (ZMod p), eps (bdS s) = 0
+  | [] => by simp [bdS]
+  | [_] => by simp [bdS]
+  | [x, y] => by simp [bdS, eps_single]
+  | x :: y :: z :: s => by simp [bdS, eps_single, eps_cone, bdS_apply_nil]
+
+/-- The cone formula on a single sequence of length at least `2`. -/
+theorem bdS_cone_single (x : ZMod p) (s : List (ZMod p)) (hs : 2 ≤ s.length) :
+    bdS (x :: s) = Finsupp.single s 1 - cone x (bdS s) := by
+  match s, hs with
+  | y :: z :: r, _ => rw [bdS]
+
+/-- The cone formula `∂ (x * t) = t - x * ∂ t`, in dimension at least `1`. -/
+theorem bdSL_cone (x : ZMod p) (t : SChain p) (ht : ∀ s ∈ t.support, 2 ≤ s.length) :
+    bdSL (cone x t) = t - cone x (bdSL t) := by
+  calc bdSL (cone x t)
+      = t.sum fun s c => Finsupp.single s c - cone x (bdSL (Finsupp.single s c)) := by
+        conv_lhs => rw [← Finsupp.sum_single t]
+        simp only [map_finsuppSum]
+        refine Finsupp.sum_congr fun s hs => ?_
+        rw [cone_single, bdSL_single, bdSL_single, bdS_cone_single x s (ht s hs), map_smul,
+          smul_sub, Finsupp.smul_single_one]
+    _ = t - cone x (bdSL t) := by
+        rw [Finsupp.sum_sub, Finsupp.sum_single]
+        congr 1
+        conv_rhs => rw [← Finsupp.sum_single t]
+        simp only [map_finsuppSum]
+
+/-- The cone formula `∂ (x * t) = t - ε(t) (x)`, in dimension `0`. -/
+theorem bdSL_cone_zero (x : ZMod p) (t : SChain p) (ht : ∀ s ∈ t.support, s.length = 1) :
+    bdSL (cone x t) = t - eps t • Finsupp.single [x] 1 := by
+  have he : eps t • Finsupp.single [x] (1 : ZMod p) = t.sum fun _ c => Finsupp.single [x] c := by
+    have hs : ∀ c : ZMod p, Finsupp.single [x] c = Finsupp.singleAddHom [x] c := fun _ => rfl
+    rw [Finsupp.smul_single_one, eps, Finsupp.linearCombination_apply, Finsupp.sum, Finsupp.sum]
+    simp only [hs]
+    rw [← map_sum]
+    congr 1
+    refine Finset.sum_congr rfl fun s hs => ?_
+    simp [ht s hs]
+  rw [he]
+  calc bdSL (cone x t)
+      = t.sum fun s c => Finsupp.single s c - Finsupp.single [x] c := by
+        conv_lhs => rw [← Finsupp.sum_single t]
+        simp only [map_finsuppSum]
+        refine Finsupp.sum_congr fun s hs => ?_
+        match s, ht s hs with
+        | [y], _ =>
+          rw [cone_single, bdSL_single]
+          simp [bdS, smul_sub]
+    _ = _ := by rw [Finsupp.sum_sub, Finsupp.sum_single]
+
+theorem cone_act (a x : ZMod p) (t : SChain p) :
+    actG shS a (cone x t) = cone (x + a) (actG shS a t) := by
+  rw [actG, cone, cone, Finsupp.lmapDomain_apply, Finsupp.lmapDomain_apply,
+    Finsupp.lmapDomain_apply, Finsupp.lmapDomain_apply, ← Finsupp.mapDomain_comp,
+    ← Finsupp.mapDomain_comp]
+  rfl
+
+/-- The action commutes with the boundary of a sequence. -/
+theorem bdS_shS (a : ZMod p) : ∀ s : List (ZMod p), bdS (shS a s) = actG shS a (bdS s)
+  | [] => by simp [shS, bdS]
+  | [_] => by simp [shS, bdS]
+  | [x, y] => by simp [shS, bdS, actG_single]
+  | x :: y :: z :: s => by
+    have ih := bdS_shS a (y :: z :: s)
+    have e1 : shS a (y :: z :: s) = (y + a) :: shS a (z :: s) := rfl
+    have e : shS a (x :: y :: z :: s) = (x + a) :: (y + a) :: shS a (z :: s) := rfl
+    rw [e, bdS_cons_cons _ _ _ (by simp [shS]), ← e1, ih, bdS, map_sub, actG_single,
+      cone_act]
+
+theorem bdSL_act (a : ZMod p) (t : SChain p) :
+    bdSL (actG shS a t) = actG shS a (bdSL t) := by
+  induction t using Finsupp.induction_linear with
+  | zero => simp
+  | add f g hf hg => simp [hf, hg]
+  | single s c => rw [actG_single, bdSL_single, bdSL_single, map_smul, bdS_shS]
+
+/-- `ε(∂ t) = 0`. -/
+theorem eps_bdSL (t : SChain p) : eps (bdSL t) = 0 := by
+  induction t using Finsupp.induction_linear with
+  | zero => simp
+  | add f g hf hg => simp [hf, hg]
+  | single s c => simp [bdSL_single, eps_bdS]
+
+theorem eps_act (a : ZMod p) (t : SChain p) : eps (actG shS a t) = eps t := by
+  induction t using Finsupp.induction_linear with
+  | zero => simp
+  | add f g hf hg => simp [hf, hg]
+  | single s c => simp [actG_single, eps_single, shS]
+
+theorem mem_support_bdSL {t : SChain p} {s : List (ZMod p)} (hs : s ∈ (bdSL t).support) :
+    s ≠ [] := by
+  have h0 : ∀ t : SChain p, bdSL t [] = 0 := by
+    intro t
+    induction t using Finsupp.induction_linear with
+    | zero => simp
+    | add f g hf hg => simp [hf, hg]
+    | single s c => simp [bdSL_single, bdS_apply_nil]
+  rintro rfl
+  exact (Finsupp.mem_support_iff.1 hs) (h0 t)
+
+/-- The boundary of the boundary of a sequence is `0`. -/
+theorem bdSL_bdS : ∀ s : List (ZMod p), bdSL (bdS s) = 0
+  | [] => by simp [bdS]
+  | [_] => by simp [bdS]
+  | [x, y] => by simp [bdS, bdSL_single]
+  | x :: y :: z :: [] => by
+    rw [bdS, map_sub, bdSL_single, one_smul,
+      bdSL_cone_zero _ _ (fun u hu => by have := bdS_support _ u hu; simp at this ⊢; omega),
+      eps_bdS, zero_smul, sub_zero, sub_self]
+  | x :: y :: z :: w :: s => by
+    rw [bdS, map_sub, bdSL_single, one_smul,
+      bdSL_cone _ _ (fun u hu => by have := bdS_support _ u hu; simp at this ⊢; omega),
+      bdSL_bdS (y :: z :: w :: s), map_zero, sub_zero, sub_self]
+
+/-- `∂ ∂ = 0` on sequences. -/
+theorem bdSL_bdSL (x : SChain p) : bdSL (bdSL x) = 0 := by
+  induction x using Finsupp.induction_linear with
+  | zero => simp
+  | add f g hf hg => simp [hf, hg]
+  | single s c => simp [bdSL_single, bdSL_bdS]
+
+/-! ## Degenerate chains -/
+
+/-- A sequence is degenerate if two consecutive elements are equal. -/
+def Degen (s : List (ZMod p)) : Prop := ¬ s.IsChain (· ≠ ·)
+
+/-- A chain is degenerate if all its sequences are degenerate. -/
+def DegC (t : SChain p) : Prop := ∀ s ∈ t.support, Degen s
+
+/-- A chain is degenerate iff its coefficients at the nondegenerate sequences vanish. -/
+theorem degC_iff {t : SChain p} : DegC t ↔ ∀ s, ¬ Degen s → t s = 0 := by
+  constructor
+  · intro h s hs
+    by_contra h'
+    exact hs (h s (Finsupp.mem_support_iff.2 h'))
+  · intro h s hs
+    by_contra h'
+    exact (Finsupp.mem_support_iff.1 hs) (h s h')
+
+/-- Degeneracy of a sequence with two first elements. -/
+theorem degen_cons_cons (x y : ZMod p) (r : List (ZMod p)) :
+    Degen (x :: y :: r) ↔ x = y ∨ Degen (y :: r) := by
+  simp only [Degen, List.isChain_cons_cons]
+  tauto
+
+/-- A degenerate sequence has length at least `2`. -/
+theorem Degen.two_le {s : List (ZMod p)} (h : Degen s) : 2 ≤ s.length := by
+  match s, h with
+  | [], h => exact absurd List.isChain_nil h
+  | [_], h => exact absurd (List.isChain_singleton _) h
+  | _ :: _ :: _, _ => simp
+
+/-- Degeneracy is invariant under the action. -/
+theorem degen_shS (a : ZMod p) (s : List (ZMod p)) : Degen (shS a s) ↔ Degen s := by
+  simp [Degen, shS, List.isChain_map]
+
+/-- Prefixing keeps degeneracy. -/
+theorem Degen.cons {s : List (ZMod p)} (x : ZMod p) (h : Degen s) : Degen (x :: s) :=
+  fun h' => h (by simpa using h'.tail)
+
+theorem degC_zero : DegC (0 : SChain p) := by
+  simp [DegC]
+
+theorem DegC.add {t t' : SChain p} (h : DegC t) (h' : DegC t') : DegC (t + t') := by
+  rw [degC_iff] at *
+  intro s hs
+  simp [h s hs, h' s hs]
+
+theorem DegC.sub {t t' : SChain p} (h : DegC t) (h' : DegC t') : DegC (t - t') := by
+  rw [degC_iff] at *
+  intro s hs
+  simp [h s hs, h' s hs]
+
+theorem DegC.smul {t : SChain p} (a : ZMod p) (h : DegC t) : DegC (a • t) := by
+  rw [degC_iff] at *
+  intro s hs
+  simp [h s hs]
+
+/-- A single degenerate sequence is a degenerate chain. -/
+theorem degC_single {s : List (ZMod p)} (c : ZMod p) (h : Degen s) :
+    DegC (Finsupp.single s c) := by
+  classical
+  intro u hu
+  rw [Finsupp.mem_support_iff, Finsupp.single_apply] at hu
+  split_ifs at hu with h'
+  · exact h' ▸ h
+  · exact absurd rfl hu
+
+/-- A finite sum of degenerate chains is degenerate. -/
+theorem degC_finsetSum {ι : Type*} (S : Finset ι) (f : ι → SChain p)
+    (h : ∀ i ∈ S, DegC (f i)) : DegC (∑ i ∈ S, f i) := by
+  classical
+  induction S using Finset.induction_on with
+  | empty => simpa using degC_zero
+  | insert a S ha ih =>
+    rw [Finset.sum_insert ha]
+    exact (h a (by simp)).add (ih fun i hi => h i (by simp [hi]))
+
+/-- Lemma "Degenerate chains", for the cones. -/
+theorem DegC.cone {t : SChain p} (x : ZMod p) (h : DegC t) : DegC (cone x t) := by
+  intro s hs
+  rw [SeqChains.cone, Finsupp.lmapDomain_apply] at hs
+  obtain ⟨u, hu, rfl⟩ := mem_support_mapDomain hs
+  exact (h u hu).cons x
+
+/-- The double cone `x * (x * u)` is degenerate. -/
+theorem degC_cone_cone (x : ZMod p) (u : SChain p) : DegC (cone x (cone x u)) := by
+  intro s hs
+  rw [cone, Finsupp.lmapDomain_apply] at hs
+  obtain ⟨v, hv, rfl⟩ := mem_support_mapDomain hs
+  rw [Finsupp.lmapDomain_apply] at hv
+  obtain ⟨w, -, rfl⟩ := mem_support_mapDomain hv
+  simp [Degen]
+
+/-- The boundary of a degenerate sequence is degenerate. -/
+theorem degC_bdS : ∀ s : List (ZMod p), Degen s → DegC (bdS s)
+  | [] => fun _ => by simpa [bdS] using degC_zero
+  | [_] => fun _ => by simpa [bdS] using degC_zero
+  | [x, y] => fun h => by
+    have hxy : x = y := by simpa [Degen] using h
+    subst hxy
+    simpa [bdS] using degC_zero
+  | x :: y :: z :: r => fun h => by
+    rcases (degen_cons_cons x y _).1 h with hxy | h'
+    · subst hxy
+      cases r with
+      | nil =>
+        have e : bdS [x, x, z] = Finsupp.single [x, x] (1 : ZMod p) := by
+          rw [bdS, bdS, map_sub, cone_single, cone_single, sub_sub_cancel]
+        rw [e]
+        exact degC_single _ (by simp [Degen])
+      | cons w r =>
+        rw [bdS, bdS, map_sub, cone_single, sub_sub_cancel]
+        exact degC_cone_cone x _
+    · rw [bdS]
+      exact (degC_single _ h').sub ((degC_bdS _ h').cone x)
+
+/-- Lemma "Degenerate chains", for the boundary. -/
+theorem DegC.bdSL {t : SChain p} (h : DegC t) : DegC (bdSL t) := by
+  rw [SeqChains.bdSL, Finsupp.linearCombination_apply]
+  exact degC_finsetSum _ _ fun s hs => (degC_bdS s (h s hs)).smul _
+
+/-- A degenerate chain has no sequence of length `1`. -/
+theorem DegC.eps {t : SChain p} (h : DegC t) : eps t = 0 := by
+  rw [SeqChains.eps, Finsupp.linearCombination_apply]
+  refine Finset.sum_eq_zero fun s hs => ?_
+  have := (h s hs).two_le
+  simp [show s.length ≠ 1 by omega]
+
+variable [NeZero p]
+
+/-- `σ_d` for `d` even. -/
+theorem sigma_even {d : ℕ} (hd : d % 2 = 0) (t : SChain p) :
+    sigma shS d t = ∑ a : ZMod p, actG shS a t := by
+  simp [Chains.sigma, hd]
+
+/-- `σ_d` for `d` odd. -/
+theorem sigma_odd {d : ℕ} (hd : d % 2 ≠ 0) (t : SChain p) :
+    sigma shS d t = actG shS 1 t - t := by
+  simp [Chains.sigma, hd]
+
+/-- The coefficient of the sum over the orbit. -/
+theorem orbitSum_apply (t : SChain p) (u : List (ZMod p)) :
+    (∑ a : ZMod p, actG shS a t) u = ∑ a : ZMod p, t (shS a u) := by
+  rw [Finsupp.finsetSum_apply]
+  simp only [actG_apply]
+  exact Equiv.sum_comp (Equiv.neg (ZMod p)) (fun a => t (shS a u))
+
+/-- Every element of `ZMod p` is the opposite of a natural number. -/
+theorem exists_neg_natCast (a : ZMod p) : ∃ n : ℕ, a = -(n : ZMod p) :=
+  ⟨(-a).val, by simp⟩
+
+/-- Lemma "Exactness": if `σ_d t` is degenerate, then `t - σ_{d+1} t'` is degenerate for
+some `t'`. -/
+theorem exactness (d : ℕ) (t : SChain p) (ht : ∀ s ∈ t.support, s ≠ [])
+    (h : DegC (sigma shS d t)) : ∃ t', DegC (t - sigma shS (d + 1) t') := by
+  classical
+  have ht0 : t [] = 0 := by
+    by_contra h0
+    exact ht [] (Finsupp.mem_support_iff.2 h0) rfl
+  rw [degC_iff] at h
+  by_cases hd : d % 2 = 0
+  · -- `σ_d` is the sum over the orbit, `σ_{d+1} = ν - id`.
+    have hd1 : (d + 1) % 2 ≠ 0 := by omega
+    let f : List (ZMod p) → List (ZMod p) := fun s => shS (-(s.headD 0)) s
+    let G : List (ZMod p) → SChain p := fun s =>
+      ∑ j ∈ range (s.headD 0).val, Finsupp.single (shS (j : ZMod p) (f s)) 1
+    have hG : ∀ s, sigma shS (d + 1) (G s) = Finsupp.single s 1 - Finsupp.single (f s) 1 := by
+      intro s
+      rw [sigma_odd hd1]
+      simp only [G, map_sum, actG_single, shS_shS, ← Finset.sum_sub_distrib]
+      have := Finset.sum_range_sub
+        (fun j : ℕ => Finsupp.single (shS (j : ZMod p) (f s)) (1 : ZMod p)) (s.headD 0).val
+      simp only [Nat.cast_succ, ZMod.natCast_zmod_val, Nat.cast_zero, shS_zero] at this
+      rw [this]
+      simp [f, shS_shS, shS_zero]
+    refine ⟨Finsupp.linearCombination (ZMod p) G t, ?_⟩
+    have e : t - sigma shS (d + 1) (Finsupp.linearCombination (ZMod p) G t) =
+        t.sum fun s c => Finsupp.single (f s) c := by
+      rw [Finsupp.linearCombination_apply, map_finsuppSum]
+      nth_rewrite 1 [← Finsupp.sum_single t]
+      rw [← Finsupp.sum_sub]
+      refine Finsupp.sum_congr fun s _ => ?_
+      rw [map_smul, hG, smul_sub, Finsupp.smul_single_one, Finsupp.smul_single_one,
+        sub_sub_cancel]
+    rw [e, degC_iff]
+    intro u hu
+    rw [Finsupp.sum_apply]
+    simp only [Finsupp.single_apply]
+    by_cases hu0 : ∃ u', u = 0 :: u'
+    · -- `u` has head `0`: the coefficient is the sum of `t` over the orbit of `u`.
+      obtain ⟨u', rfl⟩ := hu0
+      have horb := h _ hu
+      rw [sigma_even hd, orbitSum_apply] at horb
+      have key : ∀ s a, (s = shS a (0 :: u')) ↔ (a = s.headD 0 ∧ f s = 0 :: u') := by
+        intro s a
+        constructor
+        · rintro rfl
+          have hh : (shS a (0 :: u')).headD 0 = a := by simp [shS]
+          refine ⟨hh.symm, ?_⟩
+          show shS (-(shS a (0 :: u')).headD 0) (shS a (0 :: u')) = _
+          rw [hh, shS_shS, add_neg_cancel, shS_zero]
+        · rintro ⟨rfl, hf⟩
+          rw [← hf]
+          simp [f, shS_shS, shS_zero]
+      calc (t.sum fun s c => if f s = 0 :: u' then c else 0)
+          = t.sum fun s c => ∑ a : ZMod p, if s = shS a (0 :: u') then c else 0 := by
+            refine Finsupp.sum_congr fun s _ => ?_
+            simp only [key, ite_and]
+            rw [Finset.sum_ite_eq']
+            simp
+        _ = ∑ a : ZMod p, t (shS a (0 :: u')) := by
+            simp only [Finsupp.sum]
+            rw [Finset.sum_comm]
+            refine Finset.sum_congr rfl fun a _ => ?_
+            rw [Finset.sum_ite_eq']
+            by_cases h0 : t (shS a (0 :: u')) = 0 <;> simp [h0]
+        _ = 0 := horb
+    · refine Finset.sum_eq_zero fun s hs => ?_
+      dsimp only
+      rw [if_neg]
+      rintro hfs
+      obtain ⟨x, r, rfl⟩ := List.exists_cons_of_ne_nil (ht s hs)
+      exact hu0 ⟨List.map (· + -x) r, by rw [← hfs]; simp [f, shS]⟩
+  · -- `σ_d = ν - id`, `σ_{d+1}` is the sum over the orbit.
+    have hd1 : (d + 1) % 2 = 0 := by omega
+    have h1 : ∀ u, ¬ Degen u → t (shS (-1) u) = t u := by
+      intro u hu
+      have := h u hu
+      rw [sigma_odd hd, Finsupp.sub_apply, actG_apply] at this
+      exact sub_eq_zero.1 this
+    have hn : ∀ n : ℕ, ∀ u, ¬ Degen u → t (shS (-(n : ZMod p)) u) = t u := by
+      intro n
+      induction n with
+      | zero => intro u _; simp [shS_zero]
+      | succ n ih =>
+        intro u hu
+        have e : shS (-((n + 1 : ℕ) : ZMod p)) u = shS (-1) (shS (-(n : ZMod p)) u) := by
+          rw [shS_shS]; push_cast; ring_nf
+        rw [e, h1 _ (by rwa [degen_shS]), ih u hu]
+    have hinv : ∀ a u, ¬ Degen u → t (shS a u) = t u := by
+      intro a u hu
+      obtain ⟨n, rfl⟩ := exists_neg_natCast a
+      exact hn n u hu
+    refine ⟨t.filter fun s => s.headD 0 = 0, ?_⟩
+    rw [degC_iff]
+    intro u hu
+    rw [sigma_even hd1, Finsupp.sub_apply, orbitSum_apply]
+    simp only [Finsupp.filter_apply]
+    cases u with
+    | nil => simp [shS, ht0]
+    | cons x r =>
+      have e : ∀ a : ZMod p, ((shS a (x :: r)).headD 0 = 0) ↔ a = -x := by
+        intro a
+        simp [shS, eq_neg_iff_add_eq_zero, add_comm]
+      simp only [e]
+      rw [Finset.sum_ite_eq']
+      simp [hinv (-x) _ hu]
+
+end Lax131068Proofs.SeqChains
+import Lax131068.ZpTucker
+import Lax131068Proofs.CellChains
+import Lax131068Proofs.SeqChains
+
+/-!
+# A Tucker lemma for `ZMod p`
+
+Paragraphs "From cells to sequences of labels" and "Conclusion" of the proof of the Tucker
+lemma in the paper.
+-/
+
+namespace Lax131068Proofs.ZpTucker
+
+open Finset Lax131068.StarComplex Lax131068Proofs.Chains Lax131068Proofs.CellChains
+  Lax131068Proofs.SeqChains
+
+variable {p : ℕ}
+
+/-! ## Supports of chains on sequences -/
+
+/-- The sequences of a linear combination are sequences of the combined chains. -/
+theorem mem_support_lc {α : Type*} (v : α → SChain p) (x : α →₀ ZMod p)
+    {s : List (ZMod p)} (hs : s ∈ (Finsupp.linearCombination (ZMod p) v x).support) :
+    ∃ c ∈ x.support, s ∈ (v c).support := by
+  classical
+  rw [Finsupp.linearCombination_apply] at hs
+  obtain ⟨c, hc, hs'⟩ := Finset.mem_biUnion.mp (Finsupp.support_sum hs)
+  exact ⟨c, hc, Finsupp.support_smul hs'⟩
+
+/-- The sequences of a cone `x * t` are the sequences of `t` preceded by `x`. -/
+theorem mem_support_cone {x : ZMod p} {t : SChain p} {s : List (ZMod p)}
+    (hs : s ∈ (cone x t).support) : ∃ s' ∈ t.support, s = x :: s' := by
+  classical
+  simp only [cone, Finsupp.lmapDomain_apply] at hs
+  obtain ⟨s', h, rfl⟩ := Finset.mem_image.mp (Finsupp.mapDomain_support hs)
+  exact ⟨s', h, rfl⟩
+
+/-- A linear combination of degenerate chains is degenerate. -/
+theorem degC_lc {α : Type*} (v : α → SChain p) (x : α →₀ ZMod p)
+    (h : ∀ c ∈ x.support, DegC (v c)) : DegC (Finsupp.linearCombination (ZMod p) v x) := by
+  rw [Finsupp.linearCombination_apply, Finsupp.sum]
+  exact Finset.sum_induction _ DegC (fun _ _ => DegC.add) degC_zero
+    (fun c hc => (h c hc).smul _)
+
+/-! ## From cells to sequences of labels -/
+
+section Lam
+
+variable (m : Cell p → ZMod p)
+
+/-- The map `Λ` of the paper, in dimension `d`: `Λ(c) = (m(c))` in dimension `0`, and
+`Λ(c) = m(c) * Λ(∂ c)` otherwise. -/
+noncomputable def lam : ℕ → Cell p → SChain p
+  | 0, c => Finsupp.single [m c] 1
+  | d + 1, c => cone (m c) (Finsupp.linearCombination (ZMod p) (lam d) (bd c))
+
+/-- `Λ` extended linearly to the chains on cells. -/
+noncomputable def lamL (d : ℕ) : CChain p →ₗ[ZMod p] SChain p :=
+  Finsupp.linearCombination (ZMod p) (lam m d)
+
+theorem lam_succ (d : ℕ) (c : Cell p) : lam m (d + 1) c = cone (m c) (lamL m d (bd c)) := by
+  rw [lam]; rfl
+
+theorem mem_support_lam (d : ℕ) (c : Cell p) {s : List (ZMod p)}
+    (hs : s ∈ (lam m d c).support) : s.length = d + 1 := by
+  induction d generalizing c s with
+  | zero =>
+    rw [lam] at hs
+    rw [Finset.mem_singleton.mp (Finsupp.support_single_subset hs)]
+    rfl
+  | succ d ih =>
+    rw [lam] at hs
+    obtain ⟨s', hs', rfl⟩ := mem_support_cone hs
+    obtain ⟨f, -, hf⟩ := mem_support_lc _ _ hs'
+    simp [ih f hf]
+
+/-- The sequences of `Λ(c)` start with `m(c)`. -/
+theorem lam_head (d : ℕ) (c : Cell p) {s : List (ZMod p)} (hs : s ∈ (lam m d c).support) :
+    ∃ s', s = m c :: s' := by
+  cases d with
+  | zero =>
+    rw [lam] at hs
+    exact ⟨[], Finset.mem_singleton.mp (Finsupp.support_single_subset hs)⟩
+  | succ d =>
+    rw [lam] at hs
+    obtain ⟨s', -, rfl⟩ := mem_support_cone hs
+    exact ⟨s', rfl⟩
+
+/-- The sequences of `Λ(x)` have length `d + 1`. -/
+theorem mem_support_lamL (d : ℕ) (x : CChain p) {s : List (ZMod p)}
+    (hs : s ∈ (lamL m d x).support) : s.length = d + 1 := by
+  obtain ⟨f, -, hf⟩ := mem_support_lc _ _ hs
+  exact mem_support_lam m d f hf
+
+theorem eps_lamL (x : CChain p) : eps (lamL m 0 x) = x.sum fun _ a => a := by
+  induction x using Finsupp.induction_linear with
+  | zero => simp
+  | add x y hx hy => rw [map_add, map_add, hx, hy, Finsupp.sum_add_index'] <;> simp
+  | single c a => simp [lamL, lam, eps]
+
+/-- The identity `∂ Λ = Λ ∂` on the cells extends linearly to the chains. -/
+theorem bdSL_lamL_of {d : ℕ} (h : ∀ c, bdSL (lam m (d + 1) c) = lamL m d (bd c))
+    (x : CChain p) : bdSL (lamL m (d + 1) x) = lamL m d (bdL x) := by
+  have : bdSL ∘ₗ lamL m (d + 1) = lamL m d ∘ₗ bdL := by
+    apply Finsupp.lhom_ext
+    intro c a
+    simp only [LinearMap.comp_apply, lamL, bdL, Finsupp.linearCombination_single, map_smul]
+    rw [h]
+    rfl
+  exact LinearMap.congr_fun this x
+
+/-- `∂ Λ(c) = Λ(∂ c)` for every cell `c` (Lemma "Sequences of labels" (a)). -/
+theorem bd_lam : ∀ (d : ℕ) (c : Cell p), bdSL (lam m (d + 1) c) = lamL m d (bd c)
+  | 0, c => by
+    have ht : ∀ s ∈ (lamL m 0 (bd c)).support, s.length = 1 := fun s hs =>
+      mem_support_lamL m 0 _ hs
+    rw [lam_succ, bdSL_cone_zero _ _ ht, eps_lamL, sum_bd, zero_smul, sub_zero]
+  | d + 1, c => by
+    have ht : ∀ s ∈ (lamL m (d + 1) (bd c)).support, 2 ≤ s.length := fun s hs => by
+      rw [mem_support_lamL m (d + 1) _ hs]; omega
+    rw [lam_succ, bdSL_cone _ _ ht, bdSL_lamL_of m (bd_lam d), bdL_bd, map_zero, map_zero,
+      sub_zero]
+
+variable {n M : ℕ}
+
+/-- If `Λ` commutes with the action on the cells of `y`, then on `y`. -/
+theorem lamL_act_of (d : ℕ) (a : ZMod p) (y : CChain p)
+    (h : ∀ c ∈ y.support, lam m d (shift a c) = actG shS a (lam m d c)) :
+    lamL m d (act a y) = actG shS a (lamL m d y) := by
+  show Finsupp.linearCombination (ZMod p) (lam m d) (Finsupp.mapDomain (shift a) y) =
+    actG shS a (Finsupp.linearCombination (ZMod p) (lam m d) y)
+  rw [Finsupp.linearCombination_mapDomain, Finsupp.linearCombination_apply,
+    Finsupp.linearCombination_apply, map_finsuppSum]
+  apply Finsupp.sum_congr
+  intro c hc
+  rw [Function.comp_apply, h c hc, map_smul]
+
+/-- `Λ(ν c) = ν Λ(c)` (Lemma "Sequences of labels" (b)). -/
+theorem lam_shift (hm : ∀ c, InK n (M + 1) c → ∀ a, m (shift a c) = m c + a) (d : ℕ)
+    {c : Cell p} (hc : InK n (M + 1) c) (a : ZMod p) :
+    lam m d (shift a c) = actG shS a (lam m d c) := by
+  induction d generalizing c with
+  | zero =>
+    simp [lam, actG, hm c hc a, shS]
+  | succ d ih =>
+    rw [lam_succ, lam_succ, hm c hc a, bd_shift,
+      lamL_act_of m d a (bd c) (fun c' hc' => ih (inK_facet hc (mem_support_bd hc').1)),
+      cone_act]
+
+/-- If `ρ(c) < dim c`, then `Λ(c)` is degenerate (Lemma "Sequences of labels" (c)). -/
+theorem degC_lam {ρ : Cell p → ℕ}
+    (hfac : ∀ c f, InK n (M + 1) c → IsFacet f c → m f = m c ∨ ρ f < ρ c) (d : ℕ)
+    {c : Cell p} (hc : InK n (M + 1) c) (hd : dim c = d) (hρ : ρ c < d) :
+    DegC (lam m d c) := by
+  induction d generalizing c with
+  | zero => omega
+  | succ d ih =>
+    intro s hs
+    rw [lam_succ] at hs
+    obtain ⟨s', hs', rfl⟩ := mem_support_cone hs
+    obtain ⟨f, hf, hsf⟩ := mem_support_lc _ _ hs'
+    obtain ⟨hfc, hdf⟩ := mem_support_bd hf
+    rcases hfac c f hc hfc with h | h
+    · obtain ⟨s'', rfl⟩ := lam_head m d f hsf
+      rw [h]
+      intro hch
+      exact (List.isChain_cons_cons.mp hch).1 rfl
+    · have := ih (inK_facet hc hfc) (by omega) (by omega) s' hsf
+      exact fun hch => this hch.tail
+
+/-- `Λ` commutes with `σ_e` on the chains supported by cells of K. -/
+theorem lamL_sig [NeZero p] (hm : ∀ c, InK n (M + 1) c → ∀ a, m (shift a c) = m c + a)
+    (d e : ℕ) (y : CChain p) (hy : ∀ c ∈ y.support, InK n (M + 1) c) :
+    lamL m d (sig e y) = sigma shS e (lamL m d y) := by
+  have hact : ∀ a, lamL m d (act a y) = actG shS a (lamL m d y) := fun a =>
+    lamL_act_of m d a y (fun c hc => lam_shift m hm d (hy c hc) a)
+  simp only [sig, sigma]
+  split_ifs
+  · simp only [LinearMap.sum_apply, map_sum, hact]
+  · simp only [LinearMap.sub_apply, LinearMap.id_apply, map_sub, hact]
+
+end Lam
+
+/-! ## Conclusion -/
+
+/--
+---
+conclusion: Lax131068.ZpTucker.zp_tucker
+---
+If no facet changes the first component of the label without decreasing the second one,
+the chains `g_d = Λ(h_d)` satisfy `ε(g_0) = 1`, `∂ g_{d+1} = σ_d g_d` and `g_M ≡ 0`, and an
+induction from dimension `M` down to dimension `0` gives `ε(g_0) = 0`.
+-/
+theorem zp_tucker (p n M : ℕ) (hp : 2 ≤ p) (hn : 0 < n)
+    (m : Cell p → ZMod p) (ρ : Cell p → ℕ)
+    (hm : ∀ c, InK n (M + 1) c → ∀ a, m (shift a c) = m c + a)
+    (hρ : ∀ c, InK n (M + 1) c → ρ c < M) :
+    ∃ c f, InK n (M + 1) c ∧ IsFacet f c ∧ m f ≠ m c ∧ ρ c ≤ ρ f := by
+  classical
+  have : NeZero p := ⟨by omega⟩
+  have : Fact (1 < p) := ⟨by omega⟩
+  by_contra hcon
+  have hfac : ∀ c f, InK n (M + 1) c → IsFacet f c → m f = m c ∨ ρ f < ρ c := by
+    intro c f hc hf
+    by_cases h : m f = m c
+    · exact Or.inl h
+    · right
+      by_contra h'
+      exact hcon ⟨c, f, hc, hf, h, by omega⟩
+  obtain ⟨g, hg⟩ : ∃ g : ℕ → SChain p, ∀ d, g d = lamL m d (hemi n d) := ⟨_, fun _ => rfl⟩
+  have hlab : ∀ d ≤ M, ∀ c ∈ (hemi (p := p) n d).support, InK n (M + 1) c ∧ dim c = d :=
+    fun d hd c hc =>
+      ⟨inK_mono (mem_support_hemi n hn d hc).1 (by omega), (mem_support_hemi n hn d hc).2⟩
+  -- `ε(g_0) = 1`
+  have h0 : eps (g 0) = 1 := by
+    rw [hg, eps_lamL, hemi_zero n hn, Finsupp.sum_single_index rfl]
+  -- `∂ g_{d+1} = σ_d g_d`
+  have hbd : ∀ d < M, bdSL (g (d + 1)) = sigma shS d (g d) := by
+    intro d hd
+    rw [hg, hg, bdSL_lamL_of m (bd_lam m d), bd_hemi,
+      lamL_sig m hm d d _ (fun c hc => (hlab d hd.le c hc).1)]
+  -- `g_M` is degenerate
+  have hM : DegC (g M) := by
+    rw [hg]
+    exact degC_lc _ _ (fun c hc => degC_lam m hfac M (hlab M le_rfl c hc).1
+      (hlab M le_rfl c hc).2 (hρ c (hlab M le_rfl c hc).1))
+  -- descending induction
+  have key : ∀ j ≤ M, ∃ y z : SChain p,
+      DegC (g (M - j) - sigma shS (M - j + 1) y - bdSL z) := by
+    intro j
+    induction j with
+    | zero => intro _; exact ⟨0, 0, by simpa using hM⟩
+    | succ j ih =>
+      intro hj
+      obtain ⟨y, z, h⟩ := ih (by omega)
+      obtain ⟨d, hd⟩ : ∃ d, d = M - (j + 1) := ⟨_, rfl⟩
+      rw [← hd]
+      rw [show M - j = d + 1 by omega] at h
+      have hdM : d < M := by omega
+      have h1 := h.bdSL
+      rw [map_sub, map_sub, bdSL_bdSL, sub_zero, hbd d hdM,
+        sigma_comm bdSL (fun a x => bdSL_act a x), show d + 1 + 1 = d + 2 from rfl,
+        sigma_add_two, ← map_sub] at h1
+      have hne : ∀ s ∈ (g d - bdSL y).support, s ≠ [] := by
+        intro s hs hnil
+        rcases Finset.mem_union.mp (Finsupp.support_sub hs) with h2 | h2
+        · rw [hg] at h2
+          have := mem_support_lamL m d _ h2
+          subst hnil
+          simp at this
+        · exact mem_support_bdSL h2 hnil
+      obtain ⟨t', ht'⟩ := exactness d (g d - bdSL y) hne h1
+      exact ⟨t', y, by rwa [sub_right_comm] at ht'⟩
+  obtain ⟨y, z, h⟩ := key M le_rfl
+  rw [Nat.sub_self] at h
+  have h2 := h.eps
+  have hs1 : eps (sigma shS (0 + 1) y) = 0 := by
+    simp [sigma, eps_act]
+  rw [map_sub, map_sub, eps_bdSL, h0, hs1, sub_zero, sub_zero] at h2
+  exact one_ne_zero h2
+
+#print axioms zp_tucker
+
+end Lax131068Proofs.ZpTucker

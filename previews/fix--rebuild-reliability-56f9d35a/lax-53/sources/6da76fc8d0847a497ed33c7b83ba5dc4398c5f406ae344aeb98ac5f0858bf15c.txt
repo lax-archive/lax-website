@@ -1,0 +1,1779 @@
+import Lax53Proofs.EncodedAutomataOperations
+import Lax53Proofs.FiniteAutomatonEncoding
+
+/-!
+Sparse row-order presentations of deterministic tree automata.
+
+The generic mathematical encoder enumerates every candidate parent state and
+filters the transition relation.  When the parent is a function of the symbol
+and child row, an implementation can instead emit exactly one record per row.
+This module proves that the smaller, directly generable code has the same
+automaton semantics.
+-/
+
+namespace Lax53Proofs.SparseDeterministicAutomaton
+
+open Lax53.ValueTranslations
+open Lax53.TreeModelCheckingEncoding
+open Lax53Proofs.EncodedAutomataOperations
+open Lax53Proofs.FiniteAutomatonEncoding
+
+def code (alphabet : RankedAlphabetCode) (states : Nat)
+    (parent : Nat → List Nat → Nat) (accept : Nat → Bool) :
+    AutomatonCode :=
+  (states,
+    (List.range alphabet.length).flatMap fun a =>
+      (List.range (states ^ alphabet.getD a 0)).map fun row =>
+        let children := radixWord states (alphabet.getD a 0) row
+        (a, parent a children, children),
+    (List.range states).filter accept)
+
+theorem step_code (alphabet : RankedAlphabetCode) (states : Nat)
+    (parent : Nat → List Nat → Nat) (accept : Nat → Bool)
+    (a q : Nat) (children : List Nat)
+    (ha : a < alphabet.length)
+    (hchildren : children ∈ words states (alphabet.getD a 0)) :
+    step (code alphabet states parent accept) a q children =
+      decide (q = parent a children) := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [step, code, List.any_eq_true, decide_eq_true_eq]
+  constructor
+  · rintro ⟨transition, htransition, rfl⟩
+    simp only [List.mem_flatMap, List.mem_range, List.mem_map] at htransition
+    obtain ⟨a', _, row, hrow, heq⟩ := htransition
+    rcases Prod.ext_iff.mp heq with ⟨haeq, hrest⟩
+    change a' = a at haeq
+    subst a'
+    rcases Prod.ext_iff.mp hrest with ⟨hq, hchildrenEq⟩
+    change parent a (radixWord states (alphabet.getD a 0) row) = q at hq
+    change radixWord states (alphabet.getD a 0) row = children at hchildrenEq
+    rw [hchildrenEq] at hq
+    exact hq.symm
+  · intro hq
+    let row := (words states (alphabet.getD a 0)).idxOf children
+    have hrowWords : row < (words states (alphabet.getD a 0)).length :=
+      List.idxOf_lt_length_iff.mpr hchildren
+    have hrow : row < states ^ alphabet.getD a 0 := by
+      simpa [words_length] using hrowWords
+    have hchildrenEq :
+        radixWord states (alphabet.getD a 0) row = children := by
+      rw [← words_getD_eq_radixWord states _ row hrow]
+      rw [List.getD_eq_getElem (l := words states (alphabet.getD a 0))
+        (d := []) hrowWords]
+      exact List.idxOf_get hrowWords
+    refine ⟨(a, q, children), ?_, rfl⟩
+    simp only [List.mem_flatMap, List.mem_range, List.mem_map]
+    refine ⟨a, ha, row, hrow, ?_⟩
+    change (a, parent a (radixWord states (alphabet.getD a 0) row),
+      radixWord states (alphabet.getD a 0) row) = (a, q, children)
+    rw [hchildrenEq, ← hq]
+
+theorem transition_code (alphabet : RankedAlphabetCode) (states : Nat)
+    (parent : Nat → List Nat → Nat) (accept : Nat → Bool)
+    (a : alphabet.toRankedAlphabet.Symbol) (q : Fin states)
+    (children : Fin (alphabet.toRankedAlphabet.rank a) → Fin states) :
+    ((code alphabet states parent accept).toAutomaton alphabet).transition
+        a q children =
+      decide (q.val = parent a.val
+        (List.ofFn fun i => (children i).val)) := by
+  rw [← step_eq_transition]
+  apply step_code
+  · exact a.isLt
+  · have hrank : alphabet.getD a.val 0 = alphabet.get a := by
+      simp [List.getD_eq_getElem?_getD, a.isLt]
+    rw [hrank]
+    exact ofFn_mem_words children
+
+@[simp] theorem accept_code (alphabet : RankedAlphabetCode) (states : Nat)
+    (parent : Nat → List Nat → Nat) (accept : Nat → Bool)
+    (q : Fin states) :
+    ((code alphabet states parent accept).toAutomaton alphabet).accept q =
+      accept q.val := by
+  simp [code, AutomatonCode.toAutomaton]
+
+/-- Sparse row order and the generic complete enumerator define the same
+automaton when the latter relation merely tests the uniquely computed parent.
+-/
+theorem toAutomaton_code_eq_encode
+    (alphabet : RankedAlphabetCode) (states : Nat)
+    (parent : Nat → List Nat → Nat) (accept : Nat → Bool) :
+    (code alphabet states parent accept).toAutomaton alphabet =
+      (FiniteAutomatonEncoding.encode alphabet states
+        (fun a q children => decide (q = parent a children)) accept).toAutomaton
+        alphabet := by
+  let left := (code alphabet states parent accept).toAutomaton alphabet
+  let right :=
+    (FiniteAutomatonEncoding.encode alphabet states
+      (fun a q children => decide (q = parent a children)) accept).toAutomaton
+      alphabet
+  change left = right
+  have ht : left.transition = right.transition := by
+    funext a q children
+    change
+      ((code alphabet states parent accept).toAutomaton alphabet).transition
+          a q children =
+        ((FiniteAutomatonEncoding.encode alphabet states
+          (fun a q children => decide (q = parent a children)) accept).toAutomaton
+          alphabet).transition a q children
+    rw [transition_code, FiniteAutomatonEncoding.transition_encode]
+  have ha : left.accept = right.accept := by
+    funext q
+    change
+      ((code alphabet states parent accept).toAutomaton alphabet).accept q =
+        ((FiniteAutomatonEncoding.encode alphabet states
+          (fun a q children => decide (q = parent a children)) accept).toAutomaton
+          alphabet).accept q
+    rw [accept_code, FiniteAutomatonEncoding.accept_encode]
+  rcases left with ⟨lt, la⟩
+  rcases right with ⟨rt, ra⟩
+  exact congrArg₂ Lax53.TreeAutomaton.Automaton.mk ht ha
+
+end Lax53Proofs.SparseDeterministicAutomaton
+import Lax53Proofs.EncodedPrimitiveAtomicAutomata
+import Lax53Proofs.SparseDeterministicAutomaton
+
+/-!
+Sparse deterministic presentations of the nontrivial primitive automata.
+Their parent states are computed arithmetically from the marked symbol and
+child row, matching the form generated by the charged RAM compiler.
+-/
+
+namespace Lax53Proofs.SparsePrimitiveAtomicAutomata
+
+open Lax53.ValueTranslations
+open Lax53Proofs.EncodedPrimitiveAtomicAutomata
+open Lax53Proofs.FiniteAutomatonEncoding
+open Lax53Proofs.SparseDeterministicAutomaton
+
+def validDigits (n m a : Nat) (children : List Nat) : List Nat :=
+  (List.range n).map fun x =>
+    occurrenceStep (foMarked n m a x)
+      (children.map fun child => wordDigit 3 n child x)
+
+@[simp] theorem validDigits_length (n m a : Nat) (children : List Nat) :
+    (validDigits n m a children).length = n := by
+  simp [validDigits]
+
+theorem occurrenceStep_lt_three (atRoot : Bool) (digits : List Nat) :
+    occurrenceStep atRoot digits < 3 := by
+  unfold occurrenceStep
+  split
+  · omega
+  · split <;> omega
+
+theorem validDigits_value_lt_three {n m a : Nat} {children : List Nat}
+    {value : Nat} (hvalue : value ∈ validDigits n m a children) :
+    value < 3 := by
+  simp only [validDigits, List.mem_map] at hvalue
+  obtain ⟨x, _, rfl⟩ := hvalue
+  exact occurrenceStep_lt_three _ _
+
+def validParentP (n m a : Nat) (children : List Nat) : Nat :=
+  radixValue 3 (validDigits n m a children)
+
+theorem validParentP_lt (n m a : Nat) (children : List Nat) :
+    validParentP n m a children < (words 3 n).length := by
+  rw [words_length]
+  simpa [validParentP] using
+    (radixValue_lt_pow (digits := validDigits n m a children) (by omega)
+      (fun value hvalue => validDigits_value_lt_three hvalue))
+
+theorem radixWord_validParentP (n m a : Nat) (children : List Nat) :
+    radixWord 3 n (validParentP n m a children) =
+      validDigits n m a children := by
+  simpa [validParentP] using
+    (radixWord_radixValue 3 (validDigits n m a children) (by omega)
+      (fun value hvalue => validDigits_value_lt_three hvalue))
+
+theorem wordDigit_eq_radixWord_getD (base length state position : Nat)
+    (hstate : state < base ^ length) :
+    wordDigit base length state position =
+      (radixWord base length state).getD position 0 := by
+  unfold wordDigit
+  rw [words_getD_eq_radixWord base length state hstate]
+
+theorem validTransitionP_eq_parent (n m a q : Nat)
+    (children : List Nat) (hqBound : q < (words 3 n).length) :
+    validTransitionP n m a q children =
+      decide (q = validParentP n m a children) := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [validTransitionP, List.all_eq_true, decide_eq_true_eq]
+  have hqPow : q < 3 ^ n := by simpa [words_length] using hqBound
+  constructor
+  · intro h
+    have hword : radixWord 3 n q = validDigits n m a children := by
+      apply List.ext_get
+      · simp
+      · intro i hiWord hiDigits
+        have hi : i < n := by simpa using hiWord
+        have heq := h i (List.mem_range.mpr hi)
+        rw [wordDigit_eq_radixWord_getD 3 n q i hqPow] at heq
+        rw [List.getD_eq_getElem (l := radixWord 3 n q) (d := 0)
+          (by simpa using hi)] at heq
+        simpa [validDigits, hi] using heq
+    calc
+      q = radixValue 3 (radixWord 3 n q) := by
+        rw [radixValue_radixWord 3 n q (by omega) hqPow]
+      _ = radixValue 3 (validDigits n m a children) := congrArg _ hword
+      _ = validParentP n m a children := rfl
+  · intro hqEq x hx
+    have hx' : x < n := List.mem_range.mp hx
+    rw [hqEq, wordDigit_eq_radixWord_getD 3 n
+      (validParentP n m a children) x (by
+        simpa [words_length] using validParentP_lt n m a children)]
+    rw [radixWord_validParentP]
+    simp [validDigits, hx']
+
+def sparseValidCodeP (alphabet : RankedAlphabetCode) (n m : Nat) :
+    AutomatonCode :=
+  Lax53Proofs.SparseDeterministicAutomaton.code
+    (Lax53Proofs.MarkedAlphabetEncoding.code alphabet n m)
+    (words 3 n).length (validParentP n m) (validAcceptP n)
+
+theorem sparseValid_toAutomaton_eq_validCodeP
+    (alphabet : RankedAlphabetCode) (n m : Nat) :
+    (sparseValidCodeP alphabet n m).toAutomaton
+        (Lax53Proofs.MarkedAlphabetEncoding.code alphabet n m) =
+      (validCodeP alphabet n m).toAutomaton
+        (Lax53Proofs.MarkedAlphabetEncoding.code alphabet n m) := by
+  let left :=
+    (sparseValidCodeP alphabet n m).toAutomaton
+      (Lax53Proofs.MarkedAlphabetEncoding.code alphabet n m)
+  let right :=
+    (validCodeP alphabet n m).toAutomaton
+      (Lax53Proofs.MarkedAlphabetEncoding.code alphabet n m)
+  change left = right
+  have ht : left.transition = right.transition := by
+    funext a q children
+    change
+      ((sparseValidCodeP alphabet n m).toAutomaton
+          (Lax53Proofs.MarkedAlphabetEncoding.code alphabet n m)).transition
+            a q children =
+        ((validCodeP alphabet n m).toAutomaton
+          (Lax53Proofs.MarkedAlphabetEncoding.code alphabet n m)).transition
+            a q children
+    unfold sparseValidCodeP
+    rw [Lax53Proofs.SparseDeterministicAutomaton.transition_code]
+    unfold validCodeP
+    rw [Lax53Proofs.FiniteAutomatonEncoding.transition_encode]
+    exact (validTransitionP_eq_parent n m a.val q.val
+      (List.ofFn fun i => (children i).val) q.isLt).symm
+  have ha : left.accept = right.accept := by
+    funext q
+    change
+      ((sparseValidCodeP alphabet n m).toAutomaton
+          (Lax53Proofs.MarkedAlphabetEncoding.code alphabet n m)).accept q =
+        ((validCodeP alphabet n m).toAutomaton
+          (Lax53Proofs.MarkedAlphabetEncoding.code alphabet n m)).accept q
+    unfold sparseValidCodeP
+    rw [Lax53Proofs.SparseDeterministicAutomaton.accept_code]
+    unfold validCodeP
+    rw [Lax53Proofs.FiniteAutomatonEncoding.accept_encode]
+  rcases left with ⟨lt, la⟩
+  rcases right with ⟨rt, ra⟩
+  exact congrArg₂ Lax53.TreeAutomaton.Automaton.mk ht ha
+
+theorem sparseValidCodeP_accepts_iff_validCodeP
+    (alphabet : RankedAlphabetCode) (n m : Nat)
+    (t : Lax53.RankedTree.Tree
+      (Lax53Proofs.MarkedAlphabetEncoding.code alphabet n m).toRankedAlphabet) :
+    ((sparseValidCodeP alphabet n m).toAutomaton
+        (Lax53Proofs.MarkedAlphabetEncoding.code alphabet n m)).Accepts t ↔
+      ((validCodeP alphabet n m).toAutomaton
+        (Lax53Proofs.MarkedAlphabetEncoding.code alphabet n m)).Accepts t := by
+  rw [sparseValid_toAutomaton_eq_validCodeP]
+  rfl
+
+theorem sparseValidCodeP_accepts_iff
+    (alphabet : RankedAlphabetCode) (n m : Nat)
+    (t : Lax53.RankedTree.Tree
+      (Lax53Proofs.MarkedTrees.MarkedAlphabet
+        alphabet.toRankedAlphabet n m)) :
+    ((sparseValidCodeP alphabet n m).toAutomaton
+      (Lax53Proofs.MarkedAlphabetEncoding.code alphabet n m)).Accepts
+        (Lax53Proofs.EncodedAtomicAutomata.codeTree alphabet n m t) ↔
+      t ∈ Lax53Proofs.MarkedTrees.validMarkedLanguage
+        alphabet.toRankedAlphabet n m := by
+  rw [sparseValid_toAutomaton_eq_validCodeP]
+  exact validCodeP_accepts_iff alphabet n m t
+
+end Lax53Proofs.SparsePrimitiveAtomicAutomata
+import Lax53.StructuralRepresentations
+import Lax58Proofs.StructuralPresentation
+
+namespace Lax53Proofs.StructuralRepresentations
+
+open Lax53.RankedTree
+open FirstOrder
+open FirstOrder.Language
+open Lax52.MSOSyntax
+open Lax53.TreeStructure
+open Lax53.ValueTranslations
+open Lax53.StructuralRepresentations
+open Lax58.StructuralPresentation
+open Lax58.StructuralPresentation.Presentation
+open Lax58.StructuralCombinators
+open Lax58.CertifiedDerivation
+
+universe u
+
+private theorem rawFields_injective : Function.Injective Raw.fields := by
+  intro xs ys h
+  have wrapped : Raw.constructor "fields" xs = Raw.constructor "fields" ys := by
+    simp only [Raw.constructor, h]
+  exact (Raw.constructor_eq_iff.mp wrapped).2
+
+private theorem termStructure_injective (alphabet : RankedAlphabetCode) {n : Nat} :
+    Function.Injective (@termStructure alphabet n) := by
+  intro left right h
+  cases left with
+  | var left =>
+      cases right with
+      | var right =>
+          simp only [termStructure, Raw.constructor_eq_iff, true_and,
+            List.cons.injEq, and_true] at h
+          change Raw.nat left.val = Raw.nat right.val at h
+          exact congrArg FirstOrder.Language.Term.var (Fin.ext (Raw.nat.inj h))
+      | func function _ => exact nomatch function
+  | func function _ => exact nomatch function
+
+private theorem symbolFieldRaw_injective (alphabet : RankedAlphabetCode) :
+    Function.Injective
+      ((CertifiedFieldEncoding.fin alphabet.length).toRaw :
+        alphabet.toRankedAlphabet.Symbol → Raw) := by
+  intro left right h
+  change Raw.nat left.val = Raw.nat right.val at h
+  exact Fin.ext (Raw.nat.inj h)
+
+private theorem childIndexFieldRaw_injective (alphabet : RankedAlphabetCode) :
+    Function.Injective
+      ((CertifiedFieldEncoding.subtype CertifiedFieldEncoding.nat _).toRaw :
+        ChildIndex alphabet.toRankedAlphabet → Raw) := by
+  intro left right h
+  change Raw.nat left.val = Raw.nat right.val at h
+  exact Subtype.ext (Raw.nat.inj h)
+
+private theorem finFieldRaw_injective {n : Nat} :
+    Function.Injective ((CertifiedFieldEncoding.fin n).toRaw : Fin n → Raw) := by
+  intro left right h
+  change Raw.nat left.val = Raw.nat right.val at h
+  exact Fin.ext (Raw.nat.inj h)
+
+private theorem termFieldRaw_injective (alphabet : RankedAlphabetCode) {n : Nat} :
+    Function.Injective
+      ((termStructure.certified alphabet).toRaw :
+        (treeSignature alphabet.toRankedAlphabet).Term (Fin n) → Raw) := by
+  intro left right h
+  change termStructure alphabet left = termStructure alphabet right at h
+  exact termStructure_injective alphabet h
+
+private theorem relationStructure_injective (alphabet : RankedAlphabetCode)
+    {arity : Nat} :
+    Function.Injective (@relationStructure alphabet arity) := by
+  intro left right h
+  cases left with
+  | label left =>
+      cases right with
+      | label right =>
+          simp only [relationStructure, Raw.constructor_eq_iff, true_and,
+            List.cons.injEq, and_true] at h
+          exact congrArg TreeRelation.label
+            (symbolFieldRaw_injective alphabet h)
+  | child left =>
+      cases right with
+      | child right =>
+          simp only [relationStructure, Raw.constructor_eq_iff, true_and,
+            List.cons.injEq, and_true] at h
+          exact congrArg TreeRelation.child
+            (childIndexFieldRaw_injective alphabet h)
+
+private theorem relationFieldRaw_injective (alphabet : RankedAlphabetCode)
+    {arity : Nat} :
+    Function.Injective
+      ((relationStructure.certified alphabet).toRaw :
+        (treeSignature alphabet.toRankedAlphabet).Relations arity → Raw) := by
+  intro left right h
+  change relationStructure alphabet left = relationStructure alphabet right at h
+  exact relationStructure_injective alphabet h
+
+private theorem termFamilyFieldRaw_injective (alphabet : RankedAlphabetCode)
+    {n k : Nat} :
+    Function.Injective
+      ((CertifiedFieldEncoding.family (fun _ => termStructure.certified alphabet)).toRaw :
+        (Fin k → (treeSignature alphabet.toRankedAlphabet).Term (Fin n)) → Raw) := by
+  intro left right h
+  change Raw.fields (List.ofFn fun i => termStructure alphabet (left i)) =
+    Raw.fields (List.ofFn fun i => termStructure alphabet (right i)) at h
+  have hlist := rawFields_injective h
+  funext i
+  exact termStructure_injective alphabet
+    (congrFun (List.ofFn_injective hlist) i)
+
+private theorem formulaStructure_injective (alphabet : RankedAlphabetCode) :
+    ∀ {n m : Nat}, Function.Injective (@formulaStructure alphabet n m) := by
+  intro n m left
+  induction left with
+  | falsum =>
+      intro right h
+      cases right <;> simp_all [formulaStructure, Raw.constructor_eq_iff]
+  | equal leftTerm rightTerm =>
+      intro right h
+      cases right with
+      | equal otherLeft otherRight =>
+          simp only [formulaStructure, Raw.constructor_eq_iff, true_and,
+            List.cons.injEq, and_true] at h
+          cases h with
+          | intro hleft hright =>
+              rw [termFieldRaw_injective alphabet hleft,
+                termFieldRaw_injective alphabet hright]
+      | _ => simp_all [formulaStructure, Raw.constructor_eq_iff]
+  | rel relation terms =>
+      intro right h
+      cases right with
+      | rel otherRelation otherTerms =>
+          cases relation with
+          | label symbol =>
+              cases otherRelation with
+              | label otherSymbol =>
+                  simp only [formulaStructure, Raw.constructor_eq_iff, true_and,
+                    List.cons.injEq, and_true] at h
+                  rcases h with ⟨hrelation, hterms⟩
+                  change relationStructure alphabet (.label symbol) =
+                    relationStructure alphabet (.label otherSymbol) at hrelation
+                  simp only [relationStructure, Raw.constructor_eq_iff, true_and,
+                    List.cons.injEq, and_true] at hrelation
+                  have hsymbol : symbol = otherSymbol :=
+                    symbolFieldRaw_injective alphabet hrelation
+                  subst otherSymbol
+                  have hterms' : terms = otherTerms :=
+                    termFamilyFieldRaw_injective alphabet hterms
+                  subst otherTerms
+                  rfl
+              | child otherChild =>
+                  simp only [formulaStructure, Raw.constructor_eq_iff, true_and,
+                    List.cons.injEq, and_true] at h
+                  have hrelation := h.1
+                  change relationStructure alphabet (.label symbol) =
+                    relationStructure alphabet (.child otherChild) at hrelation
+                  simp [relationStructure, Raw.constructor_eq_iff] at hrelation
+          | child child =>
+              cases otherRelation with
+              | label otherSymbol =>
+                  simp only [formulaStructure, Raw.constructor_eq_iff, true_and,
+                    List.cons.injEq, and_true] at h
+                  have hrelation := h.1
+                  change relationStructure alphabet (.child child) =
+                    relationStructure alphabet (.label otherSymbol) at hrelation
+                  simp [relationStructure, Raw.constructor_eq_iff] at hrelation
+              | child otherChild =>
+                  simp only [formulaStructure, Raw.constructor_eq_iff, true_and,
+                    List.cons.injEq, and_true] at h
+                  rcases h with ⟨hrelation, hterms⟩
+                  change relationStructure alphabet (.child child) =
+                    relationStructure alphabet (.child otherChild) at hrelation
+                  simp only [relationStructure, Raw.constructor_eq_iff, true_and,
+                    List.cons.injEq, and_true] at hrelation
+                  have hchild : child = otherChild :=
+                    childIndexFieldRaw_injective alphabet hrelation
+                  subst otherChild
+                  have hterms' : terms = otherTerms :=
+                    termFamilyFieldRaw_injective alphabet hterms
+                  subst otherTerms
+                  rfl
+      | _ => simp_all [formulaStructure, Raw.constructor_eq_iff]
+  | mem term setVariable =>
+      intro right h
+      cases right with
+      | mem otherTerm otherSetVariable =>
+          simp only [formulaStructure, Raw.constructor_eq_iff, true_and,
+            List.cons.injEq, and_true] at h
+          cases h with
+          | intro hterm hset =>
+              rw [termFieldRaw_injective alphabet hterm,
+                finFieldRaw_injective hset]
+      | _ => simp_all [formulaStructure, Raw.constructor_eq_iff]
+  | or left right ihLeft ihRight =>
+      intro other h
+      cases other with
+      | or otherLeft otherRight =>
+          simp only [formulaStructure, Raw.constructor_eq_iff, true_and,
+            List.cons.injEq, and_true] at h
+          cases h with
+          | intro hleft hright => rw [ihLeft hleft, ihRight hright]
+      | _ => simp_all [formulaStructure, Raw.constructor_eq_iff]
+  | neg formula ih =>
+      intro other h
+      cases other with
+      | neg other =>
+          simp only [formulaStructure, Raw.constructor_eq_iff, true_and,
+            List.cons.injEq, and_true] at h
+          rw [ih h]
+      | _ => simp_all [formulaStructure, Raw.constructor_eq_iff]
+  | exFO formula ih =>
+      intro other h
+      cases other with
+      | exFO other =>
+          simp only [formulaStructure, Raw.constructor_eq_iff, true_and,
+            List.cons.injEq, and_true] at h
+          rw [ih h]
+      | _ => simp_all [formulaStructure, Raw.constructor_eq_iff]
+  | exSO formula ih =>
+      intro other h
+      cases other with
+      | exSO other =>
+          simp only [formulaStructure, Raw.constructor_eq_iff, true_and,
+            List.cons.injEq, and_true] at h
+          rw [ih h]
+      | _ => simp_all [formulaStructure, Raw.constructor_eq_iff]
+
+private theorem treeStructure_injective (alphabet : RankedAlphabetCode) :
+    Function.Injective (Lax53.StructuralRepresentations.treeStructure alphabet) := by
+  intro t
+  induction t with
+  | node symbol children ih =>
+      intro other h
+      cases other with
+      | node otherSymbol otherChildren =>
+          simp only [Lax53.StructuralRepresentations.treeStructure,
+            Raw.constructor_eq_iff, true_and] at h
+          have listEq := h
+          have symbolValEq : symbol.val = otherSymbol.val := by
+            have headOptionEq := congrArg List.head? listEq
+            simp only [List.head?_cons, Option.some.injEq] at headOptionEq
+            change Raw.nat symbol.val = Raw.nat otherSymbol.val at headOptionEq
+            injection headOptionEq
+          have tailEq :
+              List.ofFn (fun i => treeStructure alphabet (children i)) =
+                List.ofFn (fun i => treeStructure alphabet (otherChildren i)) := by
+            have tailsEq := congrArg List.tail listEq
+            simpa using tailsEq
+          have symbolEq : symbol = otherSymbol := Fin.ext symbolValEq
+          subst otherSymbol
+          have childrenEq : children = otherChildren := by
+            funext i
+            apply ih i
+            exact congrFun (List.ofFn_injective tailEq) i
+          subst otherChildren
+          rfl
+
+/--
+---
+conclusion: Lax53.StructuralRepresentations.formula_structural
+---
+-/
+theorem formula_structural_proof (alphabet : RankedAlphabetCode) :
+    ∀ {n m : Nat}, formulaStructure.Laws alphabet (n := n) (m := m) :=
+  fun {n m} => (formulaStructure.certified alphabet (n := n) (m := m)).checked
+
+/--
+---
+conclusion: Lax53.StructuralRepresentations.tree_structural
+---
+-/
+theorem tree_structural_proof (alphabet : RankedAlphabetCode) :
+    treeStructure.Laws alphabet :=
+  (treeStructure.certified alphabet).checked
+
+/--
+---
+conclusion: Lax53.StructuralRepresentations.tree_lawful
+---
+-/
+theorem tree_lawful_proof (alphabet : RankedAlphabetCode) :
+    (Lax53.StructuralRepresentations.treePresentation alphabet).Lawful :=
+  Lax58Proofs.StructuralPresentation.presentationOf_lawful
+    (treeStructure_injective alphabet)
+
+/--
+---
+conclusion: Lax53.StructuralRepresentations.sentence_lawful
+---
+-/
+theorem sentence_lawful_proof (alphabet : RankedAlphabetCode) :
+    (Lax53.StructuralRepresentations.sentencePresentation alphabet).Lawful :=
+  Lax58Proofs.StructuralPresentation.presentationOf_lawful
+    (formulaStructure_injective alphabet)
+
+end Lax53Proofs.StructuralRepresentations
+import Lax53.ValueTranslations
+import Lax53Proofs.TreeAutomataToMSO
+
+/-!
+The automaton-to-MSO half of the value-level result needs no separate raw
+formula construction. We instantiate the already verified intrinsic
+automaton formula directly at the concrete finite-state automaton denoted by
+an `AutomatonCode`.
+-/
+
+namespace Lax53Proofs.TranslationConstructions
+
+open Lax52.MSOSyntax
+open Lax53.RankedTree
+open Lax53.TreeStructure
+open Lax53.TreeAutomaton
+open Lax53.ValueTranslations
+
+namespace AutomatonToMSO
+
+/-- Intrinsic automaton-to-MSO translation exposed by the value theorem. -/
+noncomputable def compile (alphabet : RankedAlphabetCode) (M : AutomatonCode) :
+    Sentence (treeSignature alphabet.toRankedAlphabet) :=
+  Lax53Proofs.TreeAutomataToMSO.RunFormula.runSentence
+    (M.toAutomaton alphabet)
+
+theorem compile_language (alphabet : RankedAlphabetCode) (M : AutomatonCode) :
+    AutomatonCode.language alphabet M =
+      sentenceLanguage (compile alphabet M) := by
+  ext t
+  exact (Lax53Proofs.TreeAutomataToMSO.RunFormula.runSentence_correct
+    (M.toAutomaton alphabet) t).symm
+
+end AutomatonToMSO
+
+end Lax53Proofs.TranslationConstructions
+import Mathlib.Data.Fintype.Prod
+import Lax53Proofs.Determinization
+
+namespace Lax53Proofs.TreeAutomataClosure
+
+open Lax53.RankedTree
+open Lax53.TreeAutomaton
+
+universe u v w
+
+variable {A : RankedAlphabet.{u}}
+
+/-- An automaton accepting no trees. -/
+def emptyAutomaton : Automaton A Unit where
+  transition _ _ _ := true
+  accept _ := false
+
+theorem emptyAutomaton_runsTo (t : Tree A) : emptyAutomaton.RunsTo t () := by
+  induction t with
+  | node a children ih => exact ⟨fun _ => (), rfl, ih⟩
+
+theorem recognizable_empty : Recognizable (A := A) ∅ := by
+  refine ⟨Unit, inferInstance, emptyAutomaton, ?_⟩
+  ext t
+  simp [Automaton.language, Automaton.Accepts, emptyAutomaton]
+
+/-- Synchronous product of two bottom-up tree automata. -/
+def product {Q : Type v} {R : Type w} (M : Automaton A Q) (N : Automaton A R) :
+    Automaton A (Q × R) where
+  transition a qr children :=
+    M.transition a qr.1 (fun i => (children i).1) &&
+      N.transition a qr.2 (fun i => (children i).2)
+  accept qr := M.accept qr.1 && N.accept qr.2
+
+theorem product_runsTo_iff {Q : Type v} {R : Type w}
+    (M : Automaton A Q) (N : Automaton A R) (t : Tree A) (q : Q) (r : R) :
+    (product M N).RunsTo t (q, r) ↔ M.RunsTo t q ∧ N.RunsTo t r := by
+  induction t generalizing q r with
+  | node a children ih =>
+      constructor
+      · rintro ⟨states, hstep, hruns⟩
+        have hstep' := Bool.and_eq_true_iff.mp hstep
+        refine ⟨⟨fun i => (states i).1, hstep'.1, ?_⟩,
+          ⟨fun i => (states i).2, hstep'.2, ?_⟩⟩
+        · intro i
+          exact (ih i _ _).mp (hruns i) |>.1
+        · intro i
+          exact (ih i _ _).mp (hruns i) |>.2
+      · rintro ⟨⟨qs, hM, hrunsM⟩, ⟨rs, hN, hrunsN⟩⟩
+        refine ⟨fun i => (qs i, rs i), Bool.and_eq_true_iff.mpr ⟨hM, hN⟩, ?_⟩
+        intro i
+        exact (ih i _ _).mpr ⟨hrunsM i, hrunsN i⟩
+
+theorem product_accepts_iff {Q : Type v} {R : Type w}
+    (M : Automaton A Q) (N : Automaton A R) (t : Tree A) :
+    (product M N).Accepts t ↔ M.Accepts t ∧ N.Accepts t := by
+  constructor
+  · rintro ⟨⟨q, r⟩, haccept, hrun⟩
+    have ha := Bool.and_eq_true_iff.mp haccept
+    have hr := (product_runsTo_iff M N t q r).mp hrun
+    exact ⟨⟨q, ha.1, hr.1⟩, ⟨r, ha.2, hr.2⟩⟩
+  · rintro ⟨⟨q, hq, hrunq⟩, ⟨r, hr, hrunr⟩⟩
+    exact ⟨(q, r), Bool.and_eq_true_iff.mpr ⟨hq, hr⟩,
+      (product_runsTo_iff M N t q r).mpr ⟨hrunq, hrunr⟩⟩
+
+theorem recognizable_intersection (L K : TreeLanguage A)
+    (hL : Recognizable L) (hK : Recognizable K) :
+    Recognizable (L ∩ K) := by
+  rcases hL with ⟨Q, hQ, M, rfl⟩
+  rcases hK with ⟨R, hR, N, rfl⟩
+  letI := hQ
+  letI := hR
+  refine ⟨Q × R, inferInstance, product M N, ?_⟩
+  ext t
+  exact product_accepts_iff M N t
+
+/-- Change only the accepting test. -/
+def flipAccept {Q : Type v} (M : Automaton A Q) : Automaton A Q where
+  transition := M.transition
+  accept q := !(M.accept q)
+
+theorem flipAccept_runsTo_iff {Q : Type v} (M : Automaton A Q)
+    (t : Tree A) (q : Q) :
+    (flipAccept M).RunsTo t q ↔ M.RunsTo t q := by
+  induction t generalizing q with
+  | node a children ih =>
+      constructor
+      · rintro ⟨states, hstep, hruns⟩
+        exact ⟨states, hstep, fun i => (ih i _).mp (hruns i)⟩
+      · rintro ⟨states, hstep, hruns⟩
+        exact ⟨states, hstep, fun i => (ih i _).mpr (hruns i)⟩
+
+/-- A total deterministic automaton has exactly one run state on every tree. -/
+theorem deterministic_exists_unique_run {Q : Type v} (M : Automaton A Q)
+    (hM : M.Deterministic) (t : Tree A) : ∃! q : Q, M.RunsTo t q := by
+  induction t with
+  | node a children ih =>
+      choose childStates hchildren hchildUnique using ih
+      obtain ⟨q, hstep, hqUnique⟩ := hM a childStates
+      refine ⟨q, ⟨childStates, hstep, hchildren⟩, ?_⟩
+      intro r hr
+      rcases hr with ⟨otherStates, hotherStep, hotherRuns⟩
+      have hstates : otherStates = childStates := by
+        funext i
+        exact hchildUnique i (otherStates i) (hotherRuns i)
+      subst otherStates
+      exact hqUnique r hotherStep
+
+theorem flipAccept_accepts_iff_not {Q : Type v} (M : Automaton A Q)
+    (hM : M.Deterministic) (t : Tree A) :
+    (flipAccept M).Accepts t ↔ ¬M.Accepts t := by
+  obtain ⟨q, hq, hunique⟩ := deterministic_exists_unique_run M hM t
+  constructor
+  · rintro ⟨r, hrAccept, hrRun⟩ haccept
+    rcases haccept with ⟨s, hsAccept, hsRun⟩
+    have hrs : r = s := (hunique r ((flipAccept_runsTo_iff M t r).mp hrRun)).trans
+      (hunique s hsRun).symm
+    subst s
+    simp [flipAccept, hsAccept] at hrAccept
+  · intro hnot
+    refine ⟨q, ?_, (flipAccept_runsTo_iff M t q).mpr hq⟩
+    have hfalse : M.accept q = false := by
+      cases h : M.accept q with
+      | false => rfl
+      | true => exact False.elim (hnot ⟨q, h, hq⟩)
+    simp [flipAccept, hfalse]
+
+theorem recognizable_complement (L : TreeLanguage A) (hL : Recognizable L) :
+    Recognizable {t | t ∉ L} := by
+  rcases hL with ⟨Q, hQ, M, hML⟩
+  letI := hQ
+  let D := Lax53Proofs.Determinization.determinize M
+  refine ⟨Finset Q, inferInstance, flipAccept D, ?_⟩
+  ext t
+  change (flipAccept D).Accepts t ↔ t ∉ L
+  rw [flipAccept_accepts_iff_not D
+    (Lax53Proofs.Determinization.determinize_deterministic M)]
+  rw [Lax53Proofs.Determinization.determinize_accepts_iff]
+  change ¬ t ∈ M.language ↔ t ∉ L
+  rw [hML]
+
+theorem recognizable_union (L K : TreeLanguage A)
+    (hL : Recognizable L) (hK : Recognizable K) :
+    Recognizable (L ∪ K) := by
+  have hcL := recognizable_complement L hL
+  have hcK := recognizable_complement K hK
+  have hi := recognizable_intersection {t | t ∉ L} {t | t ∉ K} hcL hcK
+  have hc := recognizable_complement ({t | t ∉ L} ∩ {t | t ∉ K}) hi
+  simpa only [Set.mem_inter_iff, Set.mem_union, Set.mem_setOf_eq, not_and_or,
+    Classical.not_not] using hc
+
+end Lax53Proofs.TreeAutomataClosure
+import Lax53.MSOTreeAutomataEquivalence
+import Lax53Proofs.MSOSemantics
+import Lax53Proofs.TreeNodes
+
+namespace Lax53Proofs.TreeAutomataToMSO
+
+open FirstOrder
+open FirstOrder.Language
+open Lax52
+open Lax52.MSOSyntax
+open Lax52.MSOSemantics
+open Lax53.RankedTree
+open Lax53.TreeStructure
+open Lax53.TreeAutomaton
+
+universe u v
+
+namespace RunFormula
+
+/-- A proposition decided while constructing the finite automaton formula. -/
+noncomputable def holds {A : RankedAlphabet.{u}} {n m : Nat} (P : Prop) :
+    Formula (treeSignature A) n m := by
+  classical
+  exact if P then .verum else .falsum
+
+theorem realize_holds {A : RankedAlphabet.{u}} {n m : Nat} (P : Prop)
+    {X : Type*} [((treeSignature A).Structure X)]
+    (x : Fin n → X) (V : Fin m → Set X) :
+    Realize (holds (A := A) P) x V ↔ P := by
+  classical
+  by_cases h : P <;> simp [holds, h]
+
+/-- Finite disjunction indexed by `Fin k`. -/
+def anyFin {A : RankedAlphabet.{u}} {n m : Nat} :
+    (k : Nat) → (Fin k → Formula (treeSignature A) n m) →
+      Formula (treeSignature A) n m
+  | 0, _ => .falsum
+  | k + 1, f => .or (f 0) (anyFin k (fun i => f i.succ))
+
+/-- Finite conjunction indexed by `Fin k`. -/
+def allFin {A : RankedAlphabet.{u}} {n m : Nat} :
+    (k : Nat) → (Fin k → Formula (treeSignature A) n m) →
+      Formula (treeSignature A) n m
+  | 0, _ => .verum
+  | k + 1, f => .and (f 0) (allFin k (fun i => f i.succ))
+
+theorem realize_anyFin {A : RankedAlphabet.{u}} {n m k : Nat}
+    (f : Fin k → Formula (treeSignature A) n m)
+    {X : Type*} [((treeSignature A).Structure X)]
+    (x : Fin n → X) (V : Fin m → Set X) :
+    Realize (anyFin k f) x V ↔ ∃ i : Fin k, Realize (f i) x V := by
+  induction k with
+  | zero => simp [anyFin]
+  | succ k ih =>
+      simp only [anyFin, MSOSemantics.realize_or, ih]
+      constructor
+      · rintro (h | ⟨i, hi⟩)
+        · exact ⟨0, h⟩
+        · exact ⟨i.succ, hi⟩
+      · rintro ⟨i, hi⟩
+        obtain rfl | ⟨j, rfl⟩ := i.eq_zero_or_eq_succ
+        · exact Or.inl hi
+        · exact Or.inr ⟨j, hi⟩
+
+theorem realize_allFin {A : RankedAlphabet.{u}} {n m k : Nat}
+    (f : Fin k → Formula (treeSignature A) n m)
+    {X : Type*} [((treeSignature A).Structure X)]
+    (x : Fin n → X) (V : Fin m → Set X) :
+    Realize (allFin k f) x V ↔ ∀ i : Fin k, Realize (f i) x V := by
+  induction k with
+  | zero => simp [allFin]
+  | succ k ih =>
+      simp only [allFin, MSOSemantics.realize_and, ih]
+      constructor
+      · rintro ⟨h0, hs⟩ i
+        exact Fin.cases h0 (fun j => hs j) i
+      · intro h
+        exact ⟨h 0, fun i => h i.succ⟩
+
+/-- Close every monadic variable. -/
+def closeSO {A : RankedAlphabet.{u}} {n : Nat} :
+    (m : Nat) → Formula (treeSignature A) n m → Formula (treeSignature A) n 0
+  | 0, phi => phi
+  | m + 1, phi => closeSO m (.exSO phi)
+
+theorem realize_closeSO {A : RankedAlphabet.{u}} {n m : Nat}
+    (phi : Formula (treeSignature A) n m)
+    {X : Type*} [((treeSignature A).Structure X)] (x : Fin n → X) :
+    Realize (closeSO m phi) x (fun i : Fin 0 => Fin.elim0 i) ↔
+      ∃ V : Fin m → Set X, Realize phi x V := by
+  induction m with
+  | zero =>
+      constructor
+      · intro h
+        exact ⟨fun i => Fin.elim0 i, h⟩
+      · rintro ⟨V, h⟩
+        simpa only [Subsingleton.elim V (fun i : Fin 0 => Fin.elim0 i)] using h
+  | succ m ih =>
+      rw [closeSO, ih]
+      simp only [MSOSemantics.realize_exSO]
+      constructor
+      · rintro ⟨V, S, h⟩
+        exact ⟨MSOSemantics.consVal S V, h⟩
+      · rintro ⟨W, hW⟩
+        let V : Fin m → Set X := fun i => W i.succ
+        refine ⟨V, W 0, ?_⟩
+        have hcons : MSOSemantics.consVal (W 0) V = W := by
+          funext i
+          exact Fin.cases rfl (fun _ => rfl) i
+        rwa [hcons]
+
+def var {A : RankedAlphabet.{u}} {n : Nat} (x : Fin n) :
+    (treeSignature A).Term (Fin n) := .var x
+
+def mem {A : RankedAlphabet.{u}} {n m : Nat} (x : Fin n) (X : Fin m) :
+    Formula (treeSignature A) n m := .mem (var x) X
+
+def label {A : RankedAlphabet.{u}} {n m : Nat} (a : A.Symbol) (x : Fin n) :
+    Formula (treeSignature A) n m :=
+  .rel (.label a) (fun _ => var x)
+
+def child {A : RankedAlphabet.{u}} {n m : Nat} (i : ChildIndex A)
+    (x y : Fin n) : Formula (treeSignature A) n m :=
+  .rel (.child i) (fun j => Fin.cases (var x) (fun _ => var y) j)
+
+theorem realize_mem {A : RankedAlphabet.{u}} {n m : Nat} (x : Fin n) (X : Fin m)
+    {Y : Type*} [((treeSignature A).Structure Y)]
+    (v : Fin n → Y) (V : Fin m → Set Y) :
+    Realize (mem (A := A) x X) v V ↔ v x ∈ V X := Iff.rfl
+
+theorem realize_label {A : RankedAlphabet.{u}} {t : Tree A} {n m : Nat}
+    (a : A.Symbol) (x : Fin n) (v : Fin n → Node t)
+    (V : Fin m → Set (Node t)) :
+    @Realize _ (Node t) (treeStructure t) _ _ (label a x) v V ↔
+      Node.label (v x) = a := Iff.rfl
+
+theorem realize_child {A : RankedAlphabet.{u}} {t : Tree A} {n m : Nat}
+    (i : ChildIndex A) (x y : Fin n) (v : Fin n → Node t)
+    (V : Fin m → Set (Node t)) :
+    @Realize _ (Node t) (treeStructure t) _ _ (child i x y) v V ↔
+      Node.ChildAt i (v x) (v y) := Iff.rfl
+
+/-- The fixed enumeration used to assign monadic variables to states. -/
+noncomputable def enum (X : Type*) [Fintype X] : Fin (Fintype.card X) ≃ X :=
+  (Fintype.equivFin X).symm
+
+variable {A : RankedAlphabet.{u}} {Q : Type v} [Fintype Q]
+
+def someState (x : Fin 1) :
+    Formula (treeSignature A) 1 (Fintype.card Q) :=
+  anyFin (Fintype.card Q) (fun q => mem x q)
+
+noncomputable def uniqueState (x : Fin 1) :
+    Formula (treeSignature A) 1 (Fintype.card Q) :=
+  .and (someState x)
+    (allFin (Fintype.card Q) fun q =>
+      allFin (Fintype.card Q) fun r =>
+        .imp (.and (mem x q) (mem x r)) (holds (q = r)))
+
+noncomputable def partitionFormula :
+    Formula (treeSignature A) 0 (Fintype.card Q) :=
+  .allFO (uniqueState 0)
+
+/-- A node carries a label, a state, and a tuple of child states forming an
+automaton transition. -/
+noncomputable def transitionAt (M : Automaton A Q) :
+    Formula (treeSignature A) 1 (Fintype.card Q) :=
+  allFin (Fintype.card A.Symbol) fun ai =>
+    let a := enum A.Symbol ai
+    .imp (label a 0) <|
+      anyFin (Fintype.card Q) fun qi =>
+        anyFin (Fintype.card (Fin (A.rank a) → Q)) fun si =>
+          let qs := enum (Fin (A.rank a) → Q) si
+          .and (mem 0 qi) <|
+            .and (holds (M.transition a (enum Q qi) qs = true)) <|
+              allFin (A.rank a) fun i =>
+                .allFO (.imp
+                  (child (ChildIndex.ofSymbolIndex a i) 1 0)
+                  (mem 0 ((enum Q).symm (qs i))))
+
+noncomputable def transitionFormula (M : Automaton A Q) :
+    Formula (treeSignature A) 0 (Fintype.card Q) :=
+  .allFO (transitionAt M)
+
+/-- A node is the root when it is not a child in any symbol's child slot. -/
+noncomputable def rootAt : Formula (treeSignature A) 1 (Fintype.card Q) :=
+  allFin (Fintype.card A.Symbol) fun ai =>
+    let a := enum A.Symbol ai
+    allFin (A.rank a) fun i =>
+      .allFO (.neg (child (ChildIndex.ofSymbolIndex a i) 0 1))
+
+noncomputable def acceptingFormula (M : Automaton A Q) :
+    Formula (treeSignature A) 0 (Fintype.card Q) :=
+  .allFO (.imp rootAt <|
+    anyFin (Fintype.card Q) fun qi =>
+      .and (mem 0 qi) (holds (M.accept (enum Q qi) = true)))
+
+noncomputable def runBody (M : Automaton A Q) :
+    Formula (treeSignature A) 0 (Fintype.card Q) :=
+  .and partitionFormula (.and (transitionFormula M) (acceptingFormula M))
+
+noncomputable def runSentence (M : Automaton A Q) :
+    MSOSyntax.Sentence (treeSignature A) := closeSO (Fintype.card Q) (runBody M)
+
+def StatePartition {X : Type*} (V : Fin (Fintype.card Q) → Set X) : Prop :=
+  ∀ x : X, ∃! qi : Fin (Fintype.card Q), x ∈ V qi
+
+def TransitionCondition (M : Automaton A Q) (t : Tree A)
+    (V : Fin (Fintype.card Q) → Set (Node t)) : Prop :=
+  ∀ (p : Node t) (ai : Fin (Fintype.card A.Symbol)),
+    p.label = enum A.Symbol ai →
+      ∃ qi : Fin (Fintype.card Q),
+        ∃ si : Fin (Fintype.card (Fin (A.rank (enum A.Symbol ai)) → Q)),
+          let qs := enum (Fin (A.rank (enum A.Symbol ai)) → Q) si
+          p ∈ V qi ∧ M.transition (enum A.Symbol ai) (enum Q qi) qs = true ∧
+            ∀ (i : Fin (A.rank (enum A.Symbol ai))) (y : Node t),
+              Node.ChildAt (ChildIndex.ofSymbolIndex (enum A.Symbol ai) i) p y →
+                y ∈ V ((enum Q).symm (qs i))
+
+def IsRoot {t : Tree A} (p : Node t) : Prop :=
+  ∀ (ai : Fin (Fintype.card A.Symbol))
+    (i : Fin (A.rank (enum A.Symbol ai))) (y : Node t),
+      ¬Node.ChildAt (ChildIndex.ofSymbolIndex (enum A.Symbol ai) i) y p
+
+def AcceptingCondition (M : Automaton A Q) (t : Tree A)
+    (V : Fin (Fintype.card Q) → Set (Node t)) : Prop :=
+  ∀ p : Node t, IsRoot p →
+    ∃ qi : Fin (Fintype.card Q), p ∈ V qi ∧ M.accept (enum Q qi) = true
+
+def RunValuation (M : Automaton A Q) (t : Tree A)
+    (V : Fin (Fintype.card Q) → Set (Node t)) : Prop :=
+  StatePartition V ∧ TransitionCondition M t V ∧ AcceptingCondition M t V
+
+theorem realize_someState (x : Fin 1) {X : Type*}
+    [((treeSignature A).Structure X)] (v : Fin 1 → X)
+    (V : Fin (Fintype.card Q) → Set X) :
+    Realize (someState (A := A) (Q := Q) x) v V ↔
+      ∃ qi : Fin (Fintype.card Q), v x ∈ V qi := by
+  simp [someState, realize_anyFin, realize_mem]
+
+theorem realize_uniqueState (x : Fin 1) {X : Type*}
+    [((treeSignature A).Structure X)] (v : Fin 1 → X)
+    (V : Fin (Fintype.card Q) → Set X) :
+    Realize (uniqueState (A := A) (Q := Q) x) v V ↔
+      ∃! qi : Fin (Fintype.card Q), v x ∈ V qi := by
+  simp only [uniqueState, MSOSemantics.realize_and, realize_someState,
+    realize_allFin, MSOSemantics.realize_imp, realize_mem, realize_holds]
+  constructor
+  · rintro ⟨⟨qi, hqi⟩, hu⟩
+    refine ⟨qi, hqi, ?_⟩
+    intro ri hri
+    exact hu ri qi ⟨hri, hqi⟩
+  · rintro ⟨qi, hqi, hu⟩
+    refine ⟨⟨qi, hqi⟩, ?_⟩
+    intro ri si hrs
+    exact (hu ri hrs.1).trans (hu si hrs.2).symm
+
+theorem realize_partitionFormula (t : Tree A)
+    (V : Fin (Fintype.card Q) → Set (Node t)) :
+    @Realize _ (Node t) (treeStructure t) _ _
+      (partitionFormula (A := A) (Q := Q))
+      (fun i : Fin 0 => Fin.elim0 i) V ↔ StatePartition V := by
+  simp only [partitionFormula, MSOSemantics.realize_allFO, realize_uniqueState]
+  rfl
+
+theorem realize_transitionAt (M : Automaton A Q) (t : Tree A) (p : Node t)
+    (V : Fin (Fintype.card Q) → Set (Node t)) :
+    @Realize _ (Node t) (treeStructure t) _ _ (transitionAt M)
+      (fun _ : Fin 1 => p) V ↔
+      ∀ ai : Fin (Fintype.card A.Symbol),
+        p.label = enum A.Symbol ai →
+          ∃ qi : Fin (Fintype.card Q),
+            ∃ si : Fin (Fintype.card (Fin (A.rank (enum A.Symbol ai)) → Q)),
+              let qs := enum (Fin (A.rank (enum A.Symbol ai)) → Q) si
+              p ∈ V qi ∧ M.transition (enum A.Symbol ai) (enum Q qi) qs = true ∧
+                ∀ (i : Fin (A.rank (enum A.Symbol ai))) (y : Node t),
+                  Node.ChildAt (ChildIndex.ofSymbolIndex (enum A.Symbol ai) i) p y →
+                    y ∈ V ((enum Q).symm (qs i)) := by
+  simp only [transitionAt, realize_allFin, MSOSemantics.realize_imp,
+    realize_label, realize_anyFin, MSOSemantics.realize_and, realize_mem,
+    realize_holds, realize_allFin, MSOSemantics.realize_allFO, realize_child]
+  rfl
+
+theorem realize_transitionFormula (M : Automaton A Q) (t : Tree A)
+    (V : Fin (Fintype.card Q) → Set (Node t)) :
+    @Realize _ (Node t) (treeStructure t) _ _ (transitionFormula M)
+      (fun i : Fin 0 => Fin.elim0 i) V ↔ TransitionCondition M t V := by
+  simp only [transitionFormula, MSOSemantics.realize_allFO]
+  constructor
+  · intro h p
+    have hv : MSOSemantics.consVal p (fun i : Fin 0 => Fin.elim0 i) =
+        (fun _ : Fin 1 => p) := by
+      funext i
+      exact Fin.cases rfl (fun j => Fin.elim0 j) i
+    exact (realize_transitionAt M t p V).mp (hv ▸ h p)
+  · intro h p
+    have hv : MSOSemantics.consVal p (fun i : Fin 0 => Fin.elim0 i) =
+        (fun _ : Fin 1 => p) := by
+      funext i
+      exact Fin.cases rfl (fun j => Fin.elim0 j) i
+    rw [hv]
+    exact (realize_transitionAt M t p V).mpr (h p)
+
+theorem realize_rootAt (t : Tree A) (p : Node t)
+    (V : Fin (Fintype.card Q) → Set (Node t)) :
+    @Realize _ (Node t) (treeStructure t) _ _ (rootAt (A := A) (Q := Q))
+      (fun _ : Fin 1 => p) V ↔ IsRoot p := by
+  simp only [rootAt, realize_allFin, MSOSemantics.realize_allFO,
+    MSOSemantics.realize_neg, realize_child]
+  rfl
+
+theorem realize_acceptingFormula (M : Automaton A Q) (t : Tree A)
+    (V : Fin (Fintype.card Q) → Set (Node t)) :
+    @Realize _ (Node t) (treeStructure t) _ _ (acceptingFormula M)
+      (fun i : Fin 0 => Fin.elim0 i) V ↔ AcceptingCondition M t V := by
+  simp only [acceptingFormula, MSOSemantics.realize_allFO, MSOSemantics.realize_imp,
+    realize_anyFin, MSOSemantics.realize_and, realize_mem, realize_holds]
+  constructor
+  · intro h p hp
+    apply h p
+    have := (realize_rootAt (Q := Q) t p V).mpr hp
+    have hv : MSOSemantics.consVal p (fun i : Fin 0 => Fin.elim0 i) =
+        (fun _ : Fin 1 => p) := by
+      funext i
+      exact Fin.cases rfl (fun j => Fin.elim0 j) i
+    rwa [hv]
+  · intro h p hp
+    apply h p
+    apply (realize_rootAt (Q := Q) t p V).mp
+    have hv : MSOSemantics.consVal p (fun i : Fin 0 => Fin.elim0 i) =
+        (fun _ : Fin 1 => p) := by
+      funext i
+      exact Fin.cases rfl (fun j => Fin.elim0 j) i
+    rwa [← hv]
+
+theorem realize_runBody (M : Automaton A Q) (t : Tree A)
+    (V : Fin (Fintype.card Q) → Set (Node t)) :
+    @Realize _ (Node t) (treeStructure t) _ _ (runBody M)
+      (fun i : Fin 0 => Fin.elim0 i) V ↔ RunValuation M t V := by
+  simp only [runBody, MSOSemantics.realize_and, realize_partitionFormula,
+    realize_transitionFormula, realize_acceptingFormula, RunValuation]
+
+theorem realize_runSentence (M : Automaton A Q) (t : Tree A) :
+    TreeModels t (runSentence M) ↔
+      ∃ V : Fin (Fintype.card Q) → Set (Node t), RunValuation M t V := by
+  unfold TreeModels runSentence
+  rw [realize_closeSO]
+  apply exists_congr
+  intro V
+  exact realize_runBody M t V
+
+theorem isRoot_iff_eq_root (t : Tree A) (p : Node t) :
+    IsRoot p ↔ p = Node.rootOf t := by
+  constructor
+  · intro hp
+    rcases Lax53Proofs.TreeNodes.root_or_exists_parent p with hroot | ⟨_, parent, hparent⟩
+    · exact hroot
+    · rcases hparent with ⟨j, _, hj⟩
+      let ai := (enum A.Symbol).symm parent.label
+      have ha : enum A.Symbol ai = parent.label := (enum A.Symbol).apply_symm_apply _
+      let i : Fin (A.rank (enum A.Symbol ai)) := Fin.cast (congrArg A.rank ha).symm j
+      exfalso
+      apply hp ai i parent
+      refine ⟨j, ?_, hj⟩
+      apply Subtype.ext
+      change j.val = i.val
+      rfl
+  · rintro rfl ai i parent hparent
+    rcases hparent with ⟨j, _, hj⟩
+    cases parent <;> simp [Node.rootOf, Node.child] at hj
+
+/-- A state attached to every node is locally compatible when each node and
+its child states form an automaton transition. -/
+def LocallyCompatible (M : Automaton A Q) (t : Tree A) (r : Node t → Q) : Prop :=
+  ∀ p : Node t,
+    M.transition p.label (r p) (fun i => r (Node.child p i)) = true
+
+def AcceptingLabeling (M : Automaton A Q) (t : Tree A) (r : Node t → Q) : Prop :=
+  LocallyCompatible M t r ∧ M.accept (r (Node.rootOf t)) = true
+
+noncomputable def stateIndex {t : Tree A}
+    (V : Fin (Fintype.card Q) → Set (Node t))
+    (hV : StatePartition V) (p : Node t) : Fin (Fintype.card Q) :=
+  Classical.choose (hV p)
+
+theorem mem_stateIndex {t : Tree A} (V : Fin (Fintype.card Q) → Set (Node t))
+    (hV : StatePartition V) (p : Node t) : p ∈ V (stateIndex V hV p) :=
+  Classical.choose_spec (hV p) |>.1
+
+theorem stateIndex_eq {t : Tree A} (V : Fin (Fintype.card Q) → Set (Node t))
+    (hV : StatePartition V) (p : Node t) (qi : Fin (Fintype.card Q))
+    (hqi : p ∈ V qi) : qi = stateIndex V hV p :=
+  Classical.choose_spec (hV p) |>.2 qi hqi
+
+noncomputable def stateLabel {t : Tree A}
+    (V : Fin (Fintype.card Q) → Set (Node t))
+    (hV : StatePartition V) (p : Node t) : Q :=
+  enum Q (stateIndex V hV p)
+
+theorem runValuation_to_labeling (M : Automaton A Q) (t : Tree A)
+    (V : Fin (Fintype.card Q) → Set (Node t)) (hV : RunValuation M t V) :
+    AcceptingLabeling M t (stateLabel V hV.1) := by
+  classical
+  rcases hV with ⟨hpart, htrans, haccept⟩
+  constructor
+  · intro p
+    let ai := (enum A.Symbol).symm p.label
+    have ha : enum A.Symbol ai = p.label := (enum A.Symbol).apply_symm_apply _
+    have hp := htrans p ai ha.symm
+    rw [ha] at hp
+    rcases hp with ⟨qi, si, hpV, hstep, hchildren⟩
+    let qs : Fin (A.rank p.label) → Q := enum (Fin (A.rank p.label) → Q) si
+    have hqi : qi = stateIndex V hpart p := stateIndex_eq V hpart p qi hpV
+    have hchildStates : (fun i => stateLabel V hpart (Node.child p i)) = qs := by
+      funext i
+      have hmem := hchildren i (Node.child p i)
+        (Lax53Proofs.TreeNodes.childAt_childNode p i)
+      have hi := stateIndex_eq V hpart (Node.child p i) ((enum Q).symm (qs i)) hmem
+      simp [stateLabel, ← hi]
+    change M.transition p.label (stateLabel V hpart p)
+      (fun i => stateLabel V hpart (Node.child p i)) = true
+    rw [hchildStates]
+    simpa [stateLabel, hqi, qs] using hstep
+  · obtain ⟨qi, hrootV, haccept⟩ :=
+      haccept (Node.rootOf t) ((isRoot_iff_eq_root t _).mpr rfl)
+    have hqi := stateIndex_eq V hpart (Node.rootOf t) qi hrootV
+    simpa [stateLabel, hqi] using haccept
+
+theorem labeling_to_runValuation (M : Automaton A Q) (t : Tree A)
+    (r : Node t → Q) (hr : AcceptingLabeling M t r) :
+    ∃ V : Fin (Fintype.card Q) → Set (Node t), RunValuation M t V := by
+  classical
+  let V : Fin (Fintype.card Q) → Set (Node t) :=
+    fun qi => {p | enum Q qi = r p}
+  refine ⟨V, ?_, ?_, ?_⟩
+  · intro p
+    refine ⟨(enum Q).symm (r p), by simp [V], ?_⟩
+    intro qi hqi
+    exact (enum Q).injective (by simpa [V] using hqi)
+  · intro p ai hlabel
+    let qs : Fin (A.rank p.label) → Q := fun i => r (Node.child p i)
+    have witness :
+        ∃ qi : Fin (Fintype.card Q),
+          ∃ si : Fin (Fintype.card (Fin (A.rank p.label) → Q)),
+            let childStates := enum (Fin (A.rank p.label) → Q) si
+            p ∈ V qi ∧ M.transition p.label (enum Q qi) childStates = true ∧
+              ∀ (i : Fin (A.rank p.label)) (y : Node t),
+                Node.ChildAt (ChildIndex.ofSymbolIndex p.label i) p y →
+                  y ∈ V ((enum Q).symm (childStates i)) := by
+      refine ⟨(enum Q).symm (r p), (enum (Fin (A.rank p.label) → Q)).symm qs,
+        by simp [V], ?_, ?_⟩
+      · simpa [qs] using hr.1 p
+      · intro i y hy
+        have hy' := (Lax53Proofs.TreeNodes.childAt_iff_eq_childNode p y i).mp hy
+        subst y
+        simp [V, qs]
+    rw [← hlabel]
+    exact witness
+  · intro p hp
+    have hproot := (isRoot_iff_eq_root t p).mp hp
+    subst p
+    refine ⟨(enum Q).symm (r (Node.rootOf t)), by simp [V], ?_⟩
+    simpa using hr.2
+
+theorem runValuation_iff_exists_acceptingLabeling (M : Automaton A Q) (t : Tree A) :
+    (∃ V : Fin (Fintype.card Q) → Set (Node t), RunValuation M t V) ↔
+      ∃ r : Node t → Q, AcceptingLabeling M t r := by
+  constructor
+  · rintro ⟨V, hV⟩
+    exact ⟨stateLabel V hV.1, runValuation_to_labeling M t V hV⟩
+  · rintro ⟨r, hr⟩
+    exact labeling_to_runValuation M t r hr
+
+omit [Fintype Q] in theorem runsTo_iff_exists_labeling
+    (M : Automaton A Q) (t : Tree A) (q : Q) :
+    M.RunsTo t q ↔
+      ∃ r : Node t → Q,
+        r (Node.rootOf t) = q ∧ LocallyCompatible M t r := by
+  induction t generalizing q with
+  | node a children ih =>
+      constructor
+      · rintro ⟨childStates, hstep, hruns⟩
+        have hwitness : ∀ i : Fin (A.rank a),
+            ∃ r : Node (children i) → Q,
+              r (Node.rootOf (children i)) = childStates i ∧
+                LocallyCompatible M (children i) r := by
+          intro i
+          exact (ih i (childStates i)).mp (hruns i)
+        choose r hroot hlocal using hwitness
+        let labeling : Node (.node a children) → Q
+          | .root => q
+          | .inChild i p => r i p
+        refine ⟨labeling, rfl, ?_⟩
+        intro p
+        cases p with
+        | root =>
+            change M.transition a q (fun i => r i (Node.rootOf (children i))) = true
+            rw [funext hroot]
+            exact hstep
+        | inChild i p =>
+            simpa [labeling, Node.label, Node.child] using hlocal i p
+      · rintro ⟨r, hroot, hlocal⟩
+        let childStates : Fin (A.rank a) → Q :=
+          fun i => r (Node.child (Node.root : Node (.node a children)) i)
+        refine ⟨childStates, ?_, ?_⟩
+        · have h := hlocal (Node.root : Node (.node a children))
+          change r (Node.root : Node (.node a children)) = q at hroot
+          rw [hroot] at h
+          simpa [childStates, Node.label] using h
+        · intro i
+          apply (ih i (childStates i)).mpr
+          let childLabeling : Node (children i) → Q := fun p => r (Node.inChild i p)
+          refine ⟨childLabeling, ?_, ?_⟩
+          · rfl
+          · intro p
+            have h := hlocal (Node.inChild i p)
+            simpa [childLabeling, childStates, Node.label, Node.child] using h
+
+omit [Fintype Q] in theorem exists_acceptingLabeling_iff_accepts
+    (M : Automaton A Q) (t : Tree A) :
+    (∃ r : Node t → Q, AcceptingLabeling M t r) ↔ M.Accepts t := by
+  constructor
+  · rintro ⟨r, hlocal, haccept⟩
+    refine ⟨r (Node.rootOf t), haccept, ?_⟩
+    exact (runsTo_iff_exists_labeling M t _).mpr ⟨r, rfl, hlocal⟩
+  · rintro ⟨q, haccept, hrun⟩
+    obtain ⟨r, hroot, hlocal⟩ := (runsTo_iff_exists_labeling M t q).mp hrun
+    refine ⟨r, hlocal, ?_⟩
+    rwa [hroot]
+
+theorem runSentence_correct (M : Automaton A Q) (t : Tree A) :
+    TreeModels t (runSentence M) ↔ M.Accepts t := by
+  rw [realize_runSentence, runValuation_iff_exists_acceptingLabeling,
+    exists_acceptingLabeling_iff_accepts]
+
+end RunFormula
+
+open RunFormula
+
+/--
+---
+conclusion: Lax53.MSOTreeAutomataEquivalence.automaton_definable_by_mso
+---
+-/
+theorem automaton_definable_by_mso_proof {A : RankedAlphabet.{u}} {Q : Type v}
+    [Fintype Q] (M : Automaton A Q) :
+    ∃ phi : MSOSyntax.Sentence (treeSignature A),
+      M.language = sentenceLanguage phi := by
+  refine ⟨runSentence M, ?_⟩
+  ext t
+  exact (runSentence_correct M t).symm
+
+end Lax53Proofs.TreeAutomataToMSO
+import Lax53.TreeModelCheckingEncoding
+
+namespace Lax53Proofs.TreeModelCheckingEncoding
+
+open Lax53.TreeModelCheckingEncoding
+open Lax58.WordArena
+
+/--
+---
+conclusion: Lax53.TreeModelCheckingEncoding.automatonInput_length
+---
+-/
+theorem automatonInput_length_proof (M : Lax53.ValueTranslations.EncodedAutomaton)
+    (t : Lax53.RankedTree.Tree M.1.toRankedAlphabet) :
+    (automatonInput M t).length = 3 * inputStructuralSize M t + 1 := by
+  exact encodeRaw_toInput_length (automatonTreeRaw M t)
+
+end Lax53Proofs.TreeModelCheckingEncoding
+import Lax53.TreeStructure
+
+namespace Lax53Proofs.TreeNodes
+
+open Lax53.RankedTree
+open Lax53.RankedTree.Node
+
+universe u
+
+/-- Proof-local compatibility name for the tree-intrinsic child operation. -/
+abbrev childNode {A : RankedAlphabet.{u}} {t : Tree A}
+    (p : Node t) (i : Fin (A.rank p.label)) : Node t := Node.child p i
+
+/-- The node constructed by `childNode` is related to its parent by the
+corresponding indexed child relation. -/
+theorem childAt_childNode {A : RankedAlphabet.{u}} {t : Tree A}
+    (p : Node t) (i : Fin (A.rank p.label)) :
+    Lax53.RankedTree.Node.ChildAt (ChildIndex.ofSymbolIndex p.label i) p
+      (childNode p i) := by
+  exact ⟨i, rfl, rfl⟩
+
+/-- For a fixed parent and child slot, the immediate child is unique. -/
+theorem childAt_functional {A : RankedAlphabet.{u}} {t : Tree A}
+    {i : ChildIndex A} {p q r : Node t}
+    (hq : Lax53.RankedTree.Node.ChildAt i p q)
+    (hr : Lax53.RankedTree.Node.ChildAt i p r) : q = r := by
+  rcases hq with ⟨j, hj, rfl⟩
+  rcases hr with ⟨k, hk, rfl⟩
+  have hjk : j = k := by
+    apply Fin.ext
+    exact congrArg Subtype.val (hj.trans hk.symm)
+  subst k
+  rfl
+
+/-- An indexed immediate child of a node is uniquely determined. -/
+theorem childAt_iff_eq_childNode {A : RankedAlphabet.{u}} {t : Tree A}
+    (p q : Node t) (i : Fin (A.rank p.label)) :
+    Lax53.RankedTree.Node.ChildAt (ChildIndex.ofSymbolIndex p.label i) p q ↔
+      q = childNode p i := by
+  constructor
+  · intro h
+    exact childAt_functional h (childAt_childNode p i)
+  · rintro rfl
+    exact childAt_childNode p i
+
+/-- Every node is either the root or has an immediate parent. -/
+theorem root_or_exists_parent {A : RankedAlphabet.{u}} {t : Tree A} (p : Node t) :
+    p = Node.rootOf t ∨
+      ∃ (i : ChildIndex A) (parent : Node t), Node.ChildAt i parent p := by
+  induction p with
+  | @root a children =>
+      exact Or.inl rfl
+  | @inChild a children j p ih =>
+      refine Or.inr ?_
+      rcases ih with hp | ⟨i, parent, k, hk, hp⟩
+      · subst p
+        refine ⟨ChildIndex.ofSymbolIndex a j, Node.root, j, rfl, ?_⟩
+        rfl
+      · refine ⟨i, Node.inChild j parent, k, ?_, ?_⟩
+        · simpa [Node.label] using hk
+        · simpa [Node.child] using congrArg (Node.inChild j) hp
+
+end Lax53Proofs.TreeNodes
+import Mathlib.Data.Fintype.Pi
+import Lax53Proofs.MarkedTrees
+
+namespace Lax53Proofs.ValidMarkedTrees
+
+open Lax53.RankedTree
+open Lax53.TreeAutomaton
+open Lax53Proofs.MarkedTrees
+
+universe u
+
+/-- The three occurrence counts relevant to first-order marker validity. -/
+inductive OccurrenceCount
+  | zero
+  | one
+  | many
+  deriving DecidableEq
+
+instance : Fintype OccurrenceCount where
+  elems := {.zero, .one, .many}
+  complete c := by cases c <;> simp
+
+def NoOccurrence {A : RankedAlphabet.{u}} {n m : Nat}
+    (t : Tree (MarkedAlphabet A n m)) (x : Fin n) : Prop :=
+  ∀ p : Node t, p.label.2.1 x = false
+
+def OneOccurrence {A : RankedAlphabet.{u}} {n m : Nat}
+    (t : Tree (MarkedAlphabet A n m)) (x : Fin n) : Prop :=
+  ∃! p : Node t, p.label.2.1 x = true
+
+def Describes {A : RankedAlphabet.{u}} {n m : Nat}
+    (c : OccurrenceCount) (t : Tree (MarkedAlphabet A n m)) (x : Fin n) : Prop :=
+  match c with
+  | .zero => NoOccurrence t x
+  | .one => OneOccurrence t x
+  | .many => ¬NoOccurrence t x ∧ ¬OneOccurrence t x
+
+def zeroStep {k : Nat} (atRoot : Bool)
+    (children : Fin k → OccurrenceCount) : Prop :=
+  atRoot = false ∧ ∀ i, children i = .zero
+
+def oneStep {k : Nat} (atRoot : Bool)
+    (children : Fin k → OccurrenceCount) : Prop :=
+  (atRoot = true ∧ ∀ i, children i = .zero) ∨
+    (atRoot = false ∧ ∃ i, children i = .one ∧ ∀ j, j ≠ i → children j = .zero)
+
+def ValidStep {k : Nat} (c : OccurrenceCount) (atRoot : Bool)
+    (children : Fin k → OccurrenceCount) : Prop :=
+  match c with
+  | .zero => zeroStep atRoot children
+  | .one => oneStep atRoot children
+  | .many => ¬zeroStep atRoot children ∧ ¬oneStep atRoot children
+
+theorem noOccurrence_node_iff {A : RankedAlphabet.{u}} {n m : Nat}
+    (s : (MarkedAlphabet A n m).Symbol)
+    (children : Fin ((MarkedAlphabet A n m).rank s) → Tree (MarkedAlphabet A n m))
+    (x : Fin n) :
+    NoOccurrence (.node s children) x ↔
+      s.2.1 x = false ∧ ∀ i, NoOccurrence (children i) x := by
+  constructor
+  · intro h
+    refine ⟨h .root, ?_⟩
+    intro i p
+    exact h (.inChild i p)
+  · rintro ⟨hroot, hchildren⟩ p
+    cases p with
+    | root => exact hroot
+    | inChild i p => exact hchildren i p
+
+theorem oneOccurrence_node_iff {A : RankedAlphabet.{u}} {n m : Nat}
+    (s : (MarkedAlphabet A n m).Symbol)
+    (children : Fin ((MarkedAlphabet A n m).rank s) → Tree (MarkedAlphabet A n m))
+    (x : Fin n) :
+    OneOccurrence (.node s children) x ↔
+      (s.2.1 x = true ∧ ∀ i, NoOccurrence (children i) x) ∨
+      (s.2.1 x = false ∧
+        ∃ i, OneOccurrence (children i) x ∧
+          ∀ j, j ≠ i → NoOccurrence (children j) x) := by
+  constructor
+  · rintro ⟨p, hp, hu⟩
+    cases p with
+    | root =>
+        left
+        refine ⟨hp, ?_⟩
+        intro i q
+        cases hq : q.label.2.1 x with
+        | false => rfl
+        | true =>
+            have := hu (.inChild i q) hq
+            contradiction
+    | inChild i p =>
+        right
+        refine ⟨?_, i, ?_, ?_⟩
+        · cases hroot : s.2.1 x with
+          | false => rfl
+          | true =>
+              have := hu .root hroot
+              contradiction
+        · refine ⟨p, hp, ?_⟩
+          intro q hq
+          have h := hu (.inChild i q) hq
+          exact eq_of_heq (Node.inChild.inj h).2
+        · intro j hji q
+          cases hq : q.label.2.1 x with
+          | false => rfl
+          | true =>
+              have h := hu (.inChild j q) hq
+              have hij := Node.inChild.inj h
+              exact False.elim (hji hij.1)
+  · rintro (hroot | ⟨hroot, i, hi, hothers⟩)
+    · refine ⟨Node.root, hroot.1, ?_⟩
+      intro p hp
+      cases p with
+      | root => rfl
+      | inChild i p =>
+          have hfalse := hroot.2 i p
+          have : false = true := hfalse.symm.trans hp
+          exact False.elim (Bool.noConfusion this)
+    · rcases hi with ⟨p, hp, hu⟩
+      refine ⟨Node.inChild i p, hp, ?_⟩
+      intro q hq
+      cases q with
+      | root =>
+          have : false = true := hroot.symm.trans hq
+          exact False.elim (Bool.noConfusion this)
+      | inChild j q =>
+          by_cases hji : j = i
+          · subst j
+            exact congrArg (Node.inChild i) (hu q hq)
+          · have hfalse := hothers j hji q
+            have : false = true := hfalse.symm.trans hq
+            exact False.elim (Bool.noConfusion this)
+
+noncomputable def classify {A : RankedAlphabet.{u}} {n m : Nat}
+    (t : Tree (MarkedAlphabet A n m)) (x : Fin n) : OccurrenceCount := by
+  classical
+  exact if NoOccurrence t x then .zero else if OneOccurrence t x then .one else .many
+
+theorem describes_classify {A : RankedAlphabet.{u}} {n m : Nat}
+    (t : Tree (MarkedAlphabet A n m)) (x : Fin n) :
+    Describes (classify t x) t x := by
+  classical
+  by_cases hzero : NoOccurrence t x
+  · simp [classify, hzero, Describes]
+  · by_cases hone : OneOccurrence t x
+    · simp [classify, hzero, hone, Describes]
+    · simp [classify, hzero, hone, Describes]
+
+theorem one_not_noOccurrence {A : RankedAlphabet.{u}} {n m : Nat}
+    {t : Tree (MarkedAlphabet A n m)} {x : Fin n}
+    (hone : OneOccurrence t x) (hzero : NoOccurrence t x) : False := by
+  rcases hone with ⟨p, hp, _⟩
+  have : false = true := (hzero p).symm.trans hp
+  exact Bool.noConfusion this
+
+theorem describes_eq_zero_iff {A : RankedAlphabet.{u}} {n m : Nat}
+    {t : Tree (MarkedAlphabet A n m)} {x : Fin n} {c : OccurrenceCount}
+    (hc : Describes c t x) : c = .zero ↔ NoOccurrence t x := by
+  cases c with
+  | zero => exact ⟨fun _ => hc, fun _ => rfl⟩
+  | one => exact ⟨OccurrenceCount.noConfusion, fun hz => False.elim (one_not_noOccurrence hc hz)⟩
+  | many => exact ⟨OccurrenceCount.noConfusion, fun hz => False.elim (hc.1 hz)⟩
+
+theorem describes_eq_one_iff {A : RankedAlphabet.{u}} {n m : Nat}
+    {t : Tree (MarkedAlphabet A n m)} {x : Fin n} {c : OccurrenceCount}
+    (hc : Describes c t x) : c = .one ↔ OneOccurrence t x := by
+  cases c with
+  | zero => exact ⟨OccurrenceCount.noConfusion, fun ho => False.elim (one_not_noOccurrence ho hc)⟩
+  | one => exact ⟨fun _ => hc, fun _ => rfl⟩
+  | many => exact ⟨OccurrenceCount.noConfusion, fun ho => False.elim (hc.2 ho)⟩
+
+theorem describes_node_iff_step {A : RankedAlphabet.{u}} {n m : Nat}
+    (s : (MarkedAlphabet A n m).Symbol)
+    (children : Fin ((MarkedAlphabet A n m).rank s) → Tree (MarkedAlphabet A n m))
+    (childCounts : Fin ((MarkedAlphabet A n m).rank s) → OccurrenceCount)
+    (x : Fin n) (hchildren : ∀ i, Describes (childCounts i) (children i) x)
+    (c : OccurrenceCount) :
+    Describes c (.node s children) x ↔ ValidStep c (s.2.1 x) (fun i => childCounts i) := by
+  cases c with
+  | zero =>
+      rw [show Describes .zero (.node s children) x = NoOccurrence (.node s children) x by rfl]
+      rw [noOccurrence_node_iff]
+      simp only [ValidStep, zeroStep]
+      apply and_congr Iff.rfl
+      apply forall_congr'
+      intro i
+      exact (describes_eq_zero_iff (hchildren i)).symm
+  | one =>
+      rw [show Describes .one (.node s children) x = OneOccurrence (.node s children) x by rfl]
+      rw [oneOccurrence_node_iff]
+      simp only [ValidStep, oneStep]
+      constructor
+      · rintro (h | ⟨hroot, i, hi, hothers⟩)
+        · left
+          exact ⟨h.1, fun i => (describes_eq_zero_iff (hchildren i)).mpr (h.2 i)⟩
+        · right
+          refine ⟨hroot, i, ?_, ?_⟩
+          · exact (describes_eq_one_iff (hchildren i)).mpr hi
+          · intro j hji
+            exact (describes_eq_zero_iff (hchildren j)).mpr (hothers j hji)
+      · rintro (h | ⟨hroot, i, hi, hothers⟩)
+        · left
+          refine ⟨h.1, ?_⟩
+          intro i
+          exact (describes_eq_zero_iff (hchildren i)).mp (h.2 i)
+        · right
+          refine ⟨hroot, i, ?_, ?_⟩
+          · exact (describes_eq_one_iff (hchildren i)).mp hi
+          · intro j hji
+            exact (describes_eq_zero_iff (hchildren j)).mp (hothers j hji)
+  | many =>
+      change (¬NoOccurrence (.node s children) x ∧
+        ¬OneOccurrence (.node s children) x) ↔ _
+      have hz : NoOccurrence (.node s children) x ↔
+          zeroStep (s.2.1 x) (fun i => childCounts i) := by
+        rw [noOccurrence_node_iff]
+        exact and_congr Iff.rfl (forall_congr' fun i =>
+          (describes_eq_zero_iff (hchildren i)).symm)
+      have ho : OneOccurrence (.node s children) x ↔
+          oneStep (s.2.1 x) (fun i => childCounts i) := by
+        rw [oneOccurrence_node_iff]
+        simp only [oneStep]
+        constructor
+        · rintro (h | ⟨hroot, i, hi, hothers⟩)
+          · exact Or.inl ⟨h.1, fun i =>
+              (describes_eq_zero_iff (hchildren i)).mpr (h.2 i)⟩
+          · exact Or.inr ⟨hroot, i,
+              (describes_eq_one_iff (hchildren i)).mpr hi,
+              fun j hji => (describes_eq_zero_iff (hchildren j)).mpr (hothers j hji)⟩
+        · rintro (h | ⟨hroot, i, hi, hothers⟩)
+          · exact Or.inl ⟨h.1, fun i =>
+              (describes_eq_zero_iff (hchildren i)).mp (h.2 i)⟩
+          · exact Or.inr ⟨hroot, i,
+              (describes_eq_one_iff (hchildren i)).mp hi,
+              fun j hji => (describes_eq_zero_iff (hchildren j)).mp (hothers j hji)⟩
+      simp only [ValidStep]
+      rw [hz, ho]
+
+/-- The bottom-up counter automaton for valid first-order marker tracks. -/
+noncomputable def validMarkedAutomaton (A : RankedAlphabet.{u}) (n m : Nat) :
+    Automaton (MarkedAlphabet A n m) (Fin n → OccurrenceCount) := by
+  classical
+  exact
+    { transition := fun s parent children =>
+        decide (∀ x, ValidStep (parent x) (s.2.1 x) (fun i => children i x))
+      accept := fun state => decide (∀ x, state x = .one) }
+
+theorem validMarked_runsTo_iff {A : RankedAlphabet.{u}} {n m : Nat}
+    (t : Tree (MarkedAlphabet A n m)) (state : Fin n → OccurrenceCount) :
+    (validMarkedAutomaton A n m).RunsTo t state ↔
+      ∀ x, Describes (state x) t x := by
+  classical
+  induction t generalizing state with
+  | node s children ih =>
+      constructor
+      · rintro ⟨childStates, hstep, hruns⟩ x
+        have hs : ∀ x, ValidStep (state x) (s.2.1 x)
+            (fun i => childStates i x) := by
+          simpa [validMarkedAutomaton] using hstep
+        apply (describes_node_iff_step s children (fun i => childStates i x) x
+          (fun i => (ih i (childStates i)).mp (hruns i) x) (state x)).mpr
+        exact hs x
+      · intro hstate
+        let childStates : Fin ((MarkedAlphabet A n m).rank s) →
+            (Fin n → OccurrenceCount) := fun i x => classify (children i) x
+        refine ⟨childStates, ?_, ?_⟩
+        · change decide (∀ x, ValidStep (state x) (s.2.1 x)
+            (fun i => childStates i x)) = true
+          simp only [decide_eq_true_eq]
+          intro x
+          apply (describes_node_iff_step s children (fun i => childStates i x) x
+            (fun i => describes_classify (children i) x) (state x)).mp
+          exact hstate x
+        · intro i
+          apply (ih i (childStates i)).mpr
+          exact fun x => describes_classify (children i) x
+
+theorem represents_iff_oneOccurrence {A : RankedAlphabet.{u}} {n m : Nat}
+    (t : Tree (MarkedAlphabet A n m)) :
+    (∃ (v : Fin n → Node t) (V : Fin m → Set (Node t)), Represents t v V) ↔
+      ∀ x, OneOccurrence t x := by
+  classical
+  constructor
+  · rintro ⟨v, V, hv, hV⟩ x
+    refine ⟨v x, (hv (v x) x).mpr rfl, ?_⟩
+    intro p hp
+    exact (hv p x).mp hp |>.symm
+  · intro h
+    let v : Fin n → Node t := fun x => Classical.choose (h x)
+    let V : Fin m → Set (Node t) := fun X => {p | p.label.2.2 X = true}
+    refine ⟨v, V, ?_, ?_⟩
+    · intro p x
+      constructor
+      · exact fun hp => (Classical.choose_spec (h x)).2 p hp |>.symm
+      · rintro rfl
+        exact Classical.choose_spec (h x) |>.1
+    · intro p X
+      rfl
+
+theorem validMarkedAutomaton_correct (A : RankedAlphabet.{u}) (n m : Nat) :
+    (validMarkedAutomaton A n m).language = validMarkedLanguage A n m := by
+  ext t
+  change (validMarkedAutomaton A n m).Accepts t ↔ _
+  change (validMarkedAutomaton A n m).Accepts t ↔
+    ∃ (v : Fin n → Node t) (V : Fin m → Set (Node t)), Represents t v V
+  rw [represents_iff_oneOccurrence]
+  constructor
+  · rintro ⟨state, haccept, hrun⟩ x
+    have hs : ∀ x, state x = .one := by
+      simpa [validMarkedAutomaton] using haccept
+    have hd := (validMarked_runsTo_iff t state).mp hrun x
+    simpa [hs x, Describes] using hd
+  · intro h
+    let state : Fin n → OccurrenceCount := fun _ => .one
+    refine ⟨state, by simp [validMarkedAutomaton, state], ?_⟩
+    apply (validMarked_runsTo_iff t state).mpr
+    intro x
+    simpa [state, Describes] using h x
+
+theorem validMarked_recognizable (A : RankedAlphabet.{u}) (n m : Nat) :
+    Recognizable (validMarkedLanguage A n m) :=
+  ⟨Fin n → OccurrenceCount, inferInstance, validMarkedAutomaton A n m,
+    validMarkedAutomaton_correct A n m⟩
+
+end Lax53Proofs.ValidMarkedTrees
+import Lax53Proofs.TranslationConstructions
+import Lax53Proofs.IntrinsicFormulaCompiler
+
+namespace Lax53Proofs.ValueTranslations
+
+open Lax53.ValueTranslations
+open Lax53Proofs.TranslationConstructions.AutomatonToMSO
+open Lax53Proofs.IntrinsicFormulaCompiler
+
+/--
+---
+conclusion: Lax53.ValueTranslations.language_equivalence
+---
+The two witnesses operate directly on finite Lean values. Their correctness
+uses the previously verified automaton-to-formula construction and the
+marked-tree formula compiler; no serialization theorem occurs in the result.
+-/
+theorem language_equivalence_proof :
+    (∃ automatonToMSO : (alphabet : RankedAlphabetCode) → AutomatonCode →
+        Lax52.MSOSyntax.Sentence
+          (Lax53.TreeStructure.treeSignature alphabet.toRankedAlphabet),
+      ∀ alphabet M,
+        AutomatonCode.language alphabet M =
+          Lax53.TreeStructure.sentenceLanguage (automatonToMSO alphabet M)) ∧
+    (∃ msoToAutomaton : (alphabet : RankedAlphabetCode) →
+        Lax52.MSOSyntax.Sentence
+          (Lax53.TreeStructure.treeSignature alphabet.toRankedAlphabet) →
+            AutomatonCode,
+      ∀ alphabet phi,
+        AutomatonCode.language alphabet (msoToAutomaton alphabet phi) =
+          Lax53.TreeStructure.sentenceLanguage phi) := by
+  exact ⟨⟨compile, compile_language⟩,
+    ⟨compileSentence, compileSentence_language⟩⟩
+
+end Lax53Proofs.ValueTranslations

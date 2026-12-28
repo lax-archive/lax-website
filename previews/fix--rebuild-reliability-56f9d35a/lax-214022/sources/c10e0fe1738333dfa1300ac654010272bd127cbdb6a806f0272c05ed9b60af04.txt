@@ -1,0 +1,2180 @@
+import Lax228581.TwinWidth
+
+/-!
+---
+title: Cographs
+type: definition
+---
+A finite graph is a cograph if it has twin-width zero.  Equivalently, it can
+be reduced to one vertex by repeatedly contracting a pair of twins, without
+ever creating a red edge.
+
+# Formalization notes
+
+The definition uses `HasTwinWidthAtMost G 0` rather than the numerical
+equality `twinWidth G = 0`.  For finite graphs these are equivalent, while the
+bounded predicate exposes the width-zero contraction sequence that witnesses
+the property.  The bound really is zero, not one: the width convention counts
+the maximum red degree and a cograph contraction creates no red adjacency.
+-/
+
+namespace Lax214022.Cographs
+
+open Lax228581.TwinWidth
+
+/-- A finite graph is a cograph when it admits a contraction sequence of red
+degree zero. -/
+def IsCograph {V : Type} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) : Prop :=
+  HasTwinWidthAtMost G 0
+
+end Lax214022.Cographs
+import Lax214022.Cographs
+import Lax195003.WelzlOrdersNeighborhoodSetSystem
+
+/-!
+---
+title: Cographs can require logarithmic Welzl orders
+type: theorem
+---
+For every nonnegative integer *k*, there is a cograph on at least `3^k` and
+at most `4^k` vertices such that every vertex order has crossing number at
+least *k* for the open-neighborhood set system.  In particular, these graphs
+require at least one half of the binary logarithm of their order.
+
+The witnesses are the underlying graphs of the transitive closures of
+complete rooted ternary trees.  One recursive step places a universal root
+over three disjoint copies of the preceding graph.  In cotree language this
+adds a join node and a union node, so every two new cotree levels force one
+new crossing.
+
+# Formalization notes
+
+The two exponential inequalities state the logarithmic relation without
+introducing rounded real logarithms.  The theorem uses the registered
+crossing number directly, at radius one.  Thus it asserts a lower bound for
+every permutation, rather than merely exhibiting one order with a large
+crossing number.
+-/
+
+namespace Lax214022.CographWelzlLowerBound
+
+open Lax195003.WelzlOrders
+open Lax195003.WelzlOrdersNeighborhoodSetSystem
+open Lax214022.Cographs
+
+/-- There are cographs of order at most `4^k` on which every Welzl order has
+crossing number at least `k`. -/
+axiom exists_cograph_requiring_crossingNumber_at_least (k : ℕ) :
+    ∃ n : ℕ, 3 ^ k ≤ n ∧ n ≤ 4 ^ k ∧
+      ∃ G : SimpleGraph (Fin n), IsCograph G ∧
+        ∀ π : Equiv.Perm (Fin n),
+          k ≤ crossingNumber (neighborhoodSetSystem G 1) π
+
+end Lax214022.CographWelzlLowerBound
+import Lax214022.Cographs
+import Lax195003.WelzlOrdersNeighborhoodSetSystem
+import Mathlib.Data.Nat.Log
+
+/-!
+---
+title: Cographs have logarithmic Welzl orders
+type: theorem
+---
+Every cograph on *n* vertices has a Welzl order of crossing number at most
+`4 * (ceil(log₂ n) + 1)` for its open-neighborhood set system.
+
+The order is obtained from a cotree by recursively removing a heavy
+root-to-leaf path.  The subtrees hanging from that path are ordered first at
+join nodes from the root downward and then at union nodes in the reverse
+direction.  For a vertex in any one subtree, its neighbors in all the other
+subtrees occupy at most two intervals.  Only the subtrees on the vertex's
+path through the recursive decomposition matter.  The number of recursive
+levels is the Strahler rank of the cotree, which is at most the binary
+logarithm of its number of leaves.
+
+# Formalization notes
+
+The ceiling logarithm is `Nat.clog 2 n`, matching the convention in the
+Welzl-order submission.  The additive one absorbs the two harmless endpoint
+boundaries in the recursive construction.  The statement is valid without a
+nonemptiness hypothesis: at `n = 0` the unique order has crossing number zero.
+-/
+
+namespace Lax214022.CographWelzlUpperBound
+
+open Lax195003.WelzlOrders
+open Lax195003.WelzlOrdersNeighborhoodSetSystem
+open Lax214022.Cographs
+
+/-- Every cograph has an open-neighborhood Welzl order with at most four
+times one plus the ceiling binary logarithm of its order crossings. -/
+axiom exists_welzlOrder_crossingNumber_le_four_clog_add_one
+    (n : ℕ) (G : SimpleGraph (Fin n)) (hG : IsCograph G) :
+    ∃ π : Equiv.Perm (Fin n),
+      IsWelzlOrder (neighborhoodSetSystem G 1) π
+        (4 * (Nat.clog 2 n + 1))
+
+end Lax214022.CographWelzlUpperBound
+import Lax214022.CographWelzlLowerBound
+import Lax214022Proofs.CographWelzlUpperBound
+import Lax214022Proofs.LowerObstruction
+
+/-!
+# Logarithmic lower bound for cographs
+
+The hard graph of height `k` consists of a universal root above three
+disjoint copies of the graph of height `k - 1`.  The ternary choice is what
+makes the order argument work: after locating the root in an arbitrary
+linear order, one branch avoids both vertices immediately beside the root.
+Induction inside that branch therefore leaves an additional isolated `true`
+at the root in the selected neighborhood row.
+-/
+
+namespace Lax214022Proofs.CographWelzlLowerBound
+
+open Lax228581Proofs.Main
+open Lax214022.Cographs
+open Lax214022Proofs.HardCographs
+open Lax214022Proofs.LowerObstruction
+open Lax214022Proofs.ListCrossings
+open Lax214022Proofs.CographWelzlUpperBound
+open Lax195003.WelzlOrders
+open Lax195003.WelzlOrdersNeighborhoodSetSystem
+
+noncomputable section
+
+/-- Every row occurring in a finite set system is bounded above by its
+crossing number. -/
+private theorem crossingCount_le_crossingNumber {n : ℕ}
+    (F : SetSystem (Fin n)) (π : Equiv.Perm (Fin n))
+    {X : Set (Fin n)} (hX : X ∈ F) :
+    crossingCount π X ≤ crossingNumber F π := by
+  unfold crossingNumber
+  let S : Set ℕ := {q | ∃ Y ∈ F, q = crossingCount π Y}
+  have hcc : ∀ Y : Set (Fin n), crossingCount π Y ≤ n := by
+    intro Y
+    unfold crossingCount
+    calc
+      _ ≤ Set.univ.ncard := Set.ncard_le_ncard (Set.subset_univ _)
+      _ = n := by simp
+  have hbdd : BddAbove S := by
+    refine ⟨n, ?_⟩
+    intro q hq
+    rcases hq with ⟨Y, hY, rfl⟩
+    exact hcc Y
+  exact le_csSup hbdd ⟨X, hX, rfl⟩
+
+/-- Relabeling the hard graph does not change the Boolean neighborhood row
+read in the relabeled order. -/
+private theorem relabeled_row {k n : ℕ} (e : Vertex k ≃ Fin n)
+    (π : Equiv.Perm (Fin n)) (v : Vertex k)
+    [DecidableRel (graph k).Adj]
+    [DecidablePred fun u =>
+      u ∈ ((graph k).map e.toEmbedding).neighborSet (e v)] :
+    crossingCount π
+        (((graph k).map e.toEmbedding).neighborSet (e v)) =
+      crossingCountInList ((graph k).Adj v)
+        (List.ofFn fun i : Fin n => e.symm (π.symm i)) := by
+  rw [crossingCount_eq_crossingCountInList]
+  unfold crossingCountInList
+  rw [List.map_ofFn, List.map_ofFn]
+  apply congrArg changes
+  apply congrArg List.ofFn
+  funext i
+  apply Bool.eq_iff_iff.mpr
+  simp only [decide_eq_true_eq, Function.comp_apply]
+  simpa using
+    (SimpleGraph.map_adj_apply (G := graph k) (f := e.toEmbedding)
+      (a := v) (b := e.symm (π.symm i)))
+
+/--
+---
+conclusion: Lax214022.CographWelzlLowerBound.exists_cograph_requiring_crossingNumber_at_least
+---
+For each `k`, a cograph with between `3^k` and `4^k` vertices forces at
+least `k` crossings in some open-neighborhood row of every order.
+
+# Proof strategy
+
+Use a universal root above three recursive copies.  In any linear order,
+one copy avoids the branches of both immediate neighbors of the root.
+Restricting the order to that copy preserves the inductive row, while the
+universal root is a `true` entry separated from it by `false` entries and
+therefore contributes one new crossing.  A binary cotree supplies a
+width-zero contraction sequence, and a graph isomorphism relabels the
+result onto `Fin n`.
+
+# Attribution
+
+The ternary construction and order obstruction are the standard lower-bound
+argument for cograph contiguity due to Crespelle and Gambette.  The present
+proof is adapted to crossing counts of open-neighborhood rows.
+-/
+theorem exists_cograph_requiring_crossingNumber_at_least (k : ℕ) :
+    ∃ n : ℕ, 3 ^ k ≤ n ∧ n ≤ 4 ^ k ∧
+      ∃ G : SimpleGraph (Fin n), IsCograph G ∧
+        ∀ π : Equiv.Perm (Fin n),
+          k ≤ crossingNumber (neighborhoodSetSystem G 1) π := by
+  classical
+  let n := Fintype.card (Vertex k)
+  let e : Vertex k ≃ Fin n := Fintype.equivFin (Vertex k)
+  let G : SimpleGraph (Fin n) := (graph k).map e.toEmbedding
+  refine ⟨n, three_pow_le_card_vertex k, card_vertex_le_four_pow k,
+    G, ?_, ?_⟩
+  · rcases isCograph_graph k with ⟨S⟩
+    exact ⟨mapIsoPartitionSequence (SimpleGraph.Iso.map e (graph k)) S⟩
+  · intro π
+    let L : List (Vertex k) :=
+      List.ofFn fun i : Fin n => e.symm (π.symm i)
+    have hL : L.Nodup := by
+      rw [List.nodup_ofFn]
+      exact e.symm.injective.comp π.symm.injective
+    have hall : ∀ v : Vertex k, v ∈ L := by
+      intro v
+      rw [List.mem_ofFn]
+      exact ⟨π (e v), by simp⟩
+    obtain ⟨v, hv⟩ := exists_row_with_k_changes k L hL hall
+    let X : Set (Fin n) := G.neighborSet (e v)
+    have hX : X ∈ neighborhoodSetSystem G 1 := by
+      exact ⟨e v, (radius_one_set_eq_neighborSet G (e v)).symm⟩
+    calc
+      k ≤ crossingCountInList ((graph k).Adj v) L := hv
+      _ = crossingCount π X := by
+        symm
+        exact relabeled_row e π v
+      _ ≤ crossingNumber (neighborhoodSetSystem G 1) π :=
+        crossingCount_le_crossingNumber _ _ hX
+
+end
+
+end Lax214022Proofs.CographWelzlLowerBound
+import Lax214022.CographWelzlUpperBound
+import Lax214022Proofs.TreeOrder
+
+/-!
+The submitted upper bound, proved from the width-zero cotree extracted in
+`Cotree` and the heavy-path order analyzed in `TreeOrder`.
+-/
+
+namespace Lax214022Proofs.CographWelzlUpperBound
+
+open Lax214022.Cographs
+open Lax195003.WelzlOrders
+open Lax195003.WelzlOrdersNeighborhoodSetSystem
+open Lax214022Proofs.Cotree
+open Lax214022Proofs.ListCrossings
+open Lax214022Proofs.TreeOrder
+
+noncomputable section
+
+theorem radius_one_mem_iff_adj {n : ℕ} (G : SimpleGraph (Fin n))
+    (v u : Fin n) :
+    (u ≠ v ∧ ∃ w : G.Walk v u, w.length ≤ 1) ↔ G.Adj v u := by
+  constructor
+  · rintro ⟨huv, w, hw⟩
+    have hlen : w.length = 1 := by
+      have hpos : 0 < w.length := by
+        by_contra hz
+        have hz' : w.length = 0 := Nat.eq_zero_of_not_pos hz
+        exact huv (w.eq_of_length_eq_zero hz').symm
+      omega
+    exact w.adj_of_length_eq_one hlen
+  · intro huv
+    exact ⟨huv.ne.symm, huv.toWalk, by simp⟩
+
+theorem radius_one_set_eq_neighborSet {n : ℕ} (G : SimpleGraph (Fin n))
+    (v : Fin n) :
+    {u : Fin n | u ≠ v ∧ ∃ w : G.Walk v u, w.length ≤ 1} =
+      G.neighborSet v := by
+  ext u
+  exact radius_one_mem_iff_adj G v u
+
+/-- A duplicate-free complete list determines the permutation whose inverse
+enumerates that list. -/
+theorem exists_perm_of_nodup_complete {n : ℕ} (L : List (Fin n))
+    (hL : L.Nodup) (hall : ∀ v : Fin n, v ∈ L) (hlen : L.length = n) :
+    ∃ π : Equiv.Perm (Fin n),
+      List.ofFn (fun i : Fin n => π.symm i) = L := by
+  let e : Fin L.length ≃ Fin n :=
+    List.Nodup.getEquivOfForallMemList L hL hall
+  let castToLength : Fin n ≃ Fin L.length :=
+    Equiv.cast (congrArg Fin hlen.symm)
+  let enum : Equiv.Perm (Fin n) := castToLength.trans e
+  refine ⟨enum.symm, ?_⟩
+  apply List.ext_get
+  · simp [hlen]
+  · intro i hi hLi
+    simp [enum, castToLength, e]
+    congr 1
+    have hin : i < n := by omega
+    let j : Fin n := ⟨i, hin⟩
+    have hij : (⟨i, by omega⟩ : Fin n) = j := Fin.ext rfl
+    calc
+      ↑(cast (congrArg Fin hlen.symm) ⟨i, by omega⟩) =
+          ↑(cast (congrArg Fin hlen.symm) j) := by rw [hij]
+      _ = ↑(Fin.cast hlen.symm j) := by
+        exact congrArg Fin.val (congrFun (Fin.cast_eq_cast hlen.symm) j).symm
+      _ = i := Fin.val_cast hlen.symm j
+
+theorem crossingNumber_le_of_rows {n K : ℕ} (G : SimpleGraph (Fin n))
+    (π : Equiv.Perm (Fin n))
+    (hπ : ∀ v : Fin n, crossingCount π (G.neighborSet v) ≤ K) :
+    crossingNumber (neighborhoodSetSystem G 1) π ≤ K := by
+  classical
+  unfold crossingNumber
+  let S : Set ℕ :=
+    {q | ∃ X ∈ neighborhoodSetSystem G 1, q = crossingCount π X}
+  have hbound : ∀ q ∈ S, q ≤ K := by
+    intro q hq
+    rcases hq with ⟨X, hX, rfl⟩
+    rcases hX with ⟨v, rfl⟩
+    rw [radius_one_set_eq_neighborSet]
+    exact hπ v
+  have hbdd : ∃ m, ∀ q ∈ S, q ≤ m := ⟨K, hbound⟩
+  change sSup S ≤ K
+  rw [Nat.sSup_def hbdd]
+  exact Nat.find_min' hbdd hbound
+
+/--
+---
+conclusion: Lax214022.CographWelzlUpperBound.exists_welzlOrder_crossingNumber_le_four_clog_add_one
+---
+Every cograph has a Welzl order with at most
+`4 * (ceil(log₂ n) + 1)` crossings per open-neighborhood row.
+
+# Proof strategy
+
+Extract a binary cotree from the width-zero contraction sequence and order
+its leaves along recursively chosen heavy paths.  A light subtree attached
+at a join node contributes a constant `true` row, while one attached at a
+union node contributes a constant `false` row.  Their placement makes these
+constant rows coalesce with canonical boundary values.  Thus unequal-rank
+nodes are free, equal-rank nodes cost at most four changes, and the number
+of costly levels is the Strahler rank, at most `ceil(log₂ n)`.
+
+# Attribution
+
+The cotree ordering follows the logarithmic cograph-contiguity construction
+of Crespelle and Gambette; the framed-row invariant and its Lean proof are
+given here directly for Welzl crossing number.
+-/
+theorem exists_welzlOrder_crossingNumber_le_four_clog_add_one
+    (n : ℕ) (G : SimpleGraph (Fin n)) (hG : IsCograph G) :
+    ∃ π : Equiv.Perm (Fin n),
+      IsWelzlOrder (neighborhoodSetSystem G 1) π
+        (4 * (Nat.clog 2 n + 1)) := by
+  classical
+  rcases n with _ | n
+  · refine ⟨Equiv.refl _, ?_⟩
+    simp [IsWelzlOrder, crossingNumber, neighborhoodSetSystem]
+  · letI : Nonempty (Fin (n + 1)) := ⟨0⟩
+    obtain ⟨t, htuniv, ht⟩ :=
+      exists_represents_of_hasTwinWidthAtMost_zero hG
+    let L : List (Fin (n + 1)) := treeOrder t
+    have hnodup : L.Nodup := nodup_treeOrder ht
+    have hall : ∀ v : Fin (n + 1), v ∈ L := by
+      intro v
+      rw [mem_treeOrder_iff, htuniv]
+      simp
+    have hlen : L.length = n + 1 := by
+      calc
+        L.length = t.leafCount := length_treeOrder t
+        _ = t.leafSet.card := Tree.leafCount_eq_card_leafSet ht
+        _ = n + 1 := by simp [htuniv]
+    obtain ⟨π, hπlist⟩ := exists_perm_of_nodup_complete L hnodup hall hlen
+    refine ⟨π, ?_⟩
+    unfold IsWelzlOrder
+    apply crossingNumber_le_of_rows G π
+    intro v
+    rw [crossingCount_eq_crossingCountInList, hπlist]
+    have hcc : crossingCountInList (fun u => u ∈ G.neighborSet v) L =
+        crossingCountInList (G.Adj v) L := by
+      simp [crossingCountInList]
+    rw [hcc]
+    have hv : v ∈ t.leafSet := by simp [htuniv]
+    have hrow := changes_framed_row_le G ht hv false false
+    have hraw : crossingCountInList (G.Adj v) L ≤ 4 * t.rank + 2 := by
+      simpa [L, frame, row, crossingCountInList] using hrow
+    have htcount : t.leafCount = n + 1 :=
+      (length_treeOrder t).symm.trans hlen
+    have hrank : t.rank ≤ Nat.clog 2 (n + 1) :=
+      (Tree.rank_le_clog_leafCount t).trans_eq
+        (congrArg (Nat.clog 2) htcount)
+    omega
+
+end
+
+end Lax214022Proofs.CographWelzlUpperBound
+import Lax214022.Cographs
+import Lax228581Proofs.Main
+import Mathlib.Data.List.NodupEquivFin
+import Mathlib.Data.Nat.Log
+
+/-!
+# Cotrees extracted from width-zero contraction sequences
+
+The submitted definition of a cograph supplies a partition sequence.  This
+file turns the merge history into the usual binary cotree.  The construction
+is deliberately proof-side: cotrees are a convenient certificate, whereas
+the concept defines cographs by the already endorsed twin-width notion.
+-/
+
+namespace Lax214022Proofs.Cotree
+
+open Lax228581.TwinWidth
+open Lax228581Proofs.Main
+
+noncomputable section
+
+/-- A binary cotree.  A `true` node joins its children and a `false` node
+takes their disjoint union. -/
+inductive Tree (V : Type) where
+  | leaf : V → Tree V
+  | node : Bool → Tree V → Tree V → Tree V
+
+namespace Tree
+
+variable {V : Type}
+
+/-- The leaves, from left to right. -/
+def leaves : Tree V → List V
+  | leaf v => [v]
+  | node _ l r => l.leaves ++ r.leaves
+
+/-- The set of leaves. -/
+def leafSet [DecidableEq V] (t : Tree V) : Finset V :=
+  t.leaves.toFinset
+
+/-- The number of leaves, counting multiplicity. -/
+def leafCount : Tree V → ℕ
+  | leaf _ => 1
+  | node _ l r => l.leafCount + r.leafCount
+
+/-- The Strahler rank: unequal-rank children inherit the larger rank, while
+equal-rank children increase it by one. -/
+def rank : Tree V → ℕ
+  | leaf _ => 0
+  | node _ l r =>
+      if l.rank = r.rank then l.rank + 1 else max l.rank r.rank
+
+@[simp] theorem leaves_leaf (v : V) : (leaf v).leaves = [v] := rfl
+
+@[simp] theorem leaves_node (b : Bool) (l r : Tree V) :
+    (node b l r).leaves = l.leaves ++ r.leaves := rfl
+
+@[simp] theorem leafCount_leaf (v : V) : (leaf v).leafCount = 1 := rfl
+
+@[simp] theorem leafCount_node (b : Bool) (l r : Tree V) :
+    (node b l r).leafCount = l.leafCount + r.leafCount := rfl
+
+@[simp] theorem length_leaves (t : Tree V) : t.leaves.length = t.leafCount := by
+  induction t <;> simp_all [leaves, leafCount]
+
+@[simp] theorem leafSet_leaf [DecidableEq V] (v : V) :
+    (leaf v).leafSet = {v} := by
+  simp [leafSet, leaves]
+
+@[simp] theorem leafSet_node [DecidableEq V] (b : Bool) (l r : Tree V) :
+    (node b l r).leafSet = l.leafSet ∪ r.leafSet := by
+  simp [leafSet, leaves]
+
+/-- A cotree represents a graph on its leaves when its two subtrees are
+disjoint and every cross pair has the adjacency prescribed by the node. -/
+def Represents (G : SimpleGraph V) [DecidableEq V] : Tree V → Prop
+  | leaf _ => True
+  | node joined l r =>
+      Represents G l ∧ Represents G r ∧ Disjoint l.leafSet r.leafSet ∧
+        if joined then CompleteBetween G l.leafSet r.leafSet
+        else EmptyBetween G l.leafSet r.leafSet
+
+theorem nodup_leaves_of_represents [DecidableEq V] {G : SimpleGraph V}
+    {t : Tree V} (ht : t.Represents G) : t.leaves.Nodup := by
+  induction t with
+  | leaf v => simp [leaves]
+  | node b l r ihl ihr =>
+      simp only [Represents] at ht
+      rw [leaves]
+      apply List.Nodup.append (ihl ht.1) (ihr ht.2.1)
+      rw [List.disjoint_left]
+      intro x hxl hxr
+      exact (Finset.disjoint_left.mp ht.2.2.1)
+        (by simpa [leafSet] using hxl) (by simpa [leafSet] using hxr)
+
+theorem leafCount_eq_card_leafSet [DecidableEq V] {G : SimpleGraph V}
+    {t : Tree V} (ht : t.Represents G) : t.leafCount = t.leafSet.card := by
+  rw [← length_leaves]
+  exact (List.toFinset_card_of_nodup (nodup_leaves_of_represents ht)).symm
+
+/-- A cotree of rank `r` has at least `2^r` leaves. -/
+theorem pow_rank_le_leafCount (t : Tree V) : 2 ^ t.rank ≤ t.leafCount := by
+  induction t with
+  | leaf v => simp [rank, leafCount]
+  | node b l r ihl ihr =>
+      simp only [rank, leafCount]
+      by_cases h : l.rank = r.rank
+      · rw [if_pos h, Nat.pow_succ]
+        rw [Nat.mul_two]
+        exact Nat.add_le_add ihl (by simpa [h] using ihr)
+      · rw [if_neg h]
+        rcases lt_or_gt_of_ne h with hlt | hgt
+        · rw [max_eq_right hlt.le]
+          exact ihr.trans (Nat.le_add_left _ _)
+        · rw [max_eq_left hgt.le]
+          exact ihl.trans (Nat.le_add_right _ _)
+
+theorem rank_le_clog_leafCount (t : Tree V) :
+    t.rank ≤ Nat.clog 2 t.leafCount := by
+  exact (Nat.le_log_of_pow_le Nat.one_lt_two (pow_rank_le_leafCount t)).trans
+    (Nat.log_le_clog 2 t.leafCount)
+
+end Tree
+
+variable {V : Type} [Fintype V] [DecidableEq V]
+variable {G : SimpleGraph V}
+
+/-- Every current part has a representing cotree. -/
+def PartsRepresented (G : SimpleGraph V) (P : Finset (Finset V)) : Prop :=
+  ∀ A ∈ P, ∃ t : Tree V, t.leafSet = A ∧ t.Represents G
+
+theorem partsRepresented_singletons :
+    PartsRepresented G (singletonPartition V) := by
+  intro A hA
+  rcases Lax228581Proofs.TwinWidth.TrigraphState.mem_singletonBags.mp hA with ⟨v, rfl⟩
+  exact ⟨Tree.leaf v, by simp, by simp [Tree.Represents]⟩
+
+/-- At width zero, every pair of distinct current parts is homogeneous. -/
+theorem homogeneous_of_width_zero
+    (S : PartitionSequence G 0) {i : ℕ} (hi : i ≤ S.stepCount)
+    {A B : Finset V} (hA : A ∈ S.partition i) (hB : B ∈ S.partition i)
+    (hAB : A ≠ B) : Homogeneous G A B := by
+  by_contra hhom
+  have hmem : B ∈ {C : Finset V |
+      C ∈ S.partition i ∧ C ≠ A ∧ ¬ Homogeneous G A C} :=
+    ⟨hB, hAB.symm, hhom⟩
+  have hfinite : Set.Finite {C : Finset V |
+      C ∈ S.partition i ∧ C ≠ A ∧ ¬ Homogeneous G A C} :=
+    (S.partition i).finite_toSet.subset (fun _ h => h.1)
+  have hpos : 0 < ({C : Finset V |
+      C ∈ S.partition i ∧ C ≠ A ∧ ¬ Homogeneous G A C} : Set (Finset V)).ncard :=
+    (Set.ncard_pos hfinite).2 ⟨B, hmem⟩
+  have hzero : redDegree G (S.partition i) A = 0 :=
+    Nat.eq_zero_of_le_zero (S.redDegree_le i hi hA)
+  have : 0 < redDegree G (S.partition i) A := by
+    simpa [redDegree] using hpos
+  omega
+
+omit [Fintype V] in
+theorem partsRepresented_merge
+    {P : Finset (Finset V)} (hP : IsPartitionFamily P)
+    (hrep : PartsRepresented G P) {A B : Finset V}
+    (hA : A ∈ P) (hB : B ∈ P) (hAB : A ≠ B)
+    (hhom : Homogeneous G A B) :
+    PartsRepresented G (insert (A ∪ B) ((P.erase A).erase B)) := by
+  intro C hC
+  rcases Finset.mem_insert.mp hC with hCeq | hCrest
+  · subst C
+    obtain ⟨l, hlset, hlrep⟩ := hrep A hA
+    obtain ⟨r, hrset, hrrep⟩ := hrep B hB
+    have hdisj : Disjoint l.leafSet r.leafSet := by
+      rw [hlset, hrset]
+      exact hP.2.1 hA hB hAB
+    rcases hhom with hcomplete | hempty
+    · refine ⟨Tree.node true l r, ?_, ?_⟩
+      · simp [hlset, hrset]
+      · simpa [Tree.Represents, CompleteBetween, hlset, hrset] using
+          And.intro hlrep (And.intro hrrep (And.intro hdisj hcomplete))
+    · refine ⟨Tree.node false l r, ?_, ?_⟩
+      · simp [hlset, hrset]
+      · simpa [Tree.Represents, EmptyBetween, hlset, hrset] using
+          And.intro hlrep (And.intro hrrep (And.intro hdisj hempty))
+  · have h1 := Finset.mem_erase.mp hCrest
+    have h2 := Finset.mem_erase.mp h1.2
+    exact hrep C h2.2
+
+theorem partsRepresented_partition (S : PartitionSequence G 0) :
+    ∀ i, i ≤ S.stepCount → PartsRepresented G (S.partition i) := by
+  intro i
+  induction i with
+  | zero =>
+      intro _
+      simpa [S.starts] using (partsRepresented_singletons (G := G))
+  | succ i ih =>
+      intro hi
+      have hlt : i < S.stepCount := by omega
+      obtain ⟨A, hA, B, hB, hAB, hmerge⟩ := S.step_merges i hlt
+      rw [hmerge]
+      exact partsRepresented_merge
+        (isPartitionFamily_partition S i (by omega)) (ih (by omega))
+        hA hB hAB (homogeneous_of_width_zero S (by omega) hA hB hAB)
+
+/-- A nonempty graph of twin-width zero has a binary cotree whose leaves are
+exactly its vertices. -/
+theorem exists_represents_of_hasTwinWidthAtMost_zero [Nonempty V]
+    (hG : HasTwinWidthAtMost G 0) :
+    ∃ t : Tree V, t.leafSet = Finset.univ ∧ t.Represents G := by
+  obtain ⟨S⟩ := hG
+  have hpart := isPartitionFamily_partition S S.stepCount le_rfl
+  let v : V := Classical.choice (inferInstance : Nonempty V)
+  obtain ⟨A, hA, hvA⟩ := hpart.2.2 v
+  obtain ⟨t, htA, htrep⟩ :=
+    partsRepresented_partition S S.stepCount le_rfl A hA
+  refine ⟨t, ?_, htrep⟩
+  rw [htA]
+  apply Finset.eq_univ_of_forall
+  intro x
+  obtain ⟨B, hB, hxB⟩ := hpart.2.2 x
+  have hBA : B = A := (Finset.card_le_one.mp S.ends) B hB A hA
+  simpa [hBA] using hxB
+
+end
+
+end Lax214022Proofs.Cotree
+import Lax214022Proofs.Cotree
+
+/-!
+# Cotrees give width-zero contraction sequences
+
+This is the converse to the extraction result in Cotree. A frontier of a
+cotree is obtained by stopping independently in its two children. Its blocks
+are therefore leaf sets of pairwise incomparable subtrees. Such blocks are
+pairwise homogeneous, and unless only the root block remains, two sibling
+frontier blocks can be merged.
+-/
+
+namespace Lax214022Proofs.CotreeSequence
+
+open Lax228581.TwinWidth
+open Lax228581Proofs.Main
+open Lax214022Proofs.Cotree
+
+noncomputable section
+
+variable {V : Type} [DecidableEq V]
+
+namespace Tree
+
+/-- A family of blocks obtained by cutting a cotree at an antichain. -/
+inductive Frontier : Tree V → Finset (Finset V) → Prop
+  | whole (t : Tree V) : Frontier t {t.leafSet}
+  | split {b : Bool} {l r : Tree V} {P Q : Finset (Finset V)} :
+      Frontier l P → Frontier r Q → Frontier (Tree.node b l r) (P ∪ Q)
+
+namespace Frontier
+
+variable {G : SimpleGraph V} {t : Tree V} {P : Finset (Finset V)}
+
+theorem leafSet_nonempty (t : Tree V) : t.leafSet.Nonempty := by
+  induction t with
+  | leaf v => exact ⟨v, by simp⟩
+  | node b l r ihl ihr =>
+      exact ⟨Classical.choose ihl, by
+        simp only [Tree.leafSet_node, Finset.mem_union]
+        exact Or.inl (Classical.choose_spec ihl)⟩
+
+theorem block_nonempty (h : Frontier t P) {A : Finset V} (hA : A ∈ P) :
+    A.Nonempty := by
+  induction h with
+  | whole t =>
+      rw [Finset.mem_singleton] at hA
+      subst A
+      exact leafSet_nonempty t
+  | @split b l r PL PR hL hR ihL ihR =>
+      rcases Finset.mem_union.mp hA with hA | hA
+      · exact ihL hA
+      · exact ihR hA
+
+theorem block_subset (h : Frontier t P) {A : Finset V} (hA : A ∈ P) :
+    A ⊆ t.leafSet := by
+  induction h with
+  | whole t =>
+      rw [Finset.mem_singleton] at hA
+      simp [hA]
+  | @split b l r PL PR hL hR ihL ihR =>
+      rcases Finset.mem_union.mp hA with hA | hA
+      · exact (ihL hA).trans (by intro x hx; simp [hx])
+      · exact (ihR hA).trans (by intro x hx; simp [hx])
+
+theorem covers (h : Frontier t P) : ∀ v, v ∈ t.leafSet → ∃ A ∈ P, v ∈ A := by
+  induction h with
+  | whole t =>
+      intro v hv
+      exact ⟨t.leafSet, Finset.mem_singleton_self _, hv⟩
+  | @split b l r PL PR hL hR ihL ihR =>
+      intro v hv
+      rcases Finset.mem_union.mp (by simpa using hv) with hv | hv
+      · obtain ⟨A, hA, hvA⟩ := ihL v hv
+        exact ⟨A, Finset.mem_union_left _ hA, hvA⟩
+      · obtain ⟨A, hA, hvA⟩ := ihR v hv
+        exact ⟨A, Finset.mem_union_right _ hA, hvA⟩
+
+theorem disjoint_blocks (h : Frontier t P) (ht : t.Represents G)
+    {A B : Finset V} (hA : A ∈ P) (hB : B ∈ P) (hAB : A ≠ B) :
+    Disjoint A B := by
+  induction h generalizing A B with
+  | whole t =>
+      rw [Finset.mem_singleton] at hA hB
+      exact (hAB (hA.trans hB.symm)).elim
+  | @split b l r PL PR hL hR ihL ihR =>
+      simp only [Tree.Represents] at ht
+      rcases Finset.mem_union.mp hA with hAPL | hAPR <;>
+        rcases Finset.mem_union.mp hB with hBPL | hBPR
+      · exact ihL ht.1 hAPL hBPL hAB
+      · exact ht.2.2.1.mono (hL.block_subset hAPL) (hR.block_subset hBPR)
+      · exact ht.2.2.1.symm.mono (hR.block_subset hAPR) (hL.block_subset hBPL)
+      · exact ihR ht.2.1 hAPR hBPR hAB
+
+theorem homogeneous_blocks (h : Frontier t P) (ht : t.Represents G)
+    {A B : Finset V} (hA : A ∈ P) (hB : B ∈ P) (hAB : A ≠ B) :
+    Homogeneous G A B := by
+  induction h generalizing A B with
+  | whole t =>
+      rw [Finset.mem_singleton] at hA hB
+      exact (hAB (hA.trans hB.symm)).elim
+  | @split b l r PL PR hL hR ihL ihR =>
+      simp only [Tree.Represents] at ht
+      rcases Finset.mem_union.mp hA with hAPL | hAPR <;>
+        rcases Finset.mem_union.mp hB with hBPL | hBPR
+      · exact ihL ht.1 hAPL hBPL hAB
+      · split at ht
+        · left
+          intro a ha b hb
+          exact ht.2.2.2 a (hL.block_subset hAPL ha) b (hR.block_subset hBPR hb)
+        · right
+          intro a ha b hb
+          exact ht.2.2.2 a (hL.block_subset hAPL ha) b (hR.block_subset hBPR hb)
+      · split at ht
+        · left
+          intro a ha b hb
+          exact (ht.2.2.2 b (hL.block_subset hBPL hb)
+            a (hR.block_subset hAPR ha)).symm
+        · right
+          intro a ha b hb hab
+          exact ht.2.2.2 b (hL.block_subset hBPL hb)
+            a (hR.block_subset hAPR ha) hab.symm
+      · exact ihR ht.2.1 hAPR hBPR hAB
+
+theorem isPartitionFamily [Fintype V] (h : Frontier t P) (ht : t.Represents G)
+    (hroot : t.leafSet = Finset.univ) : IsPartitionFamily P := by
+  refine ⟨(fun _ hA => h.block_nonempty hA),
+    (fun {_ _} hA hB hAB => h.disjoint_blocks ht hA hB hAB), ?_⟩
+  intro v
+  apply h.covers v
+  simp [hroot]
+
+/-- The singleton leaf blocks form a frontier. -/
+theorem singletons (t : Tree V) :
+    Frontier t (t.leafSet.image fun v => ({v} : Finset V)) := by
+  induction t with
+  | leaf v => simpa using Frontier.whole (Tree.leaf v)
+  | node b l r ihl ihr =>
+      simpa [Finset.image_union] using Frontier.split ihl ihr
+
+theorem singletons_eq_singletonPartition [Fintype V] {t : Tree V}
+    (hroot : t.leafSet = Finset.univ) :
+    t.leafSet.image (fun v => ({v} : Finset V)) = singletonPartition V := by
+  simp [singletonPartition, hroot]
+
+/-- Merge two members of a finite block family. -/
+def merge (P : Finset (Finset V)) (A B : Finset V) : Finset (Finset V) :=
+  insert (A ∪ B) ((P.erase A).erase B)
+
+private theorem mem_other_of_disjoint_roots {l r : Tree V}
+    {P Q : Finset (Finset V)} (hP : Frontier l P) (hQ : Frontier r Q)
+    (hdisj : Disjoint l.leafSet r.leafSet) {A : Finset V} (hA : A ∈ P) :
+    A ∉ Q := by
+  intro hAQ
+  obtain ⟨a, ha⟩ := hP.block_nonempty hA
+  exact Finset.disjoint_left.mp hdisj (hP.block_subset hA ha)
+    (hQ.block_subset hAQ ha)
+
+private theorem merge_union_left {l r : Tree V}
+    {P Q : Finset (Finset V)} (hP : Frontier l P) (hQ : Frontier r Q)
+    (hdisj : Disjoint l.leafSet r.leafSet)
+    {A B : Finset V} (hA : A ∈ P) (hB : B ∈ P) :
+    merge (P ∪ Q) A B = merge P A B ∪ Q := by
+  have hAnQ := mem_other_of_disjoint_roots hP hQ hdisj hA
+  have hBnQ := mem_other_of_disjoint_roots hP hQ hdisj hB
+  ext X
+  simp only [merge, Finset.mem_insert, Finset.mem_erase, Finset.mem_union]
+  aesop
+
+private theorem merge_union_right {l r : Tree V}
+    {P Q : Finset (Finset V)} (hP : Frontier l P) (hQ : Frontier r Q)
+    (hdisj : Disjoint l.leafSet r.leafSet)
+    {A B : Finset V} (hA : A ∈ Q) (hB : B ∈ Q) :
+    merge (P ∪ Q) A B = P ∪ merge Q A B := by
+  have hAnP := mem_other_of_disjoint_roots hQ hP hdisj.symm hA
+  have hBnP := mem_other_of_disjoint_roots hQ hP hdisj.symm hB
+  ext X
+  simp only [merge, Finset.mem_insert, Finset.mem_erase, Finset.mem_union]
+  aesop
+
+/-- Every nonfinal frontier contains two blocks whose merge is again a
+frontier. -/
+theorem merge_or_whole (h : Frontier t P) (ht : t.Represents G) :
+    P = {t.leafSet} ∨
+      ∃ A ∈ P, ∃ B ∈ P, A ≠ B ∧ Frontier t (merge P A B) := by
+  induction h with
+  | whole t => exact Or.inl rfl
+  | @split b l r PL PR hL hR ihL ihR =>
+      simp only [Tree.Represents] at ht
+      rcases ihL ht.1 with hPL | ⟨A, hA, B, hB, hAB, hmerge⟩
+      · rcases ihR ht.2.1 with hPR | ⟨A, hA, B, hB, hAB, hmerge⟩
+        · subst PL
+          subst PR
+          right
+          have hlr : l.leafSet ≠ r.leafSet := by
+            intro heq
+            obtain ⟨x, hx⟩ := leafSet_nonempty l
+            exact Finset.disjoint_left.mp ht.2.2.1 hx (heq ▸ hx)
+          refine ⟨l.leafSet, by simp, r.leafSet, by simp, hlr, ?_⟩
+          simpa [merge, hlr, hlr.symm] using Frontier.whole (Tree.node b l r)
+        · right
+          refine ⟨A, Finset.mem_union_right _ hA,
+            B, Finset.mem_union_right _ hB, hAB, ?_⟩
+          rw [merge_union_right hL hR ht.2.2.1 hA hB]
+          exact Frontier.split hL hmerge
+      · right
+        refine ⟨A, Finset.mem_union_left _ hA,
+          B, Finset.mem_union_left _ hB, hAB, ?_⟩
+        rw [merge_union_left hL hR ht.2.2.1 hA hB]
+        exact Frontier.split hmerge hR
+
+end Frontier
+
+end Tree
+
+open Tree
+
+/-- A suffix of a cotree contraction process, starting at a given frontier. -/
+structure FrontierSequence (G : SimpleGraph V) (t : Tree V)
+    (P : Finset (Finset V)) where
+  stepCount : ℕ
+  partition : ℕ → Finset (Finset V)
+  starts : partition 0 = P
+  ends : partition stepCount = {t.leafSet}
+  step_merges : ∀ i, i < stepCount →
+    ∃ A ∈ partition i, ∃ B ∈ partition i, A ≠ B ∧
+      partition (i + 1) = Tree.Frontier.merge (partition i) A B
+  frontier : ∀ i, i ≤ stepCount → Tree.Frontier t (partition i)
+
+namespace FrontierSequence
+
+variable {G : SimpleGraph V} {t : Tree V} {P : Finset (Finset V)}
+
+def done (h : P = {t.leafSet}) (hfront : Tree.Frontier t P) :
+    FrontierSequence G t P where
+  stepCount := 0
+  partition _ := P
+  starts := rfl
+  ends := h
+  step_merges i hi := by omega
+  frontier _ _ := hfront
+
+def cons {A B : Finset V} (hA : A ∈ P) (hB : B ∈ P) (hAB : A ≠ B)
+    (hfront : Tree.Frontier t P)
+    (S : FrontierSequence G t (Tree.Frontier.merge P A B)) :
+    FrontierSequence G t P where
+  stepCount := S.stepCount + 1
+  partition i := if i = 0 then P else S.partition (i - 1)
+  starts := by simp
+  ends := by
+    rw [if_neg (by omega : S.stepCount + 1 ≠ 0)]
+    simpa using S.ends
+  step_merges i hi := by
+    by_cases hi0 : i = 0
+    · subst i
+      refine ⟨A, by simp [hA], B, by simp [hB], hAB, ?_⟩
+      simp [S.starts]
+    · obtain ⟨A', hA', B', hB', hAB', hm⟩ :=
+        S.step_merges (i - 1) (by omega)
+      refine ⟨A', by simpa [hi0] using hA',
+        B', by simpa [hi0] using hB', hAB', ?_⟩
+      rw [if_neg (by omega : i + 1 ≠ 0), if_neg hi0]
+      have hi1 : 1 ≤ i := Nat.one_le_iff_ne_zero.mpr hi0
+      have hpred : i - 1 + 1 = i := Nat.sub_add_cancel hi1
+      have hsucc : i + 1 - 1 = i := by omega
+      simpa only [hpred, hsucc] using hm
+  frontier i hi := by
+    by_cases hi0 : i = 0
+    · simpa [hi0] using hfront
+    · rw [if_neg hi0]
+      exact S.frontier (i - 1) (by omega)
+
+end FrontierSequence
+
+private theorem merge_card_add_one {G : SimpleGraph V} {t : Tree V}
+    {P : Finset (Finset V)} (hfront : Tree.Frontier t P) (ht : t.Represents G)
+    {A B : Finset V} (hA : A ∈ P) (hB : B ∈ P) (hAB : A ≠ B) :
+    (Tree.Frontier.merge P A B).card + 1 = P.card := by
+  have hB_eraseA : B ∈ P.erase A := Finset.mem_erase.mpr ⟨hAB.symm, hB⟩
+  have hUnion_not_rest : A ∪ B ∉ (P.erase A).erase B := by
+    intro hU
+    have hUold : A ∪ B ∈ P :=
+      (Finset.mem_erase.mp (Finset.mem_erase.mp hU).2).2
+    have hneA : A ≠ A ∪ B := by
+      intro heq
+      obtain ⟨b, hb⟩ := hfront.block_nonempty hB
+      have hbA : b ∈ A := by simpa [← heq] using Finset.mem_union_right A hb
+      exact Finset.disjoint_left.mp (hfront.disjoint_blocks ht hA hB hAB) hbA hb
+    obtain ⟨a, ha⟩ := hfront.block_nonempty hA
+    exact Finset.disjoint_left.mp
+      (hfront.disjoint_blocks ht hA hUold hneA)
+      ha (Finset.mem_union_left _ ha)
+  calc
+    (Tree.Frontier.merge P A B).card + 1 =
+        ((P.erase A).erase B).card + 2 := by
+      unfold Tree.Frontier.merge
+      rw [Finset.card_insert_of_notMem hUnion_not_rest]
+    _ = (P.erase A).card + 1 := by
+      rw [Finset.card_erase_of_mem hB_eraseA]
+      have hpos' : 0 < (P.erase A).card :=
+        Finset.card_pos.mpr ⟨B, hB_eraseA⟩
+      omega
+    _ = P.card := by
+      rw [Finset.card_erase_of_mem hA]
+      have hpos : 0 < P.card := Finset.card_pos.mpr ⟨A, hA⟩
+      omega
+
+/-- Repeatedly merge sibling frontier blocks. -/
+theorem exists_frontierSequence {G : SimpleGraph V} {t : Tree V}
+    {P : Finset (Finset V)} (hfront : Tree.Frontier t P) (ht : t.Represents G) :
+    Nonempty (FrontierSequence G t P) := by
+  induction hcard : P.card using Nat.strong_induction_on generalizing P with
+  | h n ih =>
+      rcases hfront.merge_or_whole ht with hdone |
+        ⟨A, hA, B, hB, hAB, hnext⟩
+      · exact ⟨FrontierSequence.done hdone hfront⟩
+      · have hlt : (Tree.Frontier.merge P A B).card < P.card := by
+          have hc := merge_card_add_one hfront ht hA hB hAB
+          omega
+        obtain ⟨S⟩ := ih _ (hcard ▸ hlt) hnext rfl
+        exact ⟨FrontierSequence.cons hA hB hAB hfront S⟩
+
+theorem redDegree_eq_zero_of_frontier {G : SimpleGraph V} {t : Tree V}
+    {P : Finset (Finset V)} (hfront : Tree.Frontier t P) (ht : t.Represents G)
+    {A : Finset V} (hA : A ∈ P) : redDegree G P A = 0 := by
+  classical
+  unfold redDegree
+  rw [Set.ncard_eq_zero]
+  apply Set.eq_empty_iff_forall_notMem.mpr
+  intro B hB
+  exact hB.2.2 (hfront.homogeneous_blocks ht hA hB.1 hB.2.1.symm)
+
+/-- A cotree whose leaves are all vertices yields a width-zero partition
+sequence. Thus the project convention is genuinely twin-width 0, not 1. -/
+theorem hasTwinWidthAtMost_zero_of_represents [Fintype V]
+    {G : SimpleGraph V} {t : Tree V}
+    (hroot : t.leafSet = Finset.univ) (ht : t.Represents G) :
+    HasTwinWidthAtMost G 0 := by
+  have hfront : Tree.Frontier t
+      (t.leafSet.image fun v => ({v} : Finset V)) :=
+    Tree.Frontier.singletons t
+  obtain ⟨S⟩ := exists_frontierSequence hfront ht
+  exact ⟨{
+    stepCount := S.stepCount
+    partition := S.partition
+    starts := by
+      rw [S.starts]
+      exact Tree.Frontier.singletons_eq_singletonPartition hroot
+    ends := by rw [S.ends]; simp
+    step_merges := S.step_merges
+    redDegree_le := by
+      intro i hi A hA
+      rw [redDegree_eq_zero_of_frontier (S.frontier i hi) ht hA]
+  }⟩
+
+end
+
+end Lax214022Proofs.CotreeSequence
+import Lax214022Proofs.CotreeSequence
+import Mathlib.Data.Fintype.EquivFin
+import Mathlib.Data.Fintype.Option
+import Mathlib.Data.Fintype.Prod
+
+/-!
+# The ternary family of hard cographs
+
+Start with one vertex. At every round take three disjoint copies of the previous
+graph, add no edges between the copies, and add one universal root. This is
+the transitive closure of the complete rooted ternary tree of the given
+height. Its order satisfies the useful coarse bounds between powers of three
+and four.
+-/
+
+namespace Lax214022Proofs.HardCographs
+
+open Lax228581Proofs.Main
+open Lax214022Proofs.Cotree
+open Lax214022Proofs.CotreeSequence
+
+noncomputable section
+
+/-- Vertices of the height-k hard cograph. -/
+@[reducible]
+def Vertex : ℕ → Type
+  | 0 => Fin 1
+  | k + 1 => Option (Fin 3 × Vertex k)
+
+@[reducible] instance vertexDecidableEq (k : ℕ) : DecidableEq (Vertex k) := by
+  induction k with
+  | zero => simp only [Vertex]; infer_instance
+  | succ k ih =>
+      simp only [Vertex]
+      letI : DecidableEq (Vertex k) := ih
+      infer_instance
+
+instance vertexFintype (k : ℕ) : Fintype (Vertex k) := by
+  induction k with
+  | zero => simp only [Vertex]; infer_instance
+  | succ k ih =>
+      simp only [Vertex]
+      letI : Fintype (Vertex k) := ih
+      infer_instance
+
+/-- The universal-root/three-disjoint-copies recurrence. -/
+def graph : (k : ℕ) → SimpleGraph (Vertex k)
+  | 0 => ⊥
+  | k + 1 =>
+      { Adj := fun x y =>
+          match x, y with
+          | none, none => False
+          | none, some _ => True
+          | some _, none => True
+          | some (i, u), some (j, v) => i = j ∧ (graph k).Adj u v
+        symm := by
+          constructor
+          intro x y
+          cases x with
+          | none => cases y <;> simp
+          | some x =>
+              rcases x with ⟨i, u⟩
+              cases y with
+              | none => simp
+              | some y =>
+                  rcases y with ⟨j, v⟩
+                  simp only
+                  rintro ⟨hij, huv⟩
+                  exact ⟨hij.symm, huv.symm⟩
+        loopless := by
+          constructor
+          intro x
+          cases x with
+          | none => simp
+          | some x =>
+              rcases x with ⟨i, u⟩
+              simp only
+              rintro ⟨-, huu⟩
+              exact (graph k).irrefl huu }
+
+@[simp] theorem graph_zero_adj (u v : Vertex 0) : ¬ (graph 0).Adj u v := by
+  simp [graph]
+
+@[simp] theorem graph_root_root (k : ℕ) :
+    ¬ (graph (k + 1)).Adj none none := by simp [graph]
+
+@[simp] theorem graph_root_branch (k : ℕ) (i : Fin 3) (v : Vertex k) :
+    (graph (k + 1)).Adj none (some (i, v)) := by simp [graph]
+
+@[simp] theorem graph_branch_root (k : ℕ) (i : Fin 3) (v : Vertex k) :
+    (graph (k + 1)).Adj (some (i, v)) none := by simp [graph]
+
+@[simp] theorem graph_branch_branch (k : ℕ) (i j : Fin 3) (u v : Vertex k) :
+    (graph (k + 1)).Adj (some (i, u)) (some (j, v)) ↔
+      i = j ∧ (graph k).Adj u v := by rfl
+
+namespace CotreeMap
+
+variable {A B : Type}
+
+def map (f : A → B) : Tree A → Tree B
+  | Tree.leaf v => Tree.leaf (f v)
+  | Tree.node joined l r => Tree.node joined (map f l) (map f r)
+
+@[simp] theorem leaves_map (f : A → B) (t : Tree A) :
+    (map f t).leaves = t.leaves.map f := by
+  induction t <;> simp_all [map]
+
+@[simp] theorem leafSet_map [DecidableEq A] [DecidableEq B]
+    (f : A → B) (t : Tree A) :
+    (map f t).leafSet = t.leafSet.image f := by
+  ext x
+  simp only [Tree.leafSet, leaves_map, List.mem_toFinset, List.mem_map,
+    Finset.mem_image]
+
+theorem mem_leafSet_map_iff [DecidableEq A] [DecidableEq B]
+    (f : A → B) (t : Tree A) (x : B) :
+    x ∈ (map f t).leafSet ↔ ∃ a ∈ t.leafSet, f a = x := by
+  simp [Tree.leafSet, leaves_map]
+
+end CotreeMap
+
+/-- A binary refinement of the natural 4-ary cotree node: one joined root
+and three mutually disjoint recursive branches. -/
+def cotree : (k : ℕ) → Tree (Vertex k)
+  | 0 => Tree.leaf ⟨0, by omega⟩
+  | k + 1 =>
+      Tree.node true (Tree.leaf none)
+        (Tree.node false
+          (CotreeMap.map (fun v => some (0, v)) (cotree k))
+          (Tree.node false
+            (CotreeMap.map (fun v => some (1, v)) (cotree k))
+            (CotreeMap.map (fun v => some (2, v)) (cotree k))))
+
+theorem leafSet_cotree (k : ℕ) : (cotree k).leafSet = Finset.univ := by
+  induction k with
+  | zero =>
+      ext v
+      fin_cases v
+      simp [cotree]
+  | succ k ih =>
+      ext x
+      cases x with
+      | none => simp [cotree]
+      | some x =>
+          rcases x with ⟨i, v⟩
+          fin_cases i <;> simp [cotree, ih]
+
+private theorem represents_map_branch (k : ℕ) (i : Fin 3)
+    {t : Tree (Vertex k)} (h : t.Represents (graph k)) :
+    (CotreeMap.map (fun v => some (i, v)) t).Represents
+      (graph (k + 1)) := by
+  induction t with
+  | leaf v => simp [CotreeMap.map, Tree.Represents]
+  | node joined l r ihl ihr =>
+      simp only [Tree.Represents] at h ⊢
+      refine ⟨ihl h.1, ihr h.2.1, ?_, ?_⟩
+      · rw [Finset.disjoint_left]
+        intro x hxl hxr
+        obtain ⟨a, ha, hax⟩ :=
+          (CotreeMap.mem_leafSet_map_iff _ _ _).mp hxl
+        obtain ⟨b, hb, hbx⟩ :=
+          (CotreeMap.mem_leafSet_map_iff _ _ _).mp hxr
+        have hab : a = b :=
+          congrArg Prod.snd (Option.some.inj (hax.trans hbx.symm))
+        exact Finset.disjoint_left.mp h.2.2.1 ha (hab ▸ hb)
+      · by_cases hj : joined = true
+        · rw [if_pos hj] at h ⊢
+          intro a ha b hb
+          obtain ⟨a, hal, rfl⟩ :=
+            (CotreeMap.mem_leafSet_map_iff _ _ _).mp ha
+          obtain ⟨b, hbr, rfl⟩ :=
+            (CotreeMap.mem_leafSet_map_iff _ _ _).mp hb
+          exact ⟨rfl, h.2.2.2 a hal b hbr⟩
+        · rw [if_neg hj] at h ⊢
+          intro a ha b hb
+          obtain ⟨a, hal, rfl⟩ :=
+            (CotreeMap.mem_leafSet_map_iff _ _ _).mp ha
+          obtain ⟨b, hbr, rfl⟩ :=
+            (CotreeMap.mem_leafSet_map_iff _ _ _).mp hb
+          intro hab
+          exact h.2.2.2 a hal b hbr hab.2
+
+private theorem branch_images_disjoint (k : ℕ) {i j : Fin 3} (hij : i ≠ j)
+    (A B : Finset (Vertex k)) :
+    Disjoint (A.image fun v => some (i, v))
+      (B.image fun v => some (j, v)) := by
+  rw [Finset.disjoint_left]
+  intro x hxA hxB
+  simp only [Finset.mem_image] at hxA hxB
+  obtain ⟨a, ha, hxa⟩ := hxA
+  obtain ⟨b, hb, hxb⟩ := hxB
+  apply hij
+  exact congrArg (fun z => z.1) (Option.some.inj (hxa.trans hxb.symm))
+
+theorem represents_cotree (k : ℕ) : (cotree k).Represents (graph k) := by
+  induction k with
+  | zero => simp [cotree, Tree.Represents]
+  | succ k ih =>
+      have h0 := represents_map_branch k 0 ih
+      have h1 := represents_map_branch k 1 ih
+      have h2 := represents_map_branch k 2 ih
+      simp only [cotree, Tree.Represents]
+      refine ⟨by simp, ?_⟩
+      refine ⟨⟨h0, ⟨h1, h2, ?_, ?_⟩, ?_, ?_⟩, ?_, ?_⟩
+      · simpa only [CotreeMap.leafSet_map] using
+          branch_images_disjoint k (by decide : (1 : Fin 3) ≠ 2)
+            (cotree k).leafSet (cotree k).leafSet
+      · intro a ha b hb
+        simp only [CotreeMap.leafSet_map, Finset.mem_image] at ha hb
+        obtain ⟨a, ha, rfl⟩ := ha
+        obtain ⟨b, hb, rfl⟩ := hb
+        simp
+      · simp only [Tree.leafSet_node]
+        rw [Finset.disjoint_union_right]
+        constructor
+        · simpa only [CotreeMap.leafSet_map] using
+            branch_images_disjoint k (by decide : (0 : Fin 3) ≠ 1)
+              (cotree k).leafSet (cotree k).leafSet
+        · simpa only [CotreeMap.leafSet_map] using
+            branch_images_disjoint k (by decide : (0 : Fin 3) ≠ 2)
+              (cotree k).leafSet (cotree k).leafSet
+      · intro a ha b hb
+        simp only [Tree.leafSet_node, CotreeMap.leafSet_map, Finset.mem_image,
+          Finset.mem_union] at ha hb
+        obtain ⟨a, ha, rfl⟩ := ha
+        rcases hb with ⟨b, hb, rfl⟩ | ⟨b, hb, rfl⟩ <;> simp
+      · rw [Finset.disjoint_left]
+        intro x hx hnone
+        simp only [Tree.leafSet_leaf, Finset.mem_singleton] at hx
+        subst x
+        simp only [Tree.leafSet_node, CotreeMap.leafSet_map,
+          Finset.mem_union, Finset.mem_image] at hnone
+        rcases hnone with ⟨v, hv, h⟩ | ⟨v, hv, h⟩ | ⟨v, hv, h⟩ <;>
+          simp at h
+      · intro a ha b hb
+        simp only [Tree.leafSet_leaf, Finset.mem_singleton] at ha
+        subst a
+        simp only [Tree.leafSet_node, CotreeMap.leafSet_map,
+          Finset.mem_union, Finset.mem_image] at hb
+        rcases hb with ⟨v, hv, rfl⟩ | ⟨v, hv, rfl⟩ | ⟨v, hv, rfl⟩ <;>
+          simp
+
+theorem isCograph_graph (k : ℕ) : Lax214022.Cographs.IsCograph (graph k) := by
+  exact hasTwinWidthAtMost_zero_of_represents (leafSet_cotree k)
+    (represents_cotree k)
+
+@[simp] theorem card_vertex_zero : Fintype.card (Vertex 0) = 1 := by
+  simp [Vertex]
+
+@[simp] theorem card_vertex_succ (k : ℕ) :
+    Fintype.card (Vertex (k + 1)) = 1 + 3 * Fintype.card (Vertex k) := by
+  change Fintype.card (Option (Fin 3 × Vertex k)) =
+    1 + 3 * Fintype.card (Vertex k)
+  rw [Fintype.card_option, Fintype.card_prod, Fintype.card_fin]
+  omega
+
+theorem three_pow_le_card_vertex (k : ℕ) : 3 ^ k ≤ Fintype.card (Vertex k) := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+      rw [card_vertex_succ, Nat.pow_succ]
+      omega
+
+theorem card_vertex_le_four_pow (k : ℕ) : Fintype.card (Vertex k) ≤ 4 ^ k := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+      rw [card_vertex_succ, Nat.pow_succ]
+      have hpos : 0 < 4 ^ k := Nat.pow_pos (by omega)
+      omega
+
+end
+
+end Lax214022Proofs.HardCographs
+import Lax195003.WelzlOrders
+import Mathlib.Algebra.BigOperators.Fin
+import Mathlib.Data.List.NodupEquivFin
+import Mathlib.Tactic.FinCases
+
+/-!
+# Changes along finite lists
+
+Welzl crossings are changes in a Boolean membership word.  These elementary
+list lemmas isolate the bookkeeping used by both bounds.
+-/
+
+namespace Lax214022Proofs.ListCrossings
+
+noncomputable section
+
+/-- The number of changes between consecutive Boolean entries. -/
+def changes : List Bool → ℕ
+  | [] => 0
+  | [_] => 0
+  | a :: b :: xs => (if a = b then 0 else 1) + changes (b :: xs)
+termination_by xs => xs.length
+
+@[simp] theorem changes_nil : changes [] = 0 := by rw [changes]
+
+@[simp] theorem changes_singleton (a : Bool) : changes [a] = 0 := by rw [changes]
+
+@[simp] theorem changes_cons_cons (a b : Bool) (xs : List Bool) :
+    changes (a :: b :: xs) = (if a = b then 0 else 1) + changes (b :: xs) := by
+  rw [changes]
+
+theorem changes_append_le (xs ys : List Bool) :
+    changes (xs ++ ys) ≤ changes xs + changes ys + 1 := by
+  induction xs with
+  | nil => simp
+  | cons a xs ih =>
+      cases xs with
+      | nil =>
+          cases ys with
+          | nil => simp
+          | cons b ys =>
+              simp only [List.cons_append, List.nil_append, changes_singleton,
+                changes_cons_cons]
+              split <;> omega
+      | cons b xs =>
+          simp only [List.cons_append, changes_cons_cons]
+          have h : changes (b :: (xs ++ ys)) ≤
+              changes (b :: xs) + changes ys + 1 := by
+            simpa only [List.cons_append] using ih
+          omega
+
+theorem changes_replicate (n : ℕ) (b : Bool) :
+    changes (List.replicate n b) = 0 := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+      cases n with
+      | zero => simp
+      | succ n =>
+          simpa [List.replicate_succ, changes_cons_cons] using ih
+
+/-- A nonempty constant prefix has the same effect as one copy of its
+value. -/
+theorem changes_replicate_succ_append (n : ℕ) (b : Bool) (xs : List Bool) :
+    changes (List.replicate (n + 1) b ++ xs) = changes (b :: xs) := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+      simp only [List.replicate_succ,
+        List.cons_append, changes_cons_cons]
+      simp
+      simpa only [List.replicate_succ, List.cons_append] using ih
+
+/-- A nonempty constant suffix has the same effect as one copy of its
+value. -/
+theorem changes_append_replicate_succ (xs : List Bool) (n : ℕ) (b : Bool) :
+    changes (xs ++ List.replicate (n + 1) b) = changes (xs ++ [b]) := by
+  induction xs with
+  | nil => simp [changes_replicate]
+  | cons a xs ih =>
+      cases xs with
+      | nil =>
+          rw [List.singleton_append]
+          rw [show List.replicate (n + 1) b = b :: List.replicate n b by
+            simp [List.replicate_succ]]
+          have hc : changes (b :: List.replicate n b) = 0 := by
+            simpa [List.replicate_succ] using changes_replicate (n + 1) b
+          simp [changes_cons_cons, hc]
+      | cons c xs =>
+          simp only [List.cons_append, changes_cons_cons]
+          exact congrArg ((if a = c then 0 else 1) + ·) ih
+
+/-- Inserting entries cannot reduce the number of Boolean changes. -/
+theorem changes_insert_le (xs : List Bool) (b : Bool) (ys : List Bool) :
+    changes (xs ++ ys) ≤ changes (xs ++ b :: ys) := by
+  induction xs with
+  | nil =>
+      cases ys with
+      | nil => simp
+      | cons c ys =>
+          simp only [List.nil_append, changes_cons_cons]
+          omega
+  | cons a xs ih =>
+      cases xs with
+      | nil =>
+          cases ys with
+          | nil => simp
+          | cons c ys =>
+              simp only [List.cons_append]
+              fin_cases a <;> fin_cases b <;> fin_cases c <;> simp <;> omega
+      | cons c xs =>
+          simp only [List.cons_append, changes_cons_cons]
+          exact Nat.add_le_add_left ih _
+
+/-- Change count is monotone under taking a subsequence. -/
+theorem changes_sublist_le {xs ys : List Bool} (h : xs.Sublist ys) :
+    changes xs ≤ changes ys := by
+  have aux : ∀ pre : List Bool, changes (pre ++ xs) ≤ changes (pre ++ ys) := by
+    intro pre
+    induction h generalizing pre with
+    | slnil => simp
+    | cons a h ih =>
+        exact (ih pre).trans (changes_insert_le pre a _)
+    | cons_cons a h ih =>
+        simpa [List.append_assoc] using ih (pre ++ [a])
+  simpa using aux []
+
+theorem changes_append_cons_cons (xs : List Bool) (a b : Bool)
+    (ys : List Bool) :
+    changes (xs ++ a :: b :: ys) =
+      changes (xs ++ [a]) + (if a = b then 0 else 1) + changes (b :: ys) := by
+  induction xs with
+  | nil => simp [changes_cons_cons]
+  | cons c xs ih =>
+      cases xs with
+      | nil => simp [changes_cons_cons, Nat.add_assoc]
+      | cons d xs =>
+          simp only [List.cons_append, changes_cons_cons]
+          rw [show changes (d :: (xs ++ a :: b :: ys)) =
+              changes (d :: (xs ++ [a])) +
+                (if a = b then 0 else 1) + changes (b :: ys) by
+            simpa only [List.cons_append] using ih]
+          omega
+
+/-- An isolated `true` entry contributes one change beyond any subsequence
+obtained from the material on its two sides. -/
+theorem changes_isolated_true_gain {A B C D : List Bool}
+    (hC : C.Sublist A) (hD : D.Sublist B)
+    (hA : A = [] ∨ ∃ A', A = A' ++ [false])
+    (hB : B = [] ∨ ∃ B', B = false :: B')
+    (hne : C ++ D ≠ []) :
+    changes (C ++ D) + 1 ≤ changes (A ++ true :: B) := by
+  have hCle := changes_sublist_le hC
+  have hDle := changes_sublist_le hD
+  rcases hA with rfl | ⟨A, rfl⟩
+  · have hCnil : C = [] := List.eq_nil_of_sublist_nil hC
+    subst C
+    rcases hB with rfl | ⟨B, rfl⟩
+    · have hDnil : D = [] := List.eq_nil_of_sublist_nil hD
+      simp [hDnil] at hne
+    · simp only [List.nil_append, changes_cons_cons,
+        Bool.true_eq_false, if_false]
+      omega
+  · rcases hB with rfl | ⟨B, rfl⟩
+    · have hDnil : D = [] := List.eq_nil_of_sublist_nil hD
+      subst D
+      rw [List.append_nil]
+      rw [List.append_assoc]
+      change changes C + 1 ≤ changes (A ++ false :: true :: [])
+      rw [changes_append_cons_cons A false true []]
+      simp only [Bool.false_eq_true, if_false, changes_singleton, Nat.add_zero]
+      omega
+    · have hCD := changes_append_le C D
+      rw [List.append_assoc]
+      change changes (C ++ D) + 1 ≤
+        changes (A ++ false :: true :: false :: B)
+      rw [changes_append_cons_cons A false true (false :: B)]
+      simp only [Bool.false_eq_true, Bool.true_eq_false, if_false,
+        changes_cons_cons]
+      omega
+
+/-- The number of membership changes of a predicate along a list. -/
+def crossingCountInList {α : Type} (p : α → Prop) [DecidablePred p]
+    (xs : List α) : ℕ :=
+  changes (xs.map fun x => decide (p x))
+
+theorem crossingCountInList_append_le {α : Type} (p : α → Prop)
+    [DecidablePred p] (xs ys : List α) :
+    crossingCountInList p (xs ++ ys) ≤
+      crossingCountInList p xs + crossingCountInList p ys + 1 := by
+  simpa [crossingCountInList] using
+    changes_append_le (xs.map fun x => decide (p x))
+      (ys.map fun x => decide (p x))
+
+theorem crossingCountInList_const {α : Type} (p : α → Prop)
+    [DecidablePred p] (xs : List α) (b : Bool)
+    (h : ∀ x ∈ xs, decide (p x) = b) :
+    crossingCountInList p xs = 0 := by
+  have hmap : xs.map (fun x => decide (p x)) = List.replicate xs.length b := by
+    induction xs with
+    | nil => simp
+    | cons x xs ih =>
+        simp only [List.mem_cons, forall_eq_or_imp] at h
+        simp [h.1, ih h.2, List.replicate_succ]
+  rw [crossingCountInList, hmap, changes_replicate]
+
+/-- Four consecutive pieces contribute at most three new boundaries beyond
+the sum of their internal changes. -/
+theorem crossingCountInList_four_le_sum {α : Type} (p : α → Prop)
+    [DecidablePred p] (a b c d : List α) :
+    crossingCountInList p (a ++ b ++ c ++ d) ≤
+      crossingCountInList p a + crossingCountInList p b +
+        crossingCountInList p c + crossingCountInList p d + 3 := by
+  have hab := crossingCountInList_append_le p a b
+  have habc := crossingCountInList_append_le p (a ++ b) c
+  have habcd := crossingCountInList_append_le p (a ++ b ++ c) d
+  omega
+
+/-- The same change count written as a sum over positions. -/
+def boundarySum {n : ℕ} (f : Fin n → Bool) : ℕ :=
+  ∑ i : Fin n, if h : i.val + 1 < n then
+    if f i = f ⟨i.val + 1, h⟩ then 0 else 1
+  else 0
+
+theorem changes_ofFn (n : ℕ) (f : Fin n → Bool) :
+    changes (List.ofFn f) = boundarySum f := by
+  induction n with
+  | zero => simp [boundarySum]
+  | succ n ih =>
+      cases n with
+      | zero => simp [boundarySum, List.ofFn_succ]
+      | succ n =>
+          rw [List.ofFn_succ]
+          rw [List.ofFn_succ (f := fun i : Fin (n + 1) => f i.succ)]
+          rw [changes_cons_cons, boundarySum,
+            Fin.sum_univ_succ]
+          simp only [Fin.val_zero, Nat.zero_add, Nat.add_lt_add_iff_right,
+            Fin.val_succ]
+          have htail := ih (fun i : Fin (n + 1) => f i.succ)
+          rw [List.ofFn_succ] at htail
+          rw [htail]
+          unfold boundarySum
+          simp only [Nat.add_lt_add_iff_right]
+          rfl
+
+theorem successor_witness_iff {n : ℕ} (π : Equiv.Perm (Fin n))
+    (X : Set (Fin n)) [DecidablePred fun u => u ∈ X] (u : Fin n) :
+    (∃ v : Fin n, (π v).val = (π u).val + 1 ∧
+        (u ∈ X ↔ v ∉ X)) ↔
+      ∃ h : (π u).val + 1 < n,
+        decide (u ∈ X) ≠
+          decide (π.symm ⟨(π u).val + 1, h⟩ ∈ X) := by
+  constructor
+  · rintro ⟨v, hvpos, hvX⟩
+    have hlt : (π u).val + 1 < n := hvpos ▸ (π v).isLt
+    refine ⟨hlt, ?_⟩
+    have hv : v = π.symm ⟨(π u).val + 1, hlt⟩ := by
+      apply π.injective
+      apply Fin.ext
+      simpa using hvpos
+    subst v
+    by_cases hu : u ∈ X <;> by_cases hv : π.symm ⟨(π u).val + 1, hlt⟩ ∈ X <;>
+      simp_all
+  · rintro ⟨hlt, hne⟩
+    refine ⟨π.symm ⟨(π u).val + 1, hlt⟩, ?_, ?_⟩
+    · simp
+    · by_cases hu : u ∈ X <;>
+        by_cases hv : π.symm ⟨(π u).val + 1, hlt⟩ ∈ X <;>
+        simp_all
+
+theorem crossingCount_eq_sum {n : ℕ} (π : Equiv.Perm (Fin n))
+    (X : Set (Fin n)) [DecidablePred fun u => u ∈ X] :
+    Lax195003.WelzlOrders.crossingCount π X =
+      ∑ u : Fin n, if h : (π u).val + 1 < n then
+        if decide (u ∈ X) =
+            decide (π.symm ⟨(π u).val + 1, h⟩ ∈ X) then 0 else 1
+      else 0 := by
+  classical
+  unfold Lax195003.WelzlOrders.crossingCount
+  rw [Set.ncard_eq_toFinset_card', Set.toFinset_setOf, Finset.card_filter]
+  apply Fintype.sum_congr
+  intro u
+  by_cases hw : ∃ v : Fin n, (π v).val = (π u).val + 1 ∧
+      (u ∈ X ↔ v ∉ X)
+  · obtain ⟨hlt, hne⟩ := (successor_witness_iff π X u).mp hw
+    simp [hw, hlt, hne]
+  · simp only [hw, if_false]
+    by_cases hlt : (π u).val + 1 < n
+    · have heq : decide (u ∈ X) =
+          decide (π.symm ⟨(π u).val + 1, hlt⟩ ∈ X) := by
+        by_contra hne
+        exact hw ((successor_witness_iff π X u).mpr ⟨hlt, hne⟩)
+      simp [hlt, heq]
+    · simp [hlt]
+
+theorem crossingCount_eq_crossingCountInList {n : ℕ}
+    (π : Equiv.Perm (Fin n)) (X : Set (Fin n))
+    [DecidablePred fun u => u ∈ X] :
+    Lax195003.WelzlOrders.crossingCount π X =
+      crossingCountInList (fun u => u ∈ X)
+        (List.ofFn fun i : Fin n => π.symm i) := by
+  rw [crossingCount_eq_sum, crossingCountInList, List.map_ofFn,
+    changes_ofFn, boundarySum]
+  apply Fintype.sum_equiv π
+  intro u
+  simp
+
+end
+
+end Lax214022Proofs.ListCrossings
+import Lax214022Proofs.HardCographs
+import Lax214022Proofs.ListCrossings
+
+/-!
+# The ternary order obstruction
+
+Place the universal root in an arbitrary order. At most two of the three
+branches occur immediately next to it, so one branch is separated from the
+root by a non-neighbor on every nonempty side. Restrict the order to that
+branch and apply induction. The root then contributes one additional change
+to the selected neighborhood row.
+-/
+
+namespace Lax214022Proofs.LowerObstruction
+
+open Lax214022Proofs.HardCographs
+open Lax214022Proofs.ListCrossings
+
+noncomputable section
+
+@[reducible] local instance graphAdjDecidable (k : ℕ) : DecidableRel (graph k).Adj :=
+  Classical.decRel _
+
+def defaultVertex : (k : ℕ) → Vertex k
+  | 0 => ⟨0, by omega⟩
+  | _ + 1 => none
+
+def branchOf {k : ℕ} : Vertex (k + 1) → Option (Fin 3)
+  | none => none
+  | some (i, _) => some i
+
+def branchList {k : ℕ} (i : Fin 3) (L : List (Vertex (k + 1))) :
+    List (Vertex k) :=
+  L.filterMap fun x =>
+    match x with
+    | none => none
+    | some (j, v) => if j = i then some v else none
+
+@[simp] theorem branchList_append {k : ℕ} (i : Fin 3)
+    (A B : List (Vertex (k + 1))) :
+    branchList i (A ++ B) = branchList i A ++ branchList i B := by
+  simp [branchList]
+
+@[simp] theorem mem_branchList_iff {k : ℕ} (i : Fin 3)
+    (L : List (Vertex (k + 1))) (v : Vertex k) :
+    v ∈ branchList i L ↔ some (i, v) ∈ L := by
+  simp only [branchList, List.mem_filterMap]
+  constructor
+  · rintro ⟨x, hx, hfx⟩
+    cases x with
+    | none => simp at hfx
+    | some x =>
+        rcases x with ⟨j, w⟩
+        by_cases hji : j = i
+        · subst j
+          simp at hfx
+          subst w
+          exact hx
+        · simp [hji] at hfx
+  · intro hv
+    exact ⟨some (i, v), hv, by simp⟩
+
+theorem nodup_branchList {k : ℕ} (i : Fin 3)
+    {L : List (Vertex (k + 1))} (hL : L.Nodup) :
+    (branchList i L).Nodup := by
+  apply hL.filterMap
+  intro a a' b hb hb'
+  cases a with
+  | none => simp at hb
+  | some a =>
+      rcases a with ⟨j, v⟩
+      cases a' with
+      | none => simp at hb'
+      | some a' =>
+          rcases a' with ⟨j', v'⟩
+          simp only [Option.mem_def] at hb hb'
+          split at hb <;> split at hb' <;> simp_all
+
+theorem exists_branch_avoiding (a b : Option (Fin 3)) :
+    ∃ i : Fin 3, a ≠ some i ∧ b ≠ some i := by
+  fin_cases a <;> fin_cases b <;> decide
+
+private theorem internal_row_sublist {k : ℕ} (i : Fin 3) (v : Vertex k) :
+    ∀ L : List (Vertex (k + 1)),
+      (branchList i L).map (fun x => decide ((graph k).Adj v x))
+        |>.Sublist
+      (L.map fun x => decide ((graph (k + 1)).Adj (some (i, v)) x)) := by
+  intro L
+  induction L with
+  | nil => exact List.Sublist.slnil
+  | cons x L ih =>
+      cases x with
+      | none =>
+          simpa [branchList] using ih.cons true
+      | some x =>
+          rcases x with ⟨j, w⟩
+          by_cases hji : j = i
+          · subst j
+            simpa [branchList] using ih.cons_cons
+          · simpa [branchList, hji] using ih.cons
+              (decide ((graph (k + 1)).Adj (some (i, v)) (some (j, w))))
+
+private theorem row_ends_false_or_nil {k : ℕ} (i : Fin 3) (v : Vertex k)
+    (A : List (Vertex (k + 1))) (hroot : none ∉ A)
+    (havoid : A.getLast?.bind branchOf ≠ some i) :
+    A.map (fun x => decide ((graph (k + 1)).Adj (some (i, v)) x)) = [] ∨
+      ∃ A', A.map (fun x =>
+        decide ((graph (k + 1)).Adj (some (i, v)) x)) = A' ++ [false] := by
+  cases A with
+  | nil => exact Or.inl rfl
+  | cons x A =>
+      right
+      let y := (x :: A).getLast (by simp)
+      let P := (x :: A).dropLast
+      have hy : P ++ [y] = x :: A :=
+        List.dropLast_append_getLast (by simp)
+      have hyroot : y ≠ none := by
+        intro hynone
+        have hymem : y ∈ x :: A := by
+          rw [← hy]
+          exact List.mem_append_right _ (List.mem_singleton_self y)
+        exact hroot (hynone ▸ hymem)
+      cases hycase : y with
+      | none => exact (hyroot hycase).elim
+      | some yw =>
+          rcases yw with ⟨j, w⟩
+          have hji : j ≠ i := by
+            intro h
+            subst j
+            apply havoid
+            rw [← hy]
+            simp [hycase, branchOf]
+          have hij : i ≠ j := Ne.symm hji
+          refine ⟨P.map (fun z =>
+            decide ((graph (k + 1)).Adj (some (i, v)) z)), ?_⟩
+          rw [← hy, List.map_append]
+          simp [hycase, hij]
+
+private theorem row_starts_false_or_nil {k : ℕ} (i : Fin 3) (v : Vertex k)
+    (B : List (Vertex (k + 1))) (hroot : none ∉ B)
+    (havoid : B.head?.bind branchOf ≠ some i) :
+    B.map (fun x => decide ((graph (k + 1)).Adj (some (i, v)) x)) = [] ∨
+      ∃ B', B.map (fun x =>
+        decide ((graph (k + 1)).Adj (some (i, v)) x)) = false :: B' := by
+  cases B with
+  | nil => exact Or.inl rfl
+  | cons y B =>
+      right
+      have hyroot : y ≠ none := by
+        intro hy'
+        subst y
+        exact hroot (List.mem_cons_self)
+      obtain ⟨j, w, rfl⟩ : ∃ j w, y = some (j, w) := by
+        cases y with
+        | none => exact (hyroot rfl).elim
+        | some y => exact ⟨y.1, y.2, rfl⟩
+      have hji : j ≠ i := by
+        intro h
+        subst j
+        apply havoid
+        simp [branchOf]
+      have hij : i ≠ j := Ne.symm hji
+      refine ⟨B.map (fun z =>
+        decide ((graph (k + 1)).Adj (some (i, v)) z)), ?_⟩
+      simp [hij]
+
+/-- Every complete list layout of the height-k hard graph has a neighborhood
+row with at least k changes. -/
+theorem exists_row_with_k_changes (k : ℕ) (L : List (Vertex k))
+    (hL : L.Nodup) (hall : ∀ v : Vertex k, v ∈ L) :
+    ∃ v : Vertex k, k ≤ crossingCountInList ((graph k).Adj v) L := by
+  induction k with
+  | zero =>
+      exact ⟨⟨0, by omega⟩, Nat.zero_le _⟩
+  | succ k ih =>
+      have hroot : (none : Vertex (k + 1)) ∈ L := hall none
+      obtain ⟨A, B, hdecomp⟩ := List.mem_iff_append.mp hroot
+      subst L
+      have hparts := List.nodup_append.mp hL
+      have htail := List.nodup_cons.mp hparts.2.1
+      have hrootA : (none : Vertex (k + 1)) ∉ A := by
+        exact fun h => (hparts.2.2 none h none List.mem_cons_self) rfl
+      have hrootB : (none : Vertex (k + 1)) ∉ B := htail.1
+      obtain ⟨i, hprev, hnext⟩ :=
+        exists_branch_avoiding (A.getLast?.bind branchOf)
+          (B.head?.bind branchOf)
+      have hbranchNodup : (branchList i (A ++ B)).Nodup := by
+        apply nodup_branchList
+        apply List.Nodup.append hparts.1 htail.2
+        intro x hxA hxB
+        exact (hparts.2.2 x hxA x (List.mem_cons_of_mem none hxB)) rfl
+      have hbranchAll : ∀ v : Vertex k, v ∈ branchList i (A ++ B) := by
+        intro v
+        rw [mem_branchList_iff]
+        have hvfull := hall (some (i, v))
+        rcases List.mem_append.mp hvfull with hvA | hvrootB
+        · exact List.mem_append_left B hvA
+        · rcases List.mem_cons.mp hvrootB with heq | hvB
+          · cases heq
+          · exact List.mem_append_right A hvB
+      obtain ⟨v, hv⟩ := ih (branchList i (A ++ B)) hbranchNodup hbranchAll
+      let C := (branchList i A).map (fun x => decide ((graph k).Adj v x))
+      let D := (branchList i B).map (fun x => decide ((graph k).Adj v x))
+      let RA := A.map (fun x =>
+        decide ((graph (k + 1)).Adj (some (i, v)) x))
+      let RB := B.map (fun x =>
+        decide ((graph (k + 1)).Adj (some (i, v)) x))
+      have hCD : k ≤ changes (C ++ D) := by
+        unfold crossingCountInList at hv
+        have hbl := branchList_append i A B
+        have hmap := congrArg
+          (List.map fun x => decide ((graph k).Adj v x)) hbl
+        rw [List.map_append] at hmap
+        change _ = C ++ D at hmap
+        exact hv.trans_eq (congrArg changes hmap)
+      have hCRA : C.Sublist RA := internal_row_sublist i v A
+      have hDRB : D.Sublist RB := internal_row_sublist i v B
+      have hRA := row_ends_false_or_nil i v A hrootA hprev
+      have hRB := row_starts_false_or_nil i v B hrootB hnext
+      have hne : C ++ D ≠ [] := by
+        intro hnil
+        have : branchList i (A ++ B) = [] := by
+          apply List.eq_nil_iff_forall_not_mem.mpr
+          intro x hx
+          have hxAorB : x ∈ branchList i A ∨ x ∈ branchList i B := by
+            have hxfull := (mem_branchList_iff i (A ++ B) x).mp hx
+            rcases List.mem_append.mp hxfull with hxA | hxB
+            · exact Or.inl ((mem_branchList_iff i A x).mpr hxA)
+            · exact Or.inr ((mem_branchList_iff i B x).mpr hxB)
+          have hpartsNil := List.append_eq_nil_iff.mp hnil
+          rcases hxAorB with hxA | hxB
+          · have : C ≠ [] := by simp [C, List.ne_nil_of_mem hxA]
+            exact this hpartsNil.1
+          · have : D ≠ [] := by simp [D, List.ne_nil_of_mem hxB]
+            exact this hpartsNil.2
+        have hv0 := hbranchAll (defaultVertex k)
+        simp [this] at hv0
+      refine ⟨some (i, v), ?_⟩
+      unfold crossingCountInList
+      have hmapfull :
+          (A ++ none :: B).map (fun x =>
+            decide ((graph (k + 1)).Adj (some (i, v)) x)) =
+            RA ++ true :: RB := by
+        calc
+          _ = A.map (fun x =>
+                decide ((graph (k + 1)).Adj (some (i, v)) x)) ++
+              (none :: B).map (fun x =>
+                decide ((graph (k + 1)).Adj (some (i, v)) x)) :=
+            List.map_append
+          _ = RA ++ decide ((graph (k + 1)).Adj (some (i, v)) none) :: RB := rfl
+          _ = RA ++ true :: RB := by
+            congr 2
+            simp
+      rw [hmapfull]
+      change k + 1 ≤ changes (RA ++ true :: RB)
+      have hgain := changes_isolated_true_gain hCRA hDRB hRA hRB hne
+      omega
+
+end
+
+end Lax214022Proofs.LowerObstruction
+import Lax214022Proofs.Cotree
+import Lax214022Proofs.ListCrossings
+
+/-!
+# A logarithmic order extracted from a cotree
+
+The unique maximum-rank child is kept on a heavy root path.  Subtrees hung
+from join nodes are placed before that path and subtrees hung from union nodes
+after it.  Consequently they merge into the `true` left boundary or the
+`false` right boundary of every row belonging to the heavy child.  A rank is
+spent only when both children have the same rank.
+-/
+
+namespace Lax214022Proofs.TreeOrder
+
+open Lax214022Proofs.Cotree
+open Lax214022Proofs.ListCrossings
+open Lax228581Proofs.Main
+
+noncomputable section
+
+variable {V : Type}
+
+/-- The heavy-path order.  At a join node the light child goes to the left;
+at a union node it goes to the right. -/
+def treeOrder : Tree V → List V
+  | .leaf v => [v]
+  | .node joined l r =>
+      if l.rank = r.rank then
+        treeOrder l ++ treeOrder r
+      else if r.rank < l.rank then
+        if joined then treeOrder r ++ treeOrder l else treeOrder l ++ treeOrder r
+      else
+        if joined then treeOrder l ++ treeOrder r else treeOrder r ++ treeOrder l
+
+@[simp] theorem treeOrder_leaf (v : V) : treeOrder (Tree.leaf v) = [v] := rfl
+
+theorem treeOrder_node (joined : Bool) (l r : Tree V) :
+    treeOrder (Tree.node joined l r) =
+      if l.rank = r.rank then
+        treeOrder l ++ treeOrder r
+      else if r.rank < l.rank then
+        if joined then treeOrder r ++ treeOrder l else treeOrder l ++ treeOrder r
+      else
+        if joined then treeOrder l ++ treeOrder r else treeOrder r ++ treeOrder l := rfl
+
+@[simp] theorem length_treeOrder (t : Tree V) : (treeOrder t).length = t.leafCount := by
+  induction t with
+  | leaf => simp
+  | node joined l r ihl ihr =>
+      by_cases heq : l.rank = r.rank
+      · simp [treeOrder, heq, ihl, ihr, Tree.leafCount]
+      · by_cases hlt : r.rank < l.rank <;> cases joined <;>
+          simp [treeOrder, heq, hlt, ihl, ihr, Tree.leafCount, Nat.add_comm]
+
+theorem leafCount_pos (t : Tree V) : 0 < t.leafCount := by
+  induction t <;> simp_all [Tree.leafCount]
+
+theorem treeOrder_nonempty (t : Tree V) : treeOrder t ≠ [] := by
+  exact List.ne_nil_of_length_pos (by simpa using leafCount_pos t)
+
+@[simp] theorem toFinset_treeOrder [DecidableEq V] (t : Tree V) :
+    (treeOrder t).toFinset = t.leafSet := by
+  induction t with
+  | leaf v => simp [treeOrder, Tree.leafSet]
+  | node joined l r ihl ihr =>
+      by_cases heq : l.rank = r.rank
+      · simp [treeOrder, heq, ihl, ihr, Tree.leafSet]
+      · by_cases hlt : r.rank < l.rank <;> cases joined <;>
+          simp [treeOrder, heq, hlt, ihl, ihr, Tree.leafSet,
+            Finset.union_comm]
+
+theorem mem_treeOrder_iff [DecidableEq V] {t : Tree V} {v : V} :
+    v ∈ treeOrder t ↔ v ∈ t.leafSet := by
+  constructor
+  · intro h
+    have hv : v ∈ (treeOrder t).toFinset := List.mem_toFinset.mpr h
+    rwa [toFinset_treeOrder] at hv
+  · intro h
+    apply List.mem_toFinset.mp
+    rwa [toFinset_treeOrder]
+
+theorem nodup_treeOrder [DecidableEq V] {G : SimpleGraph V} {t : Tree V}
+    (ht : t.Represents G) : (treeOrder t).Nodup := by
+  induction t with
+  | leaf v => simp
+  | node joined l r ihl ihr =>
+      simp only [Tree.Represents] at ht
+      have hd : (treeOrder l).Disjoint (treeOrder r) := by
+        rw [List.disjoint_left]
+        intro x hxl hxr
+        exact (Finset.disjoint_left.mp ht.2.2.1)
+          (mem_treeOrder_iff.mp hxl) (mem_treeOrder_iff.mp hxr)
+      by_cases heq : l.rank = r.rank
+      · rw [treeOrder_node, if_pos heq]
+        exact List.Nodup.append (ihl ht.1) (ihr ht.2.1) hd
+      · rw [treeOrder_node, if_neg heq]
+        by_cases hlt : r.rank < l.rank
+        · rw [if_pos hlt]
+          cases joined
+          · exact List.Nodup.append (ihl ht.1) (ihr ht.2.1) hd
+          · exact List.Nodup.append (ihr ht.2.1) (ihl ht.1) hd.symm
+        · rw [if_neg hlt]
+          cases joined
+          · exact List.Nodup.append (ihr ht.2.1) (ihl ht.1) hd.symm
+          · exact List.Nodup.append (ihl ht.1) (ihr ht.2.1) hd
+
+variable {V : Type} [DecidableEq V]
+
+/-- Boolean adjacency row of `u` on a vertex list. -/
+def row (G : SimpleGraph V) [DecidableRel G.Adj] (u : V) (xs : List V) :
+    List Bool :=
+  xs.map fun v => decide (G.Adj u v)
+
+omit [DecidableEq V] in
+@[simp] theorem row_append (G : SimpleGraph V) [DecidableRel G.Adj]
+    (u : V) (xs ys : List V) :
+    row G u (xs ++ ys) = row G u xs ++ row G u ys := by
+  simp [row]
+
+/-- Optional canonical endpoint values: join pieces coalesce with `true` on
+the left and union pieces coalesce with `false` on the right. -/
+def frame (left right : Bool) (xs : List Bool) : List Bool :=
+  (if left then [true] else []) ++ xs ++ (if right then [false] else [])
+
+theorem changes_four_le (a b c d : List Bool) :
+    changes (a ++ b ++ c ++ d) ≤
+      changes a + changes b + changes c + changes d + 3 := by
+  have hab := changes_append_le a b
+  have habc := changes_append_le (a ++ b) c
+  have habcd := changes_append_le (a ++ b ++ c) d
+  omega
+
+theorem changes_frame_append_le (left right : Bool) (xs ys : List Bool) :
+    changes (frame left right (xs ++ ys)) ≤
+      changes xs + changes ys + 3 := by
+  cases left <;> cases right
+  · simpa [frame, List.append_assoc] using changes_four_le [] xs ys []
+  · simpa [frame, List.append_assoc] using changes_four_le [] xs ys [false]
+  · simpa [frame, List.append_assoc] using changes_four_le [true] xs ys []
+  · simpa [frame, List.append_assoc] using changes_four_le [true] xs ys [false]
+
+@[simp] theorem changes_cons_replicate (b : Bool) (m : ℕ)
+    (xs : List Bool) :
+    changes (b :: (List.replicate m b ++ xs)) = changes (b :: xs) := by
+  simpa [List.replicate_succ] using
+    changes_replicate_succ_append m b xs
+
+@[simp] theorem changes_append_cons_replicate (xs : List Bool)
+    (b : Bool) (m : ℕ) :
+    changes (xs ++ b :: List.replicate m b) = changes (xs ++ [b]) := by
+  simpa [List.replicate_succ, List.append_assoc] using
+    changes_append_replicate_succ xs m b
+
+theorem changes_frame_replicate_true_left (left right : Bool)
+    {m : ℕ} (hm : 0 < m) (xs : List Bool) :
+    changes (frame left right (List.replicate m true ++ xs)) =
+      changes (frame true right xs) := by
+  obtain ⟨m, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hm)
+  cases left <;> cases right <;>
+    simp [frame, List.replicate_succ, List.append_assoc]
+
+theorem changes_frame_replicate_false_right (left right : Bool)
+    {m : ℕ} (hm : 0 < m) (xs : List Bool) :
+    changes (frame left right (xs ++ List.replicate m false)) =
+      changes (frame left true xs) := by
+  obtain ⟨m, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hm)
+  have hrep : List.replicate (m + 1) false ++ [false] =
+      List.replicate (m + 2) false := by
+    rw [show [false] = List.replicate 1 false by rfl, ← List.replicate_add]
+  cases left <;> cases right
+  · simp [frame, List.replicate_succ]
+  · simp only [frame]
+    simp
+    rw [hrep]
+    exact changes_append_replicate_succ xs (m + 1) false
+  · simpa [frame, List.replicate_succ, List.append_assoc] using
+      changes_append_replicate_succ (true :: xs) m false
+  · simp only [frame]
+    simp
+    change changes ((true :: xs) ++
+        (List.replicate (m + 1) false ++ [false])) =
+      changes ((true :: xs) ++ [false])
+    rw [hrep]
+    exact changes_append_replicate_succ (true :: xs) (m + 1) false
+
+omit [DecidableEq V] in
+theorem row_eq_replicate_true (G : SimpleGraph V) [DecidableRel G.Adj]
+    (u : V) (xs : List V) (h : ∀ v ∈ xs, G.Adj u v) :
+    row G u xs = List.replicate xs.length true := by
+  induction xs with
+  | nil => simp [row]
+  | cons v xs ih =>
+      simp only [row, List.map_cons, List.length_cons, List.replicate_succ]
+      rw [show decide (G.Adj u v) = true by simp [h v (by simp)]]
+      congr 1
+      change row G u xs = List.replicate xs.length true
+      exact ih (fun w hw => h w (by simp [hw]))
+
+omit [DecidableEq V] in
+theorem row_eq_replicate_false (G : SimpleGraph V) [DecidableRel G.Adj]
+    (u : V) (xs : List V) (h : ∀ v ∈ xs, ¬ G.Adj u v) :
+    row G u xs = List.replicate xs.length false := by
+  induction xs with
+  | nil => simp [row]
+  | cons v xs ih =>
+      simp only [row, List.map_cons, List.length_cons, List.replicate_succ]
+      rw [show decide (G.Adj u v) = false by simp [h v (by simp)]]
+      congr 1
+      change row G u xs = List.replicate xs.length false
+      exact ih (fun w hw => h w (by simp [hw]))
+
+theorem row_right_eq_replicate (G : SimpleGraph V) [DecidableRel G.Adj]
+    (joined : Bool) (l r : Tree V)
+    (ht : (Tree.node joined l r).Represents G) {u : V}
+    (hu : u ∈ l.leafSet) :
+    row G u (treeOrder r) = List.replicate (treeOrder r).length joined := by
+  simp only [Tree.Represents] at ht
+  cases joined
+  · apply row_eq_replicate_false
+    intro v hv
+    exact ht.2.2.2 u hu v (mem_treeOrder_iff.mp hv)
+  · apply row_eq_replicate_true
+    intro v hv
+    exact ht.2.2.2 u hu v (mem_treeOrder_iff.mp hv)
+
+theorem row_left_eq_replicate (G : SimpleGraph V) [DecidableRel G.Adj]
+    (joined : Bool) (l r : Tree V)
+    (ht : (Tree.node joined l r).Represents G) {u : V}
+    (hu : u ∈ r.leafSet) :
+    row G u (treeOrder l) = List.replicate (treeOrder l).length joined := by
+  simp only [Tree.Represents] at ht
+  cases joined
+  · apply row_eq_replicate_false
+    intro v hv hadj
+    exact ht.2.2.2 v (mem_treeOrder_iff.mp hv) u hu hadj.symm
+  · apply row_eq_replicate_true
+    intro v hv
+    exact (ht.2.2.2 v (mem_treeOrder_iff.mp hv) u hu).symm
+
+/-- Every row, even with the two canonical boundary values attached, has
+at most `4 rank + 2` changes.  Unequal-rank nodes are free: their light
+subtree is absorbed by the matching boundary. -/
+theorem changes_framed_row_le (G : SimpleGraph V) [DecidableRel G.Adj]
+    {t : Tree V} (ht : t.Represents G) {u : V} (hu : u ∈ t.leafSet)
+    (left right : Bool) :
+    changes (frame left right (row G u (treeOrder t))) ≤ 4 * t.rank + 2 := by
+  induction t generalizing u left right with
+  | leaf v =>
+      have huv : u = v := by simpa [Tree.leafSet] using hu
+      subst u
+      cases left <;> cases right <;>
+        simp [frame, row]
+  | node joined l r ihl ihr =>
+      simp only [Tree.Represents] at ht
+      have hu' : u ∈ l.leafSet ∪ r.leafSet := by
+        simpa [Tree.leafSet] using hu
+      rcases Finset.mem_union.mp hu' with hul | hur
+      · have hrow := row_right_eq_replicate G joined l r
+          (by simpa [Tree.Represents] using ht) hul
+        have ih := ihl ht.1 hul false false
+        have ih0 : changes (row G u (treeOrder l)) ≤ 4 * l.rank + 2 := by
+          simpa [frame] using ih
+        by_cases heq : l.rank = r.rank
+        · have hcat := changes_frame_append_le left right
+              (row G u (treeOrder l)) (row G u (treeOrder r))
+          rw [hrow, changes_replicate] at hcat
+          simp only [length_treeOrder] at hcat
+          simp [treeOrder, heq, hrow]
+          simp [Tree.rank, heq]
+          omega
+        · by_cases hlt : r.rank < l.rank
+          · cases joined
+            · simp [treeOrder, heq, hlt, hrow]
+              rw [changes_frame_replicate_false_right left right
+                (by simpa using leafCount_pos r) (row G u (treeOrder l))]
+              have hheavy := ihl ht.1 hul left true
+              simpa [Tree.rank, heq, max_eq_left hlt.le] using hheavy
+            · simp [treeOrder, heq, hlt, hrow]
+              rw [changes_frame_replicate_true_left left right
+                (by simpa using leafCount_pos r) (row G u (treeOrder l))]
+              have hheavy := ihl ht.1 hul true right
+              simpa [Tree.rank, heq, max_eq_left hlt.le] using hheavy
+          · have hrl : l.rank < r.rank := lt_of_le_of_ne (Nat.le_of_not_gt hlt) heq
+            cases joined
+            · simp [treeOrder, heq, hlt, hrow]
+              have hcat := changes_frame_append_le left right
+                (row G u (treeOrder r)) (row G u (treeOrder l))
+              rw [hrow, changes_replicate] at hcat
+              simp only [length_treeOrder] at hcat
+              simp only [Tree.rank, if_neg heq, max_eq_right hrl.le]
+              omega
+            · simp [treeOrder, heq, hlt, hrow]
+              have hcat := changes_frame_append_le left right
+                (row G u (treeOrder l)) (row G u (treeOrder r))
+              rw [hrow, changes_replicate] at hcat
+              simp only [length_treeOrder] at hcat
+              simp only [Tree.rank, if_neg heq, max_eq_right hrl.le]
+              omega
+      · have hrow := row_left_eq_replicate G joined l r
+          (by simpa [Tree.Represents] using ht) hur
+        have ih := ihr ht.2.1 hur false false
+        have ih0 : changes (row G u (treeOrder r)) ≤ 4 * r.rank + 2 := by
+          simpa [frame] using ih
+        by_cases heq : l.rank = r.rank
+        · have hcat := changes_frame_append_le left right
+              (row G u (treeOrder l)) (row G u (treeOrder r))
+          rw [hrow, changes_replicate] at hcat
+          simp only [length_treeOrder] at hcat
+          simp [treeOrder, heq, hrow]
+          simp [Tree.rank, heq]
+          omega
+        · by_cases hlt : r.rank < l.rank
+          · cases joined
+            · simp [treeOrder, heq, hlt, hrow]
+              have hcat := changes_frame_append_le left right
+                (row G u (treeOrder l)) (row G u (treeOrder r))
+              rw [hrow, changes_replicate] at hcat
+              simp only [length_treeOrder] at hcat
+              simp only [Tree.rank, if_neg heq, max_eq_left hlt.le]
+              omega
+            · simp [treeOrder, heq, hlt, hrow]
+              have hcat := changes_frame_append_le left right
+                (row G u (treeOrder r)) (row G u (treeOrder l))
+              rw [hrow, changes_replicate] at hcat
+              simp only [length_treeOrder] at hcat
+              simp only [Tree.rank, if_neg heq, max_eq_left hlt.le]
+              omega
+          · have hrl : l.rank < r.rank := lt_of_le_of_ne (Nat.le_of_not_gt hlt) heq
+            cases joined
+            · simp [treeOrder, heq, hlt, hrow]
+              rw [changes_frame_replicate_false_right left right
+                (by simpa using leafCount_pos l) (row G u (treeOrder r))]
+              have hheavy := ihr ht.2.1 hur left true
+              simpa [Tree.rank, heq, max_eq_right hrl.le] using hheavy
+            · simp [treeOrder, heq, hlt, hrow]
+              rw [changes_frame_replicate_true_left left right
+                (by simpa using leafCount_pos l) (row G u (treeOrder r))]
+              have hheavy := ihr ht.2.1 hur true right
+              simpa [Tree.rank, heq, max_eq_right hrl.le] using hheavy
+
+end
+
+end Lax214022Proofs.TreeOrder

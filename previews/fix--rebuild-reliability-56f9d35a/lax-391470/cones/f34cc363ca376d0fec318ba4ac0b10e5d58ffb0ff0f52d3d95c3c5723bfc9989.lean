@@ -1,0 +1,46 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.Real.Basic
+
+-- Lax391470.AuxiliaryProblem
+section
+namespace Lax391470.AuxiliaryProblem
+end Lax391470.AuxiliaryProblem
+end
+
+-- Lax429075.CNF
+section
+namespace Lax429075.CNF
+
+structure Literal where
+  index : ℕ
+  positive : Bool
+  deriving DecidableEq
+
+abbrev Clause := List Literal
+
+abbrev Formula := List Clause
+
+end Lax429075.CNF
+end
+
+-- Lax391470.SatConstruction
+section
+namespace Lax391470.SatConstruction
+
+open Lax391470.AuxiliaryProblem Lax429075.CNF
+
+variable (p q : ℕ) (F : Formula)
+
+/-- The literal of section `s`: the sections run `x₀, ¬x₀, x₁, ¬x₁, …`. -/
+def literalOf (s : ℕ) : Literal := ⟨s / 2, decide (s % 2 = 0)⟩
+
+/-- The clause block of clause `j` in section `s` is *active*: the literal of the section
+occurs in the clause. -/
+def active (s j : ℕ) : Bool := decide (literalOf s ∈ F.getD j [])
+
+end Lax391470.SatConstruction
+end

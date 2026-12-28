@@ -1,0 +1,555 @@
+import Lax528502Proofs.RowEncoding
+import Lax528502Proofs.DominationProfiles
+
+set_option backward.isDefEq.respectTransparency false
+
+namespace Lax528502Proofs.WordGraph
+
+open Lax528502.ContractionInput WordPrograms WordEnumeration RowEncoding WordLogic NeighborProfiles ColorCodes
+open scoped Classical
+
+variable {X Y : Type} {src : X → Tape} {n : X → ℕ} {G : (x : X) → SimpleGraph (Fin (n x))}
+
+structure Graph (src : X → Tape) (n : X → ℕ) (G : (x : X) → SimpleGraph (Fin (n x))) : Prop where
+  vertices : Number src n
+  matrix : Realizes src (fun x => Lax528502.ContractionInput.matrix (n x) (n x) (G x).Adj)
+
+namespace Graph
+
+theorem recode {t : Y → Tape} (g : Graph src n G) (φ : Y → X) (r : Realizes t (src ∘ φ)) :
+    Graph t (n ∘ φ) (fun y => G (φ y)) :=
+  ⟨g.vertices.recode φ r,r.comp (g.matrix.pull φ)⟩
+
+theorem lift (g : Graph src n G) (v : X → ℕ) : Graph (indexed src v) (fun z => n z.1) (fun z => G z.1) :=
+  g.recode Sigma.fst (prior v)
+
+theorem edge (g : Graph src n G) (a b : Vertex n) (u : Scalar src (fun x => (a x).val)) (v : Scalar src (fun x => (b x).val)) :
+    Predicate src (fun x => (G x).Adj (a x) (b x)) := by
+  apply (read g.matrix (add (mul u g.vertices.scalar) v)).congr
+  intro x; apply congrArg List.singleton
+  exact MatrixRead.matrix_get (G x).Adj (a x) (b x)
+
+theorem neighbor (g : Graph src n G) {S : Family n} (s : Mask src S) (v : Vertex n) (i : Scalar src (fun x => (v x).val)) :
+    Predicate src (fun x => hits (G x) (S x) (v x)) := by
+  let pass := g.lift n
+  let u := fun z : Index n => z.2
+  let f := member (WordEnumeration.lift n s) u (index n)
+  let e := pass.edge u (fun z => v z.1) (index n) (WordEnumeration.lift n i)
+  exact someIndex n _ g.vertices (WordLogic.and f e)
+
+theorem noEdge (g : Graph src n G) {S T : Family n} (s : Mask src S) (t : Mask src T) :
+    Predicate src (fun x => compatible (G x) (S x) (T x)) := by
+  let pass := g.lift n
+  let u := fun z : Index n => z.2
+  let a := member (WordEnumeration.lift n s) u (index n)
+  let b := pass.neighbor (WordEnumeration.lift n t) u (index n)
+  apply propCongr (allIndex n (fun x v => ¬(v∈S x ∧ hits (G x) (T x) v)) g.vertices (WordLogic.neg (WordLogic.and a b)))
+  intro x; simp [compatible]
+
+theorem same (g : Graph src n G) {A S T : Family n} (side : Mask src A) (s : Mask src S) (t : Mask src T) :
+    Predicate src (fun x => Same (G x) (A x) (S x) (T x)) := by
+  let pass := g.lift n
+  let u := fun z : Index n => z.2
+  let a := member (WordEnumeration.lift n side) u (index n)
+  let b := pass.neighbor (WordEnumeration.lift n s) u (index n)
+  let c := pass.neighbor (WordEnumeration.lift n t) u (index n)
+  apply propCongr (allIndex n (fun x v => v∈A x ∨ (hits (G x) (S x) v ↔ hits (G x) (T x) v))
+    g.vertices (WordLogic.or a (iffTest b c)))
+  intro x; apply forall_congr'; intro v; tauto
+
+end Graph
+
+theorem fixedSome {F : Type} [Fintype F] (p : X → F → Prop) (h : ∀ a, Predicate src (fun x => p x a)) :
+    Predicate src (fun x => ∃ a, p x a) := by
+  classical
+  have pick (xs : List F) : Predicate src (fun x => ∃ a∈xs, p x a) := by
+    induction xs with
+    | nil => exact (literal src 0).congr (fun _ => by simp [RuleMachine.truth])
+    | cons a tail ih => exact propCongr (WordLogic.or (h a) ih) (fun x => by simp)
+  exact propCongr (pick Finset.univ.toList) (fun _ => by simp)
+
+theorem rem {a b : X → ℕ} (x : Scalar src a) (y : Scalar src b) : Scalar src (fun z => a z%b z) :=
+  (sub x (mul (div x y) y)).congr (fun z => congrArg List.singleton (by
+    change a z-a z/b z*b z=a z%b z
+    have := Nat.mod_add_div (a z) (b z); rw [Nat.mul_comm] at this; omega))
+
+theorem digitAt {b q : X → ℕ} (base : Number src b) (a : Scalar src q) (i : ℕ) :
+    Scalar src (fun z => digit (b z) (q z) i) := rem (div a (base.pow i).scalar) base.scalar
+
+theorem sparse (N : Number src n) (w k : ℕ) (i : Fin k) {q : X → ℕ} (code : Scalar src q) :
+    Mask src (fun x => family (n x) w k (q x) i) := by
+  let radix := N.add (Number.const src 1)
+  let chunk := digitAt (radix.pow w) code i.val
+  apply form N
+  let target := add (index (src := src) n) (literal _ 1)
+  apply propCongr (fixedSome (fun (t : Index n) (j : Fin w) =>
+    digit (n t.1+1) (digit ((n t.1+1)^w) (q t.1) i.val) j.val=t.2.val+1)
+    (fun j => WordLogic.eq (WordEnumeration.lift n (digitAt radix chunk j.val)) target))
+  exact fun z => (mem_vertices z.2).symm
+
+end Lax528502Proofs.WordGraph
+import Lax528502Proofs.WordEnumeration
+
+set_option backward.isDefEq.respectTransparency false
+
+namespace Lax528502Proofs.WordLogic
+
+open WordPrograms WordEnumeration
+open RuleMachine (truth)
+open Classical
+
+variable {X : Type} {src : X → Tape} {a b : X → ℕ} {p q : X → Prop}
+
+theorem neg (h : Predicate src p) : Predicate src (fun x => ¬p x) :=
+  (select h (literal src 0) (literal src 1)).congr (fun x => by by_cases t : p x <;> simp [t,truth])
+
+theorem and (h : Predicate src p) (g : Predicate src q) : Predicate src (fun x => p x ∧ q x) :=
+  (select h g (literal src 0)).congr (fun x => by by_cases t : p x <;> simp [t,truth])
+
+theorem or (h : Predicate src p) (g : Predicate src q) : Predicate src (fun x => p x ∨ q x) :=
+  (select h (literal src 1) g).congr (fun x => by by_cases t : p x <;> simp [t,truth])
+
+theorem iffTest (h : Predicate src p) (g : Predicate src q) : Predicate src (fun x => p x ↔ q x) :=
+  (or (and h g) (and (neg h) (neg g))).congr (fun x => by
+    by_cases t : p x <;> by_cases u : q x <;> simp [t,u])
+
+theorem le (h : Scalar src a) (g : Scalar src b) : Predicate src (fun x => a x≤b x) :=
+  (neg (WordPrograms.compare g h)).congr (fun _ => by simp)
+
+theorem eq (h : Scalar src a) (g : Scalar src b) : Predicate src (fun x => a x=b x) :=
+  (and (le h g) (le g h)).congr (fun _ => by simp [le_antisymm_iff])
+
+theorem propCongr (h : Predicate src p) (iff : ∀ x, p x ↔ q x) : Predicate src q :=
+  h.congr (fun x => congrArg (fun v => [truth v]) (propext (iff x)))
+
+theorem casesOn {out : X → Tape} (test : Predicate src p)
+    (yes : Realizes (fun x : Subtype p => src x.val) (fun x => out x.val))
+    (no : Realizes (fun x : {a : X // ¬p a} => src x.val) (fun x => out x.val)) :
+    Realizes src out := by
+  obtain ⟨f,hf,h⟩ := yes; obtain ⟨g,hg,k⟩ := no
+  apply (branch test (show Realizes src (fun x => f (src x)) from ⟨_,hf,fun _ => rfl⟩)
+    (show Realizes src (fun x => g (src x)) from ⟨_,hg,fun _ => rfl⟩)).congr
+  intro x; by_cases ok : p x
+  · exact (if_pos ok).trans (h ⟨x,ok⟩)
+  · exact (if_neg ok).trans (k ⟨x,ok⟩)
+
+theorem sumWords {out : X → Tape} (h : Realizes src out) : Scalar src (fun x => (out x).sum) := by
+  apply h.comp; apply one _ _ (.sum (.input (.var 0)))
+  intro x; let xs := out x
+  change (∑ i∈Finset.range xs.length, xs.getD i 0)=xs.sum
+  rw [Finset.sum_range]
+  calc
+    _ = ∑ i : Fin xs.length, xs[i.val] := Finset.sum_congr rfl (fun i _ => List.getD_eq_getElem _ _ i.isLt)
+    _ = (List.ofFn fun i : Fin xs.length => xs[i.val]).sum := List.sum_ofFn.symm
+    _ = xs.sum := by simp
+
+theorem arrayFin (n : X → ℕ) (v : (x : X) → Fin (n x) → ℕ) (h : Number src n)
+    (body : Scalar (indexed src n) (fun t => v t.1 t.2)) : Realizes src (fun x => List.ofFn (v x)) := by
+  let item (x : X) (j : ℕ) := if h : j<n x then v x ⟨j,h⟩ else 0
+  have calcBody : Scalar (indexed src n) (fun t => item t.1 t.2.val) :=
+    body.congr (fun t => by simp [item,t.2.isLt])
+  apply (array n item h calcBody).congr
+  intro x; apply List.ext_getElem (by simp)
+  intro i hi hi'; have lt : i<n x := by simpa using hi
+  simp [item,lt]
+
+theorem someIndex (n : X → ℕ) (v : (x : X) → Fin (n x) → Prop) (h : Number src n)
+    (test : Predicate (indexed src n) (fun t => v t.1 t.2)) : Predicate src (fun x => ∃ i, v x i) := by
+  let sum := sumWords (arrayFin n (fun x i => truth (v x i)) h test)
+  apply propCongr (WordPrograms.compare (literal src 0) sum)
+  intro x; rw [List.sum_ofFn,Finset.sum_pos_iff_of_nonneg (fun _ _ => Nat.zero_le _)]
+  simp only [Finset.mem_univ,true_and,RuleEncoding.truth_pos]
+
+theorem allIndex (n : X → ℕ) (v : (x : X) → Fin (n x) → Prop) (h : Number src n)
+    (test : Predicate (indexed src n) (fun t => v t.1 t.2)) : Predicate src (fun x => ∀ i, v x i) :=
+  propCongr (neg (someIndex n (fun x i => ¬v x i) h (neg test))) (fun _ => by simp)
+
+end Lax528502Proofs.WordLogic
+import Lax528502Proofs.BinaryBridge
+
+set_option backward.isDefEq.respectTransparency false
+
+namespace Lax528502Proofs.WordParsing
+
+open Lax759944.BinaryWordEncoding Lax528502.ColoringInstances Lax528502Proofs.FinitePass
+
+def digit (b : Bool) : Symbol := if b then .one else .zero
+def value (bs : List Bool) := bs.foldr Nat.bit 0
+def Good (bs : List Bool) := bs = [] ∨ bs.getLast? = some true
+
+theorem value_bits (n : ℕ) : value n.bits = n := by
+  induction n using Nat.binaryRec' with
+  | zero => rfl
+  | bit b n h ih =>
+    rw [Nat.bits_append_bit n b h]
+    exact congrArg (Nat.bit b) ih
+
+theorem bits_good (n : ℕ) : Good n.bits := by
+  induction n using Nat.binaryRec' with
+  | zero => exact .inl rfl
+  | bit b n h ih =>
+    rw [Nat.bits_append_bit n b h]
+    apply Or.inr
+    rcases ih with empty | last
+    · have eq : n = 0 := (value_bits n).symm.trans (by rw [empty]; rfl)
+      simp [empty,h eq]
+    · cases eq : n.bits with
+      | nil => simp [eq] at last
+      | cons a as => simpa [eq] using last
+
+theorem bits_value {bs : List Bool} (good : Good bs) : (value bs).bits = bs := by
+  induction bs with
+  | nil => rfl
+  | cons b bs ih =>
+    have last := good.resolve_left (List.cons_ne_nil b bs)
+    cases bs with
+    | nil =>
+      have hb : b = true := by simpa using last
+      subst b; rfl
+    | cons a as =>
+      have tailGood : Good (a::as) := Or.inr (by simpa using last)
+      have tail := ih tailGood
+      have nz : value (a::as) ≠ 0 := by intro z; rw [z,Nat.zero_bits] at tail; cases tail
+      change (Nat.bit b (value (a::as))).bits = _
+      rw [Nat.bits_append_bit _ _ (fun eq => (nz eq).elim),tail]
+
+def popDigit (a : Symbol) (tail : ℕ × List ℕ) : ℕ × List ℕ :=
+  match a with
+  | .separator => (0,tail.1 :: tail.2)
+  | .zero => (Nat.bit false tail.1,tail.2)
+  | .one => (Nat.bit true tail.1,tail.2)
+
+def unwords (xs : List Symbol) := (xs.foldr popDigit (0,[])).2
+
+theorem digit_fold (ds : List Bool) (n : ℕ) (xs : List ℕ) :
+    (ds.map digit).foldr popDigit (n,xs) = (ds.foldr Nat.bit n,xs) := by
+  induction ds with
+  | nil => rfl
+  | cons b ds ih => cases b <;> simp [digit,popDigit,ih]
+
+theorem unwords_encode (xs : List ℕ) : unwords (encode xs) = xs := by
+  suffices pair : (encode xs).foldr popDigit (0,[]) = (0,xs) from congrArg Prod.snd pair
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    change (encodeNat a++encode xs).foldr popDigit (0,[]) = _
+    rw [List.foldr_append,ih]
+    change popDigit .separator ((a.bits.map digit).foldr popDigit (0,xs)) = _
+    rw [digit_fold]; change (0,value a.bits :: xs) = _
+    rw [value_bits]
+
+set_option genSizeOfSpec false in
+inductive Mode | start | ready | zero | bad deriving DecidableEq, Inhabited
+
+instance : Fintype Mode := Fintype.ofSurjective (fun i : Fin 4 => Mode.ofNat i) fun m =>
+  ⟨⟨m.ctorIdx, by cases m <;> decide⟩, m.ofNat_ctorIdx⟩
+
+def next : Mode → Symbol → Mode
+  | .bad,_ => .bad
+  | .start,.separator | .ready,.separator => .ready
+  | .start,_ | .zero,.separator => .bad
+  | _,.zero => .zero
+  | _,.one => .ready
+
+def accepts : Mode → Bool
+  | .start | .ready => true
+  | _ => false
+
+def chunk (ws : List ℕ) (ds : List Bool) := encode ws ++ .separator :: ds.map digit
+
+private def Shape : Mode → List Symbol → Prop
+  | .start,xs => xs = []
+  | .ready,xs => ∃ ws ds, xs = chunk ws ds ∧ Good ds
+  | .zero,xs => ∃ ws ds, xs = chunk ws ds ∧ ds.getLast? = some false
+  | .bad,_ => True
+
+private theorem commit {ds : List Bool} (h : Good ds) (ws : List ℕ) :
+    chunk ws ds = encode (ws++[value ds]) := by
+  simp [chunk,encode,encodeNat,digit,bits_value h]
+
+private theorem extend (s : Mode) (xs : List Symbol) (a : Symbol) (h : Shape s xs) :
+    Shape (next s a) (xs++[a]) := by
+  have push (ws : List ℕ) (ds : List Bool) (b : Bool) : chunk ws ds ++ [digit b] = chunk ws (ds++[b]) := by
+    simp [chunk,List.append_assoc]
+  cases s with
+  | start =>
+    obtain rfl : xs = [] := h
+    cases a <;> first | trivial | exact ⟨[],[],rfl,Or.inl rfl⟩
+  | bad => cases a <;> trivial
+  | ready =>
+    obtain ⟨ws,ds,rfl,good⟩ := h
+    cases a with
+    | separator => exact ⟨ws++[value ds],[],by rw [commit good]; rfl,Or.inl rfl⟩
+    | zero => exact ⟨ws,ds++[false],push ws ds false,by simp⟩
+    | one => exact ⟨ws,ds++[true],push ws ds true,Or.inr (by simp)⟩
+  | zero =>
+    obtain ⟨ws,ds,rfl,_⟩ := h
+    cases a with
+    | separator => trivial
+    | zero => exact ⟨ws,ds++[false],push ws ds false,by simp⟩
+    | one => exact ⟨ws,ds++[true],push ws ds true,Or.inr (by simp)⟩
+
+private theorem shape (xs : List Symbol) : Shape (xs.foldl next .start) xs := by
+  induction xs using List.reverseRecOn with
+  | nil => rfl
+  | append_singleton xs a ih => simpa using extend _ xs a ih
+
+private theorem read_digits (ds : List Bool) (s : Mode) (initial : s = .ready ∨ s = .zero) :
+    (ds.map digit).foldl next s = (ds.getLast?.map (fun b => if b then Mode.ready else .zero)).getD s := by
+  induction ds using List.reverseRecOn with
+  | nil => rfl
+  | append_singleton ds b ih =>
+    simp only [List.map_append,List.map_singleton,List.foldl_append,List.foldl_cons,List.foldl_nil,ih]
+    rw [List.getLast?_concat]
+    cases h : ds.getLast? with
+    | none => rcases initial with rfl | rfl <;> cases b <;> rfl
+    | some c => cases c <;> cases b <;> rfl
+
+theorem accepted_encode (xs : List ℕ) : accepts ((encode xs).foldl next .start) = true := by
+  induction xs using List.reverseRecOn with
+  | nil => rfl
+  | append_singleton xs a ih =>
+    let s := (encode xs).foldl next .start
+    have sep : next s .separator = .ready := by
+      change accepts s = true at ih
+      cases h : s <;> rw [h] at ih <;> first | rfl | cases ih
+    change accepts (((xs++[a]).flatMap encodeNat).foldl next .start) = true
+    rw [List.flatMap_append,List.foldl_append]
+    simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,encodeNat,List.foldl_cons]
+    change accepts ((a.bits.map digit).foldl next (next s .separator)) = true
+    rw [sep,read_digits _ _ (.inl rfl)]
+    rcases bits_good a with empty | last
+    · rw [empty]; rfl
+    · rw [last]; rfl
+
+theorem encode_of_accepted {xs : List Symbol} (h : accepts (xs.foldl next .start) = true) :
+    encode (unwords xs) = xs := by
+  have inv := shape xs
+  suffices hex : ∃ ws, xs = encode ws by
+    obtain ⟨ws,rfl⟩ := hex
+    rw [unwords_encode]
+  cases state : xs.foldl next .start <;> rw [state] at inv h
+  · exact ⟨[],inv⟩
+  · obtain ⟨ws,ds,rfl,good⟩ := inv
+    exact ⟨_,commit good ws⟩
+  · cases h
+  · cases h
+
+end Lax528502Proofs.WordParsing
+import Lax528502Proofs.StageWords
+
+namespace Lax528502Proofs.WordPositions
+
+open Lax528502 Lax528502.Fringes Lax528502.AuxiliaryTree Lax228581.TwinWidth
+open Lax528502Proofs.HierarchyTree Lax528502Proofs.HierarchyGeometry Lax528502Proofs.PrefixLayout
+open Lax528502Proofs.StageWords Lax528502Proofs.AuxiliaryParts
+
+private theorem split_map {α β : Type} (f : α → β) (xs : List α) {a b : List β} {y : β}
+    (e : xs.map f = a++y::b) :
+    ∃ p x q, xs = p++x::q ∧ p.map f = a ∧ f x = y ∧ q.map f = b := by
+  induction a generalizing xs with
+  | nil =>
+    cases xs with
+    | nil => simp at e
+    | cons x q => exact ⟨[],x,q,rfl,rfl,(List.cons.inj e).1,(List.cons.inj e).2⟩
+  | cons h a ih =>
+    cases xs with
+    | nil => simp at e
+    | cons z xs =>
+      obtain ⟨hz,rest⟩ := List.cons.inj e
+      obtain ⟨p,x,q,rfl,hp,rfl,rfl⟩ := ih xs rest
+      exact ⟨z::p,x,q,rfl,by simp [hz,hp],rfl,rfl⟩
+
+variable {V : Type} [Fintype V] [DecidableEq V] {n : ℕ} (o : Fin n ≃ V) {G : SimpleGraph V}
+variable (S : PartitionSequence G 2)
+
+def AtLeaf (p z : ℕ) := ∃ v : V, origin o S 0 v = p ∧ (o.symm v).val+2 = z
+
+def AtFork (p : ℕ) := ∃ i < S.stepCount, ∃ v : V, 2 ≤ (family S i v).card ∧ origin o S (i+1) v = p
+
+theorem classify_symbol {i : ℕ} (hi : i ≤ S.stepCount) (v : V) {p z : ℕ}
+    (hit : (wordAt o S i (part S i v))[p]? = some z) :
+    z = 1 ∨ (z = 0 ∧ AtFork o S (origin o S i v+p)) ∨ AtLeaf o S (origin o S i v+p) z := by
+  induction i generalizing v p with
+  | zero =>
+    rw [leaf_word] at hit
+    cases p with
+    | zero => exact .inr (.inr ⟨v,rfl,Option.some.inj hit⟩)
+    | succ p => simp at hit
+  | succ i ih =>
+    let bs := blocks o S i v
+    let ws := bs.map (wordAt o S i)
+    have len : ws.length = bs.length := List.length_map _
+    have framed : (frame ws.length 0 ws)[p]? = some z := by
+      simpa only [len,ws,bs,joined o S hi v] using hit
+    rcases locate ws framed with one | ⟨rfl,rfl,k⟩ | ⟨a,w,b,j,split,atJ,pos⟩
+    · exact .inl one
+    · exact .inr (.inl ⟨rfl,i,hi,v,by simpa only [len,bs,blocks_length o S hi v] using k,rfl⟩)
+    · obtain ⟨A,U,B,eq,ea,eu,_⟩ := split_map _ bs split
+      have hu := (mem_blocks o S hi v).mp (show U ∈ bs from eq ▸ List.mem_append_right A (by simp))
+      obtain ⟨old,sub⟩ := PartitionHierarchy.mem_constituents.mp hu
+      obtain ⟨x,hx⟩ := (auxiliary_parts S (Nat.le_of_succ_le hi)).nonempty _ old
+      have ux := part_eq S (Nat.le_of_succ_le hi) old hx
+      have par := part_eq S hi (part_spec S hi v).1 (sub hx)
+      have same : blocks o S i x = bs := by simp only [bs,blocks,family,par]
+      have eqx : blocks o S i x = A++part S i x::B := by rw [same,ux,eq]
+      have lower := ih (Nat.le_of_succ_le hi) x (p := j) (by simpa only [ux,eu] using atJ)
+      have off := gap o S hi x eqx
+      rw [ea,same,← len] at off
+      have position : origin o S (i+1) v+p = origin o S i x+j := by
+        rw [origin_step o S hi x,origin_same o S par,← off,pos,Nat.add_assoc]
+      rwa [position]
+
+theorem classify_root (hn : 0 < n) {p z : ℕ} (hit : (root o S)[p]? = some z) :
+    z = 1 ∨ (z = 0 ∧ AtFork o S p) ∨ AtLeaf o S p z := by
+  let v := o ⟨0,hn⟩
+  have h := classify_symbol o S (i := S.stepCount) le_rfl v (p := p) (z := z)
+  simpa only [last_part,origin_last,zero_add] using h (by simpa only [last_part,root] using hit)
+
+theorem root_length (hn : 0 < n) : (root o S).length = 2*n-1 := by
+  let _ : Nonempty V := ⟨o ⟨0,hn⟩⟩
+  have h := length_at o S le_rfl (ends S)
+  simpa only [root,Finset.card_univ,← Fintype.card_congr o,Fintype.card_fin] using h
+
+theorem leaf_test {p z : ℕ} (hit : (root o S)[p]? = some z) (v : V) (hv : origin o S 0 v = p) :
+    z = (o.symm v).val+2 :=
+  Option.some.inj (hit.symm.trans (hv ▸ leaf_position o S v))
+
+theorem fork_test {p z : ℕ} (hit : (root o S)[p]? = some z) (hf : AtFork o S p) : z = 0 := by
+  obtain ⟨i,hi,v,k,e⟩ := hf
+  exact Option.some.inj (hit.symm.trans (e ▸ fork_position o S hi v k))
+
+theorem encode_tree (hn : 0 < n) : encode o (tree S (vertices o)) = root o S := by
+  have non : vertices o ≠ [] := by
+    intro h
+    have := congrArg List.length h
+    simp [vertices] at this
+    omega
+  rw [tree,if_neg non]
+  rfl
+
+theorem encode_empty (hn : n = 0) : encode o (tree S (vertices o)) = [] := by
+  have empty : vertices o = [] := List.length_eq_zero_iff.mp (by simp [vertices,hn])
+  rw [tree,if_pos empty]
+  rfl
+
+end Lax528502Proofs.WordPositions
+import Lax528502Proofs.ForkProgram
+import Lax528502Proofs.TableMachine
+import Lax528502Proofs.RuleEncoding
+
+set_option backward.isDefEq.respectTransparency false
+
+namespace Lax528502Proofs.WordPrograms
+
+open Lax759944.RamPolytime Lax759944.BinaryWordEncoding ContextNumbers CountingTerms CountingLogic CountingOutput TableMachine
+open scoped Classical
+
+abbrev Tape := List ℕ
+variable {X Y : Type}
+def Realizes (src : X → Tape) (out : X → Tape) :=
+  ∃ f : Tape → Tape, RamPolytime f ∧ ∀ x, f (src x)=out x
+abbrev Scalar (src : X → Tape) (v : X → ℕ) := Realizes src (fun x => [v x])
+abbrev Predicate (src : X → Tape) (p : X → Prop) := Scalar src (fun x => RuleMachine.truth (p x))
+
+variable {src ys zs : X → Tape} {a b : X → ℕ}
+
+namespace Realizes
+
+theorem congr (h : Realizes src ys) (eq : ∀ x, ys x=zs x) : Realizes src zs := (funext eq) ▸ h
+theorem comp (h : Realizes src ys) (g : Realizes ys zs) : Realizes src zs := by
+  obtain ⟨f,hf,out⟩ := h; obtain ⟨u,hu,read⟩ := g
+  exact ⟨u ∘ f,ReductionBoundary.compose hf hu,fun x => (congrArg u (out x)).trans (read x)⟩
+theorem pull (h : Realizes src ys) (φ : Y → X) : Realizes (src ∘ φ) (ys ∘ φ) := by
+  obtain ⟨f,hf,out⟩ := h; exact ⟨f,hf,fun y => out (φ y)⟩
+theorem append (h : Realizes src ys) (g : Realizes src zs) : Realizes src (fun x => ys x++zs x) := by
+  obtain ⟨f,hf,eq⟩ := h; obtain ⟨u,hu,eu⟩ := g
+  exact ⟨_,ForkProgram.append hf hu,fun x => congrArg₂ List.append (eq x) (eu x)⟩
+
+end Realizes
+
+theorem tabulate (src : X → Tape) (out : X → Tape) (c : Term 0) (e : Term 1)
+    (bound : ∀ xs, count c xs xs.length ≤ xs.length+1)
+    (result : ∀ x, entries c e (src x) (src x).length=out x) : Realizes src out :=
+  ⟨_,polytime c e (Polynomial.X+1) (fun xs => by simp; exact (bound xs).trans (Nat.add_le_add_right (length_le_bits xs) 1)),result⟩
+
+theorem one (src : X → Tape) (v : X → ℕ) (e : Term 0) (eq : ∀ x, count e (src x) (src x).length=v x) : Scalar src v := by
+  apply tabulate src _ 1 (lift e) (fun _ => Nat.succ_le_succ (Nat.zero_le _))
+  intro x
+  change [atIndex (lift e) (src x) (src x).length 0]=[v x]
+  apply congrArg List.singleton
+  have h := eval_lift (src x) (src x).length 0 e Fin.elim0
+  have env : (fun _ : Fin 1 => 0)=Fin.cases 0 Fin.elim0 := by funext j; fin_cases j; rfl
+  simpa only [atIndex,env] using h.trans (eq x)
+
+theorem identity (src : X → Tape) : Realizes src src := by
+  apply tabulate src src .length (.input (.var 0)) (fun _ => Nat.le_succ _)
+  intro x; apply List.ext_getElem (by simp [entries,count,Term.eval])
+  intro j ha hb; simp [entries,atIndex,Term.eval,List.getD_eq_getElem?_getD,hb]
+
+theorem literal (src : X → Tape) (u : ℕ) : Scalar src (fun _ => u) := one src _ (.lit u) (fun _ => rfl)
+theorem rawLength (src : X → Tape) : Scalar src (fun x => (src x).length) := one src _ .length (fun _ => rfl)
+theorem length (h : Realizes src ys) : Scalar src (fun x => (ys x).length) := h.comp (rawLength ys)
+theorem head (h : Realizes src ys) : Scalar src (fun x => (ys x).getD 0 0) := h.comp (one ys _ (.input 0) (fun _ => rfl))
+
+theorem binary (a' : Scalar src a) (b' : Scalar src b) (op : Op) :
+    Scalar src (fun x => op.machine.apply (a x) (b x)) :=
+  (a'.append b').comp (one _ _ (.bin op (.input 0) (.input 1)) (fun _ => rfl))
+
+theorem add (a' : Scalar src a) (b' : Scalar src b) : Scalar src (fun x => a x+b x) := binary a' b' .add
+theorem sub (a' : Scalar src a) (b' : Scalar src b) : Scalar src (fun x => a x-b x) := binary a' b' .sub
+theorem mul (a' : Scalar src a) (b' : Scalar src b) : Scalar src (fun x => a x*b x) := binary a' b' .mul
+theorem div (a' : Scalar src a) (b' : Scalar src b) : Scalar src (fun x => a x/b x) := binary a' b' .div
+theorem min (a' : Scalar src a) (b' : Scalar src b) : Scalar src (fun x => Nat.min (a x) (b x)) := by
+  apply (a'.append b').comp; apply one _ _ (minimum (.input 0) (.input 1))
+  intro x; exact eval_minimum ..
+
+theorem select {p : X → Prop} (h : Predicate src p) (left : Scalar src a) (right : Scalar src b) :
+    Scalar src (fun x => if p x then a x else b x) := by
+  apply (h.append (left.append right)).comp; apply one _ _ (choose (.input 0) (.input 1) (.input 2))
+  intro x; rw [count,eval_choose]
+  change (if 0<RuleMachine.truth (p x) then a x else b x)=_
+  simp only [RuleEncoding.truth_pos]
+
+theorem compare (a' : Scalar src a) (b' : Scalar src b) : Predicate src (fun x => a x<b x) := by
+  apply (a'.append b').comp; apply one _ _ (choose (.input 1-.input 0) 1 0)
+  intro x; rw [count,eval_choose]
+  change (if 0<b x-a x then 1 else 0)=RuleMachine.truth (a x<b x)
+  simp only [Nat.sub_pos_iff_lt]; unfold RuleMachine.truth; split_ifs <;> rfl
+
+theorem read (t : Realizes src ys) (idx : Scalar src a) : Scalar src (fun x => (ys x).getD (a x) 0) := by
+  apply (idx.append t).comp; apply one _ _ (.input (.input 0+1))
+  intro x; rfl
+
+theorem sliced (t : Realizes src ys) (start : Scalar src a) (limit : Scalar src b) :
+    Realizes src (fun x => ((ys x).drop (a x)).take (b x)) := by
+  let span : Term 0 := minimum (.input 1) (.length-2-.input 0)
+  let item : Term 1 := .input ((2+.input 0)+.var 0)
+  apply (start.append (limit.append t)).comp; apply tabulate _ _ span item
+  · intro xs; dsimp only [span,count]; rw [eval_minimum]
+    exact (Nat.min_le_right ..).trans ((Nat.sub_le ..).trans ((Nat.sub_le ..).trans (Nat.le_succ xs.length)))
+  · intro x
+    let xs := a x :: b x :: ys x
+    have size : count span xs xs.length=Nat.min (b x) ((ys x).length-a x) := by
+      simp only [span,count,eval_minimum,eval_sub,eval_num]; rfl
+    apply List.ext_getElem (by simp [entries,size,xs] at *)
+    intro j hl hr
+    change (entries span item xs xs.length)[j]=_
+    simp only [entries,List.getElem_map,List.getElem_range,atIndex,item,Term.eval]
+    change xs.getD ((2+a x)+j) 0=_
+    have pos : a x+j<(ys x).length := by have q := hr; simp only [List.length_take,List.length_drop] at q; omega
+    rw [show 2+a x+j=(a x+j+1)+1 by omega]
+    change (ys x).getD (a x+j) 0=_
+    simp [List.getD_eq_getElem?_getD,pos]
+
+theorem drop (t : Realizes src ys) (start : Scalar src a) : Realizes src (fun x => (ys x).drop (a x)) :=
+  (sliced t start (length t)).congr (fun _ => List.take_of_length_le (by simp))
+
+theorem branch {p : X → Prop} (test : Predicate src p) (yes : Realizes src ys) (no : Realizes src zs) :
+    Realizes src (fun x => if p x then ys x else zs x) := by
+  let first := select test (literal src 0) (length yes)
+  let len := select test (length yes) (length no)
+  apply (sliced (yes.append no) first len).congr
+  intro x; by_cases h : p x <;> simp [h]
+
+end Lax528502Proofs.WordPrograms

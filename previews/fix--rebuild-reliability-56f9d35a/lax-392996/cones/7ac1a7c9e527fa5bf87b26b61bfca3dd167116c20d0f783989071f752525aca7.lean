@@ -1,0 +1,59 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.Group.Defs
+import Mathlib.Data.Fin.Tuple.Basic
+import Mathlib.Data.Fin.VecNotation
+import Mathlib.Data.Fintype.Basic
+import Mathlib.Data.Multiset.AddSub
+import Mathlib.Data.Multiset.Basic
+import Mathlib.Data.Multiset.Bind
+import Mathlib.Data.Nat.Init
+import Mathlib.Data.Set.Finite.Basic
+import Mathlib.Logic.Basic
+import Mathlib.Order.Defs.LinearOrder
+
+-- Lax392996.Databases
+section
+namespace Lax392996.Databases
+
+/-- The values of a database: a linearly ordered type with a zero, an
+addition, a subtraction and a multiplication, the arithmetic of terms. -/
+class ValueType (T : Type) extends Zero T, AddCommSemigroup T, Sub T, Mul T, LinearOrder T
+
+variable {T : Type} [ValueType T] {n m : ℕ}
+
+end Lax392996.Databases
+end
+
+-- Lax392996.RelationalAlgebra
+section
+namespace Lax392996.RelationalAlgebra
+
+open Lax392996.Databases
+
+universe u v
+
+variable {T : Type} [ValueType T]
+
+/-- A term over a tuple of arity `n`: a constant, an attribute, or an
+arithmetic combination. -/
+inductive Term (T : Sort u) (n : ℕ) where
+| const : T → Term T n
+| index : Fin n → Term T n
+| add : Term T n → Term T n → Term T n
+| sub : Term T n → Term T n → Term T n
+| mul : Term T n → Term T n → Term T n
+
+/-- A term read on the composite tuple: constants become data values,
+attributes keep their index, the annotation column being the last one. -/
+def Term.castToAnnotatedTuple {n : ℕ} {K : Type v} (t: Term T n) : Term (T⊕K) (n+1) := match t with
+| Term.const c => Term.const (Sum.inl c)
+| Term.index k => Term.index (k.castLT (k.val_lt_of_le (Nat.le_add_right n 1)))
+| Term.add t₁ t₂ => Term.add t₁.castToAnnotatedTuple t₂.castToAnnotatedTuple
+| Term.sub t₁ t₂ => Term.sub t₁.castToAnnotatedTuple t₂.castToAnnotatedTuple
+| Term.mul t₁ t₂ => Term.mul t₁.castToAnnotatedTuple t₂.castToAnnotatedTuple
+
+end Lax392996.RelationalAlgebra
+end

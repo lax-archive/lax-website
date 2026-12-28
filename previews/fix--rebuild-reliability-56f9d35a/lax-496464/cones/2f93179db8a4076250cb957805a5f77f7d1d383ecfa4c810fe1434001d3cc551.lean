@@ -1,0 +1,44 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.BigOperators.Group.Finset.Defs
+import Mathlib.Data.Finset.Card
+
+-- Lax496464.WH_B1_Structures
+section
+namespace Lax496464.WH_B1_Structures
+end Lax496464.WH_B1_Structures
+end
+
+-- Lax496464.WH_B2_FirstOrder
+section
+namespace Lax496464.WH_B2_FirstOrder
+
+open Lax496464.WH_B1_Structures
+
+/-- First-order formulas, with atoms for the vocabulary's relation symbols and for one free relation
+variable. -/
+inductive Formula
+  /-- The atom `R_i x_{a_1} … x_{a_r}`. -/
+  | rel (i : ℕ) (xs : List ℕ)
+  /-- The atom `X x_{a_1} … x_{a_s}` of the free relation variable. -/
+  | setVar (xs : List ℕ)
+  /-- The equation `x = y`. -/
+  | eq (x y : ℕ)
+  /-- Negation. -/
+  | neg (φ : Formula)
+  /-- Conjunction. -/
+  | and (φ ψ : Formula)
+  /-- Disjunction. -/
+  | or (φ ψ : Formula)
+  /-- Existential quantification. -/
+  | ex (x : ℕ) (φ : Formula)
+  /-- Universal quantification. -/
+  | all (x : ℕ) (φ : Formula)
+
+/-- A block of existential quantifiers over the variables `xs`. -/
+def Formula.exBlock (xs : List ℕ) (φ : Formula) : Formula := xs.foldr Formula.ex φ
+
+end Lax496464.WH_B2_FirstOrder
+end

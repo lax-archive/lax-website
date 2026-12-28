@@ -1,0 +1,4155 @@
+import Lax278242.Separators
+
+/-!
+---
+title: Six-blocking partitions in a band
+type: lemma
+---
+Let $q=(\Delta+1)^4$, $M=21000tq^2$ and $N=16Mq$. Under the
+balanced separation hypothesis on $A$, suppose $N\le 2^b$ and
+$15+7b\le2a$. For a layering $g$ and maximum degree at most $\Delta$,
+the band admits a connected 6-blocking partition of width at most $N$.
+Every part either lies in $g\le2a$, or has at most $M$ vertices and
+avoids level zero.
+-/
+
+namespace Lax278242.BandLemma
+open Lax278242.Graphs Lax278242.Separators
+
+axiom inBand {V : Type} [Finite V] {G : SimpleGraph V} {A : Set V}
+    {t Δ a b : ℕ} {g : V → ℕ} (ht : 0 < t) (hd : 0 < Δ)
+    (deg : DegreeAtMost G Δ) (lay : Layering G g) (bal : Balanced G A t)
+    (num : 16*(21000*t*((Δ+1)^4)^2)*(Δ+1)^4 ≤ 2^b) (ba : 15+b*7 ≤ 2*a) :
+    ∃ p, Parts G A p (16*(21000*t*((Δ+1)^4)^2)*(Δ+1)^4) ∧ Blocking G A p 6 ∧
+      ∀ x ∈ A, (∀ y ∈ p x, g y ≤ 2*a) ∨
+        ((p x).ncard ≤ 21000*t*((Δ+1)^4)^2 ∧ ∀ y ∈ p x, 0 < g y)
+
+end Lax278242.BandLemma
+import Lax278242.Separators
+
+/-!
+---
+title: A small extension of the prescribed set
+type: lemma
+---
+Under the balanced separation hypothesis of order $t$, each prescribed
+set $W$ in $A$ extends to a set $P$ of size at most $2|W|$. Each remaining
+vertex belongs to a region outside $P$ whose external neighbours in $A$
+belong to a set of at most $15t$ vertices of $P$.
+-/
+
+namespace Lax278242.Boundary
+open Lax278242.Graphs Lax278242.Separators
+
+axiom extendMarks {V : Type} [Finite V] {G : SimpleGraph V} {t : ℕ}
+    {A W : Set V} (bal : Balanced G A t) (ht : 0 < t) (wa : W ⊆ A) :
+    ∃ P : Set V, W ⊆ P ∧ P ⊆ A ∧ P.ncard ≤ 2*W.ncard ∧
+      ∀ x ∈ A \ P, ∃ K L : Set V, x ∈ K ∧ K ⊆ A \ P ∧ L ⊆ P ∧ L.ncard ≤ 15*t ∧
+        ∀ i ∈ K, ∀ j ∈ A, G.Adj i j → j ∈ K ∪ L
+
+end Lax278242.Boundary
+import Lax278242.Graphs
+
+/-!
+---
+title: Local size and displacement of a seven-edge closure
+type: lemma
+---
+For a seed set $S$ in the induced graph on $A$, one can choose a superset
+$C$ such that a walk of length at most seven cannot connect two distinct
+components of $C$. Its size is at most $7|S|$. In a region $K$ with
+external neighbours in $L$, at most $7|S\cap K|+12|L|$ vertices are used.
+If $|S|\le 2^b$, any nonnegative integral height vanishing on the seeds
+and changing by at most one on edges of $A$ is at most $(15+7b)/2$ on $C$.
+-/
+
+namespace Lax278242.Closure
+open Lax278242.Graphs
+
+axiom closureBounds {V : Type} [Finite V] (G : SimpleGraph V) {A S : Set V} (sa : S ⊆ A) :
+    ∃ C : Set V, S ⊆ C ∧ C ⊆ A ∧ C.ncard ≤ 7*S.ncard ∧
+      (∀ (v : ℕ → V) (l u : ℕ), l ≤ u → u ≤ l+7 → Steps G v l u →
+        Inside A v l u → v l ∈ C → v u ∈ C → Link G C (v l) (v u)) ∧
+      (∀ K L : Set V, (∀ x ∈ K, ∀ y ∈ A, G.Adj x y → y ∈ K ∪ L) →
+        (C ∩ K).ncard ≤ 7*(S ∩ K).ncard + 12*L.ncard) ∧
+      (∀ h : V → ℕ, (∀ ⦃x y⦄, x ∈ A → y ∈ A → G.Adj x y → h x ≤ h y + 1) →
+        (∀ x ∈ S, h x = 0) → ∀ x ∈ C, ∀ b : ℕ, S.ncard ≤ 2^b → 2*h x ≤ 15+b*7)
+
+end Lax278242.Closure
+import Lax278242.Graphs
+
+/-!
+---
+title: Bands of layers and residual partitions
+type: definition
+---
+The vertices at layer distance at most $R$ from a selected layer form a band.
+Outside the selected layers the residual condition asks for a connected
+2-blocking coarsening of any given connected partition of width at most $M$.
+The function rise rounds up seven halves times the binary logarithm.
+-/
+namespace Lax278242.Geometry
+open Lax278242.Graphs
+variable {V : Type}
+def Band (g : V → ℕ) (R : ℕ) := {x | g x ≤ R}
+def Residual (G : SimpleGraph V) (g : V → ℕ) (M F : ℕ) : Prop :=
+  ∀ Z : Set V, (∀ x ∈ Z, 0 < g x) → ∀ q : V → Set V, Parts G Z q M →
+    ∃ p : V → Set V, Parts G Z p F ∧ Blocking G Z p 2 ∧
+      ∀ x ∈ Z, ∀ y ∈ q x, p x = p y
+
+/-- Ceiling of seven halves times the binary logarithm, for positive inputs. -/
+def rise (m : ℕ) := (Nat.clog 2 (m^7) + 1)/2
+
+end Lax278242.Geometry
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Data.Set.Card
+import Mathlib.Data.Nat.Log
+
+/-!
+---
+title: Connected blocking partitions
+type: definition
+---
+A partition assigns each vertex its entire part. Any two vertices of a part
+must be connected inside it. Connectivity is expressed by propagation of
+arbitrary predicates along edges of the induced graph. A walk is clean if
+its vertices belong to pairwise distinct parts, so it is automatically a path.
+To be $b$-blocking it suffices to exclude a clean walk of length $b+1$, since
+each longer clean walk has such a prefix. Width counts vertices.
+-/
+
+namespace Lax278242.Graphs
+
+variable {V : Type} (G : SimpleGraph V)
+
+/-- Reachability inside an induced subgraph. -/
+def Link (A : Set V) (x y : V) : Prop :=
+  x ∈ A ∧ y ∈ A ∧ ∀ P : V → Prop, P x →
+    (∀ u ∈ A, ∀ v ∈ A, G.Adj u v → P u → P v) → P y
+
+def ConnectedIn (A : Set V) : Prop :=
+  ∀ x ∈ A, ∀ y ∈ A, Link G A x y
+
+def Parts (A : Set V) (p : V → Set V) (w : ℕ) : Prop :=
+  ∀ x ∈ A, x ∈ p x ∧ p x ⊆ A ∧ (p x).ncard ≤ w ∧
+    ConnectedIn G (p x) ∧ ∀ y ∈ p x, p y = p x
+
+def Steps (v : ℕ → V) (l u : ℕ) : Prop :=
+  ∀ i, l ≤ i → i < u → G.Adj (v i) (v (i+1))
+
+def Inside (A : Set V) (v : ℕ → V) (l u : ℕ) : Prop :=
+  ∀ i, l ≤ i → i ≤ u → v i ∈ A
+
+def Clean (p : V → Set V) (v : ℕ → V) (l u : ℕ) : Prop :=
+  ∀ i j, l ≤ i → i < j → j ≤ u → p (v i) ≠ p (v j)
+
+def Blocking (A : Set V) (p : V → Set V) (b : ℕ) : Prop :=
+  ∀ v : ℕ → V, ∀ l u, Steps G v l u → Inside A v l u → Clean p v l u → u ≤ l + b
+
+def HasBlocking (b w : ℕ) : Prop :=
+  ∃ p : V → Set V, Parts G Set.univ p w ∧ Blocking G Set.univ p b
+
+def DegreeAtMost (D : ℕ) : Prop :=
+  ∀ x, {y | G.Adj x y}.ncard ≤ D
+
+/-- A natural-valued layer coordinate. -/
+def Layering (f : V → ℕ) : Prop :=
+  ∀ ⦃x y⦄, G.Adj x y → f x ≤ f y + 1
+
+end Lax278242.Graphs
+import Lax278242.Graphs
+import Mathlib.Combinatorics.SimpleGraph.Acyclic
+
+/-!
+---
+title: A binary tree obstruction to one-blocking
+type: theorem
+---
+On a complete binary tree of height $m$, every connected 1-blocking
+partition has a part of size at least $m+1$. The vertices are numbered in
+breadth-first order from zero. The maximum degree is at most three.
+-/
+
+namespace Lax278242.Lower
+open Lax278242.Graphs
+
+def Child (i j : ℕ) := j = 2*i+1 ∨ j = 2*i+2
+
+def binary (n : ℕ) : SimpleGraph (Fin n) where
+  Adj x y := Child x.val y.val ∨ Child y.val x.val
+  symm := ⟨fun _ _ h => h.symm⟩
+  loopless := ⟨fun i h => by unfold Child at h; omega⟩
+
+axiom obstruction (m : ℕ) :
+    let T := binary (2^(m+1)-1)
+    T.IsTree ∧ DegreeAtMost T 3 ∧ ¬HasBlocking T 1 m
+
+end Lax278242.Lower
+import Lax278242.Lower
+import Lax278242.Sphere
+
+/-!
+---
+title: A uniform 1-blocking width is impossible
+type: theorem
+---
+For each proposed width $m$ there is a finite planar graph of maximum
+degree at most three admitting no connected 1-blocking partition of that
+width. This shows that the least possible blocking constant for bounded
+degree planar graphs lies between two and six.
+-/
+
+namespace Lax278242.LowerBound
+open Lax278242.Graphs
+
+axiom lower (m : ℕ) :
+    ∃ (V : Type) (_ : Finite V) (G : SimpleGraph V),
+      Sphere.Planar G ∧ DegreeAtMost G 3 ∧ ¬ HasBlocking G 1 m
+
+end Lax278242.LowerBound
+import Lax278242.Transversal
+
+/-!
+---
+title: Two-blocking from bounded transversals
+type: lemma
+---
+If every pairwise intersecting family of connected sets in $A$ has a
+transversal of size at most $t$, and the maximum degree is at most $D$,
+then the induced graph on $A$ has a connected 2-blocking partition of
+width at most $1350tD^2$, for positive $t,D$.
+-/
+
+namespace Lax278242.Pairs
+open Lax278242.Graphs Lax278242.Transversal
+
+axiom twoBlocking {V : Type} [Finite V] {G : SimpleGraph V} {A : Set V} {t D : ℕ}
+    (ht : 0 < t) (hd : 0 < D) (deg : DegreeAtMost G D) (thin : Thin G A t) :
+    ∃ p, Parts G A p (1350*t*D^2) ∧ Blocking G A p 2
+
+end Lax278242.Pairs
+import Lax278242.Sphere
+
+/-!
+---
+title: Three vertices per layer suffice for a planar transversal
+type: theorem
+---
+For a finite planar graph, there is a layering such that every pairwise
+intersecting family of nonempty connected vertex sets can be met by a
+set containing at most three vertices in each layer.
+-/
+namespace Lax278242.Planar
+open Lax278242.Sphere Lax278242.Transversal
+axiom layeredThree {V : Type} [Finite V] {G : SimpleGraph V}
+    (plane : Sphere.Planar G) : ∃ f, Layered G f 3
+end Lax278242.Planar
+import Lax278242.Sphere
+import Mathlib.Combinatorics.SimpleGraph.Acyclic
+import Mathlib.Analysis.SpecialFunctions.Log.Base
+
+/-!
+---
+title: Polynomial width for 6-blocking partitions of planar graphs
+type: theorem
+---
+One positive integer-valued function $f$ works for all finite planar graphs.
+A graph of maximum degree $\Delta$ admits a connected partition with parts
+of size at most $f(\Delta)$ in which every path visiting each part at most
+once has at most six edges. The same function satisfies
+$f(\Delta)\le 10^{33}(\Delta+1)^{27}$ at every degree and
+$f(\Delta)=O(\Delta^{26}(\log_2\Delta)^4)$ as $\Delta$ tends to infinity.
+In particular the degree-27 polynomial itself is a valid width function.
+The partition is encoded by assigning each vertex its entire part. The path
+test uses all indices from zero through its length, inclusive.
+-/
+
+namespace Lax278242.Result
+open Real Filter Asymptotics
+
+def Guarantee (f : ℕ → ℕ) : Prop :=
+  ∀ {V : Type} [Fintype V] (G : SimpleGraph V) [DecidableRel G.Adj],
+    Sphere.Planar G → ∃ p : V → Set V,
+      (∀ x, x ∈ p x ∧ (∀ y ∈ p x, p y = p x) ∧ (G.induce (p x)).Connected ∧
+        (p x).ncard ≤ f G.maxDegree) ∧
+      ∀ x y, ∀ P : G.Walk x y, P.IsPath →
+        Set.InjOn (fun i => p (P.getVert i)) (Set.Iic P.length) → P.length ≤ 6
+
+axiom main :
+    ∃ f : ℕ → ℕ, (∀ n, 0 < f n) ∧ Guarantee f ∧
+      (∀ n, f n ≤ 10^33*(n+1)^27) ∧
+      (fun n : ℕ => (f n : ℝ)) =O[atTop]
+        (fun n : ℕ => (n : ℝ)^26 * (logb 2 n)^4)
+
+/-- The uniform degree-27 bound, including graphs with no edges. -/
+axiom polynomial : Guarantee (fun Δ => 10^33*(Δ+1)^27)
+
+end Lax278242.Result
+import Lax278242.Graphs
+
+/-!
+---
+title: Balanced separations and detached levels
+type: theorem
+---
+Assume that in each induced subgraph any sufficiently large set of marked
+vertices admits a separation of order at most $k$ with at most two thirds
+of the marks strictly on either side. For maximum degree at most $\Delta$,
+a detached depth function exists. Within any connected set at depths at least
+$b$, at most $90 k\Delta(15\Delta)^t$ vertices have depth at most $b+t$.
+A vertex's neighbours one level up towards the root are connected inside
+that level. These are the consequences of the detached tree-partition lemma
+of Distel, Hickingbotham, Seweryn and Wood that we use.
+-/
+
+namespace Lax278242.Separators
+open Lax278242.Graphs
+variable {V : Type} (G : SimpleGraph V)
+
+def Sides (A L R : Set V) : Prop :=
+  L ∪ R = A ∧ ∀ x ∈ A, ∀ y ∈ A, G.Adj x y →
+    (x ∈ L ∧ y ∈ L) ∨ (x ∈ R ∧ y ∈ R)
+
+def Balanced (U : Set V) (k : ℕ) : Prop :=
+  ∀ A ⊆ U, ∀ S ⊆ A, 15*k ≤ S.ncard →
+    ∃ L R, Sides G A L R ∧ (L ∩ R).ncard ≤ k ∧
+      3 * (S \ L).ncard ≤ 2 * S.ncard ∧ 3 * (S \ R).ncard ≤ 2 * S.ncard
+
+def Levels (A : Set V) (d : V → ℕ) (w D : ℕ) : Prop :=
+  (∀ ⦃x y⦄, x ∈ A → y ∈ A → G.Adj x y → d x ≤ d y + 1) ∧
+  (∀ x ∈ A, ∀ y ∈ A, ∀ z ∈ A, G.Adj x y → G.Adj x z →
+    d x = d y + 1 → d x = d z + 1 →
+    Link G {v | v ∈ A ∧ d v = d y} y z) ∧
+  ∀ C ⊆ A, ConnectedIn G C → ∀ b : ℕ, (∀ x ∈ C, b ≤ d x) →
+    ∀ t : ℕ, {x | x ∈ C ∧ d x ≤ b+t}.ncard ≤ w * D^t
+
+axiom detached {V : Type} [Finite V] {G : SimpleGraph V} {U : Set V}
+    {k Δ : ℕ} (hk : 0 < k) (hd : 0 < Δ)
+    (deg : DegreeAtMost G Δ) (sep : Balanced G U k) :
+    ∃ d : V → ℕ, Levels G U d (90*k*Δ) (15*Δ)
+
+end Lax278242.Separators
+import Lax278242.Transversal
+
+/-!
+---
+title: Finite planar graphs via sphere triangulations
+type: definition
+---
+We use combinatorial planarity. A graph is planar if it is isomorphic to a
+subgraph of the one-skeleton of a finite triangulation of the sphere. Extra
+vertices are allowed, including for disconnected and small graphs.
+
+A triangulation is specified by its edges and triangular faces. The edges
+are exactly the sides of faces, each in two faces. At each vertex the incident
+triangles form a cycle, expressed by connectivity through incident edges
+even after omitting any one of them. The one-skeleton is connected and the
+Euler characteristic is two. These are combinatorial surface conditions.
+No geometric realization or forbidden-minor characterization is used.
+-/
+
+namespace Lax278242.Sphere
+open Lax278242.Graphs
+
+variable {W E F : Type}
+
+/-- Adjacency from the permitted indices in a family of unordered edges. -/
+def graph (edge : E → Set W) (allowed : Set E) : SimpleGraph W where
+  Adj x y := x ≠ y ∧ ∃ e ∈ allowed, x ∈ edge e ∧ y ∈ edge e
+  symm := ⟨by
+    rintro x y ⟨n,e,a,b,c⟩
+    exact ⟨Ne.symm n,e,a,c,b⟩⟩
+  loopless := ⟨fun _ h => h.1 rfl⟩
+
+def dual (edge : E → Set W) (face : F → Set W) (e : E) :=
+  {i | edge e ⊆ face i}
+
+def star (face : F → Set W) (x : W) := {i | x ∈ face i}
+
+structure Triangulation (W E F : Type) [Finite W] [Finite E] [Finite F] where
+  edge : E → Set W
+  face : F → Set W
+  distinctEdges : Function.Injective edge
+  distinctFaces : Function.Injective face
+  vertex : Nonempty W
+  pairs : ∀ e, (edge e).ncard = 2
+  triples : ∀ i, (face i).ncard = 3
+  sides : ∀ i x y, x ∈ face i → y ∈ face i → x ≠ y → ∃ e, edge e = {x,y}
+  two : ∀ e, (dual edge face e).ncard = 2
+  incident : ∀ x, (star face x).Nonempty
+  around : ∀ x (omitEdge : Set E), omitEdge.ncard ≤ 1 →
+    ConnectedIn (graph (dual edge face) {e | x ∈ edge e ∧ e ∉ omitEdge}) (star face x)
+  connected : ConnectedIn (graph edge Set.univ) Set.univ
+  euler : Nat.card E + 2 = Nat.card W + Nat.card F
+
+def Planar {V : Type} (G : SimpleGraph V) : Prop :=
+  ∃ (W E F : Type) (_ : Finite W) (_ : Finite E) (_ : Finite F)
+    (T : Triangulation W E F) (ι : V → W),
+    Function.Injective ι ∧ ∀ x y, G.Adj x y → (graph T.edge Set.univ).Adj (ι x) (ι y)
+
+end Lax278242.Sphere
+import Lax278242.Separators
+
+/-!
+---
+title: Intersecting connected sets and balanced separations
+type: theorem
+---
+If each pairwise intersecting family of nonempty connected vertex sets can
+be hit by at most $k$ vertices, there are balanced separations of order at most $k$.
+We also use a layered version where at most $k$ vertices are taken per layer.
+-/
+
+namespace Lax278242.Transversal
+open Lax278242.Graphs Lax278242.Separators
+variable {V : Type} (G : SimpleGraph V)
+
+def Family (A : Set V) (F : Set (Set V)) : Prop :=
+  (∀ X ∈ F, X ⊆ A ∧ ConnectedIn G X) ∧ ∀ X ∈ F, ∀ Y ∈ F, (X ∩ Y).Nonempty
+
+def Thin (A : Set V) (k : ℕ) : Prop :=
+  ∀ F, Family G A F → ∃ T : Set V, T ⊆ A ∧ T.ncard ≤ k ∧ ∀ X ∈ F, (X ∩ T).Nonempty
+
+def Layered (f : V → ℕ) (k : ℕ) : Prop :=
+  Layering G f ∧ ∀ F, Family G Set.univ F → ∃ T : Set V,
+    (∀ i, {x | x ∈ T ∧ f x = i}.ncard ≤ k) ∧ ∀ X ∈ F, (X ∩ T).Nonempty
+
+axiom balanced {V : Type} [Finite V] {G : SimpleGraph V} {U : Set V} {k : ℕ}
+    (thin : Thin G U k) : Balanced G U k
+
+end Lax278242.Transversal
+import Lax278242.Graphs
+import Mathlib.Combinatorics.SimpleGraph.Acyclic
+
+/-!
+---
+title: Polynomial width at bounded layered treewidth
+type: theorem
+---
+For positive integers $k,\Delta$, a finite graph of maximum degree at most
+$\Delta$ and layered treewidth at most $k$ admits a connected 6-blocking
+partition of width at most $500\cdot6300^3(3072kb)^4\Delta^2(\Delta+1)^{24}$
+where $b=\lceil\log_2(2k\Delta)\rceil$. A tree decomposition witnesses the
+hypothesis if each bag contains at most $k$ vertices of each layer.
+-/
+
+
+namespace Lax278242.Treewidth
+open Lax278242.Graphs
+
+def LayeredTreewidth {V : Type} (G : SimpleGraph V) (k : ℕ) : Prop :=
+  ∃ (f : V → ℕ) (I : Type) (_ : Finite I) (T : SimpleGraph I) (B : I → Set V),
+    Layering G f ∧ T.IsTree ∧
+    (∀ x, (T.induce {i | x ∈ B i}).Connected) ∧
+    (∀ x y, G.Adj x y → ∃ i, x ∈ B i ∧ y ∈ B i) ∧
+    ∀ i j, {x | x ∈ B i ∧ f x = j}.ncard ≤ k
+
+axiom treewidthSix {V : Type} [Finite V] {G : SimpleGraph V} {k Δ : ℕ}
+    (hk : 0 < k) (hd : 0 < Δ) (deg : DegreeAtMost G Δ)
+    (ltw : LayeredTreewidth G k) : HasBlocking G 6
+      (500 * 6300^3 * (3072*k*Nat.clog 2 (2*k*Δ))^4 * Δ^2 * (Δ+1)^24)
+
+end Lax278242.Treewidth
+import Lax278242Proofs.Stages
+
+/-! Clean walks, the first deletion and the two possible four-vertex arms. -/
+
+set_option autoImplicit false
+set_option linter.unusedSectionVars false
+set_option maxHeartbeats 800000
+open Set Lax278242 Lax278242.Graphs Lax278242.Geometry Lax278242.Separators
+  Lax278242.Transversal Lax278242Proofs
+namespace Lax278242Proofs.PolynomialSix
+variable {V : Type} [Finite V] {G : SimpleGraph V} {A U S C K L W P X Y : Set V}
+  {x y : V} {k Δ t a l u : ℕ} {v : ℕ → V}
+
+
+variable {p q : V → Set V} {g : V → ℕ}
+
+def Site (g : V → ℕ) (a M : ℕ) (T : Set V) : Prop :=
+  (∀ y ∈ T, g y ≤ 2*a) ∨ (T.ncard ≤ M ∧ ∀ y ∈ T, 0 < g y)
+
+/-- The last two implications are the interface used by the parent call. -/
+def Counts (W : Set V) (g : V → ℕ) (a : ℕ) (v : ℕ → V) (l u : ℕ) : Prop :=
+  u ≤ l+6 ∧ (Inside W v l u → u ≤ l+2) ∧
+   (Inside W v l u → (∀ i, l ≤ i → i ≤ u → a < g (v i)) → u ≤ l)
+
+structure Pack (G : SimpleGraph V) (A W : Set V) (p : V → Set V) (g : V → ℕ)
+    (a t Δ : ℕ) : Prop where
+  parts : Parts G A p (large t Δ)
+  site : ∀ x ∈ A, Site g a (small t Δ) (p x)
+  count : ∀ v l u, Short G p v l u → Inside A v l u → Counts W g a v l u
+
+lemma changeShort (s : Short G p v l u) (va : Inside A v l u)
+    (eq : ∀ x ∈ A, p x = q x) : Short G q v l u := by
+  refine ⟨s.st,?_,s.len⟩
+  intro i j h e b z
+  exact s.cl _ _ h e b ((eq _ (va i h (by omega))).trans (z.trans (eq _ (va j (by omega) b)).symm))
+
+lemma twoRuns (s : Short G p v l u) (va : Inside A v l u) (one : Single Y v l u)
+    (xs : Separated G (A \ Y) X) (xe : ∀ x y, Link G X x y → p x = p y)
+    (cover : Inside (Y ∪ X) v l u) : u ≤ l+2 := by
+  have b := splitCount (k := 1) one (by
+    intro i j il ju no
+    have vi : Inside (A \ Y) v i j := fun z c d => ⟨va _ (by omega) (by omega),no z c d⟩
+    exact singleCount ((s.sub il ju).one vi xs xe)
+      (fun z c d => (cover z (by omega) (by omega)).resolve_left (no z c d)))
+  omega
+
+/-- At least one arm of a path with seven edges contains four more vertices. -/
+lemma fourSide {j : ℕ} (a : l ≤ j) (b : j ≤ u) (bad : l+6 < u) :
+    ∃ i m, l ≤ i ∧ m ≤ u ∧ m = i+3 ∧ ∀ z, i ≤ z → z ≤ m →
+      z ≤ j+4 ∧ j ≤ z+4 ∧ z ≠ j := by
+  by_cases h : j+4 ≤ u
+  · exact ⟨j+1,j+4,by omega,by omega,by omega,fun z c d => by omega⟩
+  exact ⟨j-4,j-1,by omega,by omega,by omega,fun z c d => by omega⟩
+
+lemma avoidOther (one : Single Y v l u) {j : ℕ} (a : l ≤ j) (b : j ≤ u) (h : v j ∈ Y)
+    {z : ℕ} (c : l ≤ z) (d : z ≤ u) (n : z ≠ j) : v z ∉ Y := by
+  intro zY
+  rcases Nat.lt_or_gt_of_ne n with e|e
+  · exact one z j c e b zY h
+  exact one j z a e d h zY
+
+lemma countRound (r : Round G A W g a t Δ Y X)
+    (ye : ∀ x y, Link G Y x y → p x = p y)
+    (xe : ∀ x y, Link G X x y → p x = p y)
+    (next : ∀ i j, l ≤ i → j ≤ u → Inside (A \ (Y ∪ X)) v i j →
+       Counts (nb G A (Y ∪ X) 4) g a v i j)
+    (s : Short G p v l u) (va : Inside A v l u) : Counts W g a v l u := by
+  have one := s.one va r.sy ye
+  refine ⟨?_,fun h => twoRuns s va one r.sx xe (fun z c d => r.cover (h z c d)),?_⟩
+  · by_contra! bad
+    by_cases hit : ∃ j, l ≤ j ∧ j ≤ u ∧ v j ∈ Y
+    · obtain ⟨j,aj,bj,yj⟩ := hit
+      obtain ⟨i,m,il,mu,eq,arm⟩ := fourSide aj bj bad
+      have vi : Inside (A \ Y) v i m := fun z c d => ⟨va z (by omega) (by omega),
+        avoidOther one aj bj yj (by omega) (by omega) (arm z c d).2.2⟩
+      have solo := (s.sub il mu).one vi r.sx xe
+      have bound := splitCount (k := 1) solo (by
+        intro w z iw zm no
+        have rest : Inside (A \ (Y ∪ X)) v w z := by
+          intro h hw hz
+          have hh := vi h (by omega) (by omega)
+          exact ⟨hh.1,fun e => e.elim hh.2 (no h hw hz)⟩
+        have n := next w z (by omega) (by omega) rest
+        have atW : Inside (nb G A (Y ∪ X) 4) v w z := by
+          intro h hw hz
+          obtain ⟨f,b,_⟩ := arm h (by omega) (by omega)
+          exact along s.st va aj bj (by omega) (by omega) (.inl yj) f b
+        have out : ∀ h, w ≤ h → h ≤ z → a < g (v h) := by
+          intro h hw hz
+          obtain ⟨f,b,_⟩ := arm h (by omega) (by omega)
+          exact lt_of_not_ge fun low => (rest h hw hz).2
+            (r.inner _ (along s.st va aj bj (by omega) (by omega) yj f b) low)
+        have := n.2.2 atW out
+        omega)
+      omega
+    have vy : Inside (A \ Y) v l u :=
+      fun z c d => ⟨va z c d,fun h => hit ⟨z,c,d,h⟩⟩
+    have solo := s.one vy r.sx xe
+    by_cases hitX : ∃ j, l ≤ j ∧ j ≤ u ∧ v j ∈ X
+    · obtain ⟨j,aj,bj,xj⟩ := hitX
+      obtain ⟨i,m,il,mu,eq,arm⟩ := fourSide aj bj bad
+      have vi : Inside (A \ (Y ∪ X)) v i m := by
+        intro z c d
+        have yy := vy z (by omega) (by omega)
+        exact ⟨yy.1,fun h => h.elim yy.2 (avoidOther solo aj bj xj
+          (by omega) (by omega) (arm z c d).2.2)⟩
+      have atW : Inside (nb G A (Y ∪ X) 4) v i m := by
+        intro z c d
+        obtain ⟨f,b,_⟩ := arm z c d
+        exact along s.st va aj bj (by omega) (by omega) (.inr xj) f b
+      have := (next i m il mu vi).2.1 atW
+      omega
+    have := (next l u le_rfl le_rfl (fun z c d =>
+      ⟨va z c d,fun h => h.elim (vy z c d).2 (fun x => hitX ⟨z,c,d,x⟩)⟩)).1
+    omega
+  · intro h m
+    have := singleCount one (fun z c d => r.outer _ (h z c d) (m z c d))
+    omega
+end Lax278242Proofs.PolynomialSix
+import Lax278242Proofs.Contract
+import Lax278242.Transversal
+
+open Lax278242.Graphs
+namespace Lax278242Proofs
+variable {V : Type} {G : SimpleGraph V} {A B : Set V} {x y z : V}
+  {v : ℕ → V} {l u : ℕ}
+
+open Set
+variable {S C T : Set V} {k Δ b w D : ℕ} {d : V → ℕ}
+
+open Lax278242.Separators
+variable [Finite V] {U L R : Set V} {e : V → ℕ}
+
+open Lax278242.Transversal
+
+def WholeParts (G : SimpleGraph V) (A X : Set V) :=
+  X ⊆ A ∧ ∀ x ∈ X, ∀ y ∈ A, G.Adj x y → y ∈ X
+
+omit [Finite V] in
+theorem lump (G : SimpleGraph V) (A : Set V) (x : V) :
+    WholeParts G A (comp G A x) :=
+  ⟨compSub _ _ _,fun _ a _ b e => transL a (edgeL a.2.1 b e)⟩
+
+theorem chooseSide (G : SimpleGraph V) (A S : Set V)
+    (light : ∀ x ∈ A, 2 * (S ∩ comp G A x).ncard ≤ S.ncard) :
+    ∃ X, WholeParts G A X ∧ 3*(S ∩ X).ncard ≤ 2*S.ncard ∧
+      (S.ncard ≤ 3*(S ∩ X).ncard ∨ A ⊆ X) := by
+  classical
+  by_cases large : ∃ x ∈ A, S.ncard ≤ 3*(S ∩ comp G A x).ncard
+  · obtain ⟨x,a,b⟩ := large
+    have := light x a
+    exact ⟨_,lump G A x,by omega,.inl b⟩
+  let ok := fun X => WholeParts G A X ∧ 3*(S ∩ X).ncard ≤ 2*S.ncard
+  have ex : ∃ n, ∃ X, ok X ∧ Xᶜ.ncard = n := by
+    refine ⟨_,∅,⟨⟨empty_subset _,fun _ h => False.elim h⟩,?_⟩,rfl⟩
+    simp
+  obtain ⟨X,⟨hx,small⟩,eq⟩ := Nat.find_spec ex
+  refine ⟨X,hx,small,or_iff_not_imp_left.mpr ?_⟩
+  intro hn x a
+  by_contra nx
+  let Y := comp G A x
+  have b := lump G A x
+  have h : ¬ S.ncard ≤ 3*(S ∩ Y).ncard := fun h => large ⟨x,a,h⟩
+  have good : ok (X ∪ Y) := by
+    refine ⟨⟨union_subset hx.1 b.1,?_⟩,?_⟩
+    · rintro i (m|m) j c e
+      · exact .inl (hx.2 _ m _ c e)
+      · exact .inr (b.2 _ m _ c e)
+    · rw [inter_union_distrib_left]
+      have := ncard_union_le (S ∩ X) (S ∩ Y)
+      omega
+  have lt : (X ∪ Y)ᶜ ⊂ Xᶜ :=
+    ⟨fun _ h k => h (Or.inl k),fun k => k nx (Or.inr (reflL G a))⟩
+  have := Nat.find_min' ex ⟨_,good,rfl⟩
+  have := ncard_lt_ncard lt
+  omega
+
+/--
+---
+conclusion: Lax278242.Transversal.balanced
+---
+Hit all connected sets with more than half of the marks. Group the remaining
+components into two sides.
+-/
+theorem balanced {V : Type} [Finite V] {G : SimpleGraph V} {U : Set V} {k : ℕ}
+    (thin : Thin G U k) : Balanced G U k := by
+  intro A au S sa _
+  let F := {C | C ⊆ A ∧ ConnectedIn G C ∧ S.ncard < 2*(S ∩ C).ncard}
+  have family : Family G U F := by
+    refine ⟨fun _ h => ⟨h.1.trans au,h.2.1⟩,?_⟩
+    rintro X ⟨_,_,a⟩ Y ⟨_,_,b⟩
+    by_contra hn
+    have dis : Disjoint (S ∩ X) (S ∩ Y) :=
+      disjoint_left.mpr fun x h j => hn ⟨x,h.2,j.2⟩
+    have h := ncard_mono (union_subset (inter_subset_left (s := S) (t := X))
+      (inter_subset_left (s := S) (t := Y)))
+    rw [ncard_union_eq dis] at h
+    omega
+  obtain ⟨T,_,tk,hit⟩ := thin F family
+  have light : ∀ x ∈ A \ T, 2*(S ∩ comp G (A \ T) x).ncard ≤ S.ncard := by
+    intro x _
+    by_contra hn
+    have h : comp G (A \ T) x ∈ F :=
+      ⟨(compSub _ _ _).trans sdiff_subset,connComp _ _ _,by omega⟩
+    obtain ⟨y,a,b⟩ := hit _ h
+    exact a.2.1.2 b
+  obtain ⟨X,hx,big,low⟩ := chooseSide G (A \ T) S light
+  let L := A \ X
+  let R := X ∪ (A ∩ T)
+  refine ⟨L,R,⟨?_,?_⟩,?_,?_,?_⟩
+  · exact Subset.antisymm (union_subset sdiff_subset (union_subset
+      (hx.1.trans sdiff_subset) inter_subset_left))
+      (fun x a => by by_cases h : x ∈ X; exact .inr (.inl h); exact .inl ⟨a,h⟩)
+  · have near : ∀ x ∈ X, ∀ y ∈ A, G.Adj x y → y ∈ R := by
+      intro x a y b e
+      by_cases c : y ∈ T
+      · exact .inr ⟨b,c⟩
+      exact .inl (hx.2 x a y ⟨b,c⟩ e)
+    intro x a y b e
+    by_cases c : x ∈ X
+    · exact .inr ⟨.inl c,near _ c _ b e⟩
+    by_cases f : y ∈ X
+    · exact .inr ⟨near _ f _ a e.symm,.inl f⟩
+    exact .inl ⟨⟨a,c⟩,⟨b,f⟩⟩
+  · exact (ncard_mono (show L ∩ R ⊆ T from
+      fun _ h => (h.2.resolve_left h.1.2).2)).trans tk
+  · have sub : S \ L ⊆ S ∩ X :=
+      fun x h => ⟨h.1,by by_contra n; exact h.2 ⟨sa h.1,n⟩⟩
+    have := ncard_mono sub
+    omega
+  · rcases low with low|low
+    · have h := ncard_mono (show S \ R ⊆ S \ (S ∩ X) from
+        fun x a => ⟨a.1,fun c => a.2 (.inl c.2)⟩)
+      have := ncard_sdiff_add_ncard_of_subset (show S ∩ X ⊆ S from inter_subset_left)
+      omega
+    · have e : S \ R = ∅ := by
+        apply eq_empty_of_forall_notMem
+        rintro x ⟨a,b⟩
+        exact b (.inl (low ⟨sa a,fun c => b (.inr ⟨sa a,c⟩)⟩))
+      simp [e]
+
+end Lax278242Proofs
+import Lax278242Proofs.Arms
+
+/-! Gluing component partitions and induction on the size of the active set. -/
+
+set_option autoImplicit false
+set_option linter.unusedSectionVars false
+set_option maxHeartbeats 800000
+open Set Lax278242 Lax278242.Graphs Lax278242.Geometry Lax278242.Separators
+  Lax278242.Transversal Lax278242Proofs
+namespace Lax278242Proofs.PolynomialSix
+variable {V : Type} [Finite V] {G : SimpleGraph V} {A U S C K L W P X Y : Set V}
+  {x y : V} {k Δ t a l u : ℕ} {v : ℕ → V}
+
+
+variable {p q : V → Set V} {g : V → ℕ}
+
+lemma smallLarge (t Δ : ℕ) : small t Δ ≤ large t Δ := by
+  unfold large
+  exact le_trans (Nat.le_mul_of_pos_left _ (by decide)) (Nat.le_mul_of_pos_right _ (by positivity))
+
+lemma componentPack
+    (each : ∀ x ∈ A, ∃ p, Pack G (comp G A x) W p g a t Δ) :
+    ∃ p, Pack G A W p g a t Δ := by
+  classical
+  have choose : ∀ B : Set V, ∃ p, (∃ x ∈ A, B = comp G A x) → Pack G B W p g a t Δ := by
+    intro B
+    by_cases h : ∃ x ∈ A, B = comp G A x
+    · obtain ⟨x,hx,rfl⟩ := h
+      obtain ⟨p,hp⟩ := each x hx
+      exact ⟨p,fun _ => hp⟩
+    exact ⟨fun _ => ∅,fun z => False.elim (h z)⟩
+  let f := fun B => (choose B).choose
+  let p := fun x => f (comp G A x) x
+  have ok : ∀ x ∈ A, Pack G (comp G A x) W (f (comp G A x)) g a t Δ :=
+    fun z hz => (choose _).choose_spec ⟨z,hz,rfl⟩
+  have same : ∀ z, ∀ i ∈ comp G A z, p i = f (comp G A z) i := by
+    intro z i hi
+    unfold p
+    rw [eqComp hi]
+  refine ⟨p,?_,fun z hz => (ok z hz).site z (reflL G hz),?_⟩
+  · intro z hz
+    obtain ⟨m,sub,sz,con,eq⟩ := (ok z hz).parts z (reflL G hz)
+    exact ⟨m,sub.trans (compSub G A z),sz,con,fun y hy => (same z y (sub hy)).trans (eq y hy)⟩
+  intro v l u s va
+  by_cases lu : l ≤ u
+  · have inC : Inside (comp G A (v l)) v l u :=
+      fun z c d => walkL (subSteps s.st le_rfl d) (subIn va le_rfl d) c
+    exact (ok (v l) (va _ le_rfl lu)).count v l u (changeShort s inC (same _)) inC
+  exact ⟨by omega,fun _ => by omega,fun _ _ => by omega⟩
+
+lemma packRound (r : Round G A W g a t Δ Y X)
+    (tail : Pack G (A \ (Y ∪ X)) (nb G A (Y ∪ X) 4) q g a t Δ) :
+    ∃ p, Pack G A W p g a t Δ := by
+  classical
+  let p := fun x => if x ∈ Y then comp G Y x else if x ∈ X then comp G X x else q x
+  have py : ∀ x ∈ Y, p x = comp G Y x := fun x h => if_pos h
+  have px : ∀ x ∈ X, p x = comp G X x := fun x h =>
+    (if_neg (r.xa h).2).trans (if_pos h)
+  have pq : ∀ x ∈ A \ (Y ∪ X), p x = q x := fun x h =>
+    (if_neg (show x ∉ Y from fun y => h.2 (.inl y))).trans
+      (if_neg (fun v => h.2 (.inr v)))
+  have sy : ∀ x y, Link G Y x y → p x = p y :=
+    fun x y h => (py x h.1).trans ((eqComp h).trans (py y h.2.1).symm)
+  have sx : ∀ x y, Link G X x y → p x = p y :=
+    fun x y h => (px x h.1).trans ((eqComp h).trans (px y h.2.1).symm)
+  refine ⟨p,?_,?_,?_⟩
+  · intro z hz
+    by_cases hit : z ∈ Y ∪ X
+    · rcases hit with hy|hx
+      · rw [py z hy]
+        exact ⟨reflL G hy,(compSub G Y z).trans r.ya,
+          (ncard_mono (compSub G Y z)).trans (r.ys.trans (smallLarge _ _)),
+          connComp _ _ _,fun i hi => (sy z i hi).symm.trans (py z hy)⟩
+      rw [px z hx]
+      exact ⟨reflL G hx,fun i hi => (r.xa hi.2.1).1,
+        (ncard_mono (compSub G X z)).trans r.xs,connComp _ _ _,
+        fun i hi => (sx z i hi).symm.trans (px z hx)⟩
+    obtain ⟨m,sub,sz,con,eq⟩ := tail.parts z ⟨hz,hit⟩
+    rw [pq z ⟨hz,hit⟩]
+    exact ⟨m,sub.trans sdiff_subset,sz,con,fun i hi => (pq i (sub hi)).trans (eq i hi)⟩
+  · intro z hz
+    by_cases hit : z ∈ Y ∪ X
+    · rcases hit with hy|hx
+      · rw [py z hy]
+        exact .inr ⟨(ncard_mono (compSub G Y z)).trans r.ys,fun i hi => r.far i hi.2.1⟩
+      rw [px z hx]
+      exact .inl fun i hi => r.near i hi.2.1
+    rw [pq z ⟨hz,hit⟩]
+    exact tail.site z ⟨hz,hit⟩
+  intro v l u s va
+  exact countRound r sy sx (fun i j e f vi =>
+    tail.count v i j (changeShort (s.sub e f) vi pq) vi) s va
+
+theorem bandPack (bal : Balanced G U t) (ht : 0 < t) (hd : 0 < Δ)
+    (deg : DegreeAtMost G Δ) (lay : Layering G g) {b : ℕ}
+    (num : large t Δ ≤ 2^b) (ba : 15+b*7 ≤ 2*a)
+    (au : A ⊆ U) (ne : A.Nonempty) (sz : (W ∩ A).ncard ≤ limit t Δ) :
+    ∃ p, Pack G A W p g a t Δ := by
+  classical
+  induction n : A.ncard using Nat.strong_induction_on generalizing A W with
+  | h n ih =>
+    obtain ⟨z,hz⟩ := ne
+    have ms : ∃ M, M ⊆ A ∧ W ∩ A ⊆ M ∧ M.Nonempty ∧ M.ncard ≤ limit t Δ := by
+      by_cases hw : (W ∩ A).Nonempty
+      · exact ⟨_,inter_subset_right,Subset.rfl,hw,sz⟩
+      have empty := Set.not_nonempty_iff_eq_empty.mp hw
+      have hp : 0 < limit t Δ := by unfold limit; positivity
+      exact ⟨{z},singleton_subset_iff.mpr hz,by rw [empty]; exact empty_subset _,
+        ⟨z,rfl⟩,by rw [ncard_singleton]; omega⟩
+    obtain ⟨M,ma,wm,⟨j,hj⟩,sc⟩ := ms
+    obtain ⟨Y,X,r⟩ := makeRound bal ht au ma sc hd deg lay num ba
+    have tail : ∃ q, Pack G (A \ (Y ∪ X)) (nb G A (Y ∪ X) 4) q g a t Δ := by
+      apply componentPack
+      intro i hi
+      have sub := (compSub G (A \ (Y ∪ X)) i).trans sdiff_subset
+      have lt : (comp G (A \ (Y ∪ X)) i).ncard < A.ncard :=
+        ncard_lt_ncard ⟨sub,fun h => (h (ma hj)).2.1.2 (r.cover hj)⟩
+      exact ih _ (lt.trans_eq n) (sub.trans au) ⟨i,reflL G hi⟩ (r.child i hi) rfl
+    obtain ⟨q,hq⟩ := tail
+    obtain ⟨p,hp⟩ := packRound r hq
+    refine ⟨p,hp.parts,hp.site,?_⟩
+    intro v l u s va
+    have wi : Inside W v l u → Inside M v l u :=
+      fun vi i c d => wm ⟨vi i c d,va i c d⟩
+    have h := hp.count v l u s va
+    exact ⟨h.1,fun v => h.2.1 (wi v),fun v => h.2.2 (wi v)⟩
+end Lax278242Proofs.PolynomialSix
+import Lax278242.Graphs
+
+open Lax278242.Graphs
+namespace Lax278242Proofs
+variable {V : Type} {G : SimpleGraph V} {A B : Set V} {x y z : V}
+  {v : ℕ → V} {l u : ℕ}
+
+theorem reflL (G : SimpleGraph V) (hx : x ∈ A) : Link G A x x :=
+  ⟨hx, hx, fun _ h _ => h⟩
+
+theorem symL (h : Link G A x y) : Link G A y x := by
+  refine ⟨h.2.1, h.1, fun P py st => ?_⟩
+  by_contra hn
+  exact h.2.2 (fun z => ¬ P z) hn
+    (fun a ha b hb e na pb => na (st b hb a ha e.symm pb)) py
+
+theorem transL (h : Link G A x y) (g : Link G A y z) : Link G A x z :=
+  ⟨h.1, g.2.1, fun P p st => g.2.2 P (h.2.2 P p st) st⟩
+
+theorem edgeL (hx : x ∈ A) (hy : y ∈ A) (e : G.Adj x y) : Link G A x y :=
+  ⟨hx, hy, fun _ p st => st x hx y hy e p⟩
+
+theorem monoL (h : Link G A x y) (s : A ⊆ B) : Link G B x y :=
+  ⟨s h.1, s h.2.1, fun P p st => h.2.2 P p
+    (fun a ha b hb => st a (s ha) b (s hb))⟩
+
+def comp (G : SimpleGraph V) (A : Set V) (x : V) := {y | Link G A x y}
+
+theorem eqComp (h : Link G A x y) : comp G A x = comp G A y :=
+  Set.ext fun _ => ⟨transL (symL h), transL h⟩
+
+theorem compSub (G : SimpleGraph V) (A : Set V) (x : V) : comp G A x ⊆ A :=
+  fun _ h => h.2.1
+
+theorem connComp (G : SimpleGraph V) (A : Set V) (x : V) : ConnectedIn G (comp G A x) := by
+  intro a ha b hb
+  have aux : ∀ t, Link G A x t → Link G (comp G A x) x t := by
+    intro t ht
+    have hh : x ∈ comp G A x := reflL G ht.1
+    refine (ht.2.2 (fun i => Link G (comp G A x) x i) (reflL G hh) ?_)
+    intro i hi j hj e h
+    exact transL h (edgeL h.2.1 (transL (show Link G A x i from h.2.1) (edgeL hi hj e)) e)
+  exact transL (symL (aux a ha)) (aux b hb)
+
+theorem subSteps (st : Steps G v l u) {i j} (a : l ≤ i) (b : j ≤ u) : Steps G v i j :=
+  fun t h k => st t (by omega) (by omega)
+
+theorem subIn (h : Inside A v l u) {i j} (a : l ≤ i) (b : j ≤ u) : Inside A v i j :=
+  fun t e f => h t (by omega) (by omega)
+
+theorem subClean {p : V → Set V} (h : Clean p v l u) {i j} (a : l ≤ i) (b : j ≤ u) :
+    Clean p v i j := fun s t e f g => h s t (by omega) f (by omega)
+
+theorem walkL (st : Steps G v l u) (va : Inside A v l u) (lu : l ≤ u) :
+    Link G A (v l) (v u) := by
+  induction u, lu using Nat.le_induction with
+  | base => exact reflL G (va _ le_rfl le_rfl)
+  | succ i hi ih =>
+    exact transL (ih (subSteps st le_rfl (by omega)) (subIn va le_rfl (by omega)))
+      (edgeL (va _ hi (by omega)) (va _ (by omega) le_rfl) (st _ hi (by omega)))
+
+def Slow (G : SimpleGraph V) (A : Set V) (f : V → ℕ) :=
+  ∀ ⦃x y⦄, x ∈ A → y ∈ A → G.Adj x y → f x ≤ f y + 1
+
+theorem slope {f : V → ℕ} (hf : Slow G A f) (st : Steps G v l u)
+    (va : Inside A v l u) (lu : l ≤ u) :
+    f (v u) + l ≤ f (v l) + u ∧ f (v l) + l ≤ f (v u) + u := by
+  induction u, lu using Nat.le_induction with
+  | base => exact ⟨le_rfl, le_rfl⟩
+  | succ i hi ih =>
+    obtain ⟨a,b⟩ := ih (subSteps st le_rfl (by omega)) (subIn va le_rfl (by omega))
+    have c := hf (va _ hi (by omega)) (va _ (by omega) le_rfl) (st _ hi (by omega))
+    have d := hf (va _ (by omega) le_rfl) (va _ hi (by omega)) (st _ hi (by omega)).symm
+    omega
+
+theorem nearby {f : V → ℕ} (hf : Slow G A f) (st : Steps G v l u)
+    (va : Inside A v l u) (hu : u ≤ l+7) {i j}
+    (hi : l ≤ i) (hi' : i ≤ u) (hj : l ≤ j) (hj' : j ≤ u) :
+    f (v i) ≤ f (v j) + 7 := by
+  rcases Nat.le_total i j with ij|ji
+  · have := slope hf (subSteps st hi hj') (subIn va hi hj') ij
+    omega
+  · have := slope hf (subSteps st hj hi') (subIn va hj hi') ji
+    omega
+
+end Lax278242Proofs
+import Lax278242.Lower
+import Lax278242Proofs.Basic
+import Mathlib.Tactic.Linarith
+
+open Lax278242.Lower Lax278242.Graphs Set
+namespace Lax278242Proofs
+variable {n : ℕ}
+
+def up (x : Fin n) : Fin n := ⟨(x.val-1)/2,by omega⟩
+
+theorem upEdge (x : Fin n) (h : 0 < x.val) : (binary n).Adj x (up x) := by
+  right
+  change x.val = 2*((x.val-1)/2)+1 ∨ x.val = 2*((x.val-1)/2)+2
+  omega
+
+theorem binaryTree (pos : 0 < n) : (binary n).IsTree := by
+  let r : Fin n := ⟨0,pos⟩
+  let inst : Nonempty (Fin n) := ⟨r⟩
+  have go : ∀ x : Fin n, (binary n).Reachable x r := by
+    intro x
+    induction h : x.val using Nat.strong_induction_on generalizing x with
+    | h k ih =>
+      by_cases z : x.val = 0
+      · have : x = r := Fin.ext z
+        rw [this]
+      have d : (up x).val < k := by unfold up; dsimp; omega
+      exact (upEdge x (by omega)).reachable.trans (ih _ d _ rfl)
+  have con : (binary n).Connected := SimpleGraph.Connected.mk fun x y => (go x).trans (go y).symm
+  let f := fun x : Fin n => s(x,up x)
+  have sub : (binary n).edgeSet ⊆ f '' (univ \ {r}) := by
+    intro e
+    induction e using Sym2.inductionOn with
+    | _ x y =>
+      intro h
+      have ex : ∀ i j : Fin n, Child i.val j.val → s(i,j) ∈ f '' (univ \ {r}) := by
+        intro i j c
+        unfold Child at c
+        have u : up j = i := Fin.ext (by change (j.val-1)/2 = i.val; omega)
+        have ne : j ≠ r := fun eq => by rw [eq] at c; unfold r at c; dsimp at c; omega
+        exact ⟨j,⟨trivial,ne⟩,by unfold f; rw [u,Sym2.eq_iff]; exact .inr ⟨rfl,rfl⟩⟩
+      rcases ((binary n).mem_edgeSet.mp h) with c|c
+      · exact ex x y c
+      · rw [Sym2.eq_swap]; exact ex y x c
+  rw [SimpleGraph.isTree_iff_connected_and_card]
+  refine ⟨con,le_antisymm ?_ con.card_vert_le_card_edgeSet_add_one⟩
+  rw [Nat.card_coe_set_eq]
+  have z := (ncard_mono sub).trans (ncard_image_le)
+  have h := ncard_sdiff_add_ncard_of_subset (show ({r} : Set (Fin n)) ⊆ univ from subset_univ _)
+  rw [ncard_singleton,ncard_univ] at h
+  omega
+
+theorem binaryDegree (n : ℕ) : DegreeAtMost (binary n) 3 := by
+  intro x
+  let t : Set ℕ := {(x.val-1)/2,2*x.val+1,2*x.val+2}
+  have sz : t.ncard ≤ 3 := by
+    apply le_trans (ncard_insert_le _ _)
+    rw [ncard_pair (by omega : 2*x.val+1 ≠ 2*x.val+2)]
+  apply le_trans _ sz
+  apply ncard_le_ncard_of_injOn Fin.val _ (fun _ _ _ _ e => Fin.ext e)
+  intro y h
+  change Child x.val y.val ∨ Child y.val x.val at h
+  unfold Child at h
+  simp only [t,mem_insert_iff,mem_singleton_iff]
+  omega
+
+inductive Below (a : ℕ) : ℕ → Prop
+  | start : Below a a
+  | step {i j : ℕ} : Below a i → Child i j → Below a j
+
+theorem belowLe {i j : ℕ} (h : Below i j) : i ≤ j := by
+  induction h with
+  | start => exact le_rfl
+  | step _ c ih => unfold Child at c; omega
+
+theorem siblingCut {A : Set (Fin n)} {x y z : Fin n}
+    (l : y.val = 2*x.val+1) (r : z.val = 2*x.val+2)
+    (link : Link (binary n) A y z) : x ∈ A := by
+  by_contra hn
+  have b : Below y.val z.val := by
+    apply link.2.2 (fun t => Below y.val t.val) .start
+    intro i _ j hj adj bi
+    rcases adj with c|c
+    · exact .step bi c
+    generalize hg : i.val = t at bi c
+    cases bi with
+    | start => exact False.elim (hn (by rw [← show j = x from Fin.ext (by unfold Child at c; omega)]; exact hj))
+    | @step a _ ba e =>
+      have : j.val = a := by unfold Child at c e; omega
+      rw [this]; exact ba
+  have other : ∀ t, Below y.val t → t = y.val ∨ 2*y.val+1 ≤ t := by
+    intro t h
+    cases h with
+    | start => exact .inl rfl
+    | step a c => have := belowLe a; unfold Child at c; omega
+  have := other _ b
+  omega
+
+theorem sameChild {p : Fin n → Set (Fin n)} {m : ℕ} (pp : Parts (binary n) univ p m)
+    (bl : Blocking (binary n) univ p 1) (x : Fin n) (room : 2*x.val+2 < n) :
+    ∃ y : Fin n, Child x.val y.val ∧ p x = p y := by
+  let y : Fin n := ⟨2*x.val+1,by omega⟩
+  let z : Fin n := ⟨2*x.val+2,room⟩
+  by_cases a : p x = p y
+  · exact ⟨y,.inl rfl,a⟩
+  by_cases b : p x = p z
+  · exact ⟨z,.inr rfl,b⟩
+  have c : p y ≠ p z := by
+    intro e
+    have link := (pp y trivial).2.2.2.1 y (pp y trivial).1 z (by rw [e]; exact (pp z trivial).1)
+    exact a ((pp y trivial).2.2.2.2 x (siblingCut (x := x) rfl rfl link))
+  let v := fun i : ℕ => if i = 0 then y else if i = 1 then x else z
+  have st : Steps (binary n) v 0 2 := by
+    intro i _ h
+    rcases (show i = 0 ∨ i = 1 by omega) with rfl|rfl
+    · exact Or.inr (Or.inl rfl)
+    · exact Or.inl (Or.inr rfl)
+  have cl : Clean p v 0 2 := by
+    intro i j h e f
+    rcases (show i = 0 ∧ j = 1 ∨ i = 0 ∧ j = 2 ∨ i = 1 ∧ j = 2 by omega) with
+      ⟨rfl,rfl⟩|⟨rfl,rfl⟩|⟨rfl,rfl⟩
+    · exact Ne.symm a
+    · exact c
+    · exact b
+  have := bl v 0 2 st (fun _ _ _ => trivial) cl
+  omega
+
+/--
+---
+conclusion: Lax278242.Lower.obstruction
+---
+If neither child shares the parent's part, connectivity separates the
+two children and gives a clean path of length two. Following children
+in the same part therefore yields a part of size at least $m+1$.
+-/
+theorem obstruction (m : ℕ) :
+    let T := binary (2^(m+1)-1)
+    T.IsTree ∧ DegreeAtMost T 3 ∧ ¬HasBlocking T 1 m := by
+  let N := 2^(m+1)-1
+  have np : 0 < N := by unfold N; have := Nat.lt_two_pow_self (n := m+1); omega
+  refine ⟨binaryTree np,binaryDegree _,?_⟩
+  rintro ⟨p,pp,bl⟩
+  let root : Fin N := ⟨0,np⟩
+  have part : ∀ i ≤ m, ∃ x : Fin N, p root = p x ∧ x.val+2 ≤ 2^(i+1) ∧
+      i+1 ≤ {y | y ∈ p root ∧ y.val ≤ x.val}.ncard := by
+    intro i hi
+    induction i with
+    | zero =>
+      exact ⟨root,rfl,by change 0+2 ≤ 2^(0+1); decide,
+        (ncard_pos).mpr ⟨root,(pp _ trivial).1,le_rfl⟩⟩
+    | succ i ih =>
+      obtain ⟨x,a,b,c⟩ := ih (by omega)
+      have bound := Nat.pow_le_pow_right (show (0:ℕ) < 2 by decide)
+        (show i+1+1 ≤ m+1 by omega)
+      rw [pow_succ _ (i+1)] at bound
+      obtain ⟨z,d,e⟩ := sameChild pp bl x (by omega)
+      unfold Child at d
+      have r : p root = p z := a.trans e
+      refine ⟨z,r,by rw [pow_succ]; omega,?_⟩
+      have sub : {y | y ∈ p root ∧ y.val ≤ x.val} ⊂ {y | y ∈ p root ∧ y.val ≤ z.val} := by
+        refine ⟨fun _ h => ⟨h.1,h.2.trans (by omega)⟩,?_⟩
+        intro sb
+        have := (sb (show z ∈ {y | y ∈ p root ∧ y.val ≤ z.val} from
+          ⟨by rw [r]; exact (pp _ trivial).1,le_rfl⟩)).2
+        omega
+      exact Nat.succ_le_of_lt (c.trans_lt (ncard_lt_ncard sub))
+  obtain ⟨x,_,_,h⟩ := part m le_rfl
+  have sub : {y | y ∈ p root ∧ y.val ≤ x.val} ⊆ p root := fun _ h => h.1
+  have := h.trans ((ncard_mono sub).trans (pp root trivial).2.2.1)
+  omega
+
+end Lax278242Proofs
+import Lax278242.Sphere
+import Lax278242Proofs.Basic
+import Mathlib.Data.Set.Finite.Lemmas
+
+open Lax278242.Graphs Lax278242.Sphere Lax278242.Transversal
+open Set
+namespace Lax278242Proofs
+variable {W E F : Type} {x y z : W} {edge : E → Set W} {U : Set E}
+
+/-- An endpoint reachable in exactly n steps. -/
+inductive Arrive (G : SimpleGraph W) (r : W) : ℕ → W → Prop
+  | start : Arrive G r 0 r
+  | step {n x y} : Arrive G r n x → G.Adj x y → Arrive G r (n+1) y
+
+structure Breadth (edge : E → Set W) (U : Set E) where
+  root : W
+  h : W → ℕ
+  p : W → W
+  pick : W → E
+  low : h root = 0
+  slow : Layering (graph edge U) h
+  down : ∀ x, x ≠ root → h x = h (p x)+1
+  tree : ∀ x, x ≠ root → pick x ∈ U ∧ edge (pick x) = {x,p x}
+
+theorem breadth [Nonempty E] (r : W) (pa : ∀ e, (edge e).ncard = 2)
+    (con : ConnectedIn (graph edge U) univ) : Nonempty (Breadth edge U) := by
+  classical
+  let G := graph edge U
+  have reach : ∀ x, ∃ n, Arrive G r n x := by
+    intro x
+    apply (con r trivial x trivial).2.2 (fun z => ∃ n, Arrive G r n z) ⟨0,.start⟩
+    rintro a _ b _ e ⟨n,h⟩
+    exact ⟨n+1,.step h e⟩
+  let h := fun x => Nat.find (reach x)
+  have low : h r = 0 := Nat.eq_zero_of_le_zero (Nat.find_min' (reach r) Arrive.start)
+  have sl : Layering G h := fun {x y} e =>
+    Nat.find_min' (reach x) (Arrive.step (Nat.find_spec (reach y)) e.symm)
+  have par : ∀ x, ∃ y a, x ≠ r → h x = h y + 1 ∧ a ∈ U ∧ edge a = {x,y} := by
+    intro x
+    by_cases rx : x = r
+    · exact ⟨r,Classical.arbitrary E,fun n => False.elim (n rx)⟩
+    have pr : ∀ n z, Arrive G r n z → z ≠ r → n = h z →
+        ∃ y a, h z = h y + 1 ∧ a ∈ U ∧ edge a = {z,y} := by
+      intro n z w nr hn
+      cases w with
+      | start => exact False.elim (nr rfl)
+      | @step m y _ w e =>
+        have b : h y ≤ m := Nat.find_min' (reach y) w
+        have c := sl e.symm
+        obtain ⟨ne,a,au,ya,za⟩ := e
+        have sub : ({z,y} : Set W) ⊆ edge a := insert_subset za (singleton_subset_iff.mpr ya)
+        have fin := finite_of_ncard_pos (show 0 < (edge a).ncard by rw [pa]; decide)
+        exact ⟨y,a,by omega,au,(eq_of_subset_of_ncard_le sub
+          (by rw [pa,ncard_pair ne.symm]) fin).symm⟩
+    obtain ⟨y,a,t⟩ := pr _ x (Nat.find_spec (reach x)) rx rfl
+    exact ⟨y,a,fun _ => t⟩
+  choose p q s using par
+  exact ⟨⟨r,h,p,q,low,sl,fun x n => (s x n).1,fun x n => (s x n).2⟩⟩
+
+namespace Breadth
+variable (b : Breadth edge U)
+def used (b : Breadth edge U) := b.pick '' (univ \ {b.root})
+
+theorem sub : b.used ⊆ U := by
+  rintro _ ⟨x,a,rfl⟩
+  exact (b.tree x a.2).1
+
+theorem picked {a : E} (h : a ∈ b.used) (xe : x ∈ edge a) (ye : y ∈ edge a)
+    (ne : x ≠ y) : (b.p x = y ∧ b.h x = b.h y + 1) ∨
+    (b.p y = x ∧ b.h y = b.h x + 1) := by
+  obtain ⟨z,hz,rfl⟩ := h
+  have hh := b.down z hz.2
+  rw [(b.tree z hz.2).2] at xe ye
+  simp only [mem_insert_iff,mem_singleton_iff] at xe ye
+  rcases xe with rfl|rfl <;> rcases ye with rfl|rfl <;> simp_all
+
+theorem size [Finite W] : b.used.ncard + 1 = Nat.card W := by
+  have inj : InjOn b.pick (univ \ {b.root}) := by
+    intro x a y c e
+    have p := (b.tree x a.2).2
+    rw [e,(b.tree y c.2).2] at p
+    have hx : x ∈ ({y,b.p y} : Set W) := p.symm ▸ (mem_insert _ _)
+    have hy : y ∈ ({x,b.p x} : Set W) := p ▸ (mem_insert _ _)
+    simp only [mem_insert_iff,mem_singleton_iff] at hx hy
+    by_contra ne
+    have f := b.down x a.2; have g := b.down y c.2
+    rw [← hy.resolve_left (Ne.symm ne)] at f
+    rw [← hx.resolve_left ne] at g
+    omega
+  unfold used
+  rw [inj.ncard_image]
+  have h := ncard_sdiff_add_ncard_of_subset (show ({b.root} : Set W) ⊆ univ from subset_univ _)
+  rwa [ncard_singleton,ncard_univ] at h
+
+end Breadth
+end Lax278242Proofs
+import Lax278242Proofs.Main
+
+open Lax278242.Graphs Lax278242.Sphere Lax278242.Transversal
+open Set
+namespace Lax278242Proofs
+variable {W E F : Type} {x y z : W} {edge : E → Set W} {U : Set E}
+
+variable [Finite W] [Finite E] [Finite F] {face : F → Set W}
+namespace Mesh
+
+theorem countBoth {I J : Type} [Finite I] [Finite J] (A : Set I) (B : Set J)
+    (Ifflag : I → J → Prop) :
+    ∑ i ∈ (toFinite A).toFinset, {j | j ∈ B ∧ Ifflag i j}.ncard =
+      ∑ j ∈ (toFinite B).toFinset, {i | i ∈ A ∧ Ifflag i j}.ncard := by
+  classical
+  have count {X : Type} [Finite X] (S : Set X) (p : X → Prop) :
+      {x | x ∈ S ∧ p x}.ncard = ∑ x ∈ (toFinite S).toFinset, if p x then 1 else 0 := by
+    rw [ncard_eq_toFinset_card, ← Finset.sum_filter, Finset.sum_const, smul_eq_mul, mul_one]
+    congr 1
+    ext x; simp
+  simp_rw [count]
+  rw [Finset.sum_comm]
+
+omit [Finite W] [Finite E] [Finite F] in
+theorem valence (inj : Function.Injective edge)
+    (pair : ∀ e, (edge e).ncard = 2) (tr : ∀ i, (face i).ncard = 3)
+    (side : ∀ i x y, x ∈ face i → y ∈ face i → x ≠ y → ∃ e, edge e = {x,y})
+    {i : F} (a : x ∈ face i) : {e | x ∈ edge e ∧ edge e ⊆ face i}.ncard = 2 := by
+  have h : (face i \ {x}).ncard = 2 := by rw [ncard_sdiff_singleton_of_mem a,tr]
+  obtain ⟨y,z,ne,eq⟩ := ncard_eq_two.mp h
+  have yb : y ∈ face i \ {x} := by rw [eq];simp
+  have zb : z ∈ face i \ {x} := by rw [eq];simp
+  obtain ⟨s,hs⟩ := side i x y a yb.1 (Ne.symm (show y ≠ x from yb.2))
+  obtain ⟨t,ht⟩ := side i x z a zb.1 (Ne.symm (show z ≠ x from zb.2))
+  have st : s ≠ t := by
+    intro g
+    have q : y ∈ edge s := by rw [hs];simp
+    rw [g,ht] at q
+    exact q.elim (fun h => yb.2 h) (fun h => ne h)
+  apply ncard_eq_two.mpr
+  refine ⟨s,t,st,?_⟩
+  ext e
+  constructor
+  · rintro ⟨m,sub⟩
+    have q := ncard_sdiff_singleton_of_mem m
+    rw [pair] at q
+    obtain ⟨u,eu⟩ := ncard_eq_one.mp q
+    have bu : u ∈ edge e \ {x} := by rw [eu];rfl
+    have ux : u ∈ face i \ {x} := ⟨sub bu.1,bu.2⟩
+    have ee : edge e = {x,u} := by
+      ext w
+      have hh := Set.ext_iff.mp eu w
+      simp only [mem_sdiff,mem_singleton_iff,mem_insert_iff] at hh ⊢
+      by_cases hw : w = x
+      · subst w; simp [m]
+      tauto
+    rw [eq] at ux
+    simp only [mem_insert_iff,mem_singleton_iff] at ux
+    rcases ux with rfl|rfl
+    · exact .inl (inj (ee.trans hs.symm))
+    · exact .inr (inj (ee.trans ht.symm))
+  · rintro (rfl|rfl)
+    · rw [mem_ofPred_eq,hs]; exact ⟨mem_insert _ _,insert_subset a (singleton_subset_iff.mpr yb.1)⟩
+    · rw [mem_ofPred_eq,ht]; exact ⟨mem_insert _ _,insert_subset a (singleton_subset_iff.mpr zb.1)⟩
+
+omit [Finite W] in
+/-- Every cut of a cycle of incident triangles has even size. Double count
+face-edge incidences on one side to rule out a cut of size one. -/
+theorem robust (inj : Function.Injective edge) (pair : ∀ e, (edge e).ncard = 2)
+    (tr : ∀ i, (face i).ncard = 3)
+    (side : ∀ i x y, x ∈ face i → y ∈ face i → x ≠ y → ∃ e, edge e = {x,y})
+    (two : ∀ e, (dual edge face e).ncard = 2)
+    (plain : ∀ x, ConnectedIn (graph (dual edge face) {e | x ∈ edge e}) (star face x))
+    (x : W) (O : Set E) (om : O.ncard ≤ 1) :
+    ConnectedIn (graph (dual edge face) {e | x ∈ edge e ∧ e ∉ O}) (star face x) := by
+  classical
+  intro i hi j hj
+  let G := graph (dual edge face) {e | x ∈ edge e ∧ e ∉ O}
+  let A := comp G (star face x) i
+  have start : i ∈ A := reflL _ hi
+  by_contra hn
+  have cut : ∃ e, x ∈ edge e ∧ ∃ a ∈ dual edge face e, a ∈ A ∧
+      ∃ b ∈ dual edge face e, b ∉ A := by
+    by_contra no
+    apply hn
+    apply (plain x _ hi _ hj).2.2 (fun t => t ∈ A) start
+    rintro a _ b _ ⟨_,e,xe,ae,be⟩ u
+    by_contra v
+    exact no ⟨e,xe,a,ae,u,b,be,v⟩
+  obtain ⟨e,xe,a,ae,ma,b,be,nb⟩ := cut
+  let B := {f | x ∈ edge f ∧ ∃ i ∈ A, i ∈ dual edge face f}
+  have eb : e ∈ B := ⟨xe,a,ma,ae⟩
+  have eo : e ∈ O := by
+    by_contra no
+    have ne : a ≠ b := fun eq => nb (eq ▸ ma)
+    exact nb (transL ma (edgeL ma.2.1 (show b ∈ star face x from be xe)
+      (show G.Adj a b from ⟨ne,e,⟨xe,no⟩,ae,be⟩)))
+  have count := countBoth A B (fun i f => edge f ⊆ face i)
+  have left : ∀ i ∈ (toFinite A).toFinset, {f | f ∈ B ∧ edge f ⊆ face i}.ncard = 2 := by
+    intro t mt
+    have h : t ∈ A := (Finite.mem_toFinset _).mp mt
+    have eq : {f | f ∈ B ∧ edge f ⊆ face t} = {f | x ∈ edge f ∧ edge f ⊆ face t} :=
+      Set.ext fun _ => ⟨fun g => ⟨g.1.1,g.2⟩,fun g => ⟨⟨g.1,t,h,g.2⟩,g.2⟩⟩
+    rw [eq]
+    exact valence inj pair tr side (show x ∈ face t from h.2.1)
+  have right : ∀ f ∈ (toFinite B).toFinset,
+      {t | t ∈ A ∧ edge f ⊆ face t}.ncard + (if f = e then 1 else 0) = 2 := by
+    intro f mf
+    obtain ⟨xf,t,mt,tf⟩ := (show f ∈ B from (Finite.mem_toFinset _).mp mf)
+    split
+    · rename_i h; subst f
+      have eq : {t | t ∈ A ∧ edge e ⊆ face t} = dual edge face e \ {b} := by
+        ext u
+        constructor
+        · exact fun h => ⟨h.2,fun k => nb ((show u = b from k) ▸ h.1)⟩
+        · rintro ⟨h,k⟩
+          have sub : ({a,b} : Set F) ⊆ dual edge face e :=
+            insert_subset ae (singleton_subset_iff.mpr be)
+          have ex := eq_of_subset_of_ncard_le sub
+            (by rw [two,ncard_pair (show a ≠ b from fun q => nb (q ▸ ma))])
+          refine ⟨?_,h⟩
+          rw [← ex] at h
+          rw [h.resolve_right k]; exact ma
+      rw [eq,ncard_sdiff_singleton_of_mem be,two]
+    · rename_i ne
+      have no : f ∉ O := fun p => ne ((ncard_le_one).mp om _ p _ eo)
+      have eq : {i | i ∈ A ∧ edge f ⊆ face i} = dual edge face f := by
+        refine Set.ext fun u => ⟨fun p => p.2,fun h => ⟨?_,h⟩⟩
+        by_cases tu : t = u
+        · exact tu ▸ mt
+        exact transL mt (edgeL mt.2.1 (show u ∈ star face x from h xf)
+          (show G.Adj t u from ⟨tu,f,⟨xf,no⟩,tf,h⟩))
+      rw [eq,two,add_zero]
+  have sum := Finset.sum_congr rfl right
+  rw [Finset.sum_add_distrib,Finset.sum_ite_eq',if_pos ((Finite.mem_toFinset _).mpr eb),
+    ← count,Finset.sum_congr rfl left,Finset.sum_const,Finset.sum_const] at sum
+  simp only [smul_eq_mul] at sum
+  omega
+
+end Mesh
+end Lax278242Proofs
+import Lax278242Proofs.Pairs
+
+open Lax278242.Graphs
+namespace Lax278242Proofs
+variable {V : Type} {G : SimpleGraph V} {A B : Set V} {x y z : V}
+  {v : ℕ → V} {l u : ℕ}
+
+open Set
+variable {S C T : Set V} {k Δ b w D : ℕ} {d : V → ℕ}
+
+open Lax278242.Separators
+variable [Finite V] {U L R : Set V} {e : V → ℕ}
+
+variable {q : V → Set V} {p : Set V → Set (Set V)} {M : ℕ}
+
+def contract (G : SimpleGraph V) (A : Set V) (q : V → Set V) : SimpleGraph (Set V) where
+  Adj B C := B ≠ C ∧ B ∈ q '' A ∧ C ∈ q '' A ∧ ∃ x ∈ B, ∃ y ∈ C, G.Adj x y
+  symm := ⟨by
+    rintro B C ⟨h,a,b,x,xb,y,yc,e⟩
+    exact ⟨Ne.symm h,b,a,y,yc,x,xb,e.symm⟩⟩
+  loopless := ⟨fun _ h => h.1 rfl⟩
+
+omit [Finite V] in
+theorem partInfo (pp : Parts G A q M) (h : B ∈ q '' A) :
+    B ⊆ A ∧ B.ncard ≤ M ∧ ConnectedIn G B ∧ ∀ x ∈ B, q x = B := by
+  obtain ⟨x,hx,rfl⟩ := h
+  exact (pp x hx).2
+
+theorem contractDeg (pp : Parts G A q M) (deg : DegreeAtMost G Δ) :
+    DegreeAtMost (contract G A q) (M*Δ) := by
+  intro B
+  by_cases h : B ∈ q '' A
+  · have s : {C | (contract G A q).Adj B C} ⊆ q '' (frontier G A B) := by
+      rintro C ⟨ne,b,c,x,xb,y,yc,e⟩
+      have hy := (partInfo pp c).2.2.2 _ yc
+      have ny : y ∉ B := fun a => ne (((partInfo pp b).2.2.2 _ a).symm.trans hy)
+      exact ⟨y,⟨⟨(partInfo pp c).1 yc,ny⟩,x,xb,e.symm⟩,hy⟩
+    exact (ncard_mono s).trans ((ncard_image_le).trans
+      ((frontierSize deg).trans (Nat.mul_le_mul_right _ (partInfo pp h).2.1)))
+  have eq : {C | (contract G A q).Adj B C} = ∅ :=
+    eq_empty_of_forall_notMem fun _ e => h e.2.1
+  rw [eq,ncard_empty]; omega
+
+def expand (A : Set V) (q : V → Set V) (B : Set (Set V)) := {x | x ∈ A ∧ q x ∈ B}
+
+omit [Finite V] in
+theorem expandConn (pp : Parts G A q M) {H : Set (Set V)}
+    (sub : H ⊆ q '' A) (con : ConnectedIn (contract G A q) H) :
+    ConnectedIn G (expand A q H) := by
+  rintro x ⟨a,b⟩ y ⟨c,e⟩
+  have sm : ∀ i ∈ H, i ⊆ expand A q H := by
+    intro i hi u h
+    obtain ⟨ia,_,_,it⟩ := partInfo pp (sub hi)
+    exact ⟨ia h,(it _ h).symm ▸ hi⟩
+  have hh : ∀ z ∈ q y, Link G (expand A q H) x z := by
+    apply (con _ b _ e).2.2 (fun i => ∀ z ∈ i, Link G (expand A q H) x z)
+    · exact fun _ h => monoL ((pp _ a).2.2.2.1 _ (pp _ a).1 _ h) (sm _ b)
+    rintro i hi j hj ⟨_,_,_,u,ui,v,vj,adj⟩ ih z zj
+    have link := (partInfo pp (sub hj)).2.2.1 _ vj _ zj
+    exact transL (ih _ ui) (transL (edgeL (sm _ hi ui) (sm _ hj vj) adj)
+      (monoL link (sm _ hj)))
+  exact hh _ (pp _ c).1
+
+theorem liftPairs (pp : Parts G A q M)
+    (pq : Parts (contract G A q) (q '' A) p w)
+    (bl : Blocking (contract G A q) (q '' A) p 2) :
+    ∃ f, Parts G A f (w*M) ∧ Blocking G A f 2 ∧ ∀ x ∈ A, ∀ y ∈ q x, f x = f y := by
+  let f := fun x => expand A q (p (q x))
+  refine ⟨f,?_,?_,?_⟩
+  · intro x a
+    obtain ⟨h,sub,sz,con,eq⟩ := pq _ (mem_image_of_mem q a)
+    refine ⟨⟨a,h⟩,fun _ b => b.1,?_,expandConn pp sub con,?_⟩
+    · refine le_trans ?_ (Nat.mul_le_mul_right M sz)
+      exact coverSize _ (fun i => i) (fun i hi => (partInfo pp (sub hi)).2.1)
+        (fun y hy => ⟨q y,hy.2,(pp y hy.1).1⟩)
+    · intro y b
+      exact congrArg (expand A q) (eq _ b.2)
+  · intro v l u st va cl
+    apply bl (q ∘ v) l u
+    · intro i a b
+      have hi := va i a b.le
+      have hj := va (i+1) (by omega) b
+      refine ⟨?_,mem_image_of_mem q hi,mem_image_of_mem q hj,_,(pp _ hi).1,
+        _,(pp _ hj).1,st i a b⟩
+      exact fun e => cl i _ a (lt_add_one _) b (congrArg (fun t => expand A q (p t)) e)
+    · exact fun i a b => mem_image_of_mem q (va i a b)
+    · exact fun i j a b c e => cl i j a b c (congrArg (expand A q) e)
+  · intro x a y b
+    exact congrArg (fun t => expand A q (p t)) ((pp _ a).2.2.2.2 y b).symm
+
+end Lax278242Proofs
+import Lax278242Proofs.Merge
+
+open Lax278242.Graphs
+namespace Lax278242Proofs
+variable {V : Type} {G : SimpleGraph V} {A B : Set V} {x y z : V}
+  {v : ℕ → V} {l u : ℕ}
+
+open Lax278242.Geometry
+variable {S C : Set V} {d g : V → ℕ} {R w D : ℕ}
+
+open Set
+
+variable {p : V → Set V} {T : Set V} {k : ℕ}
+
+def Single (T : Set V) (v : ℕ → V) (l u : ℕ) :=
+  ∀ i j, l ≤ i → i < j → j ≤ u → v i ∈ T → v j ∈ T → False
+
+/-- Deleting at most one distinguished vertex leaves at most two intervals. -/
+theorem splitCount (s : Single T v l u)
+    (tail : ∀ i j, l ≤ i → j ≤ u → Inside Tᶜ v i j → j+1 ≤ i+k) :
+    u+1 ≤ l+(2*k+1) := by
+  by_cases h : ∃ t, l ≤ t ∧ t ≤ u ∧ v t ∈ T
+  · obtain ⟨t,a,b,c⟩ := h
+    have left : t ≤ l+k := by
+      by_cases ht : 0 < t
+      · have := tail l (t-1) le_rfl (by omega)
+          (fun i e f hi => s i t e (by omega) b hi c)
+        omega
+      · omega
+    have := tail (t+1) u (by omega) le_rfl (fun i e f hi => s t i a e f c hi)
+    omega
+  · have := tail l u le_rfl le_rfl (fun i e f hi => h ⟨i,e,f,hi⟩)
+    omega
+
+theorem singleCount (s : Single T v l u) (va : Inside T v l u) : u+1 ≤ l+1 := by
+  by_contra hn
+  exact s l u le_rfl (by omega) le_rfl (va _ le_rfl (by omega)) (va _ (by omega) le_rfl)
+
+structure Short (G : SimpleGraph V) (p : V → Set V) (v : ℕ → V) (l u : ℕ) : Prop where
+  st : Steps G v l u
+  cl : Clean p v l u
+  len : u ≤ l+7
+
+theorem Short.sub (s : Short G p v l u) {i j} (a : l ≤ i) (b : j ≤ u) : Short G p v i j :=
+  ⟨subSteps s.st a b, subClean s.cl a b, by have := s.len; omega⟩
+
+theorem Short.one (s : Short G p v l u) (va : Inside A v l u) (sep : Separated G A T)
+    (same : ∀ x y, Link G T x y → p x = p y) : Single T v l u := by
+  intro i j a b c e f
+  have t := s.sub a c
+  exact s.cl _ _ a b c (same _ _ (sep v i j b.le t.len t.st (subIn va a c) e f))
+
+theorem widen {F F' : ℕ} (h : F ≤ F') {p : V → Set V}
+    (pp : Parts G A p F) : Parts G A p F' := by
+  intro x hx
+  obtain ⟨a,b,c,e,f⟩ := pp x hx
+  exact ⟨a,b,c.trans h,e,f⟩
+
+
+end Lax278242Proofs
+import Lax278242Proofs.Local
+
+/-! Recursive separators with bounded boundary and radius-four neighbourhoods. -/
+
+set_option autoImplicit false
+set_option linter.unusedSectionVars false
+set_option maxHeartbeats 800000
+open Set Lax278242 Lax278242.Graphs Lax278242.Geometry Lax278242.Separators
+  Lax278242.Transversal Lax278242Proofs
+namespace Lax278242Proofs.PolynomialSix
+variable {V : Type} [Finite V] {G : SimpleGraph V} {A U S C K L W P X Y : Set V}
+  {x y : V} {k Δ t a l u : ℕ} {v : ℕ → V}
+
+
+/-- Small sets of prescribed vertices can be extended so that each remaining
+component is enclosed by a boundary of at most 15t vertices. -/
+def Cut (G : SimpleGraph V) (A P : Set V) (t : ℕ) : Prop :=
+  ∀ x ∈ A \ P, ∃ K L, x ∈ K ∧ K ⊆ A \ P ∧ L ⊆ P ∧ L.ncard ≤ 15*t ∧ Fence G A K L
+
+lemma extendCut {R Q : Set V} (side : Sides G A L R)
+    (_pa : P ⊆ L) (qa : Q ⊆ R) (both : L ∩ R ⊆ P) (h : Cut G L P t)
+    (xl : x ∈ L) (nx : x ∉ P) :
+    ∃ K B, x ∈ K ∧ K ⊆ A \ (P ∪ Q) ∧ B ⊆ P ∪ Q ∧ B.ncard ≤ 15*t ∧ Fence G A K B := by
+  obtain ⟨K,B,hx,sub,bp,card,f⟩ := h x ⟨xl,nx⟩
+  have la : L ⊆ A := side.1 ▸ subset_union_left
+  have out : ∀ i ∈ K, i ∉ R := fun i hi r => (sub hi).2 (both ⟨(sub hi).1,r⟩)
+  refine ⟨K,B,hx,fun i hi => ⟨la (sub hi).1,fun v =>
+    v.elim (sub hi).2 (fun a => out i hi (qa a))⟩,
+    bp.trans subset_union_left,card,?_⟩
+  intro i hi j hj e
+  have h := (side.2 i (la (sub hi).1) j hj e).resolve_right (fun b => out _ hi b.1)
+  exact f i hi j h.2 e
+
+theorem prescribe (bal : Balanced G U t) (ht : 0 < t) (au : A ⊆ U) (wa : W ⊆ A) :
+    ∃ P, W ⊆ P ∧ P ⊆ A ∧ P.ncard ≤ 2*W.ncard ∧
+      (5*t ≤ W.ncard → P.ncard+4*t ≤ 2*W.ncard) ∧ Cut G A P t := by
+  induction n : A.ncard using Nat.strong_induction_on generalizing A W with
+  | h n ih =>
+    by_cases small : W.ncard < 15*t
+    · refine ⟨W,Subset.rfl,wa,by omega,by omega,?_⟩
+      intro x hx
+      refine ⟨A \ W,W,hx,Subset.rfl,Subset.rfl,small.le,?_⟩
+      intro i _ j hj _
+      exact or_iff_not_imp_right.mpr (fun z => ⟨hj,z⟩)
+    obtain ⟨L,R,s,c,bl,br⟩ := bal A au W wa (by omega)
+    have sr : Sides G A R L :=
+      ⟨(union_comm _ _).trans s.1,fun x a y b e => (s.2 x a y b e).symm⟩
+    obtain ⟨ml,la,lt,b1,_⟩ := halfSize ht wa s.1 (by omega) c bl br
+    obtain ⟨mr,ra,rt,b2,_⟩ := halfSize ht wa sr.1 (by omega)
+      (by rw [inter_comm]; exact c) br bl
+    obtain ⟨P,mp,pa,_,sp,cp⟩ := ih _ (lt.trans_eq n) (la.trans au) ml rfl
+    obtain ⟨Q,mq,qa,_,sq,cq⟩ := ih _ (rt.trans_eq n) (ra.trans au) mr rfl
+    have sz : (P ∪ Q).ncard + 4*t ≤ 2*W.ncard := by
+      have := (marksSize wa s.1).2.1
+      have := sp b1
+      have := sq b2
+      have := ncard_union_le P Q
+      omega
+    refine ⟨P ∪ Q,?_,union_subset (pa.trans la) (qa.trans ra),by omega,fun _ => sz,?_⟩
+    · intro x hw
+      by_cases r : x ∈ R
+      · by_cases l : x ∈ L
+        · exact .inl (mp (.inr ⟨l,r⟩))
+        · exact .inr (mq (.inl ⟨hw,l⟩))
+      exact .inl (mp (.inl ⟨hw,r⟩))
+    intro x h
+    rcases (show x ∈ L ∪ R by rw [s.1]; exact h.1) with l|r
+    · exact extendCut s pa qa (fun _ z => mp (.inr z)) cp l (fun a => h.2 (.inl a))
+    rw [union_comm]
+    exact extendCut sr qa pa (fun _ z => mq (.inr z)) cq r (fun a => h.2 (.inr a))
+
+/-- The closed neighbourhood is taken entirely inside the current call. -/
+def nb (G : SimpleGraph V) (A S : Set V) : ℕ → Set V
+  | 0 => A ∩ S
+  | i+1 => nb G A S i ∪ frontier G A (nb G A S i)
+
+lemma nbSub (G : SimpleGraph V) (A S : Set V) (i : ℕ) : nb G A S i ⊆ A := by
+  induction i with
+  | zero => exact inter_subset_left
+  | succ i ih => exact union_subset ih (fun _ h => h.1.1)
+
+lemma nbSize (deg : DegreeAtMost G Δ) (A S : Set V) (i : ℕ) :
+    (nb G A S i).ncard ≤ S.ncard * (Δ+1)^i := by
+  induction i with
+  | zero => simp only [nb,pow_zero,mul_one]; exact ncard_mono inter_subset_right
+  | succ i ih =>
+    rw [nb,pow_succ,← Nat.mul_assoc]
+    refine (ncard_union_le _ _).trans ?_
+    have h := frontierSize (A := A) (B := nb G A S i) deg
+    exact le_trans (by rw [Nat.mul_add,Nat.mul_one]; omega :
+      (nb G A S i).ncard + (frontier G A (nb G A S i)).ncard ≤
+        (nb G A S i).ncard*(Δ+1)) (Nat.mul_le_mul_right _ ih)
+
+lemma nbSeed (G : SimpleGraph V) (hx : x ∈ A) (hs : x ∈ S) (i : ℕ) : x ∈ nb G A S i := by
+  induction i with
+  | zero => exact ⟨hx,hs⟩
+  | succ i ih => exact .inl ih
+
+lemma nbStep {i : ℕ} (a : x ∈ A) (e : G.Adj x y) (hy : y ∈ nb G A S i) :
+    x ∈ nb G A S (i+1) :=
+  or_iff_not_imp_left.mpr fun b => ⟨⟨a,b⟩,y,hy,e⟩
+
+lemma nbLocal (f : Fence G A K L) (S : Set V) (i : ℕ) :
+    nb G A S i ∩ K ⊆ nb G A ((S ∩ K) ∪ L) i := by
+  induction i with
+  | zero => exact fun _ h => ⟨h.1.1,.inl ⟨h.1.2,h.2⟩⟩
+  | succ i ih =>
+    rintro z ⟨hz,hk⟩
+    rcases hz with h|⟨⟨a,_⟩,y,hy,e⟩
+    · exact .inl (ih ⟨h,hk⟩)
+    apply nbStep a e
+    have ya := nbSub G A S i hy
+    rcases f z hk y ya e with k|l
+    · exact ih ⟨hy,k⟩
+    exact nbSeed G ya (.inr l) i
+
+lemma nbBound (f : Fence G A K L) (deg : DegreeAtMost G Δ) (S : Set V) :
+    (nb G A S 4 ∩ K).ncard ≤ ((S ∩ K).ncard + L.ncard)*(Δ+1)^4 :=
+  (ncard_mono (nbLocal f _ _)).trans
+    ((nbSize deg _ _ _).trans (Nat.mul_le_mul_right _ (ncard_union_le _ _)))
+
+lemma along {j i d : ℕ} (st : Steps G v l u) (va : Inside A v l u)
+    (ji : l ≤ j) (ju : j ≤ u) (il : l ≤ i) (iu : i ≤ u)
+    (h : v j ∈ S) (a : i ≤ j+d) (b : j ≤ i+d) : v i ∈ nb G A S d := by
+  induction d generalizing i with
+  | zero =>
+    have : i = j := by omega
+    subst i; exact nbSeed G (va j ji ju) h 0
+  | succ d ih =>
+    rcases lt_trichotomy i j with lt|eq|gt
+    · exact nbStep (va i il iu) (st i il (by omega)) (ih (by omega) (by omega) (by omega) (by omega))
+    · subst i; exact nbSeed G (va j ji ju) h _
+    have e := st (i-1) (by omega) (by omega)
+    rw [Nat.sub_add_cancel (by omega : 1 ≤ i)] at e
+    exact nbStep (va i il iu) e.symm (ih (by omega) (by omega) (by omega) (by omega))
+end Lax278242Proofs.PolynomialSix
+import Lax278242.Treewidth
+import Lax278242Proofs.MathlibPaths
+
+open Lax278242.Graphs
+namespace Lax278242Proofs
+variable {V : Type} {G : SimpleGraph V} {A B : Set V} {x y z : V}
+  {v : ℕ → V} {l u : ℕ}
+
+open Lax278242 Lax278242.Transversal Lax278242.Sphere Set
+
+def ends (G : SimpleGraph V) (e : G.edgeSet) : Set V := {x | x ∈ e.val}
+
+theorem sizeEnds (G : SimpleGraph V) (e : G.edgeSet) : (ends G e).ncard = 2 := by
+  rcases e with ⟨e,he⟩
+  induction e using Sym2.inductionOn with
+  | _ x y =>
+    have h := (G.mem_edgeSet).mp he
+    have eq : ends G ⟨s(x,y),he⟩ = {x,y} := by
+      ext z; exact Sym2.mem_iff
+    rw [eq,ncard_pair h.ne]
+
+theorem rebuild (G : SimpleGraph V) : graph (ends G) univ = G := by
+  apply SimpleGraph.ext
+  funext x y
+  apply propext
+  constructor
+  · rintro ⟨ne,⟨e,he⟩,_,a,b⟩
+    change x ∈ e at a
+    change y ∈ e at b
+    induction e using Sym2.inductionOn with
+    | _ i j =>
+      have h := (G.mem_edgeSet).mp he
+      rcases Sym2.mem_iff.mp a with rfl|rfl <;>
+        rcases Sym2.mem_iff.mp b with rfl|rfl <;> first | exact h | exact h.symm | contradiction
+  · intro h
+    exact ⟨h.ne,⟨s(x,y),(G.mem_edgeSet).mpr h⟩,trivial,Sym2.mem_mk_left _ _,Sym2.mem_mk_right _ _⟩
+
+theorem treeHelly [Finite V] (tree : G.IsTree) {H : Set (Set V)} (fam : Family G univ H) :
+    ∃ x, ∀ X ∈ H, x ∈ X := by
+  obtain ⟨r⟩ := tree.connected.nonempty
+  have con : ConnectedIn G univ := by
+    intro x _ y _
+    obtain ⟨p⟩ := tree.connected.preconnected x y
+    have st : Steps G p.getVert 0 p.length := fun i _ h => p.adj_getVert_succ h
+    have h := walkL st (show Inside univ p.getVert 0 p.length from
+      fun _ _ _ => trivial) (Nat.zero_le _)
+    simpa only [p.getVert_zero,p.getVert_length] using h
+  by_cases ne : Nonempty G.edgeSet
+  · have c : ConnectedIn (graph (ends G) univ) univ := by rwa [rebuild]
+    obtain ⟨b⟩ := breadth r (sizeEnds G) c
+    have sz := (SimpleGraph.isTree_iff_connected_and_card.mp tree).2
+    have := b.size
+    have t : b.used = univ := eq_of_subset_of_ncard_le (subset_univ _)
+      (by rw [ncard_univ]; omega)
+    exact b.helly t (by rwa [rebuild])
+  · refine ⟨r,?_⟩
+    intro X a
+    obtain ⟨x,h,_⟩ := fam.2 X a X a
+    exact (con _ trivial x trivial).2.2 (fun t => t ∈ X → r ∈ X) id
+      (fun i _ j _ e => False.elim (ne ⟨⟨s(i,j),(G.mem_edgeSet).mpr e⟩⟩)) h
+
+def occurs {I : Type} (B : I → Set V) (X : Set V) := {i | ∃ x ∈ X, x ∈ B i}
+
+theorem fromBags {I : Type} [Finite I] {T : SimpleGraph I} {B : I → Set V}
+    {f : V → ℕ} {k : ℕ} (lay : Layering G f) (tree : T.IsTree)
+    (fib : ∀ x, (T.induce {i | x ∈ B i}).Connected)
+    (edge : ∀ x y, G.Adj x y → ∃ i, x ∈ B i ∧ y ∈ B i)
+    (sz : ∀ i j, {x | x ∈ B i ∧ f x = j}.ncard ≤ k) : Layered G f k := by
+  refine ⟨lay,?_⟩
+  intro H fam
+  have h : Family T univ (occurs B '' H) := by
+    constructor
+    · rintro _ ⟨X,hx,rfl⟩
+      refine ⟨subset_univ _,?_⟩
+      rintro i ⟨u,ux,ui⟩ j ⟨w,wx,wj⟩
+      have sm : ∀ x ∈ X, {s | x ∈ B s} ⊆ occurs B X := fun x a _ c => ⟨x,a,c⟩
+      have go : ∀ t, w ∈ B t → Link T (occurs B X) i t := by
+        apply ((fam.1 X hx).2 u ux w wx).2.2
+          (fun y => ∀ t, y ∈ B t → Link T (occurs B X) i t)
+        · exact fun t a => monoL (inducedLink (fib u) i ui t a) (sm u ux)
+        intro x _ y hy e p t a
+        obtain ⟨s,c,d⟩ := edge _ _ e
+        exact transL (p _ c) (monoL (inducedLink (fib y) s d t a) (sm y hy))
+      exact go j wj
+    · rintro _ ⟨X,hx,rfl⟩ _ ⟨Y,hy,rfl⟩
+      obtain ⟨x,a,c⟩ := fam.2 X hx Y hy
+      obtain ⟨⟨i,hi⟩⟩ := (fib x).nonempty
+      exact ⟨i,⟨x,a,hi⟩,x,c,hi⟩
+  obtain ⟨i,hit⟩ := treeHelly tree h
+  refine ⟨B i,sz i,?_⟩
+  intro X hx
+  obtain ⟨x,a,c⟩ := hit _ (mem_image_of_mem _ hx)
+  exact ⟨x,a,c⟩
+
+end Lax278242Proofs
+import Lax278242Proofs.Basic
+import Mathlib.Tactic.Linarith
+
+open Lax278242.Graphs
+namespace Lax278242Proofs
+variable {V : Type} {G : SimpleGraph V} {A B : Set V} {x y z : V}
+  {v : ℕ → V} {l u : ℕ}
+
+open Set
+variable {S C T : Set V} {k Δ b w D : ℕ} {d : V → ℕ}
+
+def Detached (G : SimpleGraph V) (A B : Set V) :=
+  ∀ x ∈ A, x ∉ B → ∀ y ∈ B, ∀ z ∈ B, G.Adj x y → G.Adj x z → Link G B y z
+
+variable [Finite V]
+theorem detach (G : SimpleGraph V) (sub : S ⊆ A) :
+    ∃ B, S ⊆ B ∧ B ⊆ A ∧ B.ncard ≤ 2*S.ncard ∧ Detached G A B := by
+  classical
+  let ok := fun B : Set V => S ⊆ B ∧ B ⊆ A ∧ ∃ T : Set V, B.ncard+T.ncard ≤ 2*S.ncard ∧
+    ∀ x ∈ B, ∃ t ∈ T, Link G B x t
+  have ex : ∃ n, ∃ B, ok B ∧ Bᶜ.ncard = n := by
+    refine ⟨_,S,⟨Subset.rfl,sub,S,by omega,?_⟩,rfl⟩
+    exact fun x h => ⟨x,h,reflL G h⟩
+  obtain ⟨B,⟨sb,ba,T,ct,rep⟩,sz⟩ := Nat.find_spec ex
+  refine ⟨B,sb,ba,by omega,?_⟩
+  intro x xa xb y yb z zb xy xz
+  by_contra hn
+  obtain ⟨r,rt,yr⟩ := rep _ yb
+  obtain ⟨s,st,zs⟩ := rep _ zb
+  have rs : s ≠ r := fun e => hn (transL yr (symL (e ▸ zs : Link G B z r)))
+  let C := insert x B
+  have bc : B ⊆ C := subset_insert _ _
+  have xc : x ∈ C := mem_insert _ _
+  have xs : Link G C x s := transL (edgeL xc (bc zb) xz) (monoL zs bc)
+  have xr : Link G C x r := transL (edgeL xc (bc yb) xy) (monoL yr bc)
+  have hc : ok C := by
+    refine ⟨sb.trans bc,insert_subset xa ba,T \ {r},?_,?_⟩
+    · have a : C.ncard = B.ncard + 1 := ncard_insert_of_notMem xb
+      have q := ncard_sdiff_add_ncard_of_subset (singleton_subset_iff.mpr rt)
+      rw [ncard_singleton] at q
+      omega
+    · rintro i (hi|hi)
+      · subst i; exact ⟨s,⟨st,rs⟩,xs⟩
+      obtain ⟨t,tt,it⟩ := rep _ hi
+      by_cases e : t = r
+      · subst t
+        exact ⟨s,⟨st,rs⟩,transL (monoL it bc) (transL (symL xr) xs)⟩
+      exact ⟨t,⟨tt,e⟩,monoL it bc⟩
+  have hs : Cᶜ ⊂ Bᶜ := ⟨fun _ h k => h (bc k),fun k => k xb xc⟩
+  have := Nat.find_min' ex ⟨_,hc,rfl⟩
+  have := ncard_lt_ncard hs
+  omega
+
+theorem coverSize {I : Type} [Finite I] (index : Set I) (pieces : I → Set V)
+    (bd : ∀ i ∈ index, (pieces i).ncard ≤ k)
+    (sub : ∀ x ∈ A, ∃ i ∈ index, x ∈ pieces i) :
+    A.ncard ≤ index.ncard * k := by
+  classical
+  induction index, Set.toFinite index using Set.Finite.induction_on generalizing A with
+  | empty =>
+    have : A = ∅ := eq_empty_of_forall_notMem fun x h => by
+      obtain ⟨i,a,_⟩ := sub _ h
+      exact a
+    simp [this]
+  | @insert i J h _ ih =>
+    have sm : (A \ pieces i).ncard ≤ J.ncard * k := by
+      apply ih (fun j hj => bd j (mem_insert_of_mem _ hj))
+      intro x hx
+      obtain ⟨j,hj,hxj⟩ := sub x hx.1
+      rcases hj with rfl|hj
+      · exact False.elim (hx.2 hxj)
+      · exact ⟨j,hj,hxj⟩
+    have sb : A ⊆ (A \ pieces i) ∪ pieces i :=
+      fun x a => or_iff_not_imp_right.mpr fun h => ⟨a,h⟩
+    have := (ncard_mono sb).trans (ncard_union_le _ _)
+    have := bd i (mem_insert _ _)
+    rw [ncard_insert_of_notMem h,Nat.add_mul,one_mul]
+    omega
+
+def frontier (G : SimpleGraph V) (A B : Set V) :=
+  {x | x ∈ A \ B ∧ ∃ y ∈ B, G.Adj x y}
+
+theorem frontierSize (deg : DegreeAtMost G Δ) : (frontier G A B).ncard ≤ B.ncard * Δ := by
+  apply coverSize B (fun y => {x | G.Adj y x}) (fun i _ => deg i)
+  rintro x ⟨_,y,hy,e⟩
+  exact ⟨y,hy,e.symm⟩
+
+end Lax278242Proofs
+import Lax278242Proofs.Helly
+
+open Lax278242.Graphs Lax278242.Sphere Lax278242.Transversal
+open Set
+namespace Lax278242Proofs
+variable {W E F : Type} {x y z : W} {edge : E → Set W} {U : Set E}
+
+variable [Finite W] [Finite E] [Finite F] (T : Triangulation W E F)
+    (b : Breadth T.edge univ)
+
+def shadow (x : W) := {i | ∃ y ∈ T.face i, b.Anc x y}
+def cotree := graph (dual T.edge T.face) b.usedᶜ
+
+theorem starShadow {i : F} (h : x ∈ T.face i) : i ∈ shadow T b x := ⟨x,h,.self⟩
+
+theorem shadowSub (nr : y ≠ b.root) (py : b.p y = x) : shadow T b y ⊆ shadow T b x := by
+  rintro i ⟨z,a,d⟩
+  refine ⟨z,a,?_⟩
+  clear a
+  induction d with
+  | self => exact .child nr (py.symm ▸ Breadth.Anc.self)
+  | child n _ ih => exact .child n ih
+
+theorem edgeFace (e : E) : ∃ i, T.edge e ⊆ T.face i := by
+  obtain ⟨i,h⟩ := (ncard_pos).mp (show 0 < (dual T.edge T.face e).ncard by rw [T.two]; decide)
+  exact ⟨i,h⟩
+
+/-- Around a primal vertex omit the edge to its parent. Replace each missing
+dual step across a child edge by a walk through the shadow of the child. -/
+theorem starLinks (x : W)
+    (ih : ∀ y, b.h x < b.h y → ConnectedIn (cotree T b) (shadow T b y))
+    {i j : F} (a : x ∈ T.face i) (c : x ∈ T.face j) :
+    Link (cotree T b) (shadow T b x) i j := by
+  let O := {e | x ≠ b.root ∧ e = b.pick x}
+  have os : O.ncard ≤ 1 := (ncard_le_one).mpr fun _ e _ f => e.2.trans f.2.symm
+  have h := T.around x O os i a j c
+  apply h.2.2 (fun t => Link (cotree T b) (shadow T b x) i t)
+    (reflL _ (starShadow T b a))
+  rintro u hu v hv ⟨ne,e,⟨xe,eo⟩,eu,ev⟩ now
+  apply transL now
+  by_cases used : e ∈ b.used
+  · obtain ⟨y,hy,rfl⟩ := used
+    have pair := (b.tree y hy.2).2
+    rw [pair] at xe
+    have p : b.p y = x := by
+      rcases xe with h|h
+      · subst x; exact False.elim (eo ⟨hy.2,rfl⟩)
+      exact Eq.symm h
+    have high := b.down y hy.2
+    rw [p] at high
+    have ye : y ∈ T.edge (b.pick y) := by rw [pair]; exact mem_insert _ _
+    exact monoL (ih y (by omega) _ (starShadow T b (eu ye)) _
+      (starShadow T b (ev ye))) (shadowSub T b hy.2 p)
+  · exact edgeL (starShadow T b hu) (starShadow T b hv) ⟨ne,e,used,eu,ev⟩
+
+theorem shadowConn (x : W) : ConnectedIn (cotree T b) (shadow T b x) := by
+  classical
+  by_contra hn
+  let bad := {y | ¬ConnectedIn (cotree T b) (shadow T b y)}
+  obtain ⟨y,hy,mx⟩ := exists_max_image bad b.h (toFinite _) ⟨x,hn⟩
+  have ih : ∀ z, b.h y < b.h z → ConnectedIn (cotree T b) (shadow T b z) :=
+    fun z h => by by_contra k; exact Nat.not_le_of_lt h (mx z k)
+  obtain ⟨s,hs⟩ := T.incident y
+  have all : ∀ z, b.Anc y z → ∀ i, z ∈ T.face i → Link (cotree T b) (shadow T b y) s i := by
+    intro z anc
+    induction anc with
+    | self => exact fun _ a => starLinks T b y ih hs a
+    | @child z nr anc prev =>
+      intro i zi
+      obtain ⟨j,hj⟩ := edgeFace T (b.pick z)
+      rw [(b.tree z nr).2] at hj
+      have jz : z ∈ T.face j := hj (mem_insert _ _)
+      have jp : b.p z ∈ T.face j := hj (mem_insert_of_mem _ rfl)
+      have high := b.down z nr
+      have := b.upper anc
+      have sub : shadow T b z ⊆ shadow T b y := by
+        rintro t ⟨v,a,g⟩
+        refine ⟨v,a,?_⟩
+        clear a
+        induction g with
+        | self => exact .child nr anc
+        | child n _ step => exact .child n step
+      exact transL (prev j jp) (monoL (ih z (by omega) j (starShadow T b jz)
+        i (starShadow T b zi)) sub)
+  apply hy
+  rintro i ⟨u,a,c⟩ j ⟨v,d,e⟩
+  exact transL (symL (all u c i a)) (all v e j d)
+
+theorem cotreeCon : ConnectedIn (cotree T b) univ := by
+  have eq : shadow T b b.root = univ := by
+    apply eq_univ_of_forall
+    intro i
+    obtain ⟨x,a⟩ := (ncard_pos).mp (show 0 < (T.face i).ncard by rw [T.triples]; decide)
+    exact ⟨x,a,b.rootAnc x⟩
+  rw [← eq]
+  exact shadowConn T b _
+
+theorem cotreeHelly {H : Set (Set F)} (fam : Family (cotree T b) univ H) :
+    ∃ i, ∀ X ∈ H, i ∈ X := by
+  obtain ⟨x⟩ := T.vertex
+  obtain ⟨i,a⟩ := T.incident x
+  obtain ⟨y,z,w,ne,_,_,eq⟩ := ncard_eq_three.mp (T.triples i)
+  obtain ⟨e,_⟩ := T.sides i y z (by rw [eq]; simp) (by rw [eq]; simp) ne
+  let inst : Nonempty E := ⟨e⟩
+  obtain ⟨c⟩ := breadth i T.two (cotreeCon T b)
+  have size := ncard_add_ncard_compl b.used
+  have := b.size
+  have := c.size
+  have := T.euler
+  have tree : c.used = b.usedᶜ := eq_of_subset_of_ncard_le c.sub (by omega)
+  exact c.helly tree fam
+
+end Lax278242Proofs
+import Lax278242Proofs.Tetra
+import Lax278242Proofs.Subdivision
+import Lax278242Proofs.Binary
+import Lax278242.LowerBound
+
+open Lax278242.Graphs Lax278242.Sphere Lax278242.Lower Set Sum
+namespace Lax278242Proofs
+open Mesh
+
+theorem finiteEmbedding (n : ℕ) :
+    ∃ (W E F : Type) (_ : Finite W) (_ : Finite E) (_ : Finite F)
+      (T : Triangulation W E F) (ι : ℕ → W),
+      InjOn ι (Iio n) ∧ ∀ i j, i < n → j < n → Child i j →
+        (graph T.edge univ).Adj (ι i) (ι j) := by
+  induction n with
+  | zero =>
+    exact ⟨_,_,_,_,_,_,tetra,fun _ => 0,
+      fun i hi => False.elim (Nat.not_lt_zero i hi),fun i _ h => False.elim (Nat.not_lt_zero i h)⟩
+  | succ n ih =>
+    obtain ⟨W,E,F,_,_,_,T,ι,inj,edge⟩ := ih
+    obtain ⟨t,ht⟩ := T.incident (ι ((n-1)/2))
+    let g : ℕ → W ⊕ F := fun i => if i = n then inr t else inl (ι i)
+    refine ⟨_,_,_,_,_,_,refineAll T,g,?_,?_⟩
+    · intro i hi j hj eq
+      change i < n+1 at hi
+      change j < n+1 at hj
+      unfold g at eq
+      split_ifs at eq <;> try contradiction
+      · omega
+      exact inj (show i < n by omega) (show j < n by omega) (inl.inj eq)
+    · intro i j _ h c
+      have v : i < j := by unfold Child at c; omega
+      unfold g
+      rw [if_neg (show i ≠ n by omega)]
+      by_cases hj : j = n
+      · rw [if_pos hj]
+        have e : i = (n-1)/2 := by unfold Child at c; omega
+        rw [e]
+        exact midAdj T ht
+      rw [if_neg hj]
+      exact oldAdj T (edge i j (by omega) (by omega) c)
+
+theorem binaryPlanar (n : ℕ) : Planar (binary n) := by
+  obtain ⟨W,E,F,_,_,_,T,f,inj,edge⟩ := finiteEmbedding n
+  refine ⟨W,E,F,_,_,_,T,fun i => f i.val,
+    fun x y h => Fin.ext (inj x.isLt y.isLt h),?_⟩
+  rintro x y (h|h)
+  · exact edge _ _ x.isLt y.isLt h
+  · exact (edge _ _ y.isLt x.isLt h).symm
+
+theorem lowerFrom (binaryBound : type_of% @obstruction) (m : ℕ) :
+    ∃ (V : Type) (_ : Finite V) (G : SimpleGraph V),
+      Planar G ∧ DegreeAtMost G 3 ∧ ¬ HasBlocking G 1 m :=
+  ⟨Fin (2^(m+1)-1),inferInstance,_,binaryPlanar _,(binaryBound m).2⟩
+
+/--
+---
+conclusion: Lax278242.LowerBound.lower
+---
+Starting with a tetrahedron, insert a new centre into each triangular face
+and join it to the three corners. At every stage any old vertex has a fresh
+neighbour, so the binary tree embeds one vertex at a time. The binary tree
+obstruction then applies.
+-/
+theorem lower (m : ℕ) :
+    ∃ (V : Type) (_ : Finite V) (G : SimpleGraph V),
+      Planar G ∧ DegreeAtMost G 3 ∧ ¬ HasBlocking G 1 m :=
+  lowerFrom obstruction m
+
+end Lax278242Proofs
+import Lax278242Proofs.Band
+
+/-! Combining the bands and lifting a partition of the contracted residual graph. -/
+
+set_option autoImplicit false
+set_option linter.unusedSectionVars false
+set_option maxHeartbeats 800000
+open Set Lax278242 Lax278242.Graphs Lax278242.Geometry Lax278242.Separators
+  Lax278242.Transversal Lax278242Proofs
+namespace Lax278242Proofs.PolynomialSix
+variable {V : Type} [Finite V] {G : SimpleGraph V} {A U S C K L W P X Y : Set V}
+  {x y : V} {k Δ t a l u : ℕ} {v : ℕ → V}
+
+
+variable {p q : V → Set V} {g f : V → ℕ} {r F : ℕ}
+
+def productBound (t Δ : ℕ) := 1350*t*Δ^2*(small t Δ)^3
+
+lemma residual (lf : Layered G f k) (hr : 2 ≤ r) (ht : t = 3*k*r)
+    (hk : 0 < k) (hd : 0 < Δ) (deg : DegreeAtMost G Δ) :
+    Residual G (gap r ∘ f) (small t Δ) (productBound t Δ) := by
+  intro Z pos q qp
+  have th := minorThin qp (restThin hr lf pos)
+  rw [← ht] at th
+  have pt : 0 < t := by rw [ht]; exact Nat.mul_pos (Nat.mul_pos (by decide) hk) (by omega)
+  have pm : 0 < small t Δ := by unfold small limit; positivity
+  obtain ⟨e,le⟩ := detached pt (Nat.mul_pos pm hd) (contractDeg qp deg) (balanced th)
+  have h := liftPairs qp (pairParts le) (pairBlock le)
+  have eq : 90*t*(small t Δ*Δ)*(15*(small t Δ*Δ))*small t Δ = productBound t Δ := by
+    unfold productBound; ring
+  rwa [eq] at h
+
+lemma fill (pk : Pack G (Band g r) W p g a t Δ)
+    (lay : Layering G g) (room : 2*a+7 ≤ r)
+    (pos : 0 < small t Δ) (big : large t Δ ≤ F)
+    (res : Residual G g (small t Δ) F) : HasBlocking G 6 F := by
+  classical
+  let A := Band g r
+  let H := {x | x ∈ A ∧ ∀ y ∈ p x, g y ≤ 2*a}
+  let Z := Hᶜ
+  have hs : ∀ x ∈ H, p x ⊆ H := by
+    intro x h z m
+    obtain ⟨_,sub,_,_,e⟩ := pk.parts x h.1
+    exact ⟨sub m,by rw [e z m]; exact h.2⟩
+  have zs : ∀ x ∈ Z, x ∈ A → (p x).ncard ≤ small t Δ ∧ ∀ y ∈ p x, 0 < g y :=
+    fun x h c => (pk.site x c).resolve_left (fun s => h ⟨c,s⟩)
+  have zp : ∀ x ∈ Z, 0 < g x := by
+    intro x h
+    by_cases c : x ∈ A
+    · exact (zs x h c).2 x (pk.parts x c).1
+    change ¬ g x ≤ r at c
+    omega
+  let q := fun x => if x ∈ A then p x else {x}
+  have qp : Parts G Z q (small t Δ) := by
+    intro x h
+    by_cases c : x ∈ A
+    · obtain ⟨m,sub,_,con,e⟩ := pk.parts x c
+      change x ∈ (if x ∈ A then p x else {x}) ∧ _
+      simp only [q, if_pos c]
+      refine ⟨m,?_,(zs x h c).1,con,?_⟩
+      · intro z hz hn
+        apply h
+        exact ⟨c,by rw [← e z hz]; exact hn.2⟩
+      · intro z hz
+        rw [if_pos (sub hz),e z hz]
+    · simp only [q,if_neg c]
+      refine ⟨rfl,singleton_subset_iff.mpr h,by rw [ncard_singleton]; omega,?_,?_⟩
+      · rintro i rfl j rfl; exact reflL G rfl
+      rintro y rfl; rw [if_neg c]
+  obtain ⟨w,wp,bl,co⟩ := res Z zp q qp
+  let d := fun x => if x ∈ H then p x else w x
+  have dh : ∀ x ∈ H, d x = p x := fun x h => if_pos h
+  have dz : ∀ x ∈ Z, d x = w x := fun x h => if_neg h
+  have same : ∀ x ∈ A, ∀ y ∈ p x, d x = d y := by
+    intro x c y m
+    have e := (pk.parts x c).2.2.2.2 y m
+    by_cases h : x ∈ H
+    · rw [dh _ h,dh _ (hs _ h m),e]
+    have nh : y ∈ Z := fun hy => h ⟨c,by rw [← e]; exact hy.2⟩
+    rw [dz _ h,dz _ nh]
+    exact co x h y (by simpa only [q,if_pos c] using m)
+  refine ⟨d,?_,?_⟩
+  · intro x _
+    by_cases h : x ∈ H
+    · obtain ⟨m,_,s,con,e⟩ := pk.parts x h.1
+      rw [dh x h]
+      exact ⟨m,subset_univ _,s.trans big,con,fun y n => (same _ h.1 _ n).symm.trans (dh x h)⟩
+    obtain ⟨m,sub,s,con,e⟩ := wp x h
+    rw [dz x h]
+    exact ⟨m,subset_univ _,s,con,fun y n => (dz y (sub n)).trans (e _ n)⟩
+  intro v l u st va cl
+  by_contra! h
+  have s : Short G d v l (l+7) :=
+    ⟨subSteps st le_rfl (by omega),subClean cl le_rfl (by omega),le_rfl⟩
+  by_cases hit : ∃ i, l ≤ i ∧ i ≤ l+7 ∧ v i ∈ H
+  · obtain ⟨i,c,b,hi⟩ := hit
+    have ins : Inside A v l (l+7) := by
+      intro j e f
+      have := nearby (A := univ) (f := g) (fun _ _ _ _ e => lay e) s.st
+        (fun _ _ _ => trivial) s.len e f c b
+      have := hi.2 _ (pk.parts _ hi.1).1
+      change g (v j) ≤ r
+      omega
+    have ps : Short G p v l (l+7) := by
+      refine ⟨s.st,?_,s.len⟩
+      intro j z e n b eq
+      apply s.cl _ _ e n b
+      apply same _ (ins _ e (by omega))
+      rw [eq]
+      exact (pk.parts _ (ins _ (by omega) b)).1
+    have := (pk.count _ _ _ ps ins).1
+    omega
+  have iz : Inside Z v l (l+7) := fun j c d a => hit ⟨j,c,d,a⟩
+  have := bl _ _ _ s.st iz (changeShort s iz dz).cl
+  omega
+
+lemma layers (lf : Layered G f k) (hr : 2 ≤ r) (ht : t = 3*k*r)
+    (hk : 0 < k) (hd : 0 < Δ) (deg : DegreeAtMost G Δ)
+    {b : ℕ} (num : large t Δ ≤ 2^b) (ba : 15+b*7 ≤ 2*a)
+    (room : 2*a+7 ≤ r) (big : large t Δ ≤ productBound t Δ) :
+    HasBlocking G 6 (productBound t Δ) := by
+  let g := gap r ∘ f
+  have pt : 0 < t := by rw [ht]; exact Nat.mul_pos (Nat.mul_pos (by decide) hk) (by omega)
+  have pm : 0 < small t Δ := by unfold small limit; positivity
+  have lay : Layering G g := gapLayer hr lf.1
+  have thin : Thin G (Band g r) t := by
+    intro F fam
+    obtain ⟨T,sub,sz,hit⟩ := bandThin hr lf F fam
+    refine ⟨T,sub,sz.trans ?_,hit⟩
+    rw [ht,show 3*k*r = k*(3*r) by ring]
+    exact Nat.mul_le_mul_left k (by omega)
+  have pack : ∃ p, Pack G (Band g r) ∅ p g a t Δ := by
+    apply componentPack
+    intro x h
+    exact bandPack (balanced thin) pt hd deg lay num ba (compSub G _ x)
+      ⟨x,reflL G h⟩ (by simp)
+  obtain ⟨p,hp⟩ := pack
+  exact fill hp lay room pm big (residual lf hr ht hk hd deg)
+end Lax278242Proofs.PolynomialSix
+import Lax278242Proofs.Detach
+import Lax278242.Separators
+import Mathlib.Tactic.Ring
+
+open Lax278242.Graphs
+namespace Lax278242Proofs
+variable {V : Type} {G : SimpleGraph V} {A B : Set V} {x y z : V}
+  {v : ℕ → V} {l u : ℕ}
+
+open Set
+variable {S C T : Set V} {k Δ b w D : ℕ} {d : V → ℕ}
+
+open Lax278242.Separators
+variable [Finite V] {U L R : Set V} {e : V → ℕ}
+
+def first (A : Set V) (d : V → ℕ) (n : ℕ) := {x | x ∈ A ∧ d x ≤ n}
+
+structure Root (G : SimpleGraph V) (A S : Set V) (d : V → ℕ) (k Δ : ℕ) : Prop where
+  levels : Levels G A d (90*k*Δ) (15*Δ)
+  start : ∀ x ∈ S, d x = 0
+  small : (first A d 0).ncard + 5*k ≤ 3*S.ncard
+  budget : ∀ t : ℕ, 2*k * (first A d (t+1)).ncard ≤
+    (S.ncard - 2*k) * (90*k*Δ * (15*Δ)^t)
+
+theorem topBudget {s m : ℕ} (hk : 0 < k) (mx : s ≤ 30*k*Δ)
+    (bd : 2*k*m ≤ (s-2*k) * w) : m ≤ 15*Δ*w := by
+  apply Nat.le_of_mul_le_mul_left _ (show 0 < 2*k by omega)
+  calc
+    _ ≤ (s-2*k)*w := bd
+    _ ≤ (30*k*Δ)*w := Nat.mul_le_mul_right _ (by omega)
+    _ = _ := by ring
+
+omit [Finite V] in
+theorem whole (rt : Root G A S d k Δ) (hk : 0 < k) (mx : S.ncard ≤ 30*k*Δ)
+    (t : ℕ) : (first A d t).ncard ≤ 90*k*Δ * (15*Δ)^t := by
+  cases t with
+  | zero =>
+    rw [pow_zero,mul_one]
+    have := rt.small
+    nlinarith
+  | succ t =>
+    rw [pow_succ]
+    exact (topBudget hk mx (rt.budget t)).trans (le_of_eq (by ring))
+
+theorem enough (_hk : 0 < k) (hd : 0 < Δ) : k ≤ k*Δ :=
+  Nat.le_mul_of_pos_right _ hd
+
+theorem prefixRoot (hk : 0 < k) (hd : 0 < Δ) (lo : 5*k ≤ S.ncard)
+    (sa : S ⊆ B) (ba : B ⊆ A) (db : Detached G A B)
+    (sm : B.ncard ≤ 2*S.ncard) (sz : B.ncard ≤ 30*k)
+    (lv : Levels G (A \ B) d (90*k*Δ) (15*Δ))
+    (start : ∀ x ∈ frontier G A B, d x = 0)
+    (tot : ∀ t, (first (A \ B) d t).ncard ≤ 90*k*Δ * (15*Δ)^t) :
+    ∃ e, Root G A S e k Δ := by
+  classical
+  let e := fun x => if x ∈ B then 0 else d x + 1
+  have yes : ∀ x ∈ B, e x = 0 := fun _ h => if_pos h
+  have no : ∀ x ∉ B, e x = d x + 1 := fun _ h => if_neg h
+  have cut : ∀ x ∈ A, ∀ y ∈ A, G.Adj x y → e x ≤ e y + 1 := by
+    intro x xa y ya adj
+    by_cases xb : x ∈ B
+    · rw [yes x xb]; omega
+    rw [no x xb]
+    by_cases yb : y ∈ B
+    · rw [start x ⟨⟨xa,xb⟩,y,yb,adj⟩]; omega
+    rw [no y yb]
+    have := lv.1 ⟨xa,xb⟩ ⟨ya,yb⟩ adj
+    omega
+  have small : (first A e 0).ncard ≤ B.ncard := by
+    apply ncard_mono
+    rintro x ⟨_,h⟩
+    by_contra hn
+    rw [no x hn] at h
+    omega
+  have sum : ∀ t, (first A e (t+1)).ncard ≤ 30*k + 90*k*Δ * (15*Δ)^t := by
+    intro t
+    have sb : first A e (t+1) ⊆ B ∪ first (A \ B) d t := by
+      rintro x ⟨a,h⟩
+      by_cases xb : x ∈ B
+      · exact .inl xb
+      rw [no _ xb] at h
+      exact .inr ⟨⟨a,xb⟩,by omega⟩
+    exact ((ncard_mono sb).trans (ncard_union_le _ _)).trans (Nat.add_le_add sz (tot t))
+  have more := enough hk hd
+  have lower : ∀ t, 3*(30*k) ≤ 90*k*Δ * (15*Δ)^t := by
+    intro t
+    apply le_trans _ (Nat.le_mul_of_pos_right _ (Nat.pow_pos (show 0 < 15*Δ by omega) (n := t)))
+    nlinarith
+  refine ⟨e,⟨⟨fun {_ _} a b => cut _ a _ b,?_,?_⟩,fun _ h => yes _ (sa h),by omega,?_⟩⟩
+  · intro x xa y ya z za xy xz ey ez
+    have xb : x ∉ B := fun h => by have := yes x h; omega
+    by_cases hy : e y = 0
+    · have yb : y ∈ B := by by_contra hn; have := no y hn; omega
+      have zb : z ∈ B := by by_contra hn; have := no z hn; omega
+      exact monoL (db x xa xb y yb z zb xy xz) (fun u h => ⟨ba h,(yes u h).trans hy.symm⟩)
+    have yb : y ∉ B := fun h => hy (yes _ h)
+    have zb : z ∉ B := fun h => by have := yes z h; omega
+    rw [no _ xb,no _ yb] at ey
+    rw [no _ xb,no _ zb] at ez
+    refine monoL (lv.2.1 x ⟨xa,xb⟩ y ⟨ya,yb⟩ z ⟨za,zb⟩ xy xz (by omega) (by omega)) ?_
+    rintro u ⟨⟨a,b⟩,eq⟩
+    exact ⟨a,by rw [no u b,no y yb,eq]⟩
+  · intro C ca con b bot t
+    cases b with
+    | zero =>
+      rw [zero_add]
+      apply le_trans (ncard_mono (show first C e t ⊆ first A e t from fun _ h => ⟨ca h.1,h.2⟩))
+      cases t with
+      | zero => rw [pow_zero,mul_one]; nlinarith
+      | succ t =>
+        rw [pow_succ,← mul_assoc]
+        have := sum t
+        have := lower t
+        nlinarith
+    | succ b =>
+      have cb : C ⊆ A \ B := fun x h =>
+        ⟨ca h,fun a => by have := yes x a; have := bot x h; omega⟩
+      have cc := lv.2.2 C cb con b (fun x h => by
+        have := bot x h; rw [no _ (cb h).2] at this; omega) t
+      apply le_trans _ cc
+      apply ncard_mono
+      rintro x ⟨a,h⟩
+      rw [no x (cb a).2] at h
+      exact ⟨a,by omega⟩
+  · intro t
+    have bound := Nat.mul_le_mul_left (2*k) (sum t)
+    have ll := Nat.mul_le_mul_left k (lower t)
+    apply le_trans _ (Nat.mul_le_mul_right _ (show 3*k ≤ S.ncard-2*k by omega))
+    nlinarith only [bound,ll,Nat.zero_le (k*k)]
+
+end Lax278242Proofs
+import Lax278242Proofs.LogBounds
+import Lax278242Proofs.Numbers
+
+/-! The sharper bound as a real asymptotic estimate along the natural numbers. -/
+
+set_option autoImplicit false
+open Set Lax278242 Lax278242.Graphs Lax278242Proofs Real Filter Asymptotics
+namespace Lax278242Proofs.PolynomialSix
+
+def planarWidth (n : ℕ) := if n = 0 then 1 else width 3 n
+
+theorem positive (n : ℕ) : 0 < planarWidth n := by
+  by_cases z : n = 0
+  · simp [planarWidth,z]
+  have hn := Nat.pos_of_ne_zero z
+  have hc : 0 < ell 3 n := Nat.clog_pos (by decide) (by omega)
+  rw [planarWidth,if_neg z]
+  unfold width
+  positivity
+
+theorem belowPoly (n : ℕ) : planarWidth n ≤ 10^33*(n+1)^27 := by
+  by_cases z : n = 0
+  · subst n; decide
+  rw [planarWidth,if_neg z]
+  exact polynomialEstimate (Nat.pos_of_ne_zero z)
+
+theorem logScale {n : ℕ} (h : 4 ≤ n) : (ell 3 n : ℝ) ≤ 3*logb 2 n := by
+  have hn : 0 < n := by omega
+  have h0 := (logStart h).1
+  have h1 := (logCeil (6*n) (by omega)).2
+  rw [Nat.cast_mul,Nat.cast_ofNat,logb_mul (by norm_num) (by positivity)] at h1
+  have h2 := logLimit (x := 6) (by norm_num) 3 (by norm_num)
+  change (Nat.clog 2 (6*n) : ℝ) ≤ _
+  norm_num at h2
+  linarith
+
+theorem growthChecked :
+    (fun n : ℕ => (planarWidth n : ℝ)) =O[atTop]
+      (fun n : ℕ => (n : ℝ)^26 * (logb 2 n)^4) := by
+  apply IsBigO.of_bound (500*6300^3*(3072*3*3)^4*2^24)
+  filter_upwards [eventually_ge_atTop (4 : ℕ)] with n h
+  have hn : 0 < n := by omega
+  have ha : (n : ℝ)+1 ≤ 2*(n : ℝ) := by exact_mod_cast (show n+1 ≤ 2*n by omega)
+  have he := logScale h
+  simp only [Real.norm_eq_abs,abs_of_nonneg (Nat.cast_nonneg (α := ℝ) (planarWidth n))]
+  apply le_trans _ (mul_le_mul_of_nonneg_left (le_abs_self _) (by positivity))
+  rw [planarWidth,if_neg hn.ne']
+  unfold width
+  push_cast
+  calc
+    _ ≤ 500*6300^3 * (3072*3*(3*logb 2 n))^4 * (n:ℝ)^2 * (2*(n:ℝ))^24 := by
+      apply mul_le_mul _ (pow_le_pow_left₀ (by positivity) ha _) (by positivity) (by positivity)
+      apply mul_le_mul_of_nonneg_right _ (by positivity)
+      norm_num
+      exact pow_le_pow_left₀ (by positivity) (mul_le_mul_of_nonneg_left he (by positivity)) _
+    _ = _ := by ring
+
+end Lax278242Proofs.PolynomialSix
+import Lax278242Proofs.Breadth
+
+open Lax278242.Graphs Lax278242.Sphere Lax278242.Transversal
+open Set
+namespace Lax278242Proofs
+variable {W E F : Type} {x y z : W} {edge : E → Set W} {U : Set E}
+
+namespace Breadth
+variable (b : Breadth edge U)
+
+inductive Anc (b : Breadth edge U) (x : W) : W → Prop
+  | self : Anc b x x
+  | child {y : W} : y ≠ b.root → Anc b x (b.p y) → Anc b x y
+
+theorem upper (a : b.Anc x y) : b.h x ≤ b.h y := by
+  induction a with
+  | self => exact Nat.le_refl _
+  | @child z nr _ ih => have := b.down z nr; omega
+
+theorem common (a : b.Anc x z) (c : b.Anc y z) (eq : b.h x = b.h y) : x = y := by
+  induction a with
+  | self =>
+    cases c with
+    | self => rfl
+    | child nr h => have := b.upper h; have := b.down _ nr; omega
+  | @child t nr h ih =>
+    cases c with
+    | self => have := b.upper h; have := b.down _ nr; omega
+    | child _ f => exact ih f
+
+theorem rootAnc (x : W) : b.Anc b.root x := by
+  induction n : b.h x using Nat.strong_induction_on generalizing x with
+  | h n ih =>
+    by_cases h : x = b.root
+    · rw [h]; exact .self
+    have := b.down x h
+    exact .child h (ih _ (by omega : b.h (b.p x) < _) _ rfl)
+
+theorem stepUp (a : b.Anc x y) (ne : y ≠ x) : b.Anc x (b.p y) := by
+  cases a with
+  | self => exact False.elim (ne rfl)
+  | child _ f => exact f
+
+theorem initial {A : Set W} (tree : b.used = U)
+    (con : ConnectedIn (graph edge U) A) (hx : x ∈ A)
+    (lo : ∀ i ∈ A, b.h x ≤ b.h i) (hy : y ∈ A) :
+    b.Anc x y ∧ ∀ z, b.Anc z y → b.h x ≤ b.h z → z ∈ A := by
+  apply (con _ hx _ hy).2.2 (fun t =>
+    b.Anc x t ∧ ∀ z, b.Anc z t → b.h x ≤ b.h z → z ∈ A)
+  · refine ⟨.self,fun z a h => ?_⟩
+    have := b.common a .self (Nat.le_antisymm (b.upper a) h)
+    exact this.symm ▸ hx
+  rintro i hi j hj ⟨ne,e,u,ie,je⟩ ⟨a,c⟩
+  rcases b.picked (tree.symm ▸ u) ie je ne with ⟨p,h⟩|⟨p,h⟩
+  · have nr : i ≠ b.root := fun k => by rw [k,b.low] at h; omega
+    have nx : i ≠ x := by intro k; have := lo j hj; rw [k] at h; omega
+    exact ⟨p ▸ b.stepUp a nx,fun z t v => c z (.child nr (p.symm ▸ t)) v⟩
+  · have nr : j ≠ b.root := fun k => by rw [k,b.low] at h; omega
+    refine ⟨.child nr (p.symm ▸ a),?_⟩
+    intro z t v
+    by_cases e : j = z
+    · exact e ▸ hj
+    exact c z (p ▸ b.stepUp t e) v
+
+theorem helly [Finite W] (tree : b.used = U) {F : Set (Set W)}
+    (family : Family (graph edge U) univ F) : ∃ x, ∀ X ∈ F, x ∈ X := by
+  by_cases ne : F.Nonempty
+  · let heads := {x | ∃ X ∈ F, x ∈ X ∧ ∀ y ∈ X, b.h x ≤ b.h y}
+    have minAt : ∀ X ∈ F, ∃ x ∈ X, ∀ y ∈ X, b.h x ≤ b.h y := by
+      intro X a
+      obtain ⟨y,h,_⟩ := family.2 _ a _ a
+      exact exists_min_image X b.h (toFinite _) ⟨y,h⟩
+    have nh : heads.Nonempty := by
+      obtain ⟨X,a⟩ := ne
+      obtain ⟨x,h,g⟩ := minAt _ a
+      exact ⟨x,X,a,h,g⟩
+    obtain ⟨x,⟨X,hx,ax,lx⟩,high⟩ := exists_max_image heads b.h (toFinite _) nh
+    refine ⟨x,?_⟩
+    intro Y hy
+    obtain ⟨y,ay,ly⟩ := minAt _ hy
+    obtain ⟨z,zx,zy⟩ := family.2 X hx Y hy
+    exact (b.initial tree (family.1 _ hy).2 ay ly zy).2 x
+      (b.initial tree (family.1 _ hx).2 ax lx zx).1 (high y ⟨Y,hy,ay,ly⟩)
+  exact ⟨b.root,fun X a => False.elim (ne ⟨X,a⟩)⟩
+
+end Breadth
+end Lax278242Proofs
+import Lax278242Proofs.Band
+import Lax278242.Closure
+import Lax278242.Boundary
+import Lax278242.Pairs
+import Lax278242.BandLemma
+
+open Set Lax278242.Graphs Lax278242.Separators Lax278242.Transversal Lax278242Proofs
+namespace Lax278242Proofs.PolynomialSix
+
+/--
+---
+conclusion: Lax278242.Closure.closureBounds
+---
+Choose a maximal set satisfying both the component count and the height inequalities. A short join with fresh interior preserves both.
+-/
+theorem closureBounds {V : Type} [Finite V] (G : SimpleGraph V) {A S : Set V} (sa : S ⊆ A) :
+    ∃ C : Set V, S ⊆ C ∧ C ⊆ A ∧ C.ncard ≤ 7*S.ncard ∧
+      (∀ (v : ℕ → V) (l u : ℕ), l ≤ u → u ≤ l+7 → Steps G v l u →
+        Inside A v l u → v l ∈ C → v u ∈ C → Link G C (v l) (v u)) ∧
+      (∀ K L : Set V, (∀ x ∈ K, ∀ y ∈ A, G.Adj x y → y ∈ K ∪ L) →
+        (C ∩ K).ncard ≤ 7*(S ∩ K).ncard + 12*L.ncard) ∧
+      (∀ h : V → ℕ, (∀ ⦃x y⦄, x ∈ A → y ∈ A → G.Adj x y → h x ≤ h y + 1) →
+        (∀ x ∈ S, h x = 0) → ∀ x ∈ C, ∀ b : ℕ, S.ncard ≤ 2^b → 2*h x ≤ 15+b*7) := by
+  obtain ⟨C,c⟩ := close G sa
+  exact ⟨C,c.good.1,c.good.2.1,c.size,c.sep,fun _ _ f => c.localSize f,
+    fun _ sl z _ hx _ sz => c.spread sl z hx sz⟩
+
+/--
+---
+conclusion: Lax278242.Boundary.extendMarks
+---
+Split large marked sets by balanced separations and mark the separator on both sides. A stronger bound saves four times the separator order in the induction.
+-/
+theorem extendMarks {V : Type} [Finite V] {G : SimpleGraph V} {t : ℕ}
+    {A W : Set V} (bal : Balanced G A t) (ht : 0 < t) (wa : W ⊆ A) :
+    ∃ P : Set V, W ⊆ P ∧ P ⊆ A ∧ P.ncard ≤ 2*W.ncard ∧
+      ∀ x ∈ A \ P, ∃ K L : Set V, x ∈ K ∧ K ⊆ A \ P ∧ L ⊆ P ∧ L.ncard ≤ 15*t ∧
+        ∀ i ∈ K, ∀ j ∈ A, G.Adj i j → j ∈ K ∪ L := by
+  obtain ⟨P,w,p,s,_,cut⟩ := prescribe bal ht Subset.rfl wa
+  exact ⟨P,w,p,s,cut⟩
+
+/--
+---
+conclusion: Lax278242.Pairs.twoBlocking
+---
+Construct detached levels and take connected components within level zero and each pair of successive levels starting at an odd index.
+-/
+theorem twoBlocking {V : Type} [Finite V] {G : SimpleGraph V} {A : Set V} {t D : ℕ}
+    (ht : 0 < t) (hd : 0 < D) (deg : DegreeAtMost G D) (thin : Thin G A t) :
+    ∃ p, Parts G A p (1350*t*D^2) ∧ Blocking G A p 2 := by
+  obtain ⟨d,h⟩ := detached ht hd deg (balanced thin)
+  have size := pairParts h
+  rw [show 90*t*D*(15*D) = 1350*t*D^2 by ring] at size
+  exact ⟨_,size,pairBlock h⟩
+
+/--
+---
+conclusion: Lax278242.BandLemma.inBand
+---
+In each call close the outer seeds and then the central seeds. Use the local size bound twice to control the next prescribed sets. On a clean path, four vertices on one side of the first deleted vertex are impossible.
+-/
+theorem inBand {V : Type} [Finite V] {G : SimpleGraph V} {A : Set V}
+    {t Δ a b : ℕ} {g : V → ℕ} (ht : 0 < t) (hd : 0 < Δ)
+    (deg : DegreeAtMost G Δ) (lay : Layering G g) (bal : Balanced G A t)
+    (num : 16*(21000*t*((Δ+1)^4)^2)*(Δ+1)^4 ≤ 2^b) (ba : 15+b*7 ≤ 2*a) :
+    ∃ p, Parts G A p (16*(21000*t*((Δ+1)^4)^2)*(Δ+1)^4) ∧ Blocking G A p 6 ∧
+      ∀ x ∈ A, (∀ y ∈ p x, g y ≤ 2*a) ∨
+        ((p x).ncard ≤ 21000*t*((Δ+1)^4)^2 ∧ ∀ y ∈ p x, 0 < g y) := by
+  have hm : 21000*t*((Δ+1)^4)^2 = small t Δ := by unfold small limit; ring
+  rw [hm] at num ⊢
+  have work : ∃ p, Pack G A ∅ p g a t Δ := by
+    apply componentPack
+    intro x h
+    exact bandPack bal ht hd deg lay num ba (compSub G _ x) ⟨x,reflL G h⟩ (by simp)
+  obtain ⟨p,h⟩ := work
+  refine ⟨p,h.parts,?_,h.site⟩
+  intro v l u st va cl
+  by_contra! hbad
+  have short : Short G p v l (l+7) :=
+    ⟨subSteps st le_rfl (by omega),subClean cl le_rfl (by omega),le_rfl⟩
+  have := (h.count _ _ _ short (subIn va le_rfl (by omega))).1
+  omega
+
+end Lax278242Proofs.PolynomialSix
+import Lax278242Proofs.Counting
+import Lax278242Proofs.Strips
+import Mathlib.Tactic.Positivity
+
+/-! Short joins with local component counts and control of the layer coordinate. -/
+
+set_option autoImplicit false
+set_option linter.unusedSectionVars false
+set_option maxHeartbeats 800000
+open Set Lax278242 Lax278242.Graphs Lax278242.Geometry Lax278242.Separators
+  Lax278242.Transversal Lax278242Proofs
+namespace Lax278242Proofs.PolynomialSix
+variable {V : Type} [Finite V] {G : SimpleGraph V} {A U S C K L W P X Y : Set V}
+  {x y : V} {k Δ t a l u : ℕ} {v : ℕ → V}
+
+
+/-- Every edge leaving K inside A ends in L. -/
+def Fence (G : SimpleGraph V) (A K L : Set V) : Prop :=
+  ∀ x ∈ K, ∀ y ∈ A, G.Adj x y → y ∈ K ∪ L
+
+lemma stay (f : Fence G A K L) (hx : x ∈ K) (h : Link G (A \ L) x y) : y ∈ K :=
+  h.2.2 (· ∈ K) hx fun i _ j hj e hi => (f i hi j hj.1 e).resolve_right hj.2
+
+def classes (G : SimpleGraph V) (C R : Set V) := comp G C '' (C ∩ R)
+def grow (G : SimpleGraph V) (D : Set V) (T : Set V) := {y | ∃ x ∈ T, Link G D x y}
+
+lemma grow_eq {D : Set V} (cd : C ⊆ D) (hx : x ∈ C) :
+    grow G D (comp G C x) = comp G D x :=
+  Set.ext fun _ => ⟨fun ⟨_,h,e⟩ => transL (monoL h cd) e, fun h => ⟨x,reflL G hx,h⟩⟩
+
+lemma regionCount {D R : Set V} (cd : C ⊆ D) (_hx : x ∈ C)
+    (link : ∀ z ∈ D, z ∉ C → Link G D x z) :
+    (classes G D R).ncard ≤ (classes G C R).ncard + 1 := by
+  have sub : classes G D R ⊆ insert (comp G D x) (grow G D '' classes G C R) := by
+    rintro _ ⟨z,⟨hz,hr⟩,rfl⟩
+    by_cases h : z ∈ C
+    · exact .inr ⟨_,⟨z,⟨h,hr⟩,rfl⟩,grow_eq cd h⟩
+    · exact .inl (eqComp (link z hz h)).symm
+  exact (ncard_mono sub).trans ((ncard_insert_le _ _).trans (Nat.add_le_add_right ncard_image_le _))
+
+lemma noNew {D R : Set V} (cd : C ⊆ D) (h : D ∩ R ⊆ C) :
+    (classes G D R).ncard ≤ (classes G C R).ncard := by
+  have sub : classes G D R ⊆ grow G D '' classes G C R := by
+    rintro _ ⟨z,hz,rfl⟩
+    exact ⟨_,⟨z,⟨h hz,hz.2⟩,rfl⟩,grow_eq cd (h hz)⟩
+  exact (ncard_mono sub).trans ncard_image_le
+
+lemma dropCount {D R : Set V} (cd : C ⊆ D) (hx : x ∈ C) (hy : y ∈ C)
+    (rx : x ∈ R) (ry : y ∈ R) (ne : ¬ Link G C x y) (xy : Link G D x y)
+    (link : ∀ z ∈ D, z ∉ C → Link G D x z) :
+    (classes G D R).ncard < (classes G C R).ncard := by
+  have sub : classes G D R ⊆ grow G D '' classes G C R := by
+    rintro _ ⟨z,hz,rfl⟩
+    by_cases h : z ∈ C
+    · exact ⟨_,⟨z,⟨h,hz.2⟩,rfl⟩,grow_eq cd h⟩
+    exact ⟨_,⟨x,⟨hx,rx⟩,rfl⟩,(grow_eq cd hx).trans (eqComp (link z hz.1 h))⟩
+  refine lt_of_le_of_lt (ncard_mono sub) (lt_of_le_of_ne ncard_image_le ?_)
+  intro eq
+  have inj := (Set.ncard_image_iff).mp eq
+  have e : comp G C x = comp G C y := inj ⟨x,⟨hx,rx⟩,rfl⟩ ⟨y,⟨hy,ry⟩,rfl⟩
+    ((grow_eq cd hx).trans ((eqComp xy).trans (grow_eq cd hy).symm))
+  apply ne
+  change y ∈ comp G C x
+  rw [e]
+  exact reflL G hy
+
+/-- Strengthening of the local closure inequality by the number of live components. -/
+def Account (G : SimpleGraph V) (A S C : Set V) : Prop :=
+  ∀ K L, Fence G A K L →
+    (C ∩ K).ncard + 6 * (classes G C (K ∪ L)).ncard ≤
+      7 * (S ∩ K).ncard + 12 * (C ∩ L).ncard
+
+lemma initAccount (G : SimpleGraph V) (A S : Set V) : Account G A S S := by
+  intro K L _
+  have sub : S ∩ (K ∪ L) ⊆ (S ∩ K) ∪ (S ∩ L) :=
+    fun z h => h.2.imp (fun k => ⟨h.1,k⟩) (fun l => ⟨h.1,l⟩)
+  have hc : (classes G S (K ∪ L)).ncard ≤ (S ∩ K).ncard + (S ∩ L).ncard :=
+    (ncard_image_le).trans ((ncard_mono sub).trans (ncard_union_le _ _))
+  omega
+
+lemma joinSize (hu : u ≤ l+7) (cl : v l ∈ C) (cu : v u ∈ C) (K : Set V) :
+    ((C ∪ track v l u) ∩ K).ncard ≤ (C ∩ K).ncard + 6 := by
+  let f : Fin 6 → V := fun i => v (l+1+i.val)
+  have sub : (C ∪ track v l u) ∩ K ⊆ (C ∩ K) ∪ (f '' univ) := by
+    rintro z ⟨h,hk⟩
+    rcases h with c|⟨i,a,b,rfl⟩
+    · exact .inl ⟨c,hk⟩
+    by_cases il : i = l
+    · subst i; exact .inl ⟨cl,hk⟩
+    by_cases iu : i = u
+    · subst i; exact .inl ⟨cu,hk⟩
+    refine .inr ⟨⟨i-(l+1),by omega⟩,trivial,?_⟩
+    exact congrArg v (show l+1+(i-(l+1)) = i by omega)
+  have sz : (f '' univ).ncard ≤ 6 := (ncard_image_le).trans (by simp)
+  exact (ncard_mono sub).trans ((ncard_union_le _ _).trans (Nat.add_le_add_left sz _))
+
+lemma endRegion (f : Fence G A K L) (st : Steps G v l u) (va : Inside A v l u)
+    (free : ∀ j, l < j → j < u → v j ∉ L)
+    {i : ℕ} (a : l < i) (b : i < u) (hi : v i ∈ K) :
+    v l ∈ K ∪ L ∧ v u ∈ K ∪ L := by
+  have ins : Inside (A \ L) v (l+1) (u-1) :=
+    fun j c d => ⟨va _ (by omega) (by omega),free j (by omega) (by omega)⟩
+  have left : Link G (A \ L) (v (l+1)) (v i) :=
+    walkL (subSteps st (by omega) b.le) (subIn ins le_rfl (by omega)) a
+  have right : Link G (A \ L) (v i) (v (u-1)) :=
+    walkL (subSteps st a.le (by omega)) (subIn ins a le_rfl) (by omega)
+  have e := st (u-1) (by omega) (by omega)
+  rw [Nat.sub_add_cancel (by omega : 1 ≤ u)] at e
+  exact ⟨f _ (stay f hi (symL left)) _ (va l le_rfl (by omega)) (st l le_rfl (by omega)).symm,
+    f _ (stay f hi right) _ (va u (by omega) le_rfl) e⟩
+
+lemma mergeAccount (acc : Account G A S C) (st : Steps G v l u) (va : Inside A v l u)
+    (lu : l ≤ u) (hu : u ≤ l+7) (cl : v l ∈ C) (cu : v u ∈ C)
+    (ne : ¬ Link G C (v l) (v u)) (free : ∀ j, l < j → j < u → v j ∉ C) :
+    Account G A S (C ∪ track v l u) := by
+  let D := C ∪ track v l u
+  have cd : C ⊆ D := subset_union_left
+  have vd : Inside D v l u := fun j c d => .inr ⟨j,c,d,rfl⟩
+  have link : ∀ z ∈ D, z ∉ C → Link G D (v l) z := by
+    rintro z hz nz
+    obtain ⟨j,c,d,rfl⟩ := hz.resolve_left nz
+    exact walkL (subSteps st le_rfl d) (subIn vd le_rfl d) c
+  intro K L f
+  change (D ∩ K).ncard + 6 * (classes G D (K ∪ L)).ncard ≤
+    7 * (S ∩ K).ncard + 12 * (D ∩ L).ncard
+  have old := acc K L f
+  have ck : (D ∩ K).ncard ≤ (C ∩ K).ncard + 6 := joinSize hu cl cu K
+  have sub : C ∩ L ⊆ D ∩ L := fun _ h => ⟨cd h.1,h.2⟩
+  have hl := ncard_mono sub
+  by_cases le : D ∩ L ⊆ C
+  · by_cases ke : D ∩ K ⊆ C
+    · have h := noNew (G := G) (R := K ∪ L) cd (fun z hz =>
+        hz.2.elim (fun k => ke ⟨hz.1,k⟩) (fun l => le ⟨hz.1,l⟩))
+      have hk := ncard_mono (show D ∩ K ⊆ C ∩ K from fun _ hz => ⟨ke hz,hz.2⟩)
+      omega
+    obtain ⟨z,⟨hz,zk⟩,nc⟩ := Set.not_subset.mp ke
+    obtain ⟨i,a,b,rfl⟩ := hz.resolve_left nc
+    have la : l < i := lt_of_le_of_ne a (fun h => nc (h ▸ cl))
+    have ub : i < u := lt_of_le_of_ne b (fun h => nc (h.symm ▸ cu))
+    have hf : ∀ j, l < j → j < u → v j ∉ L :=
+      fun j p q h => free j p q (le ⟨vd j p.le q.le,h⟩)
+    obtain ⟨p,q⟩ := endRegion f st va hf la ub zk
+    have h := dropCount cd cl cu p q ne (walkL st vd lu) link
+    omega
+  · have hh := regionCount (R := K ∪ L) cd cl link
+    have lt := ncard_lt_ncard (show C ∩ L ⊂ D ∩ L from
+      ⟨sub,fun h => le (h.trans inter_subset_left)⟩)
+    omega
+
+
+structure Closed (G : SimpleGraph V) (A S C : Set V) : Prop where
+  good : Good G A S C
+  acc : Account G A S C
+  sep : Separated G A C
+
+lemma Closed.localSize (h : Closed G A S C) (f : Fence G A K L) :
+    (C ∩ K).ncard ≤ 7 * (S ∩ K).ncard + 12 * L.ncard := by
+  have := h.acc K L f
+  have := ncard_mono (show C ∩ L ⊆ L from inter_subset_right)
+  omega
+
+lemma Closed.size (h : Closed G A S C) : C.ncard ≤ 7*S.ncard := by
+  have := h.localSize (K := univ) (L := ∅) (fun _ _ _ _ _ => Or.inl trivial)
+  simpa using this
+
+lemma Closed.spread (h : Closed G A S C) {f : V → ℕ} (sl : Slow G A f)
+    (zero : ∀ y ∈ S, f y = 0) (hx : x ∈ C) {b : ℕ} (sz : S.ncard ≤ 2^b) :
+    2 * f x ≤ 15 + b*7 := by
+  let q : Gauge G A S := {
+    region := Set.univ, mark := S, ht := f, slow := sl, zero := zero
+    out := fun _ _ h => False.elim (h trivial)
+    seed := fun _ hy _ => hy
+    enter := fun _ _ _ _ _ h => False.elim (h trivial) }
+  have m : (comp G C x ∩ S).ncard ≤ 2^b :=
+    (ncard_mono inter_subset_right).trans sz
+  have h1 : f x ≤ 7 + rise (2^b) :=
+    budgetBound (budgetMono (h.good.2.2 q x hx trivial) m)
+  have hc : Nat.clog 2 ((2^b)^7) ≤ b*7 :=
+    (Nat.clog_le_iff_le_pow (by decide : 1 < 2)).mpr (by rw [Nat.pow_mul])
+  unfold rise at h1
+  omega
+
+theorem close (G : SimpleGraph V) (sa : S ⊆ A) : ∃ C, Closed G A S C := by
+  classical
+  have hs : Good G A S S := by
+    refine ⟨Subset.rfl, sa, ?_⟩
+    intro g x hx rx
+    exact budgetSmall (by rw [g.zero x hx]; decide)
+      ((Set.ncard_pos).mpr ⟨x,reflL G hx,g.seed x hx rx⟩)
+  have ex : ∃ n : ℕ, ∃ C, Good G A S C ∧ Account G A S C ∧ Cᶜ.ncard = n :=
+    ⟨_,S,hs,initAccount _ _ _,rfl⟩
+  obtain ⟨C,hc,acc,hmin⟩ := Nat.find_spec ex
+  refine ⟨C,hc,acc,?_⟩
+  intro v l u lu hu st va cl cu
+  induction n : u-l using Nat.strong_induction_on generalizing l u with
+  | h n ih =>
+    by_cases h : ∃ i, l < i ∧ i < u ∧ v i ∈ C
+    · obtain ⟨i,a,b,c⟩ := h
+      exact transL (ih (i-l) (by omega) l i a.le (by omega) (subSteps st le_rfl b.le)
+        (subIn va le_rfl b.le) cl c rfl)
+        (ih (u-i) (by omega) i u b.le (by omega) (subSteps st a.le le_rfl)
+          (subIn va a.le le_rfl) c cu rfl)
+    by_contra ne
+    have hh := mergeGood hc st va hu cl cu ne
+    have ha := mergeAccount acc st va lu hu cl cu ne (fun j a b c => h ⟨j,a,b,c⟩)
+    have lt : (C ∪ track v l u)ᶜ ⊂ Cᶜ := by
+      refine ⟨fun _ h a => h (Or.inl a), ?_⟩
+      intro sub
+      apply ne
+      apply walkL st _ lu
+      intro i a b
+      by_contra hn
+      exact sub hn (Or.inr ⟨i,a,b,rfl⟩)
+    have := Nat.find_min' ex ⟨_,hh,ha,rfl⟩
+    have := Set.ncard_lt_ncard lt
+    omega
+end Lax278242Proofs.PolynomialSix
+import Lax278242.Result
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+
+open Real
+namespace Lax278242Proofs
+
+theorem twoHigh : (1:ℝ) < 2 := by norm_num
+
+theorem logCeil (m : ℕ) (hm : 0 < m) :
+    logb 2 m ≤ (Nat.clog 2 m : ℝ) ∧ (Nat.clog 2 m : ℝ) ≤ logb 2 m + 1 := by
+  have n : 1 ≤ (m : ℝ) := by exact_mod_cast hm
+  have c := Real.natCeil_logb_natCast 2 m
+  norm_num at c
+  rw [← c]
+  exact ⟨Nat.le_ceil _,(Nat.ceil_lt_add_one (logb_nonneg twoHigh n)).le⟩
+
+theorem logLimit {x : ℝ} (p : 0 < x) (t : ℕ) (h : x ≤ 2^t) :
+    logb 2 x ≤ t := by
+  have := logb_le_logb_of_le twoHigh p h
+  rwa [logb_pow,logb_self_eq_one twoHigh,mul_one] at this
+
+theorem logStart {Δ : ℕ} (a : 4 ≤ Δ) : 2 ≤ logb 2 Δ ∧ 1 ≤ logb 2 (logb 2 Δ) := by
+  have d : (2:ℝ)^2 ≤ Δ := by norm_num; exact_mod_cast a
+  have x := logb_le_logb_of_le twoHigh (by norm_num) d
+  rw [logb_pow,logb_self_eq_one twoHigh,mul_one] at x
+  norm_num at x
+  exact ⟨x,(logb_self_eq_one twoHigh).symm.le.trans (logb_le_logb_of_le twoHigh (by norm_num) x)⟩
+
+end Lax278242Proofs
+import Lax278242Proofs.Spherical
+
+namespace Lax278242Proofs
+open Lax278242 Lax278242.Graphs Lax278242.Transversal
+open Set
+
+theorem isolated {V : Type} [Finite V] {G : SimpleGraph V} (deg : DegreeAtMost G 0) :
+    HasBlocking G 6 1 := by
+  refine ⟨fun x => {x},?_,?_⟩
+  · intro x _
+    refine ⟨rfl,subset_univ _,by simp,?_,?_⟩
+    · rintro a rfl b rfl; exact reflL G rfl
+    · rintro y rfl; rfl
+  · intro v l u st _ _
+    by_contra hn
+    have h := st l le_rfl (by omega)
+    have z := deg (v l)
+    have : 0 < {y | G.Adj (v l) y}.ncard := (ncard_pos).mpr ⟨_,h⟩
+    omega
+
+end Lax278242Proofs
+import Lax278242.Treewidth
+import Lax278242Proofs.Main
+
+open Lax278242.Graphs
+namespace Lax278242Proofs
+variable {V : Type} {G : SimpleGraph V} {A B : Set V} {x y z : V}
+  {v : ℕ → V} {l u : ℕ}
+
+open Set Lax278242
+
+theorem inducedLink (a : (G.induce A).Connected) : ConnectedIn G A := by
+  intro x hx y hy
+  obtain ⟨p⟩ := a.preconnected ⟨x,hx⟩ ⟨y,hy⟩
+  let f := fun i => (p.getVert i).val
+  have st : Steps G f 0 p.length := fun i _ h => p.adj_getVert_succ h
+  have h := walkL st (show Inside A f 0 p.length from
+    fun i _ _ => (p.getVert i).property) (Nat.zero_le _)
+  simpa only [f,p.getVert_zero,p.getVert_length] using h
+
+theorem linkInduced (con : ConnectedIn G A) (a : x ∈ A) : (G.induce A).Connected := by
+  let inst : Nonempty A := ⟨⟨x,a⟩⟩
+  apply SimpleGraph.Connected.mk
+  intro u v
+  have h := con u u.property v v.property
+  have q : ∀ hv : v.val ∈ A, (G.induce A).Reachable u ⟨v.val,hv⟩ := by
+    apply h.2.2 (fun t => ∀ h : t ∈ A, (G.induce A).Reachable u ⟨t,h⟩)
+    · exact fun _ => SimpleGraph.Reachable.refl _
+    · intro i ai j aj e hh _
+      exact (hh ai).trans (SimpleGraph.Adj.reachable (G := G.induce A)
+        (show (G.induce A).Adj ⟨i,ai⟩ ⟨j,aj⟩ from e))
+  exact q v.property
+
+end Lax278242Proofs
+import Lax278242Proofs.Basic
+import Lax278242Proofs.Power
+
+open Lax278242.Graphs
+namespace Lax278242Proofs
+variable {V : Type} {G : SimpleGraph V} {A B : Set V} {x y z : V}
+  {v : ℕ → V} {l u : ℕ}
+
+variable [Finite V] {S C : Set V}
+
+/-- A region with entrance vertices, and an integer height vanishing off
+the region. The entrances in each current component are its mass. -/
+structure Gauge (G : SimpleGraph V) (A S : Set V) where
+  region : Set V
+  mark : Set V
+  ht : V → ℕ
+  slow : Slow G A ht
+  zero : ∀ x ∈ S, ht x = 0
+  out : ∀ x ∈ A, x ∉ region → ht x = 0
+  seed : ∀ x ∈ S, x ∈ region → x ∈ mark
+  enter : ∀ x ∈ A, ∀ y ∈ A, G.Adj x y → x ∉ region → y ∈ region → y ∈ mark
+
+/-- A partial closure obeys the height budget for every gauge simultaneously.
+This allows the same construction to control both depth and layer coordinates. -/
+def Good (G : SimpleGraph V) (A S C : Set V) : Prop :=
+  S ⊆ C ∧ C ⊆ A ∧ ∀ g : Gauge G A S, ∀ x ∈ C, x ∈ g.region →
+    Budget (g.ht x) (comp G C x ∩ g.mark).ncard
+
+def Separated (G : SimpleGraph V) (A C : Set V) : Prop :=
+  ∀ (v : ℕ → V) (l u : ℕ), l ≤ u → u ≤ l+7 → Steps G v l u →
+    Inside A v l u → v l ∈ C → v u ∈ C → Link G C (v l) (v u)
+
+theorem crossMass {D : Set V} (da : D ⊆ A) (g : Gauge G A S)
+    (h : Link G D x y) (hx : x ∉ g.region) (hy : y ∈ g.region) :
+    0 < (comp G D y ∩ g.mark).ncard := by
+  apply (Set.ncard_pos).mpr
+  by_contra hn
+  have hh : Link G (comp G D y) x y :=
+    connComp G D y _ (symL h) _ (reflL G h.2.1)
+  apply hh.2.2 (fun t => t ∉ g.region) hx _ hy
+  intro i hi j hj e ni rj
+  exact hn ⟨j,hj,g.enter i (da hi.2.1) j (da hj.2.1) e ni rj⟩
+
+theorem joinMass {D : Set V} (cd : C ⊆ D) (nx : ¬ Link G C x y)
+    (ex : Link G D z x) (ey : Link G D z y) (T : Set V) :
+    (comp G C x ∩ T).ncard + (comp G C y ∩ T).ncard ≤ (comp G D z ∩ T).ncard := by
+  have dis : Disjoint (comp G C x ∩ T) (comp G C y ∩ T) :=
+    Set.disjoint_left.mpr fun _ a b => nx (transL a.1 (symL b.1))
+  rw [← Set.ncard_union_eq dis]
+  apply Set.ncard_mono
+  rintro t (a|a)
+  · exact ⟨transL ex (monoL a.1 cd),a.2⟩
+  · exact ⟨transL ey (monoL a.1 cd),a.2⟩
+
+def track (v : ℕ → V) (l u : ℕ) := {x | ∃ i, l ≤ i ∧ i ≤ u ∧ v i = x}
+
+theorem mergeGood (gc : Good G A S C) (st : Steps G v l u) (va : Inside A v l u)
+    (short : u ≤ l+7) (cl : v l ∈ C) (cu : v u ∈ C) (ne : ¬ Link G C (v l) (v u)) :
+    Good G A S (C ∪ track v l u) := by
+  let D := C ∪ track v l u
+  have cd : C ⊆ D := Set.subset_union_left
+  have da : D ⊆ A := by
+    rintro z (h|⟨i,a,b,rfl⟩)
+    · exact gc.2.1 h
+    · exact va i a b
+  refine ⟨gc.1.trans cd, da, ?_⟩
+  rintro g z (h|⟨i,a,b,rfl⟩) hz
+  · apply budgetMono (gc.2.2 g z h hz)
+    exact Set.ncard_mono fun _ k => ⟨monoL k.1 cd,k.2⟩
+  have vd : Inside D v l u := fun j c d => Or.inr ⟨j,c,d,rfl⟩
+  have ll := walkL (subSteps st le_rfl b) (subIn vd le_rfl b) a
+  have rr := walkL (subSteps st a le_rfl) (subIn vd a le_rfl) b
+  have left := slope g.slow (subSteps st le_rfl b) (subIn va le_rfl b) a
+  have right := slope g.slow (subSteps st a le_rfl) (subIn va a le_rfl) b
+  by_cases le : v l ∈ g.region
+  · by_cases ri : v u ∈ g.region
+    · exact budgetJoin (by omega) (gc.2.2 g _ cl le) (gc.2.2 g _ cu ri)
+        (joinMass cd ne (symL ll) rr g.mark)
+    · have := g.out _ (gc.2.1 cu) ri
+      exact budgetSmall (by omega) (crossMass da g (symL rr) ri hz)
+  · have := g.out _ (gc.2.1 cl) le
+    exact budgetSmall (by omega) (crossMass da g ll le hz)
+
+
+end Lax278242Proofs
+import Lax278242Proofs.Finish
+
+/-! Integer estimates for the logarithmic expression and the explicit polynomial. -/
+
+set_option autoImplicit false
+set_option linter.unusedSectionVars false
+set_option maxHeartbeats 800000
+open Set Lax278242 Lax278242.Graphs Lax278242.Geometry Lax278242.Separators
+  Lax278242.Transversal Lax278242Proofs
+namespace Lax278242Proofs.PolynomialSix
+variable {V : Type} [Finite V] {G : SimpleGraph V} {A U S C K L W P X Y : Set V}
+  {x y : V} {k Δ t a l u : ℕ} {v : ℕ → V}
+
+
+/-- The ceiling logarithm and the exact upper bound in the manuscript. -/
+def ell (k Δ : ℕ) := Nat.clog 2 (2*k*Δ)
+def width (k Δ : ℕ) :=
+  500 * 6300^3 * (3072*k*ell k Δ)^4 * Δ^2 * (Δ+1)^24
+def poly (Δ : ℕ) := 10^33*(Δ+1)^27
+
+lemma powerCap {b : ℕ} (hb : 0 < b) (hd : 0 < Δ) (hk : 0 < k)
+    (bound : 2*k*Δ ≤ 2^b) :
+    large (3*k*(320*b)) Δ ≤ 2^(42*b) := by
+  have kd : 2*k ≤ 2^b := (Nat.le_mul_of_pos_right _ hd).trans bound
+  have dd : Δ+1 ≤ 2^b := by nlinarith
+  calc
+    large (3*k*(320*b)) Δ = 161280000 * ((2*k)*b) * (Δ+1)^12 := by
+      unfold large small limit; ring
+    _ ≤ 2^28 * (2^b*2^b) * (2^b)^12 :=
+      Nat.mul_le_mul (Nat.mul_le_mul (by decide)
+        (Nat.mul_le_mul kd Nat.lt_two_pow_self.le)) (Nat.pow_le_pow_left dd _)
+    _ = 2^(28+(b+b)+b*12) := by
+      rw [Nat.pow_add _ (28+(b+b)),Nat.pow_add _ 28,Nat.pow_add _ b b,Nat.pow_mul]
+    _ ≤ _ := Nat.pow_le_pow_right (by decide) (by omega)
+
+lemma fit (ht : 0 < t) (hd : 0 < Δ) : large t Δ ≤ productBound t Δ := by
+  have hm : 0 < small t Δ := by unfold small limit; positivity
+  have b : (Δ+1)^4 ≤ small t Δ := by
+    unfold small limit
+    exact (Nat.le_mul_of_pos_left _ (by positivity : 0 < 1500*t*((Δ+1)^4))).trans
+      (by rw [pow_two ((Δ+1)^4),← Nat.mul_assoc (1500*t)]; exact Nat.le_mul_of_pos_left _ (by decide))
+  have p : 0 < t*Δ^2*small t Δ := by positivity
+  calc
+    large t Δ = 16 * (small t Δ * (Δ+1)^4) := by unfold large; ring
+    _ ≤ (1350 * (t*Δ^2*small t Δ)) * (small t Δ * small t Δ) :=
+      Nat.mul_le_mul (by omega) (Nat.mul_le_mul_left _ b)
+    _ = productBound t Δ := by unfold productBound; ring
+
+lemma compareWidth :
+    productBound (3*k*(320*ell k Δ)) Δ ≤ width k Δ := by
+  let z := k^4 * (ell k Δ)^4 * Δ^2 * (Δ+1)^24
+  calc
+    _ = (1350 * 960^4 * 21000^3) * z := by
+      unfold z productBound small limit; ring
+    _ ≤ (500 * 6300^3 * 3072^4) * z := Nat.mul_le_mul_right _ (by decide)
+    _ = width k Δ := by unfold z width; ring
+
+lemma enlarge {b m n : ℕ} (h : HasBlocking G b m) (mn : m ≤ n) : HasBlocking G b n := by
+  obtain ⟨p,hp,bl⟩ := h
+  exact ⟨p,widen mn hp,bl⟩
+
+theorem layeredChecked {f : V → ℕ} (hk : 0 < k) (hd : 0 < Δ)
+    (deg : DegreeAtMost G Δ) (lf : Layered G f k) : HasBlocking G 6 (width k Δ) := by
+  let b := ell k Δ
+  have hb : 0 < b := Nat.clog_pos (by decide) (by nlinarith)
+  have bd : 2*k*Δ ≤ 2^b := Nat.le_pow_clog (by decide) _
+  have pt : 0 < 3*k*(320*b) := by positivity
+  apply enlarge _ compareWidth
+  exact layers (a := 156*b) (r := 320*b) lf (by omega) rfl hk hd deg
+    (powerCap hb hd hk bd) (by omega) (by omega) (fit pt hd)
+
+/-- A discrete comparison of a fourth power with an exponential. -/
+lemma fourth (n : ℕ) : n^4 ≤ 21 * 2^n := by
+  induction n with
+  | zero => decide
+  | succ n ih =>
+    by_cases h : 6 ≤ n
+    · have h1 := Nat.pow_le_pow_left (show 6*(n+1) ≤ 7*n by omega) 4
+      rw [Nat.mul_pow,Nat.mul_pow] at h1
+      rw [pow_succ 2]
+      norm_num at h1
+      omega
+    obtain (rfl|rfl|rfl|rfl|rfl|rfl) : n=0 ∨ n=1 ∨ n=2 ∨ n=3 ∨ n=4 ∨ n=5 := by omega
+    all_goals decide
+
+lemma planarLog (hd : 0 < Δ) : ell 3 Δ ^ 4 ≤ 256*Δ := by
+  let b := ell 3 Δ
+  have hb : 0 < b := Nat.clog_pos (by decide) (by omega)
+  have p : 2^(b-1) < 2*3*Δ := by
+    by_contra! h
+    have hh : b ≤ b-1 := (Nat.clog_le_iff_le_pow (by decide : 1 < 2)).mpr h
+    omega
+  have e : 2^b = 2^(b-1)*2 := by rw [← pow_succ, Nat.sub_add_cancel hb]
+  have := fourth b
+  change b ^ 4 ≤ 256*Δ
+  omega
+
+theorem polynomialEstimate (hd : 0 < Δ) : width 3 Δ ≤ poly Δ := by
+  calc
+    width 3 Δ = (500*6300^3*9216^4) * ((ell 3 Δ)^4 * Δ^2 * (Δ+1)^24) := by
+      unfold width; ring
+    _ ≤ (500*6300^3*9216^4) * ((256*Δ) * Δ^2 * (Δ+1)^24) :=
+      Nat.mul_le_mul_left _ (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (planarLog hd)))
+    _ = (500*6300^3*9216^4*256) * (Δ^3*(Δ+1)^24) := by ring
+    _ ≤ (10^33) * ((Δ+1)^3*(Δ+1)^24) := Nat.mul_le_mul (by decide)
+      (Nat.mul_le_mul_right _ (Nat.pow_le_pow_left (by omega) _))
+    _ = poly Δ := by unfold poly; ring
+end Lax278242Proofs.PolynomialSix
+import Lax278242Proofs.Tree
+import Lax278242Proofs.Merge
+
+open Lax278242.Graphs
+namespace Lax278242Proofs
+variable {V : Type} {G : SimpleGraph V} {A B : Set V} {x y z : V}
+  {v : ℕ → V} {l u : ℕ}
+
+open Set
+variable {S C T : Set V} {k Δ b w D : ℕ} {d : V → ℕ}
+
+open Lax278242.Separators
+variable [Finite V] {U L R : Set V} {e : V → ℕ}
+
+open Lax278242.Geometry
+
+def cell (A : Set V) (d : V → ℕ) (x : V) :=
+  {y | y ∈ A ∧ (d y + 1)/2 = (d x + 1)/2}
+
+def pairs (G : SimpleGraph V) (A : Set V) (d : V → ℕ) (x : V) :=
+  comp G (cell A d x) x
+
+omit [Finite V] in
+theorem pairEq (h : Link G (cell A d x) x y) :
+    pairs G A d x = pairs G A d y := by
+  have eq : cell A d y = cell A d x := by unfold cell; rw [h.2.1.2]
+  unfold pairs
+  rw [eq,eqComp h]
+
+theorem pairParts (lv : Levels G A d w D) : Parts G A (pairs G A d) (w*D) := by
+  intro x hx
+  let C := pairs G A d x
+  let b := 2*((d x+1)/2)-1
+  have h : ∀ y ∈ C, y ∈ A ∧ b ≤ d y ∧ d y ≤ b+1 := by
+    intro y hy
+    obtain ⟨a,k⟩ := hy.2.1
+    unfold b
+    exact ⟨a,by omega,by omega⟩
+  refine ⟨reflL _ ⟨hx,rfl⟩,fun y a => (h _ a).1,?_,connComp _ _ _,fun _ a => (pairEq a).symm⟩
+  have bound := lv.2.2 C (fun _ a => (h _ a).1) (connComp _ _ _) b (fun _ a => (h _ a).2.1) 1
+  rw [pow_one] at bound
+  exact le_trans (ncard_mono (show C ⊆ {y | y ∈ C ∧ d y ≤ b+1} from
+    fun _ a => ⟨a,(h _ a).2.2⟩)) bound
+
+omit [Finite V] in
+theorem pairBlock (lv : Levels G A d w D) : Blocking G A (pairs G A d) 2 := by
+  intro v l u st va cl
+  by_contra hn
+  have dif : ∀ i, l ≤ i → i < u → (d (v i)+1)/2 ≠ (d (v (i+1))+1)/2 := by
+    intro i a b eq
+    exact cl i (i+1) a (by omega) b (pairEq (edgeL ⟨va _ a b.le,rfl⟩
+      ⟨va _ (by omega) b,eq.symm⟩ (st i a b)))
+  have diff : ∀ i, l ≤ i → i < u →
+      d (v i) ≤ d (v (i+1)) + 1 ∧ d (v (i+1)) ≤ d (v i) + 1 := by
+    intro i a b
+    exact ⟨lv.1 (va _ a b.le) (va _ (by omega) b) (st _ a b),
+           lv.1 (va _ (by omega) b) (va _ a b.le) (st _ a b).symm⟩
+  have no : ∀ i, l ≤ i → i+2 ≤ u → d (v (i+1)) = d (v i)+1 →
+      d (v (i+1)) = d (v (i+2))+1 → False := by
+    intro i a b m n
+    have link := lv.2.1 _ (va (i+1) (by omega) (by omega)) _ (va i a (by omega))
+      _ (va (i+2) (by omega) b) (st i a (by omega)).symm (st (i+1) (by omega) b) m n
+    apply cl _ _ a (show i < i+2 by omega) b
+    exact pairEq (monoL link fun y h => ⟨h.1,by rw [h.2]⟩)
+  have := diff l le_rfl (by omega)
+  have := diff (l+1) (by omega) (by omega)
+  have := diff (l+2) (by omega) (by omega)
+  have := dif l le_rfl (by omega)
+  have := dif (l+1) (by omega) (by omega)
+  have := dif (l+2) (by omega) (by omega)
+  have e1 : d (v (l+1+1)) = d (v (l+2)) := rfl
+  have e2 : d (v (l+1+2)) = d (v (l+2+1)) := rfl
+  by_cases a : d (v (l+1)) = d (v l)+1
+  · exact no l le_rfl (by omega) a (by omega)
+  exact no (l+1) (by omega) (by omega) (by omega) (by omega)
+
+end Lax278242Proofs
+import Lax278242Proofs.Decomposition
+import Lax278242Proofs.Growth
+
+/-!
+Polynomial width for 6-blocking partitions.
+The proof terms below use proved lemmas directly, including the planar
+transversal construction and the bounded-treewidth argument.
+-/
+
+set_option autoImplicit false
+open Set Lax278242 Lax278242.Graphs Lax278242Proofs
+namespace Lax278242Proofs.PolynomialSix
+
+/--
+---
+conclusion: Lax278242.Treewidth.treewidthSix
+---
+Use the subtrees of bags that meet connected vertex sets to obtain the layered transversal property, then apply the two closures in each band.
+-/
+theorem treewidthChecked {V : Type} [Finite V] {G : SimpleGraph V} {k Δ : ℕ}
+    (hk : 0 < k) (hd : 0 < Δ) (deg : DegreeAtMost G Δ)
+    (ltw : Treewidth.LayeredTreewidth G k) :
+    HasBlocking G 6 (500 * 6300^3 * (3072*k*Nat.clog 2 (2*k*Δ))^4 * Δ^2 * (Δ+1)^24) := by
+  obtain ⟨f,I,_,T,B,l,t,c,e,s⟩ := ltw
+  exact PolynomialSix.layeredChecked hk hd deg (fromBags l t c e s)
+
+/-- Sharper ceiling-logarithm bound for positive planar degree bounds. -/
+theorem planarLogChecked {V : Type} [Finite V] {G : SimpleGraph V} {Δ : ℕ}
+    (plane : Sphere.Planar G) (hd : 0 < Δ) (deg : DegreeAtMost G Δ) :
+    HasBlocking G 6 (width 3 Δ) := by
+  obtain ⟨f,h⟩ := layeredThree plane
+  exact PolynomialSix.layeredChecked (by decide : 0 < 3) hd deg h
+
+/-- The degree-27 polynomial applies even to graphs with maximum degree zero. -/
+theorem planarChecked {V : Type} [Finite V] {G : SimpleGraph V} {Δ : ℕ}
+    (plane : Sphere.Planar G) (deg : DegreeAtMost G Δ) :
+    HasBlocking G 6 (10^33*(Δ+1)^27) := by
+  by_cases z : Δ = 0
+  · subst Δ
+    exact enlarge (isolated deg) (by decide)
+  have hd : 0 < Δ := Nat.pos_of_ne_zero z
+  exact enlarge (planarLogChecked plane hd deg) (polynomialEstimate hd)
+
+/-- The passage to mathlib paths works for any numerical width. -/
+private theorem asPaths {V : Type} [Fintype V] (G : SimpleGraph V) [DecidableRel G.Adj]
+    {F : ℕ} (bound : DegreeAtMost G G.maxDegree → HasBlocking G 6 F) :
+    ∃ p : V → Set V,
+      (∀ x, x ∈ p x ∧ (∀ y ∈ p x, p y = p x) ∧ (G.induce (p x)).Connected ∧
+        (p x).ncard ≤ F) ∧
+      ∀ x y, ∀ P : G.Walk x y, P.IsPath →
+        Set.InjOn (fun i => p (P.getVert i)) (Set.Iic P.length) → P.length ≤ 6 := by
+  have dg : DegreeAtMost G G.maxDegree := by
+    intro x
+    change (G.neighborSet x).ncard ≤ G.maxDegree
+    have eq : (G.neighborSet x).ncard = Nat.card (G.neighborSet x) := by
+      exact (Nat.card_coe_set_eq _).symm
+    rw [eq,Nat.card_eq_fintype_card,G.card_neighborSet_eq_degree]
+    exact G.degree_le_maxDegree x
+  obtain ⟨p,pp,bl⟩ := bound dg
+  refine ⟨p,?_,?_⟩
+  · intro x
+    obtain ⟨a,_,s,c,f⟩ := pp x trivial
+    exact ⟨a,f,linkInduced c a,s⟩
+  · intro x y P _ clean
+    have step : Steps G P.getVert 0 P.length := fun _ _ i => P.adj_getVert_succ i
+    have cl : Clean p P.getVert 0 P.length := by
+      intro i j _ b c e
+      exact b.ne (clean (b.le.trans c) c e)
+    exact bl _ _ _ step (fun _ _ _ => trivial) cl
+
+/-- Connected induced parts and all mathlib paths at the actual maximum degree. -/
+theorem pathsChecked {V : Type} [Fintype V] (G : SimpleGraph V) [DecidableRel G.Adj]
+    (plane : Sphere.Planar G) :
+    ∃ p : V → Set V,
+      (∀ x, x ∈ p x ∧ (∀ y ∈ p x, p y = p x) ∧ (G.induce (p x)).Connected ∧
+        (p x).ncard ≤ 10^33*(G.maxDegree+1)^27) ∧
+      ∀ x y, ∀ P : G.Walk x y, P.IsPath →
+        Set.InjOn (fun i => p (P.getVert i)) (Set.Iic P.length) → P.length ≤ 6 :=
+  asPaths G (PolynomialSix.planarChecked plane)
+
+/-- The sharper bound, with singleton parts at degree zero. -/
+theorem sharpChecked : Lax278242.Result.Guarantee planarWidth := by
+  intro V inst G dec plane
+  apply asPaths G
+  intro dg
+  by_cases z : G.maxDegree = 0
+  · rw [planarWidth,if_pos z]
+    rw [z] at dg
+    exact isolated dg
+  rw [planarWidth,if_neg z]
+  exact planarLogChecked plane (Nat.pos_of_ne_zero z) dg
+
+/--
+---
+conclusion: Lax278242.Result.polynomial
+---
+Enlarge the logarithmic bound to the degree-27 polynomial and translate the
+partition to connected induced subgraphs and ordinary mathlib paths.
+-/
+theorem mainChecked : Lax278242.Result.Guarantee (fun Δ => 10^33*(Δ+1)^27) :=
+  fun G _ h => PolynomialSix.pathsChecked G h
+
+open Filter Asymptotics Real in
+/--
+---
+conclusion: Lax278242.Result.main
+---
+Use the layered transversal on a finite sphere triangulation and the same positive witness for both width estimates. At degree zero take singletons.
+-/
+theorem combinedChecked :
+    ∃ f : ℕ → ℕ, (∀ n, 0 < f n) ∧ Result.Guarantee f ∧
+      (∀ n, f n ≤ 10^33*(n+1)^27) ∧
+      (fun n : ℕ => (f n : ℝ)) =O[atTop]
+        (fun n : ℕ => (n : ℝ)^26 * (logb 2 n)^4) :=
+  ⟨planarWidth, positive, sharpChecked, belowPoly, growthChecked⟩
+
+end Lax278242Proofs.PolynomialSix
+import Lax278242.Geometry
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Ring
+
+namespace Lax278242Proofs
+
+/-- A seventh power of the component mass controls the square of the
+exponential height. All comparisons are performed in the natural numbers. -/
+def Budget (d m : ℕ) : Prop := 2 ^ (2*d) ≤ (4*m)^7
+
+theorem budgetMono {d m n : ℕ} (h : Budget d m) (hm : m ≤ n) : Budget d n :=
+  Nat.le_trans h (Nat.pow_le_pow_left (Nat.mul_le_mul_left 4 hm) 7)
+
+theorem budgetSmall {d m : ℕ} (hd : d ≤ 7) (hm : 0 < m) : Budget d m := by
+  apply budgetMono (m := 1) _ hm
+  exact Nat.le_trans (Nat.pow_le_pow_right (by decide : 0 < 2)
+    (show 2*d ≤ 14 by omega)) (by decide)
+
+theorem budgetJoin {d p q a b m : ℕ} (hd : 2*d ≤ p+q+7)
+    (ha : Budget p a) (hb : Budget q b) (hm : a+b ≤ m) : Budget d m := by
+  apply budgetMono (m := a+b) _ hm
+  unfold Budget at *
+  apply Nat.mul_self_le_mul_self_iff.mp
+  have ag : 4*a*b ≤ (a+b)*(a+b) := by
+    rcases Nat.le_total a b with h|h
+    · nlinarith [Nat.mul_le_mul h h]
+    · nlinarith [Nat.mul_le_mul h h]
+  calc
+    _ = 2^(2*d + 2*d) := (Nat.pow_add ..).symm
+    _ ≤ 2^(2*(p+q+7)) := Nat.pow_le_pow_right (by decide) (by omega)
+    _ = 2^(2*p)*2^(2*q)*4^7 := by
+      rw [show 2*(p+q+7) = 2*p+2*q+14 by omega, Nat.pow_add, Nat.pow_add, show (2:ℕ)^14 = 4^7 by decide]
+    _ ≤ (4*a)^7*(4*b)^7*4^7 := Nat.mul_le_mul_right _ (Nat.mul_le_mul ha hb)
+    _ = (4*a*(4*b)*4)^7 := by rw [← Nat.mul_pow, ← Nat.mul_pow]
+    _ ≤ (4*(a+b)*(4*(a+b)))^7 := Nat.pow_le_pow_left (by nlinarith) _
+    _ = _ := Nat.mul_pow .. 
+
+open Lax278242.Geometry
+
+theorem budgetBound {d m : ℕ} (h : Budget d m) : d ≤ 7 + rise m := by
+  unfold Budget at h
+  rw [Nat.mul_pow] at h
+  have q : 2 ^ (2*d) ≤ 2 ^ (14 + Nat.clog 2 (m^7)) := by
+    rw [Nat.pow_add]
+    exact h.trans (Nat.mul_le_mul_left _ (Nat.le_pow_clog (by decide) _))
+  have := (Nat.pow_le_pow_iff_right (by decide : 1 < 2)).mp q
+  unfold rise
+  omega
+
+end Lax278242Proofs
+import Lax278242Proofs.Circuit
+
+open Lax278242.Graphs Lax278242.Sphere Lax278242.Transversal
+open Set
+namespace Lax278242Proofs
+variable {W E F : Type} {x y z : W} {edge : E → Set W} {U : Set E}
+
+variable [Finite W] [Finite E] [Finite F] {face : F → Set W}
+namespace Mesh
+
+variable (T : Triangulation W E F)
+open Sum
+
+/-- Each corner of an old face indexes one new spoke and the opposite new
+triangle. The common index type makes the Euler count cancel directly. -/
+structure Corner (T : Triangulation W E F) where
+  i : F
+  x : W
+  hx : x ∈ T.face i
+
+instance : Finite (Corner T) := Finite.of_injective (fun a => (a.i,a.x))
+  (by rintro ⟨i,x,h⟩ ⟨j,y,k⟩ e; simp at e; obtain ⟨rfl,rfl⟩ := e; rfl)
+
+theorem same {a b : Corner T} (h : a.i = b.i) (g : a.x = b.x) : a = b := by
+  cases a; cases b; simp_all
+
+def redge : E ⊕ Corner T → Set (W ⊕ F)
+  | inl e => inl '' T.edge e
+  | inr a => {inr a.i,inl a.x}
+
+def rface (a : Corner T) : Set (W ⊕ F) :=
+  insert (inr a.i) (inl '' (T.face a.i \ {a.x}))
+
+@[simp] theorem oldFace (x : W) (a : Corner T) :
+    inl x ∈ rface T a ↔ x ∈ T.face a.i ∧ x ≠ a.x := by simp [rface]
+
+@[simp] theorem newFace (i : F) (a : Corner T) :
+    inr i ∈ rface T a ↔ i = a.i := by simp [rface]
+
+theorem oldDual (e : E) (a : Corner T) : a ∈ dual (redge T) (rface T) (inl e) ↔
+    T.edge e ⊆ T.face a.i ∧ a.x ∉ T.edge e := by
+  constructor
+  · intro h
+    have mem : ∀ x ∈ T.edge e, x ∈ T.face a.i ∧ x ≠ a.x :=
+      fun x hx => (oldFace T x a).mp (h (mem_image_of_mem inl hx))
+    exact ⟨fun _ h => (mem _ h).1,fun k => (mem _ k).2 rfl⟩
+  · rintro ⟨h,n⟩ _ ⟨x,b,rfl⟩
+    exact (oldFace T x a).mpr ⟨h b,fun e => n (e ▸ b)⟩
+
+theorem newDual (a b : Corner T) : b ∈ dual (redge T) (rface T) (inr a) ↔
+    a.i = b.i ∧ a.x ≠ b.x := by
+  constructor
+  · intro h
+    exact ⟨(newFace T _ _).mp (h (mem_insert _ _)),
+      ((oldFace T _ _).mp (h (mem_insert_of_mem _ rfl))).2⟩
+  · rintro ⟨h,n⟩
+    exact insert_subset ((newFace T _ _).mpr h) (singleton_subset_iff.mpr
+      ((oldFace T _ _).mpr ⟨h ▸ a.hx,n⟩))
+
+theorem oldSide {e : E} {i : F} (h : T.edge e ⊆ T.face i) :
+    ∃ a : Corner T, a.i = i ∧ a ∈ dual (redge T) (rface T) (inl e) ∧
+      ∀ b : Corner T, b.i = i → b ∈ dual (redge T) (rface T) (inl e) → b = a := by
+  have hh := ncard_sdiff_add_ncard_of_subset h
+  rw [T.pairs,T.triples] at hh
+  obtain ⟨x,eq⟩ := ncard_eq_one.mp (show (T.face i \ T.edge e).ncard = 1 by omega)
+  have hx : x ∈ T.face i \ T.edge e := by rw [eq];rfl
+  refine ⟨⟨i,x,hx.1⟩,rfl,(oldDual T _ _).mpr ⟨h,hx.2⟩,?_⟩
+  intro b g k
+  have m : b.x ∈ T.face i \ T.edge e := ⟨g ▸ b.hx,((oldDual T _ _).mp k).2⟩
+  rw [eq] at m
+  exact same T g m
+
+theorem twoNew (e : E ⊕ Corner T) : (dual (redge T) (rface T) e).ncard = 2 := by
+  apply ncard_eq_two.mpr
+  cases e with
+  | inl e =>
+    obtain ⟨i,j,ne,eq⟩ := ncard_eq_two.mp (T.two e)
+    have h : i ∈ dual T.edge T.face e := by rw [eq];simp
+    have k : j ∈ dual T.edge T.face e := by rw [eq];simp
+    obtain ⟨a,g,ha,ua⟩ := oldSide T h
+    obtain ⟨b,f,hb,ub⟩ := oldSide T k
+    refine ⟨a,b,fun t => ne (g.symm.trans ((congrArg Corner.i t).trans f)),?_⟩
+    refine Subset.antisymm ?_ (insert_subset ha (singleton_subset_iff.mpr hb))
+    intro c hc
+    have h' : c.i ∈ dual T.edge T.face e := ((oldDual T _ _).mp hc).1
+    rw [eq] at h'
+    exact h'.elim (fun k => .inl (ua c k hc)) (fun k => .inr (ub c k hc))
+  | inr a =>
+    have sz : (T.face a.i \ {a.x}).ncard = 2 := by
+      rw [ncard_sdiff_singleton_of_mem a.hx,T.triples]
+    obtain ⟨x,y,n,g⟩ := ncard_eq_two.mp sz
+    have hx : x ∈ T.face a.i \ {a.x} := by rw [g];simp
+    have hy : y ∈ T.face a.i \ {a.x} := by rw [g];simp
+    let b : Corner T := ⟨a.i,x,hx.1⟩
+    let c : Corner T := ⟨a.i,y,hy.1⟩
+    refine ⟨b,c,fun e => n (congrArg Corner.x e),?_⟩
+    have bh := (newDual T a b).mpr ⟨rfl,fun e => hx.2 (Eq.symm e)⟩
+    have ch := (newDual T a c).mpr ⟨rfl,fun e => hy.2 (Eq.symm e)⟩
+    refine Subset.antisymm ?_ (insert_subset bh (singleton_subset_iff.mpr ch))
+    intro u hu
+    obtain ⟨h,v⟩ := (newDual T _ _).mp hu
+    have m : u.x ∈ T.face a.i \ {a.x} := ⟨h.symm ▸ u.hx,Ne.symm v⟩
+    rw [g] at m
+    exact m.elim (fun k => .inl (same T h.symm k)) (fun k => .inr (same T h.symm k))
+
+theorem sideNew (a : Corner T) (x y : W ⊕ F) (hx : x ∈ rface T a) (hy : y ∈ rface T a)
+    (n : x ≠ y) : ∃ e, redge T e = {x,y} := by
+  cases x <;> cases y <;> simp only [oldFace,newFace] at hx hy
+  · obtain ⟨e,eq⟩ := T.sides _ _ _ hx.1 hy.1 (fun h => n (congrArg inl h))
+    exact ⟨inl e,by simp [redge,eq,Set.image_insert_eq]⟩
+  · exact ⟨inr ⟨a.i,_,hx.1⟩,by simp [redge,hy,pair_comm]⟩
+  · exact ⟨inr ⟨a.i,_,hy.1⟩,by simp [redge,hx]⟩
+  · exact False.elim (n (congrArg inr (hx.trans hy.symm)))
+
+theorem pairNew (e : E ⊕ Corner T) : (redge T e).ncard = 2 := by
+  cases e with
+  | inl e => rw [redge,ncard_image_of_injective _ inl_injective,T.pairs]
+  | inr a => exact ncard_pair (by simp)
+
+theorem threeNew (a : Corner T) : (rface T a).ncard = 3 := by
+  rw [rface,ncard_insert_of_notMem (by simp),ncard_image_of_injective _ inl_injective,
+    ncard_sdiff_singleton_of_mem a.hx,T.triples]
+
+theorem edgeInj : Function.Injective (redge T) := by
+  rintro (e|a) (f|b) h
+  · have eq : T.edge e = T.edge f := by
+      ext x
+      have m := Set.ext_iff.mp h (inl x)
+      simpa [redge] using m
+    exact congrArg inl (T.distinctEdges eq)
+  · have m := Set.ext_iff.mp h (inr b.i)
+    simp [redge] at m
+  · have m := Set.ext_iff.mp h (inr a.i)
+    simp [redge] at m
+  · have m := Set.ext_iff.mp h (inr a.i)
+    have l := Set.ext_iff.mp h (inl a.x)
+    simp [redge] at m l
+    exact congrArg inr (same T m l)
+
+theorem faceInj : Function.Injective (rface T) := by
+  intro a b h
+  have i : a.i = b.i := by simpa using Set.ext_iff.mp h (inr a.i)
+  apply same T i
+  by_contra n
+  have m := (oldFace T a.x b).mpr ⟨i ▸ a.hx,n⟩
+  rw [← h] at m
+  exact ((oldFace T _ _).mp m).2 rfl
+
+end Mesh
+end Lax278242Proofs
+import Lax278242Proofs.Dual
+import Lax278242Proofs.Detach
+import Lax278242.Planar
+
+open Lax278242.Graphs Lax278242.Sphere Lax278242.Transversal
+open Set
+namespace Lax278242Proofs
+variable {W E F : Type} {x y z : W} {edge : E → Set W} {U : Set E}
+
+variable [Finite W] [Finite E] [Finite F] (T : Triangulation W E F)
+    (b : Breadth T.edge univ)
+
+variable {V : Type} {G : SimpleGraph V} (ι : V → W)
+    (emb : ∀ x y, G.Adj x y → (graph T.edge univ).Adj (ι x) (ι y))
+
+def traceFaces (X : Set V) := {i | ∃ x ∈ X, i ∈ shadow T b (ι x)}
+
+include emb in
+theorem traceConn {X : Set V} (con : ConnectedIn G X) :
+    ConnectedIn (cotree T b) (traceFaces T b ι X) := by
+  let A := traceFaces T b ι X
+  have sm : ∀ x ∈ X, shadow T b (ι x) ⊆ A := fun x a _ h => ⟨x,a,h⟩
+  rintro i ⟨x,hx,xi⟩ j ⟨y,hy,yj⟩
+  have link : ∀ u ∈ X, ∀ k ∈ shadow T b (ι u), Link (cotree T b) A i k := by
+    intro u hu
+    apply (con _ hx _ hu).2.2 (fun t => ∀ k ∈ shadow T b (ι t), Link (cotree T b) A i k)
+    · exact fun _ a => monoL (shadowConn T b _ _ xi _ a) (sm x hx)
+    intro l _ m hm adj il k km
+    obtain ⟨_,e,_,a,c⟩ := emb l m adj
+    obtain ⟨o,h⟩ := edgeFace T e
+    exact transL (il o (starShadow T b (h a))) (monoL
+      (shadowConn T b _ _ (starShadow T b (h c)) _ km) (sm m hm))
+  exact link _ hy _ yj
+
+include emb in
+theorem triangulated [Finite V] (inj : Function.Injective ι) :
+    Layered G (b.h ∘ ι) 3 := by
+  refine ⟨fun {x y} e => b.slow (emb x y e),?_⟩
+  intro H fam
+  have fam' : Family (cotree T b) univ (traceFaces T b ι '' H) := by
+    constructor
+    · rintro _ ⟨X,hx,rfl⟩
+      exact ⟨subset_univ _,traceConn T b ι emb (fam.1 X hx).2⟩
+    · rintro _ ⟨X,hx,rfl⟩ _ ⟨Y,hy,rfl⟩
+      obtain ⟨x,a,c⟩ := fam.2 X hx Y hy
+      obtain ⟨i,i'⟩ := T.incident (ι x)
+      exact ⟨i,⟨x,a,starShadow T b i'⟩,x,c,starShadow T b i'⟩
+  obtain ⟨i,cap⟩ := cotreeHelly T b fam'
+  refine ⟨{x | i ∈ shadow T b (ι x)},?_,?_⟩
+  · intro j
+    let P := fun u => {x | b.Anc (ι x) u ∧ b.h (ι x) = j}
+    have small : ∀ u ∈ T.face i, (P u).ncard ≤ 1 := by
+      intro u _
+      exact (ncard_le_one).mpr fun _ a _ c => inj (b.common a.1 c.1 (a.2.trans c.2.symm))
+    apply le_trans _ (show (T.face i).ncard * 1 ≤ 3 by rw [T.triples])
+    apply coverSize _ P small
+    rintro x ⟨⟨y,hy,anc⟩,eq⟩
+    exact ⟨y,hy,anc,eq⟩
+  · intro X h
+    obtain ⟨x,hx,a⟩ := cap _ (mem_image_of_mem _ h)
+    exact ⟨x,hx,a⟩
+
+/--
+---
+conclusion: Lax278242.Planar.layeredThree
+---
+Take a breadth-first tree. Its complementary edges form a dual tree by
+connectivity of the incident face cycles and Euler's formula. The faces of
+the descendant subtrees give connected sets in the dual tree. A common
+face contributes at most one ancestor per corner in each layer.
+-/
+theorem layeredThree {V : Type} [Finite V] {G : SimpleGraph V}
+    (plane : Planar G) : ∃ f, Layered G f 3 := by
+  obtain ⟨W,E,F,_,_,_,T,ι,inj,emb⟩ := plane
+  obtain ⟨x⟩ := T.vertex
+  obtain ⟨i,_⟩ := T.incident x
+  obtain ⟨y,z,_,ne,_,_,eq⟩ := ncard_eq_three.mp (T.triples i)
+  obtain ⟨e,_⟩ := T.sides i y z (by rw [eq]; simp) (by rw [eq]; simp) ne
+  let inst : Nonempty E := ⟨e⟩
+  obtain ⟨b⟩ := breadth x T.pairs T.connected
+  exact ⟨_,triangulated T b ι emb inj⟩
+
+end Lax278242Proofs
+import Lax278242Proofs.Cut
+
+/-! One round, with bounds on both closures and the next prescribed sets. -/
+
+set_option autoImplicit false
+set_option linter.unusedSectionVars false
+set_option maxHeartbeats 800000
+open Set Lax278242 Lax278242.Graphs Lax278242.Geometry Lax278242.Separators
+  Lax278242.Transversal Lax278242Proofs
+namespace Lax278242Proofs.PolynomialSix
+variable {V : Type} [Finite V] {G : SimpleGraph V} {A U S C K L W P X Y : Set V}
+  {x y : V} {k Δ t a l u : ℕ} {v : ℕ → V}
+
+
+def limit (t Δ : ℕ) := 1500*t*((Δ+1)^4)^2
+def small (t Δ : ℕ) := 14 * limit t Δ
+def large (t Δ : ℕ) := 16 * small t Δ * (Δ+1)^4
+
+variable {g : V → ℕ}
+
+structure Round (G : SimpleGraph V) (A W : Set V) (g : V → ℕ) (a t Δ : ℕ)
+    (Y X : Set V) : Prop where
+  ya : Y ⊆ A
+  xa : X ⊆ A \ Y
+  cover : W ⊆ Y ∪ X
+  outer : ∀ z ∈ W, a < g z → z ∈ Y
+  inner : ∀ z ∈ nb G A Y 4, g z ≤ a → z ∈ Y ∪ X
+  sy : Separated G A Y
+  sx : Separated G (A \ Y) X
+  ys : Y.ncard ≤ small t Δ
+  xs : X.ncard ≤ large t Δ
+  far : ∀ z ∈ Y, 0 < g z
+  near : ∀ z ∈ X, g z ≤ 2*a
+  child : ∀ z ∈ A \ (Y ∪ X),
+    (nb G A (Y ∪ X) 4 ∩ comp G (A \ (Y ∪ X)) z).ncard ≤ limit t Δ
+
+lemma nextSize {T : Set V} (deg : DegreeAtMost G Δ) (f : Fence G A K L)
+    (sz : L.ncard ≤ 15*t) (dis : ∀ x ∈ K, x ∉ P)
+    (hY : Closed G A S Y) (sy : S ⊆ P)
+    (hX : Closed G (A \ Y) T X) (sx : T ⊆ P ∪ nb G A Y 4)
+    (hd : 0 < Δ) :
+    (nb G A (Y ∪ X) 4 ∩ K).ncard ≤ limit t Δ := by
+  let q := (Δ+1)^4
+  have pq : 16 ≤ q := Nat.pow_le_pow_left (show 2 ≤ Δ+1 by omega) 4
+  have st : S ∩ K = ∅ := eq_empty_of_forall_notMem fun z h => dis z h.2 (sy h.1)
+  have byk : (Y ∩ K).ncard ≤ 180*t := by
+    have := hY.localSize f
+    rw [st,ncard_empty] at this
+    omega
+  have f' : Fence G (A \ Y) (K \ Y) L := by
+    intro i hi j hj e
+    exact (f i hi.1 j hj.1 e).imp_left fun a => ⟨a,hj.2⟩
+  have btk : (T ∩ (K \ Y)).ncard ≤ 195*t*q := by
+    have sub : T ∩ (K \ Y) ⊆ nb G A Y 4 ∩ K := fun z h =>
+      ⟨(sx h.1).resolve_left (dis z h.2.1),h.2.1⟩
+    exact (ncard_mono sub).trans ((nbBound f deg _).trans (Nat.mul_le_mul_right q (by omega)))
+  have bxk : (X ∩ K).ncard ≤ 1365*(t*q) + 180*t := by
+    have xsub : X ∩ K ⊆ X ∩ (K \ Y) := fun z h => ⟨h.1,h.2,(hX.good.2.1 h.1).2⟩
+    have := ncard_mono xsub
+    have := hX.localSize f'
+    rw [Nat.mul_assoc] at btk
+    omega
+  have sum : ((Y ∪ X) ∩ K).ncard ≤ (Y ∩ K).ncard + (X ∩ K).ncard :=
+    (ncard_mono (show (Y ∪ X) ∩ K ⊆ (Y ∩ K) ∪ (X ∩ K) from
+      fun _ h => h.1.imp (fun a => ⟨a,h.2⟩) (fun b => ⟨b,h.2⟩))).trans (ncard_union_le _ _)
+  have tq := Nat.mul_le_mul_left t pq
+  unfold limit
+  rw [pow_two,← Nat.mul_assoc]
+  refine (nbBound f deg _).trans (Nat.mul_le_mul_right q ?_)
+  rw [Nat.mul_assoc]
+  change _ ≤ 1500*(t*q)
+  omega
+
+theorem makeRound (bal : Balanced G U t) (ht : 0 < t) (au : A ⊆ U) (wa : W ⊆ A)
+    (sz : W.ncard ≤ limit t Δ) (hd : 0 < Δ) (deg : DegreeAtMost G Δ)
+    (lay : Layering G g) {b : ℕ} (num : large t Δ ≤ 2^b) (ba : 15+b*7 ≤ 2*a) :
+    ∃ Y X, Round G A W g a t Δ Y X := by
+  obtain ⟨P,wp,pa,ps,_,cut⟩ := prescribe bal ht au wa
+  let S := {z | z ∈ P ∧ a < g z}
+  let T' := fun Y : Set V => {z | z ∈ (P ∪ nb G A Y 4) ∧ g z ≤ a ∧ z ∉ Y}
+  have sp : S ⊆ P := fun _ h => h.1
+  obtain ⟨Y,hy⟩ := close G (sp.trans pa)
+  let T := T' Y
+  have ta : T ⊆ A \ Y := fun z h => ⟨h.1.elim (fun p => pa p)
+    (fun c => nbSub G A Y 4 c), h.2.2⟩
+  obtain ⟨X,hx⟩ := close G ta
+  have tp : T ⊆ P ∪ nb G A Y 4 := fun _ h => h.1
+  have get : ∀ z ∈ P ∪ nb G A Y 4, g z ≤ a → z ∈ Y ∪ X :=
+    fun z h m => or_iff_not_imp_left.mpr fun n => hx.good.1 ⟨h,m,n⟩
+  have cover : P ⊆ Y ∪ X := by
+    intro z h
+    rcases Nat.lt_or_ge a (g z) with hi|lo
+    · exact .inl (hy.good.1 ⟨h,hi⟩)
+    exact get z (.inl h) lo
+  have sy := ncard_mono sp
+  have ys : Y.ncard ≤ small t Δ := by
+    have := hy.size
+    unfold small
+    omega
+  have sl : small t Δ ≤ small t Δ * (Δ+1)^4 := Nat.le_mul_of_pos_right _ (by positivity)
+  have ts : 7*T.ncard ≤ large t Δ := by
+    have tt := (ncard_mono tp).trans (ncard_union_le _ _)
+    have nn := (nbSize deg A Y 4).trans (Nat.mul_le_mul_right _ ys)
+    have pl : P.ncard ≤ small t Δ := by unfold small; omega
+    unfold large; rw [Nat.mul_assoc]; omega
+  have smallBig : small t Δ ≤ large t Δ := by unfold large; rw [Nat.mul_assoc]; omega
+  refine ⟨Y,X,hy.good.2.1,hx.good.2.1,wp.trans cover,
+    fun z h c => hy.good.1 ⟨wp h,c⟩,fun z h c => get z (.inr h) c,
+    hy.sep,hx.sep,ys,hx.size.trans ts,?_,?_,?_⟩
+  · intro z hz
+    have h := hy.spread (f := fun i => a+1-g i)
+      (fun _ _ _ _ e => by dsimp; have := lay e.symm; omega)
+      (fun _ h => Nat.sub_eq_zero_of_le h.2) hz (b := b) (by have := ncard_mono hy.good.1; omega)
+    omega
+  · intro z hz
+    have h := hx.spread (f := fun i => g i-a)
+      (fun _ _ _ _ e => by dsimp; have := lay e; omega)
+      (fun _ h => Nat.sub_eq_zero_of_le h.2.1) hz (b := b) (by omega)
+    omega
+  intro z hz
+  obtain ⟨K,L,zk,ks,lp,ls,f⟩ := cut z ⟨hz.1,fun p => hz.2 (cover p)⟩
+  have sub : comp G (A \ (Y ∪ X)) z ⊆ K := fun i hi =>
+    stay f zk (monoL hi (fun j hj => ⟨hj.1,fun l => hj.2 (cover (lp l))⟩))
+  exact (ncard_mono (show nb G A (Y ∪ X) 4 ∩ comp G (A \ (Y ∪ X)) z ⊆
+    nb G A (Y ∪ X) 4 ∩ K from fun i h => ⟨h.1,sub h.2⟩)).trans
+    (nextSize deg f ls (fun i h => (ks h).2) hy sp hx tp hd)
+end Lax278242Proofs.PolynomialSix
+import Lax278242Proofs.Balance
+
+open Lax278242.Graphs
+namespace Lax278242Proofs
+variable {V : Type} {G : SimpleGraph V} {A B : Set V} {x y z : V}
+  {v : ℕ → V} {l u : ℕ}
+
+open Set
+variable {S C T : Set V} {k Δ b w D : ℕ} {d : V → ℕ}
+
+open Lax278242.Separators
+variable [Finite V] {U L R : Set V} {e : V → ℕ}
+
+open Lax278242.Transversal
+
+open Lax278242.Geometry
+variable {f : V → ℕ} {r : ℕ}
+
+theorem minorThin {M : ℕ} {q : V → Set V} (pp : Parts G A q M)
+    (thin : Thin G A k) : Thin (contract G A q) (q '' A) k := by
+  intro F fam
+  have h : Family G A (expand A q '' F) := by
+    constructor
+    · rintro _ ⟨X,hx,rfl⟩
+      exact ⟨fun _ a => a.1,expandConn pp (fam.1 X hx).1 (fam.1 X hx).2⟩
+    · rintro _ ⟨X,hx,rfl⟩ _ ⟨Y,hy,rfl⟩
+      obtain ⟨z,a,b⟩ := fam.2 X hx Y hy
+      obtain ⟨x,xa,rfl⟩ := (fam.1 X hx).1 a
+      exact ⟨x,⟨xa,a⟩,xa,b⟩
+  obtain ⟨T,ta,small,hit⟩ := thin _ h
+  refine ⟨q '' T,image_mono ta,(ncard_image_le).trans small,?_⟩
+  intro X hx
+  obtain ⟨x,a,b⟩ := hit _ (mem_image_of_mem _ hx)
+  exact ⟨q x,a.2,mem_image_of_mem _ b⟩
+
+/-- On each connected component the layer indices fit in an interval
+of length t. The offset allows intervals that start below zero. -/
+theorem stripThin (lf : Layered G f k) (s t : ℕ) (tag : V → ℕ)
+    (constant : ∀ x ∈ A, ∀ y ∈ A, G.Adj x y → tag x = tag y)
+    (fits : ∀ x ∈ A, tag x ≤ f x + s ∧ f x + s < tag x + t) : Thin G A (t*k) := by
+  intro F fam
+  by_cases ne : F.Nonempty
+  · obtain ⟨X,hx⟩ := ne
+    obtain ⟨x,ax,_⟩ := fam.2 X hx X hx
+    have same : ∀ Y ∈ F, ∀ y ∈ Y, tag y = tag x := by
+      intro Y hy y ay
+      obtain ⟨z,zx,zy⟩ := fam.2 X hx Y hy
+      have aux : ∀ W ∈ F, ∀ a ∈ W, ∀ b ∈ W, tag a = tag b := by
+        intro W h a ha b hb
+        obtain ⟨sub,con⟩ := fam.1 W h
+        exact (con _ ha _ hb).2.2 (fun u => tag a = tag u) rfl
+          (fun i hi j hj e eq => eq.trans (constant i (sub hi) j (sub hj) e))
+      exact (aux _ hy y ay z zy).trans (aux _ hx z zx x ax)
+    have ff : Family G univ F := ⟨fun i a => ⟨subset_univ _,(fam.1 i a).2⟩,fam.2⟩
+    obtain ⟨T,small,hit⟩ := lf.2 _ ff
+    let B := {y | y ∈ A ∧ y ∈ T ∧ tag y = tag x}
+    refine ⟨B,fun _ h => h.1,?_,?_⟩
+    · let P := fun i : Fin t => {y | y ∈ T ∧ f y = tag x + i.val - s}
+      have ca : (univ : Set (Fin t)).ncard = t := by simp
+      rw [← ca] -- use the finite interval as index set
+      apply coverSize univ P (fun _ _ => small _)
+      rintro y ⟨a,b,c⟩
+      have := fits y a
+      exact ⟨⟨f y+s-tag x,by omega⟩,trivial,b,by dsimp; omega⟩
+    · intro Y hy
+      obtain ⟨y,a,b⟩ := hit _ hy
+      exact ⟨y,a,(fam.1 Y hy).1 a,b,same Y hy _ a⟩
+  · refine ⟨∅,empty_subset _,by simp,fun X h => False.elim (ne ⟨X,h⟩)⟩
+
+def gap (r m : ℕ) := min (m % (3*r)) (3*r - m % (3*r))
+def center (r m : ℕ) := if m % (3*r) ≤ r then m - m % (3*r) else m + (3*r - m % (3*r))
+def floorTag (r m : ℕ) := m - m % (3*r)
+
+theorem advance (hr : 2 ≤ r) (m : ℕ) :
+    (gap r (m+1) ≤ gap r m + 1 ∧ gap r m ≤ gap r (m+1) + 1) ∧
+    (gap r m ≤ r → gap r (m+1) ≤ r → center r m = center r (m+1)) ∧
+    (0 < gap r (m+1) → floorTag r m = floorTag r (m+1)) := by
+  have hm := Nat.mod_lt m (show 0 < 3*r by omega)
+  have := Nat.mod_le m (3*r)
+  unfold gap center floorTag
+  rw [← Nat.mod_add_mod m (3*r) 1]
+  by_cases h : m % (3*r) + 1 < 3*r
+  · rw [Nat.mod_eq_of_lt h]
+    split_ifs <;> omega
+  · rw [show m % (3*r) + 1 = 3*r by omega,Nat.mod_self]
+    split_ifs <;> omega
+
+omit [Finite V] in
+theorem gapLayer (hr : 2 ≤ r) (lay : Layering G f) : Layering G (gap r ∘ f) := by
+  intro x y e
+  have := lay e; have := lay e.symm
+  simp only [Function.comp_apply]
+  rcases (show f x = f y ∨ f x = f y + 1 ∨ f y = f x + 1 by omega) with a|a|a
+  · rw [a]; omega
+  · rw [a]; exact (advance hr _).1.1
+  · rw [a]; exact (advance hr _).1.2
+
+theorem bandThin (hr : 2 ≤ r) (lf : Layered G f k) :
+    Thin G (Band (gap r ∘ f) r) (k*(2*r+1)) := by
+  rw [Nat.mul_comm]
+  apply stripThin lf r _ (center r ∘ f)
+  · intro x a y b e
+    change gap r (f x) ≤ r at a
+    change gap r (f y) ≤ r at b
+    have := lf.1 e; have := lf.1 e.symm
+    simp only [Function.comp_apply]
+    rcases (show f x = f y ∨ f x = f y + 1 ∨ f y = f x + 1 by omega) with z|z|z
+    · rw [z]
+    · rw [z] at a ⊢; exact ((advance hr _).2.1 b a).symm
+    · rw [z] at b ⊢; exact (advance hr _).2.1 a b
+  · intro x a
+    change gap r (f x) ≤ r at a
+    have := Nat.mod_le (f x) (3*r)
+    unfold gap at a
+    simp only [Function.comp_apply, center]
+    split <;> omega
+
+theorem restThin (hr : 2 ≤ r) (lf : Layered G f k)
+    (pos : ∀ x ∈ A, 0 < (gap r ∘ f) x) : Thin G A (3*k*r) := by
+  rw [show 3*k*r = (3*r)*k by ring]
+  apply stripThin lf 0 _ (floorTag r ∘ f)
+  · intro x a y b e
+    have ha := pos x a; have hb := pos y b
+    have := lf.1 e; have := lf.1 e.symm
+    simp only [Function.comp_apply] at ha hb ⊢
+    rcases (show f x = f y ∨ f x = f y + 1 ∨ f y = f x + 1 by omega) with z|z|z
+    · rw [z]
+    · rw [z] at ha ⊢; exact ((advance hr _).2.2 ha).symm
+    · rw [z] at hb ⊢; exact (advance hr _).2.2 hb
+  · intro x _
+    have := Nat.mod_lt (f x) (show 0 < 3*r by omega)
+    simp only [Function.comp_apply,floorTag]
+    omega
+
+end Lax278242Proofs
+import Lax278242Proofs.Refine
+import Mathlib.Data.Finite.Sum
+
+open Lax278242.Graphs Lax278242.Sphere Lax278242.Transversal
+open Set
+namespace Lax278242Proofs
+variable {W E F : Type} {x y z : W} {edge : E → Set W} {U : Set E}
+
+variable [Finite W] [Finite E] [Finite F] {face : F → Set W}
+namespace Mesh
+
+variable (T : Triangulation W E F)
+open Sum
+
+def nearG (u : W ⊕ F) := graph (dual (redge T) (rface T)) {e | u ∈ redge T e}
+
+theorem connectLocal (u : W ⊕ F) {a b : Corner T} (au : u ∈ rface T a)
+    (bu : u ∈ rface T b) (h : a.i = b.i) :
+    Link (nearG T u) (star (rface T) u) a b := by
+  by_cases eq : a = b
+  · subst b; exact reflL _ au
+  refine edgeL au bu ?_
+  have adj : ∀ c : Corner T, c.i = a.i → c.x ≠ a.x → c.x ≠ b.x →
+      u ∈ redge T (inr c) → (nearG T u).Adj a b := by
+    intro c i j k e
+    exact ⟨eq,inr c,e,(newDual T _ _).mpr ⟨i,j⟩,(newDual T _ _).mpr ⟨i.trans h,k⟩⟩
+  cases u with
+  | inl x =>
+    obtain ⟨p,q⟩ := (oldFace T x a).mp au
+    exact adj ⟨a.i,x,p⟩ rfl q ((oldFace T x b).mp bu).2 (.inr rfl)
+  | inr i =>
+    have ex : ¬ T.face a.i ⊆ {a.x,b.x} := by
+      intro sub
+      have n := ncard_mono sub
+      rw [T.triples] at n
+      have := ncard_insert_le a.x {b.x}
+      rw [ncard_singleton] at this
+      omega
+    obtain ⟨x,hx,n⟩ := not_subset.mp ex
+    exact adj ⟨a.i,x,hx⟩ rfl (fun e => n (.inl e)) (fun e => n (.inr e))
+      (.inl (congrArg inr ((newFace T _ a).mp au)))
+
+theorem plainNew (u : W ⊕ F) : ConnectedIn (nearG T u) (star (rface T) u) := by
+  intro a au b bu
+  cases u with
+  | inr i =>
+    exact connectLocal T _ au bu (((newFace T i a).mp au).symm.trans ((newFace T i b).mp bu))
+  | inl x =>
+    have ha := ((oldFace T _ _).mp au).1
+    have hb := ((oldFace T _ _).mp bu).1
+    have path := T.around x ∅ (by simp) _ ha _ hb
+    let A := star (rface T) (inl x)
+    let G := nearG T (inl x)
+    have all : ∀ c : Corner T, c.i = b.i → c ∈ A → Link G A a c := by
+      apply path.2.2 (fun i => ∀ c : Corner T, c.i = i → c ∈ A → Link G A a c)
+      · exact fun _ h k => connectLocal T _ au k h.symm
+      rintro i _ j _ ⟨ne,e,⟨xe,_⟩,ei,ej⟩ prev c eq hc
+      obtain ⟨l,hl,el,_⟩ := oldSide T ei
+      obtain ⟨r,hr,er,_⟩ := oldSide T ej
+      have edge : inl x ∈ redge T (inl e) := mem_image_of_mem _ xe
+      have ll := prev l hl (el edge)
+      have lr : Link G A l r := edgeL (el edge) (er edge)
+        ⟨fun h => ne (hl.symm.trans ((congrArg Corner.i h).trans hr)),inl e,edge,el,er⟩
+      exact transL ll (transL lr (connectLocal T _ (er edge) hc (hr.trans eq.symm)))
+    exact all b rfl bu
+
+theorem oldAdj {x y : W} (e : (graph T.edge univ).Adj x y) :
+    (graph (redge T) univ).Adj (inl x) (inl y) := by
+  obtain ⟨ne,o,_,h,k⟩ := e
+  exact ⟨fun q => ne (inl.inj q),inl o,trivial,mem_image_of_mem inl h,mem_image_of_mem inl k⟩
+
+theorem midAdj {x : W} {i : F} (h : x ∈ T.face i) :
+    (graph (redge T) univ).Adj (inl x) (inr i) :=
+  ⟨by simp,inr ⟨i,x,h⟩,trivial,.inr rfl,.inl rfl⟩
+
+theorem meshConn : ConnectedIn (graph (redge T) univ) univ := by
+  obtain ⟨r⟩ := T.vertex
+  let G := graph (redge T) univ
+  have old : ∀ x : W, Link G univ (inl r) (inl x) := by
+    intro x
+    exact (T.connected r trivial x trivial).2.2 (fun y => Link G univ (inl r) (inl y))
+      (reflL G trivial) (fun _ _ _ _ e h => transL h (edgeL trivial trivial (oldAdj T e)))
+  have all : ∀ u, Link G univ (inl r) u := by
+    rintro (x|i)
+    · exact old x
+    obtain ⟨x,h⟩ := (ncard_pos).mp (show 0 < (T.face i).ncard by rw [T.triples]; decide)
+    exact transL (old x) (edgeL trivial trivial (midAdj T h))
+  exact fun x _ y _ => transL (symL (all x)) (all y)
+
+theorem otherCorners {x : W} {i : F} (a : x ∈ T.face i) :
+    ∃ b c : Corner T, b.i = i ∧ c.i = i ∧ b.x ≠ x ∧ c.x ≠ x ∧ b ≠ c := by
+  obtain ⟨u,v,n,h⟩ := ncard_eq_two.mp (show (T.face i \ {x}).ncard = 2 by
+    rw [ncard_sdiff_singleton_of_mem a,T.triples])
+  have u' : u ∈ T.face i \ {x} := by rw [h];simp
+  have v' : v ∈ T.face i \ {x} := by rw [h];simp
+  exact ⟨⟨i,u,u'.1⟩,⟨i,v,v'.1⟩,rfl,rfl,u'.2,v'.2,fun e => n (congrArg Corner.x e)⟩
+
+def refineAll : Triangulation (W ⊕ F) (E ⊕ Corner T) (Corner T) where
+  edge := redge T
+  face := rface T
+  distinctEdges := edgeInj T
+  distinctFaces := faceInj T
+  vertex := T.vertex.elim fun x => ⟨inl x⟩
+  pairs := pairNew T
+  triples := threeNew T
+  sides := sideNew T
+  two := twoNew T
+  incident := by
+    rintro (x|i)
+    · obtain ⟨i,h⟩ := T.incident x
+      obtain ⟨a,_,e,_,ne,_⟩ := otherCorners T h
+      exact ⟨a,(oldFace T _ a).mpr ⟨e.symm ▸ h,Ne.symm ne⟩⟩
+    obtain ⟨x,h⟩ := (ncard_pos).mp (show 0 < (T.face i).ncard by rw [T.triples]; decide)
+    exact ⟨⟨i,x,h⟩,(newFace T _ _).mpr rfl⟩
+  around := robust (edgeInj T) (pairNew T) (threeNew T) (sideNew T) (twoNew T) (plainNew T)
+  connected := meshConn T
+  euler := by rw [Nat.card_sum,Nat.card_sum]; have := T.euler; omega
+
+end Mesh
+end Lax278242Proofs
+import Lax278242Proofs.Circuit
+
+open Lax278242.Graphs Lax278242.Sphere Set
+namespace Lax278242Proofs.Mesh
+
+abbrev Four := Fin 4
+abbrev SixEdges := {s : Set Four // s ⊆ univ ∧ s.ncard = 2}
+
+def side4 (a : SixEdges) := a.val
+def face4 (i : Four) : Set Four := ({i} : Set Four)ᶜ
+
+theorem tetraSides (i x y : Four) (_ : x ∈ face4 i) (_ : y ∈ face4 i) (h : x ≠ y) :
+    ∃ e, side4 e = {x,y} := ⟨⟨{x,y},subset_univ _,ncard_pair h⟩,rfl⟩
+
+theorem tetraPairs (e : SixEdges) : (dual side4 face4 e).ncard = 2 := by
+  have eq : dual side4 face4 e = e.valᶜ := by
+    ext x
+    constructor
+    · exact fun h k => (show x ∈ face4 x from h k) rfl
+    · exact fun h y a f => h ((show y = x from f) ▸ a)
+  rw [eq,ncard_compl,e.property.2,Nat.card_fin]
+
+theorem tetraTriples (i : Four) : (face4 i).ncard = 3 := by
+  rw [face4,ncard_compl,ncard_singleton,Nat.card_fin]
+
+theorem tetraAround (x : Four) :
+    ConnectedIn (graph (dual side4 face4) {e | x ∈ side4 e}) (star face4 x) := by
+  intro i hi j hj
+  by_cases eq : i = j
+  · subst j; exact reflL _ hi
+  let e : SixEdges := ⟨({i,j} : Set Four)ᶜ,subset_univ _,
+    by rw [ncard_compl,ncard_pair eq,Nat.card_fin]⟩
+  apply edgeL hi hj
+  refine ⟨eq,e,fun h => h.elim hi hj,?_,?_⟩
+  · exact fun _ a k => a (.inl k)
+  · exact fun _ a k => a (.inr k)
+
+def tetra : Triangulation Four SixEdges Four where
+  edge := side4
+  face := face4
+  distinctEdges := fun _ _ h => Subtype.ext h
+  distinctFaces := by
+    intro x y eq
+    by_contra hn
+    have h : x ∈ face4 y := hn
+    rw [← eq] at h
+    exact h rfl
+  vertex := ⟨0⟩
+  pairs := fun e => e.property.2
+  triples := tetraTriples
+  sides := tetraSides
+  two := tetraPairs
+  incident := by
+    intro x
+    by_cases h : x = 0
+    · subst x; exact ⟨1,show (0:Four) ≠ 1 by decide⟩
+    exact ⟨0,h⟩
+  around := robust (fun _ _ h => Subtype.ext h) (fun e => e.property.2)
+    tetraTriples tetraSides tetraPairs tetraAround
+  connected := by
+    intro x a y b
+    by_cases h : x = y
+    · subst y; exact reflL _ a
+    exact edgeL a b ⟨h,⟨{x,y},subset_univ _,ncard_pair h⟩,trivial,mem_insert _ _,
+      mem_insert_of_mem _ rfl⟩
+  euler := by
+    have h : Nat.card SixEdges = 6 := by
+      change Nat.card ↥{s : Set Four | s ⊆ univ ∧ s.ncard = 2} = 6
+      rw [Nat.card_coe_set_eq,ncard_powerset_ncard (toFinite _),ncard_univ,Nat.card_fin]
+      decide
+    rw [h,Nat.card_fin]
+
+end Lax278242Proofs.Mesh
+import Lax278242Proofs.Unite
+
+open Lax278242.Graphs
+namespace Lax278242Proofs
+variable {V : Type} {G : SimpleGraph V} {A B : Set V} {x y z : V}
+  {v : ℕ → V} {l u : ℕ}
+
+open Set
+variable {S C T : Set V} {k Δ b w D : ℕ} {d : V → ℕ}
+
+open Lax278242.Separators
+variable [Finite V] {U L R : Set V} {e : V → ℕ}
+
+theorem halfSize (hk : 0 < k) (sa : S ⊆ A) (eq : L ∪ R = A) (sz : 15*k ≤ S.ncard)
+    (cut : (L ∩ R).ncard ≤ k) (bl : 3*(S \ L).ncard ≤ 2*S.ncard)
+    (br : 3*(S \ R).ncard ≤ 2*S.ncard) :
+    marks S L R ⊆ L ∧ L ⊆ A ∧ L.ncard < A.ncard ∧
+    5*k ≤ (marks S L R).ncard ∧ (marks S L R).ncard ≤ S.ncard := by
+  obtain ⟨c,_,b⟩ := marksSize sa eq
+  have la : L ⊆ A := eq ▸ subset_union_left
+  refine ⟨?_,la,ncard_lt_ncard ⟨la,?_⟩,by omega,by omega⟩
+  · rintro x (a|a)
+    · exact (show x ∈ L ∪ R by rw [eq]; exact sa a.1).resolve_right a.2
+    exact a.1
+  · intro al
+    have sb : S ⊆ marks S L R := by
+      intro x a
+      by_cases h : x ∈ R
+      · exact .inr ⟨al (sa a),h⟩
+      exact .inl ⟨a,h⟩
+    have := ncard_mono sb
+    omega
+
+theorem singleLevels (G : SimpleGraph V) (sz : A.ncard ≤ w) (hd : 0 < D) :
+    Levels G A (fun _ => 0) w D := by
+  refine ⟨fun _ _ _ _ _ => Nat.zero_le _,?_,?_⟩
+  · intro _ _ _ _ _ _ _ _ h
+    simp at h
+  · intro C ca _ b _ t
+    apply le_trans _ (Nat.le_mul_of_pos_right w (Nat.pow_pos hd))
+    exact (ncard_mono (show first C (fun _ => 0) (b+t) ⊆ A from
+      fun _ h => ca h.1)).trans sz
+
+theorem withRoot (hk : 0 < k) (hd : 0 < Δ) (deg : DegreeAtMost G Δ)
+    (sep : Balanced G U k) (au : A ⊆ U) (sa : S ⊆ A)
+    (lo : 5*k ≤ S.ncard) (mx : S.ncard ≤ 30*k*Δ) :
+    ∃ d, Root G A S d k Δ := by
+  induction h : A.ncard using Nat.strong_induction_on generalizing A S with
+  | h n ih =>
+    by_cases sz : 15*k ≤ S.ncard
+    · obtain ⟨L,R,side,cut,bl,br⟩ := sep A au S sa sz
+      obtain ⟨ml,la,lt,lo',hi'⟩ := halfSize hk sa side.1 sz cut bl br
+      obtain ⟨mr,ra,rt,ro',rh'⟩ := halfSize hk sa ((union_comm R L).trans side.1) sz
+        (by rwa [inter_comm]) br bl
+      obtain ⟨d,l⟩ := ih _ (lt.trans_eq h) (la.trans au) ml lo' (hi'.trans mx) rfl
+      obtain ⟨e,r⟩ := ih _ (rt.trans_eq h) (ra.trans au) mr ro' (rh'.trans mx) rfl
+      exact rootsJoin hk sa side mx cut lo' ro' l r
+    obtain ⟨B,sb,ba,sm,db⟩ := detach G sa
+    have more := enough hk hd
+    have hi : B.ncard ≤ 30*k := by omega
+    have fsz : (frontier G A B).ncard ≤ 30*k*Δ :=
+      (frontierSize deg).trans (Nat.mul_le_mul_right _ hi)
+    have fa : frontier G A B ⊆ A \ B := fun _ h => h.1
+    have lt : (A \ B).ncard < n := by
+      have := ncard_sdiff_add_ncard_of_subset ba
+      have := ncard_mono sb
+      omega
+    by_cases big : 5*k ≤ (A \ B).ncard
+    · let m := max (5*k) (frontier G A B).ncard
+      have hma : m ≤ (A \ B).ncard := max_le big (ncard_mono fa)
+      have hmm : m ≤ 30*k*Δ := max_le (by nlinarith) fsz
+      obtain ⟨T,ft,ta,te⟩ := exists_subsuperset_card_eq fa (le_max_right _ _) hma
+      have lower : 5*k ≤ T.ncard := te ▸ le_max_left _ _
+      have upper := te.le.trans hmm
+      obtain ⟨d,rt⟩ := ih _ lt (sdiff_subset.trans au) ta lower upper rfl
+      exact prefixRoot hk hd lo sb ba db sm hi rt.levels (fun _ h => rt.start _ (ft h))
+        (whole rt hk upper)
+    have small : (A \ B).ncard ≤ 90*k*Δ := by nlinarith
+    apply prefixRoot hk hd lo sb ba db sm hi
+      (singleLevels G small (show 0 < 15*Δ by omega)) (fun _ _ => rfl)
+    intro t
+    apply le_trans _ (Nat.le_mul_of_pos_right _ (Nat.pow_pos (by omega)))
+    exact (ncard_mono (show first (A \ B) (fun _ => 0) t ⊆ A \ B from
+      fun _ h => h.1)).trans small
+
+/--
+---
+conclusion: Lax278242.Separators.detached
+---
+Recursively split a large set of marked vertices across a balanced separation.
+For a small set, detach the root and recurse on its external neighbourhood.
+The count of vertices in the first levels keeps track of branching without
+introducing a separate indexing tree.
+-/
+theorem detached {V : Type} [Finite V] {G : SimpleGraph V} {U : Set V}
+    {k Δ : ℕ} (hk : 0 < k) (hd : 0 < Δ)
+    (deg : DegreeAtMost G Δ) (sep : Balanced G U k) :
+    ∃ d : V → ℕ, Levels G U d (90*k*Δ) (15*Δ) := by
+  have := enough hk hd
+  by_cases big : 5*k ≤ U.ncard
+  · obtain ⟨S,sa,eq⟩ := exists_subset_card_eq big
+    obtain ⟨d,r⟩ := withRoot hk hd deg sep Subset.rfl sa eq.ge (by nlinarith)
+    exact ⟨d,r.levels⟩
+  exact ⟨_,singleLevels G (by nlinarith) (by omega)⟩
+
+end Lax278242Proofs
+import Lax278242Proofs.Forest
+
+open Lax278242.Graphs
+namespace Lax278242Proofs
+variable {V : Type} {G : SimpleGraph V} {A B : Set V} {x y z : V}
+  {v : ℕ → V} {l u : ℕ}
+
+open Set
+variable {S C T : Set V} {k Δ b w D : ℕ} {d : V → ℕ}
+
+open Lax278242.Separators
+variable [Finite V] {U L R : Set V} {e : V → ℕ}
+
+theorem agreeLevels (lv : Levels G A d w D) (eq : ∀ x ∈ A, e x = d x) :
+    Levels G A e w D := by
+  refine ⟨?_,?_,?_⟩
+  · intro x y a b adj
+    rw [eq x a,eq y b]
+    exact lv.1 a b adj
+  · intro x a y b z c f g m n
+    rw [eq x a,eq y b] at m
+    rw [eq x a,eq z c] at n
+    refine monoL (lv.2.1 _ a _ b _ c f g m n) ?_
+    rintro u ⟨h,k⟩
+    exact ⟨h,by rw [eq u h,k,eq _ b]⟩
+  · intro C ca con b lo t
+    have q := lv.2.2 C ca con b (fun x h => by rw [← eq x (ca h)]; exact lo _ h) t
+    refine le_trans (Set.ncard_le_ncard ?_ ?_) q
+    · rintro x ⟨a,h⟩
+      exact ⟨a,by rw [← eq x (ca a)]; exact h⟩
+    · exact Set.toFinite _
+
+theorem unionLevels (side : Sides G A L R) (both : ∀ x ∈ L ∩ R, d x = 0)
+    (ll : Levels G L d w D) (rr : Levels G R d w D)
+    (tot : ∀ t, (first A d t).ncard ≤ w*D^t) : Levels G A d w D := by
+  have la : L ⊆ A := side.1 ▸ subset_union_left
+  have ra : R ⊆ A := side.1 ▸ subset_union_right
+  refine ⟨?_,?_,?_⟩
+  · intro x y a b e
+    rcases side.2 x a y b e with h|h
+    · exact ll.1 h.1 h.2 e
+    · exact rr.1 h.1 h.2 e
+  · intro x a y b z c f g m n
+    rcases side.2 x a y b f with h|h <;> rcases side.2 x a z c g with j|j
+    · exact monoL (ll.2.1 _ h.1 _ h.2 _ j.2 f g m n) (fun _ q => ⟨la q.1,q.2⟩)
+    · have := both x ⟨h.1,j.1⟩; omega
+    · have := both x ⟨j.1,h.1⟩; omega
+    · exact monoL (rr.2.1 _ h.1 _ h.2 _ j.2 f g m n) (fun _ q => ⟨ra q.1,q.2⟩)
+  · intro C ca con b lo t
+    by_cases zero : b = 0
+    · rw [zero,zero_add]
+      exact le_trans (ncard_mono (fun _ h => ⟨ca h.1,h.2⟩ : first C d t ⊆ first A d t)) (tot t)
+    have sub : C ⊆ L ∨ C ⊆ R := by
+      by_cases cl : C ⊆ L
+      · exact .inl cl
+      obtain ⟨x,hx,nl⟩ := Set.not_subset.mp cl
+      have xr := (show x ∈ L ∪ R by rw [side.1]; exact ca hx).resolve_left nl
+      right
+      intro y hy
+      apply (con x hx y hy).2.2 (fun i => i ∈ R) xr
+      intro i a j c e ir
+      rcases side.2 i (ca a) j (ca c) e with p|p
+      · have := both i ⟨p.1,ir⟩; have := lo i a; omega
+      exact p.2
+    exact sub.elim (fun h => ll.2.2 _ h con b lo t) (fun h => rr.2.2 _ h con b lo t)
+
+def marks (S L R : Set V) := (S \ R) ∪ (L ∩ R)
+
+theorem marksSize (sa : S ⊆ A) (eq : L ∪ R = A) :
+    (marks S L R).ncard = (S \ R).ncard + (L ∩ R).ncard ∧
+    (marks S L R).ncard + (marks S R L).ncard ≤ S.ncard + 2*(L ∩ R).ncard ∧
+    S.ncard ≤ (marks S L R).ncard + (S \ L).ncard := by
+  have dis : Disjoint (S \ R) (S \ L) := by
+    refine disjoint_left.mpr ?_
+    intro x h j
+    have a := sa h.1
+    rw [← eq] at a
+    exact a.elim j.2 h.2
+  have s : (S \ R) ∪ (S \ L) ⊆ S := fun _ h => h.elim And.left And.left
+  have t : S ⊆ marks S L R ∪ (S \ L) := by
+    intro x a
+    by_cases xl : x ∈ L
+    · by_cases xr : x ∈ R
+      · exact .inl (.inr ⟨xl,xr⟩)
+      exact .inl (.inl ⟨a,xr⟩)
+    exact .inr ⟨a,xl⟩
+  have ll : (marks S L R).ncard = (S \ R).ncard + (L ∩ R).ncard :=
+    ncard_union_eq (disjoint_left.mpr (fun _ a b => a.2 b.2))
+  have rr : (marks S R L).ncard = (S \ L).ncard + (R ∩ L).ncard :=
+    ncard_union_eq (disjoint_left.mpr (fun _ a b => a.2 b.2))
+  rw [inter_comm R L] at rr
+  have n := ncard_mono s
+  rw [ncard_union_eq dis] at n
+  exact ⟨ll,by omega,(ncard_mono t).trans (ncard_union_le _ _)⟩
+
+/-- Identify the two roots. The separator is included in both root bags.
+Counting it once preserves the slack needed for the next induction step. -/
+theorem rootsJoin (hk : 0 < k) (sa : S ⊆ A) (side : Sides G A L R)
+    (mx : S.ncard ≤ 30*k*Δ) (cut : (L ∩ R).ncard ≤ k)
+    (lo : 5*k ≤ (marks S L R).ncard) (ro : 5*k ≤ (marks S R L).ncard)
+    (l : Root G L (marks S L R) d k Δ) (r : Root G R (marks S R L) e k Δ) :
+    ∃ f, Root G A S f k Δ := by
+  classical
+  let f := fun x => if x ∈ L then d x else e x
+  have fl : ∀ x ∈ L, f x = d x := fun _ h => if_pos h
+  have both : ∀ x ∈ L ∩ R, f x = 0 :=
+    fun x a => (fl x a.1).trans (l.start _ (.inr a))
+  have fr : ∀ x ∈ R, f x = e x := by
+    intro x a
+    by_cases xl : x ∈ L
+    · rw [both x ⟨xl,a⟩,r.start x (.inr ⟨a,xl⟩)]
+    exact if_neg xl
+  have eq : ∀ t, first A f t = first L d t ∪ first R e t := by
+    intro t
+    ext x
+    simp only [first,← side.1, mem_ofPred_eq,mem_union]
+    constructor
+    · rintro ⟨a|a,h⟩
+      · exact .inl ⟨a,by rwa [← fl x a]⟩
+      · exact .inr ⟨a,by rwa [← fr x a]⟩
+    · rintro (⟨a,h⟩|⟨a,h⟩)
+      · exact ⟨.inl a,by rwa [fl x a]⟩
+      · exact ⟨.inr a,by rwa [fr x a]⟩
+  have s := (marksSize sa side.1).2.1
+  have small : (first A f 0).ncard + 5*k ≤ 3*S.ncard := by
+    have it : L ∩ R ⊆ first L d 0 ∩ first R e 0 :=
+      fun x a => ⟨⟨a.1,(l.start _ (.inr a)).le⟩,⟨a.2,(r.start _ (.inr ⟨a.2,a.1⟩)).le⟩⟩
+    have := ncard_mono it
+    have := ncard_union_add_ncard_inter (first L d 0) (first R e 0)
+    rw [eq]
+    have := l.small; have := r.small
+    omega
+  have cost : ∀ t, 2*k * (first A f (t+1)).ncard ≤
+      (S.ncard - 2*k) * (90*k*Δ * (15*Δ)^t) := by
+    intro t
+    rw [eq]
+    apply le_trans (Nat.mul_le_mul_left _ (ncard_union_le _ _))
+    rw [Nat.mul_add]
+    apply le_trans (Nat.add_le_add (l.budget t) (r.budget t))
+    rw [← Nat.add_mul]
+    exact Nat.mul_le_mul_right _ (by omega)
+  refine ⟨f,⟨unionLevels side both (agreeLevels l.levels fl) (agreeLevels r.levels fr) ?_,?_,small,cost⟩⟩
+  · intro t
+    cases t with
+    | zero => rw [pow_zero,mul_one]; nlinarith
+    | succ t =>
+      rw [pow_succ]
+      exact (topBudget hk mx (cost t)).trans (le_of_eq (by ring))
+  · intro x a
+    by_cases xl : x ∈ L
+    · by_cases xr : x ∈ R
+      · exact both _ ⟨xl,xr⟩
+      exact (fl _ xl).trans (l.start _ (.inl ⟨a,xr⟩))
+    exact (show f x = e x from if_neg xl).trans (r.start _ (.inl ⟨a,xl⟩))
+
+end Lax278242Proofs

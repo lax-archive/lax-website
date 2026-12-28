@@ -1,0 +1,34 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Combinatorics.SimpleGraph.Clique
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.List.FinRange
+
+-- Lax762056.ColumnGraph
+section
+namespace Lax762056.ColumnGraph
+end Lax762056.ColumnGraph
+end
+
+-- Lax762056.MaxCut
+section
+namespace Lax762056.MaxCut
+end Lax762056.MaxCut
+end
+
+-- Lax762056.Reduction
+section
+namespace Lax762056.Reduction
+
+open ColumnGraph MaxCut
+
+abbrev Edge {n : ℕ} (F : SimpleGraph (Fin n)) :=
+  {e : Fin n × Fin n // e.1 < e.2 ∧ F.Adj e.1 e.2}
+
+abbrev Row {n : ℕ} (F : SimpleGraph (Fin n)) := Edge F × Bool
+
+end Lax762056.Reduction
+end

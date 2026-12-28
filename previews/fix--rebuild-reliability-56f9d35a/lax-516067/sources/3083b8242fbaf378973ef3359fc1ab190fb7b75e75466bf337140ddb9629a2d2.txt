@@ -1,0 +1,197 @@
+import Mathlib.NumberTheory.LegendreSymbol.QuadraticChar.Basic
+
+/-!
+---
+title: What the trace of the congruent number curves is at each prime, without the rank
+type: theorem
+---
+The congruent number curve of $n$ is $E_n : y^2 = x^3 - n^2 x$. For a prime $p$,
+each $x \in \mathbb{F}_p$ contributes $1 + \chi(x^3 - n^2 x)$ affine points, where
+$\chi$ is the quadratic character of $\mathbb{F}_p$ with $\chi(0) = 0$. This
+concept defines
+
+$$a_p(E_n) = -\sum_{x \in \mathbb{F}_p} \chi(x^3 - n^2 x),$$
+
+which for $p \nmid 2n$ is the trace of Frobenius $p + 1 - \#E_n(\mathbb{F}_p)$. It is
+the same definition as in the record lax-712553. Three statements about it:
+
+1. **Vanishing at $p \equiv 3 \pmod 4$.** For every integer $n$ and every prime $p \equiv 3 \pmod 4$,
+   $a_p(E_n) = 0$. For $p \nmid 2n$ this says $\#E_n(\mathbb{F}_p) = p + 1$: the curve
+   is supersingular at $p$. The reason is that $x^3 - n^2 x$ is odd and $-1$ is a
+   non-square modulo such $p$.
+2. **The primes dividing $n$.** For every odd prime $p$ dividing $n$, the sum is
+   $-\sum_x \chi(x^3) = -\sum_x \chi(x) = 0$. Here $E_n$ reduces to the singular
+   curve $y^2 = x^3$, so this is a statement about the sum, not about a smooth curve.
+3. **One magnitude for the whole family.** For every prime $p \nmid n$,
+   $a_p(E_n)^2 = a_p(E_1)^2$: all the congruent number curves have the same
+   $|a_p|$ at $p$, and only the sign, $\chi(n)$, depends on $n$.
+
+Together they say what local arithmetic decides about these curves without touching
+the rank: at half of all primes the trace is $0$ for every $n$, and at the others its
+size does not depend on $n$. For example $E_1$ has rank $0$ and $E_6$ has rank $1$,
+yet $|a_p(E_1)| = |a_p(E_6)|$ at every prime $p \ge 5$, so these numbers alone cannot
+tell the ranks apart.
+-/
+
+namespace Lax516067.CongruentCurveTrace
+
+/-- The trace of Frobenius of `E_n : y² = x³ − n² x` at the prime `p`, as the
+character sum `−∑_x χ(x³ − n² x)`. -/
+noncomputable def a_p (n : ℤ) (p : ℕ) [Fact p.Prime] : ℤ :=
+  -∑ x : ZMod p, quadraticChar (ZMod p) (x ^ 3 - (n : ZMod p) ^ 2 * x)
+
+/-- Vanishing at `p ≡ 3 (mod 4)`: `a_p(E_n) = 0` for every `n` and every prime `p ≡ 3 (mod 4)`. -/
+axiom a_p_eq_zero_of_mod_four_eq_three (n : ℤ) (p : ℕ) [Fact p.Prime] (hp : p % 4 = 3) :
+    a_p n p = 0
+
+/-- At an odd prime dividing `n`, the character sum is zero. -/
+axiom a_p_eq_zero_of_dvd (n : ℤ) (p : ℕ) [Fact p.Prime] (hp : p ≠ 2)
+    (hn : (n : ZMod p) = 0) : a_p n p = 0
+
+/-- All congruent number curves share `|a_p|` at every prime not dividing `n`. -/
+axiom a_p_sq_eq_a_p_one_sq (n : ℤ) (p : ℕ) [Fact p.Prime] (hn : (n : ZMod p) ≠ 0) :
+    a_p n p ^ 2 = a_p 1 p ^ 2
+
+end Lax516067.CongruentCurveTrace
+import Mathlib.Algebra.Group.EvenFunction
+import Mathlib.NumberTheory.LegendreSymbol.QuadraticChar.Basic
+
+/-!
+---
+title: The quadratic character sum of an odd function vanishes when −1 is a non-square
+type: theorem
+---
+Let $F$ be a finite field and $\chi$ its quadratic character, with $\chi(0) = 0$.
+If $f : F \to F$ is odd, $f(-x) = -f(x)$, then reindexing the sum by the bijection
+$x \mapsto -x$ and using that $\chi$ is multiplicative gives
+
+$$\sum_{x \in F} \chi(f(x)) = \chi(-1) \sum_{x \in F} \chi(f(x)).$$
+
+So if $-1$ is not a square in $F$, that is $\chi(-1) = -1$, the sum equals its own
+negative and is $0$. Nothing about $f$ is used except that it is odd: the statement
+is not specific to elliptic curves, and the curves of the second concept are one
+instance of it.
+-/
+
+namespace Lax516067.OddCharacterSum
+
+/-- Over a finite field in which `−1` is a non-square, the quadratic character sum
+of any odd function is zero. -/
+axiom sum_quadraticChar_comp_eq_zero_of_odd {F : Type*} [Field F] [Fintype F]
+    [DecidableEq F] (hF : quadraticChar F (-1) = -1) {f : F → F} (hf : Function.Odd f) :
+    ∑ x : F, quadraticChar F (f x) = 0
+
+end Lax516067.OddCharacterSum
+import Mathlib.Tactic
+import Lax516067.CongruentCurveTrace
+import Lax516067Proofs.OddCharacterSum
+
+namespace Lax516067Proofs.CongruentCurveTrace
+
+open Lax516067.CongruentCurveTrace
+
+private theorem quadraticChar_neg_one_of_mod_four_eq_three (p : ℕ) [Fact p.Prime]
+    (hp : p % 4 = 3) : quadraticChar (ZMod p) (-1) = -1 := by
+  have hF : ringChar (ZMod p) ≠ 2 := by rw [ZMod.ringChar_zmod_n]; omega
+  rw [quadraticChar_neg_one hF, ZMod.card p, ZMod.χ₄_nat_three_mod_four hp]
+
+private theorem quadraticChar_cube (p : ℕ) [Fact p.Prime] (x : ZMod p) :
+    quadraticChar (ZMod p) (x ^ 3) = quadraticChar (ZMod p) x := by
+  rw [show x ^ 3 = x * x * x by ring, map_mul, map_mul]
+  rcases eq_or_ne x 0 with h | h
+  · simp [h]
+  · rcases quadraticChar_dichotomy h with h' | h' <;> rw [h'] <;> norm_num
+
+/-- The substitution `x = n t` (the quadratic twist identity). -/
+private theorem twist (n : ℤ) (p : ℕ) [Fact p.Prime] (hn : (n : ZMod p) ≠ 0) :
+    a_p n p = quadraticChar (ZMod p) (n : ZMod p) * a_p 1 p := by
+  have hcube : quadraticChar (ZMod p) ((n : ZMod p) ^ 3)
+      = quadraticChar (ZMod p) (n : ZMod p) := quadraticChar_cube p _
+  unfold a_p
+  have hbij : ∑ x : ZMod p, quadraticChar (ZMod p) (x ^ 3 - (n : ZMod p) ^ 2 * x)
+      = ∑ t : ZMod p, quadraticChar (ZMod p)
+          (((n : ZMod p) * t) ^ 3 - (n : ZMod p) ^ 2 * ((n : ZMod p) * t)) :=
+    (Equiv.sum_comp (Equiv.mulLeft₀ (n : ZMod p) hn)
+      (fun x => quadraticChar (ZMod p) (x ^ 3 - (n : ZMod p) ^ 2 * x))).symm
+  rw [hbij]
+  have hstep : ∀ t : ZMod p,
+      quadraticChar (ZMod p) (((n : ZMod p) * t) ^ 3 - (n : ZMod p) ^ 2 * ((n : ZMod p) * t))
+        = quadraticChar (ZMod p) (n : ZMod p) * quadraticChar (ZMod p) (t ^ 3 - t) := by
+    intro t
+    have heq : ((n : ZMod p) * t) ^ 3 - (n : ZMod p) ^ 2 * ((n : ZMod p) * t)
+        = (n : ZMod p) ^ 3 * (t ^ 3 - t) := by ring
+    rw [heq, map_mul, hcube]
+  simp_rw [hstep]
+  rw [← Finset.mul_sum]
+  ring
+
+/--
+---
+conclusion: Lax516067.CongruentCurveTrace.a_p_eq_zero_of_mod_four_eq_three
+---
+`x³ − n²x` is odd and `χ(−1) = −1` for `p ≡ 3 (mod 4)` (Mathlib's `quadraticChar_neg_one`
+with `ZMod.χ₄_nat_three_mod_four`), so the sum vanishes by the odd-function lemma.
+-/
+theorem a_p_eq_zero_of_mod_four_eq_three (n : ℤ) (p : ℕ) [Fact p.Prime] (hp : p % 4 = 3) :
+    a_p n p = 0 := by
+  rw [a_p, Lax516067Proofs.OddCharacterSum.sum_quadraticChar_comp_eq_zero_of_odd
+      (quadraticChar_neg_one_of_mod_four_eq_three p hp) fun x => by ring, neg_zero]
+
+/--
+---
+conclusion: Lax516067.CongruentCurveTrace.a_p_eq_zero_of_dvd
+---
+With `n = 0` in `ZMod p` the summand is `χ(x³) = χ(x)³ = χ(x)`, and the quadratic
+character sums to zero over a field of odd characteristic (`quadraticChar_sum_zero`).
+-/
+theorem a_p_eq_zero_of_dvd (n : ℤ) (p : ℕ) [Fact p.Prime] (hp : p ≠ 2)
+    (hn : (n : ZMod p) = 0) : a_p n p = 0 := by
+  have hF : ringChar (ZMod p) ≠ 2 := by rw [ZMod.ringChar_zmod_n]; exact hp
+  have h : ∀ x : ZMod p, quadraticChar (ZMod p) (x ^ 3 - (n : ZMod p) ^ 2 * x)
+      = quadraticChar (ZMod p) x := by
+    intro x
+    rw [hn, show x ^ 3 - (0 : ZMod p) ^ 2 * x = x ^ 3 by ring, quadraticChar_cube]
+  unfold a_p
+  simp_rw [h]
+  rw [quadraticChar_sum_zero hF, neg_zero]
+
+/--
+---
+conclusion: Lax516067.CongruentCurveTrace.a_p_sq_eq_a_p_one_sq
+---
+By the twist identity `a_p(E_n) = χ(n) a_p(E_1)` (substitute `x = n t`) and
+`χ(n)² = 1` for `n ≠ 0` in `ZMod p` (`quadraticChar_sq_one`).
+-/
+theorem a_p_sq_eq_a_p_one_sq (n : ℤ) (p : ℕ) [Fact p.Prime] (hn : (n : ZMod p) ≠ 0) :
+    a_p n p ^ 2 = a_p 1 p ^ 2 := by
+  rw [twist n p hn, mul_pow, quadraticChar_sq_one hn, one_mul]
+
+end Lax516067Proofs.CongruentCurveTrace
+import Mathlib.Tactic
+import Lax516067.OddCharacterSum
+
+namespace Lax516067Proofs.OddCharacterSum
+
+/--
+---
+conclusion: Lax516067.OddCharacterSum.sum_quadraticChar_comp_eq_zero_of_odd
+---
+Reindex by `x ↦ −x` (`Equiv.neg`), use `f (−x) = −f x = (−1) · f x` and the
+multiplicativity of `χ` to get `S = χ(−1) S`; with `χ(−1) = −1` this is `S = −S`.
+-/
+theorem sum_quadraticChar_comp_eq_zero_of_odd {F : Type*} [Field F] [Fintype F]
+    [DecidableEq F] (hF : quadraticChar F (-1) = -1) {f : F → F} (hf : Function.Odd f) :
+    ∑ x : F, quadraticChar F (f x) = 0 := by
+  have h : ∑ x : F, quadraticChar F (f x)
+      = quadraticChar F (-1) * ∑ x : F, quadraticChar F (f x) :=
+    calc ∑ x : F, quadraticChar F (f x)
+      _ = ∑ x : F, quadraticChar F (f (-x)) :=
+          (Fintype.sum_equiv (Equiv.neg F) _ _ fun _ => rfl).symm
+      _ = ∑ x : F, quadraticChar F (-1) * quadraticChar F (f x) :=
+          Finset.sum_congr rfl fun x _ => by
+            rw [hf x, show -f x = (-1) * f x by ring, map_mul]
+      _ = quadraticChar F (-1) * ∑ x : F, quadraticChar F (f x) := (Finset.mul_sum ..).symm
+  rw [hF] at h
+  linarith
+
+end Lax516067Proofs.OddCharacterSum

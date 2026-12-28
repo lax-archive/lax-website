@@ -1,0 +1,113 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Combinatorics.SimpleGraph.Coloring.Vertex
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.Fintype.Basic
+import Mathlib.Data.List.Chain
+import Mathlib.Data.List.OfFn
+import Mathlib.Data.Nat.Bits
+import Mathlib.Data.Nat.Lattice
+import Mathlib.Data.Set.Card
+import Mathlib.Tactic.DeriveFintype
+
+-- Lax434930.PolynomialTime
+section
+namespace Lax434930.PolynomialTime
+
+/-- A finite binary string. -/
+abbrev Word := List Bool
+
+end Lax434930.PolynomialTime
+end
+
+-- Lax429075.Reductions
+section
+namespace Lax429075.Reductions
+end Lax429075.Reductions
+end
+
+-- Lax228581.TwinWidth
+section
+namespace Lax228581.TwinWidth
+end Lax228581.TwinWidth
+end
+
+-- Lax528502.ContractionInput
+section
+namespace Lax528502.ContractionInput
+
+open Lax228581.TwinWidth
+
+/-- The incidence matrix of a relation on numbered rows and columns. -/
+noncomputable def matrix (m n : ℕ) (R : Fin m → Fin n → Prop) : List ℕ := by
+  classical
+  exact (List.ofFn fun i => List.ofFn fun j => if R i j then 1 else 0).flatten
+
+end Lax528502.ContractionInput
+end
+
+-- Lax759944.BinaryWordEncoding
+section
+set_option backward.isDefEq.respectTransparency false
+
+namespace Lax759944.BinaryWordEncoding
+
+/-- The finite alphabet used to encode lists of natural numbers. -/
+inductive Symbol
+  | separator
+  | zero
+  | one
+  deriving DecidableEq, Fintype, Inhabited
+
+/-- Encode one natural number, including the separator which begins it. -/
+def encodeNat (n : ℕ) : List Symbol :=
+  .separator :: n.bits.map (fun b => if b then .one else .zero)
+
+/-- The canonical binary encoding of a finite list of natural numbers. -/
+def encode (x : List ℕ) : List Symbol :=
+  x.flatMap encodeNat
+
+end Lax759944.BinaryWordEncoding
+end
+
+-- Lax528502.ColoringInstances
+section
+namespace Lax528502.ColoringInstances
+
+open Lax228581.TwinWidth Lax434930.PolynomialTime Lax759944.BinaryWordEncoding
+
+/-- Write the RAM binary encoding over 2 symbols. A separator is 1, a zero
+digit is 00, and a one digit is 01. These codewords form a prefix code. -/
+def binary (words : List ℕ) : Word :=
+  (encode words).flatMap fun s => match s with
+    | .separator => [true]
+    | .zero => [false, false]
+    | .one => [false, true]
+
+end Lax528502.ColoringInstances
+end
+
+-- Lax528502.DisjointPaths
+section
+namespace Lax528502.DisjointPaths
+
+open Lax434930.PolynomialTime Lax429075.Reductions
+
+structure Instance where
+  n : ℕ
+  arc : Fin n → Fin n → Prop
+  forward : ∀ u v, arc u v → u < v
+  terminals : List (Fin n × Fin n)
+  nonempty : terminals ≠ []
+  distinct : (terminals.flatMap fun p => [p.1, p.2]).Nodup
+
+/-- The order and arc matrix, then the count of terminal pairs and the pairs. -/
+noncomputable def Instance.bits (I : Instance) : Word :=
+  ColoringInstances.binary (I.n :: ContractionInput.matrix I.n I.n I.arc ++
+    [I.terminals.length] ++ I.terminals.flatMap fun (s, t) => [s.val, t.val])
+
+end Lax528502.DisjointPaths
+end

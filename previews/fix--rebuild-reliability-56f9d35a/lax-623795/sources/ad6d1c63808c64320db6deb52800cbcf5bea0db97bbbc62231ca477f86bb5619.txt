@@ -1,0 +1,342 @@
+import Lax623795.TemporalGraphs
+
+/-!
+---
+title: Growth of Temporal Reachability
+type: lemma
+---
+
+Let `X` be a nonempty proper set of vertices in an always-connected temporal
+graph. Fix a nonempty time interval ending at `endTime`. If the vertices reachable
+from `X` during this interval do not yet comprise the whole vertex set, extending
+the interval by one valid time step strictly enlarges the reachable vertex set.
+-/
+
+universe u
+
+namespace Lax623795.TemporalExploration
+
+open Lax623795.TemporalGraphs
+
+/-- Extending a reachability interval by one connected snapshot discovers a new vertex. -/
+axiom reachableVertexSet_ssubset_next
+    {V : Type u} (G : TemporalGraph V) (X : Set V)
+    (startTime endTime nextTime : G.Timestep)
+    (h_connected : G.AlwaysConnected)
+    (hX_nonempty : X.Nonempty)
+    (_hX_proper : X ≠ Set.univ)
+    (h_interval : startTime.val.val ≤ endTime.val.val)
+    (h_next : nextTime.val.val = endTime.val.val + 1)
+    (h_reachable_proper :
+      G.reachableVertexSet X startTime endTime ≠ Set.univ) :
+    G.reachableVertexSet X startTime endTime ⊂
+      G.reachableVertexSet X startTime nextTime
+
+end Lax623795.TemporalExploration
+import Mathlib.Combinatorics.SimpleGraph.Connectivity.Connected
+import Mathlib.Data.List.Chain
+import Mathlib.Data.PNat.Notation
+
+/-!
+---
+title: Temporal Graphs
+type: definition
+---
+
+A temporal graph has a positive finite lifetime and an undirected, loop-free graph
+at each consecutive positive time step. Its footprint contains every edge that
+appears during its lifetime, and it is always connected when every snapshot is
+connected. A temporal walk may be empty, with no visited vertices, or nonempty,
+with a start time, an end time, and snapshot edges traversed at strictly increasing
+times. A nonempty walk may remain at one vertex throughout its time interval. The
+reachable vertex set of `X` in a time interval consists of the vertices reachable
+within that interval from at least one vertex of `X`.
+-/
+
+universe u
+
+namespace Lax623795.TemporalGraphs
+
+/--
+A finite-lifetime temporal graph on the vertex type `V`.
+
+The positive natural number `lifetime` is the final time step. The snapshots are
+indexed consecutively by the positive times `1, ..., lifetime`.
+Each snapshot is the undirected, loop-free simple graph whose edges are
+active at that time. The vertex type `V` is not required to be finite.
+-/
+structure TemporalGraph (V : Type u) where
+  lifetime : ℕ+
+  snapshot : { t : ℕ+ // t.val ≤ lifetime.val } → SimpleGraph V
+
+namespace TemporalGraph
+
+/-- A valid positive time step during the lifetime of `G`. -/
+abbrev Timestep {V : Type u} (G : TemporalGraph V) :=
+  { t : ℕ+ // t.val ≤ G.lifetime.val }
+
+/-- Two vertices are adjacent in `G` at time `t`. -/
+def AdjAt {V : Type u} (G : TemporalGraph V)
+    (t : G.Timestep) (x y : V) : Prop :=
+  (G.snapshot t).Adj x y
+
+/-- The set of vertices adjacent to `v` in `G` at time `t`. -/
+def neighborSetAt {V : Type u} (G : TemporalGraph V)
+    (t : G.Timestep) (v : V) : Set V :=
+  (G.snapshot t).neighborSet v
+
+/-- The static graph containing every edge that appears in any snapshot of `G`. -/
+def footprint {V : Type u} (G : TemporalGraph V) : SimpleGraph V :=
+  ⨆ t, G.snapshot t
+
+/-- A temporal graph is always connected when each of its snapshots is connected. -/
+def AlwaysConnected {V : Type u} (G : TemporalGraph V) : Prop :=
+  ∀ t, (G.snapshot t).Connected
+
+/-- A visit records the vertex occupied by a walk at a particular time step. -/
+structure Visit {V : Type u} (G : TemporalGraph V) where
+  vertex : V
+  timestep : G.Timestep
+
+/-- `next` may follow `current` when time increases and the walk waits or traverses an edge. -/
+def IsValidSuccessor {V : Type u} (G : TemporalGraph V)
+    (current next : G.Visit) : Prop :=
+  current.timestep.val.val < next.timestep.val.val ∧
+    (current.vertex = next.vertex ∨
+      G.AdjAt next.timestep current.vertex next.vertex)
+
+/--
+A temporal walk is a chain of timed vertex visits.
+
+Times strictly increase. Between consecutive visits the walk either remains at the
+same vertex or traverses an edge active at the later time. The empty list is the
+temporal walk with no visited vertices.
+-/
+structure TemporalWalk {V : Type u} (G : TemporalGraph V) where
+  visits : List G.Visit
+  chain : visits.IsChain (G.IsValidSuccessor)
+
+namespace TemporalWalk
+
+/-- The temporal walk with no visited vertices. -/
+def empty {V : Type u} (G : TemporalGraph V) : G.TemporalWalk where
+  visits := []
+  chain := .nil
+
+/-- The instantaneous temporal walk consisting of one visit. -/
+def singleton {V : Type u} (G : TemporalGraph V)
+    (v : V) (t : G.Timestep) : G.TemporalWalk where
+  visits := [⟨v, t⟩]
+  chain := .singleton _
+
+/-- A temporal walk that stays at `v` from `startTime` until the later `endTime`. -/
+def stay {V : Type u} (G : TemporalGraph V) (v : V)
+    (startTime endTime : G.Timestep)
+    (h : startTime.val.val < endTime.val.val) : G.TemporalWalk where
+  visits := [⟨v, startTime⟩, ⟨v, endTime⟩]
+  chain := by
+    simp [IsValidSuccessor, h]
+
+/-- The first visit of `W`, or `none` when `W` is empty. -/
+def startVisit? {V : Type u} {G : TemporalGraph V} (W : G.TemporalWalk) : Option G.Visit :=
+  W.visits.head?
+
+/-- The final visit of `W`, or `none` when `W` is empty. -/
+def endVisit? {V : Type u} {G : TemporalGraph V} (W : G.TemporalWalk) : Option G.Visit :=
+  W.visits.getLast?
+
+/-- The starting vertex of `W`, or `none` when `W` is empty. -/
+def startVertex? {V : Type u} {G : TemporalGraph V} (W : G.TemporalWalk) : Option V :=
+  W.startVisit?.map Visit.vertex
+
+/-- The final vertex of `W`, or `none` when `W` is empty. -/
+def endVertex? {V : Type u} {G : TemporalGraph V} (W : G.TemporalWalk) : Option V :=
+  W.endVisit?.map Visit.vertex
+
+/-- The starting time of `W`, or `none` when `W` is empty. -/
+def startTime? {V : Type u} {G : TemporalGraph V} (W : G.TemporalWalk) : Option G.Timestep :=
+  W.startVisit?.map Visit.timestep
+
+/-- The final time of `W`, or `none` when `W` is empty. -/
+def endTime? {V : Type u} {G : TemporalGraph V} (W : G.TemporalWalk) : Option G.Timestep :=
+  W.endVisit?.map Visit.timestep
+
+/-- Every visit of `W` occurs in the inclusive interval from `startTime` to `endTime`. -/
+def IsWithin {V : Type u} {G : TemporalGraph V} (W : G.TemporalWalk)
+    (startTime endTime : G.Timestep) : Prop :=
+  ∀ visit ∈ W.visits,
+    startTime.val.val ≤ visit.timestep.val.val ∧
+      visit.timestep.val.val ≤ endTime.val.val
+
+/--
+Two temporal walks can be concatenated when either one is empty, or when the first
+ends at exactly the timed vertex where the second begins.
+-/
+def CanConcat {V : Type u} {G : TemporalGraph V}
+    (W W' : G.TemporalWalk) : Prop :=
+  match W.visits, W'.visits with
+  | [], _ => True
+  | _, [] => True
+  | left, first :: _ => left.getLast? = some first
+
+/--
+Concatenate compatible temporal walks, counting their common timed vertex only once.
+The empty temporal walk is a left and right identity.
+-/
+def concat {V : Type u} {G : TemporalGraph V}
+    (W W' : G.TemporalWalk) (h : W.CanConcat W') : G.TemporalWalk := by
+  rcases W with ⟨visits, chain⟩
+  rcases W' with ⟨visits', chain'⟩
+  cases visits with
+  | nil => exact ⟨visits', chain'⟩
+  | cons first rest =>
+      cases visits' with
+      | nil => exact ⟨first :: rest, chain⟩
+      | cons first' rest' =>
+          refine ⟨(first :: rest) ++ rest', ?_⟩
+          cases rest' with
+          | nil => simpa using chain
+          | cons second' tail' =>
+              apply chain.append chain'.tail
+              intro last hlast next hnext
+              have hjoin : (first :: rest).getLast? = some first' := h
+              have hlast_eq : last = first' := by
+                rw [hjoin] at hlast
+                have hlast_eq' : first' = last := by simpa using hlast
+                exact hlast_eq'.symm
+              have hnext_eq : next = second' := by
+                have hnext_eq' : second' = next := by simpa using hnext
+                exact hnext_eq'.symm
+              simpa [hlast_eq, hnext_eq] using chain'.rel
+
+end TemporalWalk
+
+/-- Vertex `finish` is temporally reachable from `start` if a temporal walk joins them. -/
+def Reachable {V : Type u} (G : TemporalGraph V) (start finish : V) : Prop :=
+  ∃ W : G.TemporalWalk,
+    W.startVertex? = some start ∧ W.endVertex? = some finish
+
+/--
+The vertices reachable within `[startTime, endTime]` from at least one vertex in `X`.
+-/
+def reachableVertexSet {V : Type u} (G : TemporalGraph V) (X : Set V)
+    (startTime endTime : G.Timestep) : Set V :=
+  { finish | ∃ start ∈ X, ∃ W : G.TemporalWalk,
+      W.startVertex? = some start ∧
+      W.endVertex? = some finish ∧
+      W.IsWithin startTime endTime }
+
+end TemporalGraph
+
+end Lax623795.TemporalGraphs
+import Lax623795.TemporalExploration
+
+universe u
+
+namespace Lax623795Proofs
+
+open Lax623795.TemporalGraphs
+
+/--
+---
+conclusion: Lax623795.TemporalExploration.reachableVertexSet_ssubset_next
+---
+-/
+lemma reachableVertexSet_ssubset_next
+    {V : Type u} (G : TemporalGraph V) (X : Set V)
+    (startTime endTime nextTime : G.Timestep)
+    (h_connected : G.AlwaysConnected)
+    (hX_nonempty : X.Nonempty)
+    (_hX_proper : X ≠ Set.univ)
+    (h_interval : startTime.val.val ≤ endTime.val.val)
+    (h_next : nextTime.val.val = endTime.val.val + 1)
+    (h_reachable_proper :
+      G.reachableVertexSet X startTime endTime ≠ Set.univ) :
+    G.reachableVertexSet X startTime endTime ⊂
+      G.reachableVertexSet X startTime nextTime := by
+  let R := G.reachableVertexSet X startTime endTime
+  let Rnext := G.reachableVertexSet X startTime nextTime
+  change R ⊂ Rnext
+  change R ≠ Set.univ at h_reachable_proper
+  apply Set.ssubset_iff_exists.mpr
+  constructor
+  · intro finish hfinish
+    rcases hfinish with ⟨start, hstart, W, hWstart, hWfinish, hWwithin⟩
+    refine ⟨start, hstart, W, hWstart, hWfinish, ?_⟩
+    intro visit hvisit
+    obtain ⟨hlower, hupper⟩ := hWwithin visit hvisit
+    exact ⟨hlower, by omega⟩
+  · obtain ⟨initial, hinitial⟩ := hX_nonempty
+    have hinitial_R : initial ∈ R := by
+      refine ⟨initial, hinitial, TemporalGraph.TemporalWalk.singleton G initial startTime,
+        ?_, ?_, ?_⟩
+      · rfl
+      · rfl
+      · intro visit hvisit
+        simp only [TemporalGraph.TemporalWalk.singleton, List.mem_singleton] at hvisit
+        subst visit
+        exact ⟨le_rfl, h_interval⟩
+    obtain ⟨outside, houtside⟩ :=
+      (Set.ne_univ_iff_exists_notMem R).mp h_reachable_proper
+    obtain ⟨staticWalk⟩ := (h_connected nextTime) initial outside
+    obtain ⟨dart, _hdart, hdart_start, hdart_end⟩ :=
+      staticWalk.exists_boundary_dart R hinitial_R houtside
+    rcases hdart_start with ⟨start, hstart, W, hWstart, hWend, hWwithin⟩
+    have hW_nonempty : W.visits ≠ [] := by
+      intro hnil
+      simp [TemporalGraph.TemporalWalk.endVertex?,
+        TemporalGraph.TemporalWalk.endVisit?, hnil] at hWend
+    let lastVisit := W.visits.getLast hW_nonempty
+    have hlast_mem : lastVisit ∈ W.visits := by
+      exact List.getLast_mem hW_nonempty
+    have hlast_vertex : lastVisit.vertex = dart.fst := by
+      simpa [TemporalGraph.TemporalWalk.endVertex?,
+        TemporalGraph.TemporalWalk.endVisit?,
+        List.getLast?_eq_some_getLast hW_nonempty, lastVisit] using hWend
+    have hlast_within := hWwithin lastVisit hlast_mem
+    have hlast_time_lt : lastVisit.timestep.val.val < nextTime.val.val := by
+      omega
+    let nextVisit : G.Visit := ⟨dart.snd, nextTime⟩
+    have hadjacent : G.AdjAt nextTime lastVisit.vertex dart.snd := by
+      change (G.snapshot nextTime).Adj lastVisit.vertex dart.snd
+      rw [hlast_vertex]
+      exact dart.adj
+    have hsuccessor : G.IsValidSuccessor lastVisit nextVisit := by
+      refine ⟨hlast_time_lt, Or.inr ?_⟩
+      simpa [nextVisit] using hadjacent
+    let Wnext : G.TemporalWalk :=
+      { visits := W.visits ++ [nextVisit]
+        chain := W.chain.append (.singleton _) (by
+          intro last hlast next hnext
+          have hgetLast : W.visits.getLast? = some lastVisit := by
+            exact List.getLast?_eq_some_getLast hW_nonempty
+          have hlast_eq : last = lastVisit := by
+            rw [hgetLast] at hlast
+            have hlast_eq' : lastVisit = last := by simpa using hlast
+            exact hlast_eq'.symm
+          have hnext_eq : next = nextVisit := by
+            have hnext_eq' : nextVisit = next := by simpa using hnext
+            exact hnext_eq'.symm
+          simpa [hlast_eq, hnext_eq] using hsuccessor) }
+    have hWnext_start : Wnext.startVertex? = some start := by
+      change ((W.visits ++ [nextVisit]).head?).map
+        TemporalGraph.Visit.vertex = some start
+      rw [List.head?_append_of_ne_nil _ hW_nonempty]
+      exact hWstart
+    have hWnext_end : Wnext.endVertex? = some dart.snd := by
+      simp [Wnext, TemporalGraph.TemporalWalk.endVertex?,
+        TemporalGraph.TemporalWalk.endVisit?, nextVisit]
+    have hWnext_within : Wnext.IsWithin startTime nextTime := by
+      intro visit hvisit
+      have hmem : visit ∈ W.visits ∨ visit = nextVisit := by
+        simpa [Wnext] using hvisit
+      rcases hmem with h_old | rfl
+      · obtain ⟨hlower, hupper⟩ := hWwithin visit h_old
+        exact ⟨hlower, by omega⟩
+      · simp only [nextVisit]
+        exact ⟨by omega, le_rfl⟩
+    have hdart_end_next : dart.snd ∈ Rnext :=
+      ⟨start, hstart, Wnext, hWnext_start, hWnext_end, hWnext_within⟩
+    exact ⟨dart.snd, hdart_end_next, hdart_end⟩
+
+end Lax623795Proofs

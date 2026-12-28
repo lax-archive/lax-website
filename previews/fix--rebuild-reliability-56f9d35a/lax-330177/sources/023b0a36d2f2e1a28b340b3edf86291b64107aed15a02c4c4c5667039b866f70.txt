@@ -1,0 +1,2026 @@
+import Lax330177.Representations
+
+/-!
+---
+title: Snapshot adjacency and edge labels
+type: lemma
+---
+An arc is active at time t exactly when its label set contains t.
+
+[Read the proof.](Lax330177Proofs.Observations.active_label.html)
+-/
+namespace Lax330177.ActiveLabel
+open Lax330177.Representations
+variable {n k : ℕ} {G : Graph n} {mode : TraversalMode}
+
+axiom active_label (G : Graph n) (t : Fin G.lifetime) (u v : Fin n) : t ∈ (toLabels G).labels u v ↔ G.edge t u v
+end Lax330177.ActiveLabel
+import Lax330177.Paths
+
+/-!
+---
+title: Replacing undirected edges by opposite arcs
+type: lemma
+---
+Replacing each undirected edge occurrence by both directed orientations preserves exactly the same timed paths of every length in the chosen traversal mode.
+
+[Read the proof.](Lax330177Proofs.Basic.bidirect_paths.html)
+-/
+namespace Lax330177.BidirectPaths
+open Lax330177.Representations
+open Lax330177.Settings
+open Lax330177.Paths
+
+axiom bidirect_paths {n s} (G : InterpretedGraph n s) (_ : s.direction = .undirected) (k : ℕ) : TemporalPath (bidirect G).graph s.mode k = TemporalPath G.graph s.mode k
+end Lax330177.BidirectPaths
+import Lax330177.Examples
+
+/-!
+---
+title: A proper graph can have a walk with equal departure times
+type: lemma
+---
+On a proper undirected graph, a nonstrict walk can traverse one edge and immediately traverse it back at the same time.
+
+[Read the proof.](Lax330177Proofs.Basic.bounce_same_time.html)
+-/
+namespace Lax330177.BounceSameTime
+open Lax330177.Representations
+open Lax330177.Settings
+open Lax330177.Paths
+open Lax330177.Examples
+
+axiom bounce_same_time : IsProper .undirected repeatedEdge ∧ ¬ StrictMono simultaneousBounce.time
+end Lax330177.BounceSameTime
+import Lax330177.Examples
+
+/-!
+---
+title: Reachability can fail transitivity
+type: lemma
+---
+In both traversal modes, the same three-vertex chain has 0 reaching 1 and 1 reaching 2, although 0 cannot reach 2.
+
+[Read the proof.](Lax330177Proofs.Basic.chain_failure.html)
+-/
+namespace Lax330177.ChainFailure
+open Lax330177.Representations
+open Lax330177.Settings
+open Lax330177.Paths
+open Lax330177.Examples
+
+axiom chain_failure (m : TraversalMode) : ¬ (∀ u v z, Reaches backwardsChain m u v → Reaches backwardsChain m v z → Reaches backwardsChain m u z)
+end Lax330177.ChainFailure
+import Lax330177.UniformCosts
+
+/-!
+---
+title: Three-vertex examples separating path objectives
+type: definition
+---
+The chain 0 → 1 → 2 is available at times 0 through 3. An optional shortcut
+0 → 2 makes a triangle. Every traversal takes c units, where c is zero or one.
+In the triangle compare the direct departures at 0 and 3 with the two-hop
+journey departing at 0 and c. In the chain compare departures (0,3) with (0,c).
+These witnesses distinguish optimality predicates, allowing ties.
+
+- [Early and late direct paths.](Lax330177Proofs.CostExamples.direct_choices.html) In the triangle, direct departures at 0 and 3 both minimize hops, elapsed time and waiting for either traversal cost. Of these two paths, only the early one is foremost and only the late one is latest-departing.
+- [A shortest path can wait longer.](Lax330177Proofs.CostExamples.slow_shortest.html) On the chain without the shortcut, departures at 0 and 3 give a shortest path for either traversal cost. Another feasible path arrives in less elapsed time and has less total waiting.
+- [A detour with no waiting.](Lax330177Proofs.CostExamples.no_wait_detour.html) In the triangle, the two-hop path departing at 0 and c minimizes waiting for either traversal cost and uses more hops than the shortcut. It is fastest exactly when c is zero.
+-/
+namespace Lax330177.CostExamples
+open Lax330177.Representations Lax330177.Durations Lax330177.OptimalPaths
+
+abbrev network (shortcut : Bool) : Graph 3 where
+  lifetime := 4
+  edge _ u v := u.val + 1 = v.val ∨ (shortcut = true ∧ u = 0 ∧ v = 2)
+  loopless := by intro t u; fin_cases u <;> simp
+
+def query (shortcut : Bool) (c : Fin 2) : Query (network shortcut) where
+  source := 0
+  target := 2
+  release := 0
+  deadline := 3+c.val
+  transit _ _ _ := c.val
+
+def direct (late : Bool) (c : Fin 2) : Candidate (query true c) where
+  hops := 1
+  vertex := ![0,2]
+  time := fun _ => if late then 3 else 0
+  departure := if late then 3 else 0
+  arrival := (if late then 3 else 0) + c.val
+  feasible := by cases late <;> fin_cases c <;> dsimp [DurationPath, Feasible, query, network] <;> decide
+  starts := rfl
+  ends := rfl
+  released := by cases late <;> fin_cases c <;> dsimp [DurationPath, Feasible, query, network] <;> decide
+  inOrder := by cases late <;> fin_cases c <;> dsimp [DurationPath, Feasible, query, network] <;> decide
+  onTime := by cases late <;> fin_cases c <;> dsimp [DurationPath, Feasible, query, network] <;> decide
+  first := by cases late <;> fin_cases c <;> dsimp [DurationPath, Feasible, query, network] <;> decide
+  last := by cases late <;> fin_cases c <;> dsimp [DurationPath, Feasible, query, network] <;> decide
+  instantaneous := by cases late <;> fin_cases c <;> dsimp [DurationPath, Feasible, query, network] <;> decide
+
+def via (shortcut slow : Bool) (c : Fin 2) : Candidate (query shortcut c) where
+  hops := 2
+  vertex := id
+  time := ![0, if slow then 3 else ⟨c.val, by change c.val < 4; omega⟩]
+  departure := 0
+  arrival := (if slow then 3 else c.val) + c.val
+  feasible := by cases shortcut <;> cases slow <;> fin_cases c <;> dsimp [DurationPath, Feasible, query, network] <;> decide
+  starts := rfl
+  ends := rfl
+  released := by cases shortcut <;> cases slow <;> fin_cases c <;> dsimp [DurationPath, Feasible, query, network] <;> decide
+  inOrder := by cases shortcut <;> cases slow <;> fin_cases c <;> dsimp [DurationPath, Feasible, query, network] <;> decide
+  onTime := by cases shortcut <;> cases slow <;> fin_cases c <;> dsimp [DurationPath, Feasible, query, network] <;> decide
+  first := by cases shortcut <;> cases slow <;> fin_cases c <;> dsimp [DurationPath, Feasible, query, network] <;> decide
+  last := by cases shortcut <;> cases slow <;> fin_cases c <;> dsimp [DurationPath, Feasible, query, network] <;> decide
+  instantaneous := by cases shortcut <;> cases slow <;> fin_cases c <;> dsimp [DurationPath, Feasible, query, network] <;> decide
+
+
+
+end Lax330177.CostExamples
+
+
+import Lax330177.CostExamples
+
+/-!
+---
+title: Early and late direct paths
+type: lemma
+---
+On the three-vertex chain and its shortcut triangle, each traversal takes c units, where c is zero or one. In the triangle, direct departures at 0 and 3 both minimize hops, elapsed time and waiting for either traversal cost. Of these two paths, only the early one is foremost and only the late one is latest-departing.
+
+[Read the proof.](Lax330177Proofs.CostExamples.direct_choices.html)
+-/
+namespace Lax330177.DirectChoices
+open Lax330177.Representations Lax330177.Durations Lax330177.OptimalPaths
+open Lax330177.CostExamples
+
+axiom direct_choices (c : Fin 2) :
+    Shortest (direct false c) ∧ Fastest (direct false c) ∧ MinimumWaiting (direct false c) ∧
+    Foremost (direct false c) ∧ ¬ LatestDeparture (direct false c) ∧
+    Shortest (direct true c) ∧ Fastest (direct true c) ∧ MinimumWaiting (direct true c) ∧
+    LatestDeparture (direct true c) ∧ ¬ Foremost (direct true c)
+end Lax330177.DirectChoices
+import Mathlib
+import Lax330177.Representations
+import Lax330177.Paths
+
+/-!
+---
+title: Traversal times
+type: definition
+---
+Each occurrence has a natural traversal time. The next departure may occur at arrival. The lifetime bounds departure times and the final arrival may fall outside it.
+
+- [Feasible departure times.](Lax330177Proofs.Basic.uniform_modes.html) For integer timestamps, a departure sequence is feasible with traversal time zero exactly when it is weakly increasing. With traversal time one, it is feasible exactly when it is strictly increasing.
+- [The same timed paths.](Lax330177Proofs.Basic.uniform_paths.html) Fix the vertex sequence and every departure time. They form a path with uniform traversal time zero exactly when they form a nonstrict temporal path, and with uniform time one exactly when they form a strict temporal path.
+- [The same reachable pairs.](Lax330177Proofs.Basic.uniform_reaches.html) For every pair of vertices, reachability with uniform traversal time zero is equivalent to nonstrict reachability, and reachability with uniform time one is equivalent to strict reachability.
+-/
+namespace Lax330177.Durations
+open Lax330177.Representations
+open Lax330177.Paths
+noncomputable section
+attribute [local instance] Classical.propDecidable
+
+def Feasible {k : ℕ} (time duration : Fin k → ℕ) : Prop :=
+  ∀ i j, i < j → time i + duration i ≤ time j
+
+def DurationPath {n k} (G : Graph n) (δ : Fin G.lifetime → Fin n → Fin n → ℕ)
+    (x : Fin (k+1) → Fin n) (t : Fin k → Fin G.lifetime) : Prop :=
+  Function.Injective x ∧ (∀ i, G.edge (t i) (x i.castSucc) (x i.succ)) ∧
+    Feasible (fun i => (t i).val) (fun i => δ (t i) (x i.castSucc) (x i.succ))
+
+
+def DurationReaches {n} (G : Graph n) (δ : Fin G.lifetime → Fin n → Fin n → ℕ)
+    (u v : Fin n) : Prop :=
+  ∃ k, ∃ x : Fin (k+1) → Fin n, ∃ t : Fin k → Fin G.lifetime,
+    DurationPath G δ x t ∧ x 0 = u ∧ x (Fin.last k) = v
+
+
+
+end
+end Lax330177.Durations
+import Lax330177.UniformCosts
+
+/-!
+---
+title: Elapsed time splits into travel and waiting
+type: theorem
+---
+If every available traversal takes c time units, every feasible path has elapsed time equal to its total internal waiting time plus c times its number of hops.
+
+[Read the proof.](Lax330177Proofs.UniformCosts.elapsed_eq.html)
+-/
+namespace Lax330177.ElapsedEq
+open Lax330177.Representations Lax330177.OptimalPaths
+open Lax330177.UniformCosts
+variable {n : ℕ} {G : Graph n} {q : Query G}
+
+axiom elapsed_eq (p : Candidate q) (c : ℕ) (h : Uniform q c) :
+    p.elapsed = p.waiting + p.hops * c
+end Lax330177.ElapsedEq
+import Mathlib
+import Lax330177.Representations
+import Lax330177.Settings
+import Lax330177.Paths
+
+/-!
+---
+title: Counterexamples
+type: definition
+---
+A single repeated edge admits a simultaneous return walk under properness. A chain in reverse chronological order witnesses failure of transitivity.
+
+- [A simple graph can separate the traversal modes.](Lax330177Proofs.Basic.simple_separation.html) The directed chain with both arcs available only at time 0 is simple and fails properness. Its first vertex reaches its last nonstrictly but cannot reach it strictly.
+- [Properness does not imply simplicity.](Lax330177Proofs.Basic.proper_separation.html) One undirected edge appearing twice gives a proper graph that fails simplicity. The two opposite directed arcs are proper as well, since every two-step traversal returns to its starting vertex.
+- [A proper graph can have a walk with equal departure times.](Lax330177Proofs.Basic.bounce_same_time.html) On a proper undirected graph, a nonstrict walk can traverse one edge and immediately traverse it back at the same time.
+- [Reachability can fail transitivity.](Lax330177Proofs.Basic.chain_failure.html) In both traversal modes, the same three-vertex chain has 0 reaching 1 and 1 reaching 2, although 0 cannot reach 2.
+- [Reachability can be asymmetric even on a happy graph.](Lax330177Proofs.Basic.happy_asymmetry.html) The undirected chain with edge 1–2 at time 0 and edge 0–1 at time 1 is simple and proper. In both modes, 2 reaches 0 while 0 cannot reach 2.
+- [A temporal-edge trail can repeat a static edge.](Lax330177.TrailSeparation.html) Crossing one undirected edge at time 0 and returning at time 1 gives a temporal-edge trail that repeats its static edge.
+-/
+namespace Lax330177.Examples
+open Lax330177.Representations
+open Lax330177.Settings
+open Lax330177.Paths
+noncomputable section
+attribute [local instance] Classical.propDecidable
+abbrev repeatedEdge : Graph 2 where
+  lifetime := 2
+  edge _ u v := u ≠ v
+  loopless := by intro _ _ h; exact h rfl
+
+def bounce : Walk repeatedEdge .strict 2 where
+  vertex := ![0, 1, 0]
+  time := id
+  available := by intro i; fin_cases i <;> decide
+  ordered := by intro i j h; exact h
+
+
+
+
+def simultaneousBounce : Walk repeatedEdge .nonstrict 2 where
+  vertex := ![0, 1, 0]
+  time _ := (0 : Fin 2)
+  available := by intro i; fin_cases i <;> decide
+  ordered := by intro i j _; exact le_refl _
+
+
+abbrev backwardsChain : Graph 3 where
+  lifetime := 2
+  edge t u v :=
+    (t = 1 ∧ ((u = 0 ∧ v = 1) ∨ (u = 1 ∧ v = 0))) ∨
+    (t = 0 ∧ ((u = 1 ∧ v = 2) ∨ (u = 2 ∧ v = 1)))
+  loopless := by intro t u; fin_cases t <;> fin_cases u <;> decide
+
+def firstLeg : Walk backwardsChain .strict 1 where
+  vertex := ![0, 1]
+  time _ := (1 : Fin 2)
+  available := by intro i; fin_cases i; decide
+  ordered := by intro i j h; have := i.isLt; have := j.isLt; change i.val < j.val at h; omega
+
+def secondLeg : Walk backwardsChain .strict 1 where
+  vertex := ![1, 2]
+  time _ := (0 : Fin 2)
+  available := by intro i; fin_cases i; decide
+  ordered := by intro i j h; have := i.isLt; have := j.isLt; change i.val < j.val at h; omega
+
+
+
+
+
+
+
+abbrev simultaneousChain : Graph 3 where
+  lifetime := 1
+  edge _ u v := (u = 0 ∧ v = 1) ∨ (u = 1 ∧ v = 2)
+  loopless := by intro t u; fin_cases u <;> decide
+
+def chainPath : Walk simultaneousChain .nonstrict 2 where
+  vertex := id
+  time _ := 0
+  available := by intro i; fin_cases i <;> decide
+  ordered := by intro i j h; exact le_rfl
+
+
+
+def reverseChainPath : Walk backwardsChain .strict 2 where
+  vertex := ![2,1,0]
+  time := id
+  available := by intro i; fin_cases i <;> decide
+  ordered := by intro i j h; exact h
+
+
+end
+end Lax330177.Examples
+import Lax330177.Examples
+
+/-!
+---
+title: Reachability can be asymmetric even on a happy graph
+type: lemma
+---
+The undirected chain with edge 1–2 at time 0 and edge 0–1 at time 1 is simple and proper. In both modes, 2 reaches 0 while 0 cannot reach 2.
+
+[Read the proof.](Lax330177Proofs.Basic.happy_asymmetry.html)
+-/
+namespace Lax330177.HappyAsymmetry
+open Lax330177.Representations
+open Lax330177.Settings
+open Lax330177.Paths
+open Lax330177.Examples
+
+axiom happy_asymmetry (m : TraversalMode) : IsHappy .undirected backwardsChain ∧ Reaches backwardsChain m 2 0 ∧ ¬ Reaches backwardsChain m 0 2
+end Lax330177.HappyAsymmetry
+import Lax330177.Representations
+
+/-!
+---
+title: Labels to snapshots and back
+type: lemma
+---
+Starting from a time-labelled footprint, taking its snapshots and collecting the labels again recovers the original footprint, label sets, and lifetime.
+
+[Read the proof.](Lax330177Proofs.Basic.labels_snapshots.html)
+-/
+namespace Lax330177.LabelsSnapshots
+
+open Lax330177.Representations
+
+axiom labels_snapshots {n} (G : LabeledGraph n) : toLabels G.toSnapshots = G
+end Lax330177.LabelsSnapshots
+import Lax330177.CostExamples
+
+/-!
+---
+title: A detour with no waiting
+type: lemma
+---
+On the three-vertex chain and its shortcut triangle, each traversal takes c units, where c is zero or one. In the triangle, the two-hop path departing at 0 and c minimizes waiting for either traversal cost and uses more hops than the shortcut. It is fastest exactly when c is zero.
+
+[Read the proof.](Lax330177Proofs.CostExamples.no_wait_detour.html)
+-/
+namespace Lax330177.NoWaitDetour
+open Lax330177.Representations Lax330177.Durations Lax330177.OptimalPaths
+open Lax330177.CostExamples
+
+axiom no_wait_detour (c : Fin 2) : MinimumWaiting (via true false c) ∧
+    ¬ Shortest (via true false c) ∧ (Fastest (via true false c) ↔ c.val = 0)
+end Lax330177.NoWaitDetour
+import Lax330177.OptimalPaths
+
+/-!
+---
+title: Each objective attains its optimum
+type: theorem
+---
+Fix the endpoints, traversal times, release time and arrival deadline. If at least one feasible path exists, then each of the five criteria has an optimal path. The optimizing path may depend on the criterion.
+
+[Read the proof.](Lax330177Proofs.OptimalPaths.optima_exist.html)
+-/
+namespace Lax330177.OptimaExist
+open Lax330177.Representations Lax330177.Durations
+open Lax330177.OptimalPaths
+variable {n : ℕ} {G : Graph n} {q : Query G}
+
+axiom optima_exist (h : Nonempty (Candidate q)) :
+    (∃ p : Candidate q, Shortest p) ∧ (∃ p : Candidate q, Fastest p) ∧
+    (∃ p : Candidate q, Foremost p) ∧ (∃ p : Candidate q, LatestDeparture p) ∧
+    (∃ p : Candidate q, MinimumWaiting p)
+end Lax330177.OptimaExist
+import Lax330177.Durations
+import Mathlib.Order.Filter.Extr
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+
+/-!
+---
+title: Optimal temporal paths
+type: definition
+---
+Fix two vertices, traversal times, a release time and an inclusive arrival deadline.
+A shortest path minimizes traversals. A fastest path minimizes elapsed time from
+first departure to final arrival. Foremost paths minimize arrival, and latest
+departure paths maximize departure. Minimum waiting paths minimize the sum of
+idle gaps at internal vertices. Initial waiting and time after arrival do not
+contribute. A zero-edge path occupies its vertex at any one instant in the window.
+Every feasible query admits an optimizer for each of the five criteria.
+
+- [Each objective attains its optimum.](Lax330177Proofs.OptimalPaths.optima_exist.html) Fix the endpoints, traversal times, release time and arrival deadline. If at least one feasible path exists, then each of the five criteria has an optimal path. The optimizing path may depend on the criterion.
+-/
+namespace Lax330177.OptimalPaths
+open Lax330177.Representations Lax330177.Durations
+
+structure Query {n : ℕ} (G : Graph n) where
+  source : Fin n
+  target : Fin n
+  release : ℕ
+  deadline : ℕ
+  transit : Fin G.lifetime → Fin n → Fin n → ℕ
+
+variable {n : ℕ} {G : Graph n} (q : Query G)
+
+structure Candidate where
+  hops : ℕ
+  vertex : Fin (hops+1) → Fin n
+  time : Fin hops → Fin G.lifetime
+  feasible : DurationPath G q.transit vertex time
+  starts : vertex 0 = q.source
+  ends : vertex (Fin.last hops) = q.target
+  departure : ℕ
+  arrival : ℕ
+  released : q.release ≤ departure
+  inOrder : departure ≤ arrival
+  onTime : arrival ≤ q.deadline
+  first : ∀ h : 0 < hops, departure = (time ⟨0,h⟩).val
+  last : ∀ h : 0 < hops,
+    let i : Fin hops := ⟨hops-1, by omega⟩
+    arrival = (time i).val + q.transit (time i) (vertex i.castSucc) (vertex i.succ)
+  instantaneous : hops = 0 → departure = arrival
+
+variable {q}
+def Candidate.elapsed (p : Candidate q) := p.arrival - p.departure
+
+def Candidate.waiting (p : Candidate q) : ℕ :=
+  ∑ i : Fin p.hops, if h : i.val + 1 < p.hops then
+    (p.time ⟨i.val+1,h⟩).val - ((p.time i).val + q.transit (p.time i) (p.vertex i.castSucc) (p.vertex i.succ))
+  else 0
+
+def Shortest (p : Candidate q) := IsMinOn Candidate.hops Set.univ p
+def Fastest (p : Candidate q) := IsMinOn Candidate.elapsed Set.univ p
+def Foremost (p : Candidate q) := IsMinOn Candidate.arrival Set.univ p
+abbrev EarliestArrival (p : Candidate q) := Foremost p
+def LatestDeparture (p : Candidate q) := IsMaxOn Candidate.departure Set.univ p
+def MinimumWaiting (p : Candidate q) := IsMinOn Candidate.waiting Set.univ p
+
+end Lax330177.OptimalPaths
+
+import Mathlib
+import Lax330177.Representations
+import Lax330177.Settings
+
+/-!
+---
+title: Paths, walks and reachability
+type: definition
+---
+Walks may revisit vertices. Paths have injective vertex sequences. Departure times increase strictly or weakly according to the traversal mode.
+
+- [Walks and paths have the same reachability.](Lax330177Proofs.Basic.walk_path_reach.html) In either traversal mode, a temporal walk from u to v exists exactly when a temporal path from u to v exists.
+- [Strict paths give nonstrict reachability.](Lax330177Proofs.Basic.strict_inclusion.html) If u can reach v by a strict temporal path, then u can also reach v by a nonstrict temporal path in the same graph.
+- [Departure times on a proper graph.](Lax330177Proofs.Basic.proper_path_times.html) On a proper directed or undirected graph, every nonstrict temporal path already has strictly increasing departure times.
+- [Reachability on a proper graph.](Lax330177Proofs.Basic.proper_modes.html) On a proper directed or undirected graph, u reaches v strictly exactly when u reaches v nonstrictly.
+- [Replacing undirected edges by opposite arcs.](Lax330177Proofs.Basic.bidirect_paths.html) Replacing each undirected edge occurrence by both directed orientations preserves exactly the same timed paths of every length in the chosen traversal mode.
+- [Path supports determine reachability.](Lax330177Proofs.Basic.support_reach.html) If two graphs on the same vertices realize exactly the same ordered vertex sequences as temporal paths in their respective modes, then they have the same reachability relation.
+- [Temporal reachability is reflexive.](Lax330177.Reflexivity.html) Every vertex reaches itself in both modes, including at lifetime zero.
+- [Enlarging the allowed vertex set.](Lax330177.RestrictedMonotonicity.html) A path restricted to C remains feasible in any vertex superset D.
+- [Allowing all vertices.](Lax330177.UnrestrictedVertices.html) Restricting the path to the full vertex set recovers ordinary temporal reachability.
+- [Paths are static-edge trails.](Lax330177.PathTrail.html) A vertex-simple path never uses a footprint edge twice, even counting reverse traversals as the same undirected edge.
+- [Static-edge trails are temporal-edge trails.](Lax330177.TrailInclusion.html) A walk that never repeats a static edge never repeats an edge-time occurrence.
+- [Strict walks are temporal-edge trails.](Lax330177.StrictWalkTrail.html) A strict walk never repeats an edge-time occurrence.
+- [Properness of symmetric snapshots.](Lax330177.SymmetricProper.html) On symmetric snapshots, directed properness is equivalent to undirected properness.
+-/
+namespace Lax330177.Paths
+open Lax330177.Representations
+open Lax330177.Settings
+noncomputable section
+attribute [local instance] Classical.propDecidable
+structure Walk {n : ℕ} (G : Graph n) (mode : TraversalMode) (k : ℕ) where
+  vertex : Fin (k + 1) → Fin n
+  time : Fin k → Fin G.lifetime
+  available : ∀ i, G.edge (time i) (vertex i.castSucc) (vertex i.succ)
+  ordered : ∀ i j, i < j → TimeLE mode (time i).val (time j).val
+
+namespace Walk
+variable {n k : ℕ} {G : Graph n} {mode : TraversalMode}
+
+def start (w : Walk G mode k) := w.vertex 0
+def finish (w : Walk G mode k) := w.vertex (Fin.last k)
+def support (w : Walk G mode k) := List.ofFn w.vertex
+def IsPath (w : Walk G mode k) : Prop := Function.Injective w.vertex
+def IsStaticEdgeTrail (d : Direction) (w : Walk G mode k) : Prop :=
+  ∀ i j : Fin k, SameStaticEdge d (w.vertex i.castSucc) (w.vertex i.succ)
+    (w.vertex j.castSucc) (w.vertex j.succ) → i = j
+def IsTemporalEdgeTrail (d : Direction) (w : Walk G mode k) : Prop :=
+  ∀ i j : Fin k, SameStaticEdge d (w.vertex i.castSucc) (w.vertex i.succ)
+    (w.vertex j.castSucc) (w.vertex j.succ) → w.time i = w.time j → i = j
+
+def StaysIn (w : Walk G mode k) (C : Finset (Fin n)) : Prop := ∀ i, w.vertex i ∈ C
+def InWindow (w : Walk G mode k) (a b : ℕ) : Prop :=
+  ∀ i, a ≤ (w.time i).val ∧ (w.time i).val < b
+def IsClosed (w : Walk G mode k) : Prop := w.start = w.finish
+def IsCircuit (d : Direction) (w : Walk G mode k) : Prop :=
+  0 < k ∧ w.IsClosed ∧ w.IsStaticEdgeTrail d
+/-- Positive closed walk without repeated vertices except the final return.
+Undirected cycles also have at least three edges, directed cycles at least two. -/
+def IsCycle (d : Direction) (w : Walk G mode k) : Prop :=
+  (match d with | .directed => 2 ≤ k | .undirected => 3 ≤ k) ∧
+    w.IsClosed ∧ Function.Injective (fun i : Fin k => w.vertex i.castSucc)
+
+def nil (G : Graph n) (mode : TraversalMode) (v : Fin n) : Walk G mode 0 where
+  vertex _ := v
+  time := Fin.elim0
+  available := by intro i; exact Fin.elim0 i
+  ordered := by intro i; exact Fin.elim0 i
+
+
+def forgetStrict (w : Walk G .strict k) : Walk G .nonstrict k where
+  vertex := w.vertex
+  time := w.time
+  available := w.available
+  ordered := by intro i j h; exact Nat.le_of_lt (w.ordered i j h)
+
+
+
+
+
+
+
+/-- A contiguous segment, including its two endpoints. -/
+def segment (w : Walk G mode k) (a len : ℕ) (h : a + len ≤ k) :
+    Walk G mode len where
+  vertex i := w.vertex ⟨a + i.val, by omega⟩
+  time i := w.time ⟨a + i.val, by omega⟩
+  available i := w.available ⟨a + i.val, by omega⟩
+  ordered := by intro i j hij; apply w.ordered; change a + i.val < a + j.val; omega
+
+def take (w : Walk G mode k) (len : ℕ) (h : len ≤ k) := w.segment 0 len (by omega)
+def suffix (w : Walk G mode k) (a : ℕ) (h : a ≤ k) :=
+  w.segment a (k - a) (by omega)
+
+/-- Boundary condition for concatenation; empty operands impose no time constraint. -/
+def CanAppend {l : ℕ} (w : Walk G mode k) (z : Walk G mode l) : Prop :=
+  w.finish = z.start ∧ ∀ i j, TimeLE mode (w.time i).val (z.time j).val
+
+end Walk
+
+def Reaches {n : ℕ} (G : Graph n) (mode : TraversalMode) (u v : Fin n) : Prop :=
+  ∃ k, ∃ w : Walk G mode k, w.IsPath ∧ w.start = u ∧ w.finish = v
+def WalkReaches {n : ℕ} (G : Graph n) (mode : TraversalMode) (u v : Fin n) : Prop :=
+  ∃ k, ∃ w : Walk G mode k, w.start = u ∧ w.finish = v
+def ReachesIn {n : ℕ} (G : Graph n) (mode : TraversalMode)
+    (C : Finset (Fin n)) (u v : Fin n) : Prop :=
+  ∃ k, ∃ w : Walk G mode k, w.IsPath ∧ w.StaysIn C ∧ w.start = u ∧ w.finish = v
+def ReachesDuring {n : ℕ} (G : Graph n) (mode : TraversalMode)
+    (a b : ℕ) (u v : Fin n) : Prop :=
+  ∃ k, ∃ w : Walk G mode k, w.IsPath ∧ w.InWindow a b ∧ w.start = u ∧ w.finish = v
+
+
+
+
+
+
+
+abbrev TemporalPath {n} (G : Graph n) (m : TraversalMode) (k : ℕ) := {w : Walk G m k // w.IsPath}
+abbrev StrictPath {n} (G : Graph n) := TemporalPath G .strict
+abbrev NonstrictPath {n} (G : Graph n) := TemporalPath G .nonstrict
+abbrev StrictReachability {n} (G : Graph n) := Reaches G .strict
+abbrev NonstrictReachability {n} (G : Graph n) := Reaches G .nonstrict
+
+def graphReaches {n s} (G : InterpretedGraph n s) := Reaches G.graph s.mode
+
+
+
+def bidirect {n} {s : Setting} (G : InterpretedGraph n s) :
+    InterpretedGraph n { s with direction := .directed } where
+  graph := G.graph
+  admitted := ⟨trivial, G.admitted.2.1, fun h => ⟨trivial, (G.admitted.2.2 h).2⟩⟩
+
+
+
+
+def Realizes {n k} (G : Graph n) (m : TraversalMode) (x : Fin (k+1) → Fin n) :=
+  ∃ w : TemporalPath G m k, w.val.vertex = x
+
+def SupportEquivalent {n} (G H : Graph n) (m l : TraversalMode) :=
+  ∀ k (x : Fin (k+1) → Fin n), Realizes G m x ↔ Realizes H l x
+
+
+end
+end Lax330177.Paths
+import Lax330177.Paths
+
+/-!
+---
+title: Paths are static-edge trails
+type: lemma
+---
+A vertex-simple path never uses a footprint edge twice, even counting reverse traversals as the same undirected edge.
+
+[Read the proof.](Lax330177Proofs.Observations.path_trail.html)
+-/
+namespace Lax330177.PathTrail
+open Lax330177.Representations
+open Lax330177.Settings Lax330177.Paths
+variable {n k : ℕ} {G : Graph n} {mode : TraversalMode}
+
+axiom path_trail (d : Direction) (w : Walk G mode k) (h : w.IsPath) : w.IsStaticEdgeTrail d
+end Lax330177.PathTrail
+import Lax330177.Paths
+
+/-!
+---
+title: Reachability on a proper graph
+type: theorem
+---
+On a proper directed or undirected graph, u reaches v strictly exactly when u reaches v nonstrictly.
+
+[Read the proof.](Lax330177Proofs.Basic.proper_modes.html)
+-/
+namespace Lax330177.ProperModes
+open Lax330177.Representations
+open Lax330177.Settings
+open Lax330177.Paths
+
+axiom proper_modes {n} (G : Graph n) (d : Direction) (h : IsProper d G) (u v) : Reaches G .strict u v ↔ Reaches G .nonstrict u v
+end Lax330177.ProperModes
+import Lax330177.Paths
+
+/-!
+---
+title: Departure times on a proper graph
+type: lemma
+---
+On a proper directed or undirected graph, every nonstrict temporal path already has strictly increasing departure times.
+
+[Read the proof.](Lax330177Proofs.Basic.proper_path_times.html)
+-/
+namespace Lax330177.ProperPathTimes
+open Lax330177.Representations
+open Lax330177.Settings
+open Lax330177.Paths
+
+axiom proper_path_times {n k} (G : Graph n) (d : Direction) (hg : IsProper d G) (w : TemporalPath G .nonstrict k) : StrictMono w.val.time
+end Lax330177.ProperPathTimes
+import Lax330177.ReachabilityGraph
+
+/-!
+---
+title: Proper graphs have the same reachability graph in both modes
+type: lemma
+---
+On a proper temporal graph, strict and nonstrict traversal yield the same static
+reachability graph on the original vertices.
+
+[Read the proof.](Lax330177Proofs.Observations.proper_graphs.html)
+-/
+namespace Lax330177.ProperReachGraphs
+open Lax330177.Representations Lax330177.Settings Lax330177.ReachabilityGraph
+
+axiom proper_graphs {n : ℕ} (G : Graph n) (d : Direction) (h : IsProper d G) :
+    reachabilityGraph G .strict = reachabilityGraph G .nonstrict
+
+end Lax330177.ProperReachGraphs
+import Lax330177.Examples
+
+/-!
+---
+title: Properness does not imply simplicity
+type: lemma
+---
+One undirected edge appearing twice gives a proper graph that fails simplicity. The two opposite directed arcs are proper as well, since every two-step traversal returns to its starting vertex.
+
+[Read the proof.](Lax330177Proofs.Basic.proper_separation.html)
+-/
+namespace Lax330177.ProperSeparation
+open Lax330177.Representations
+open Lax330177.Settings
+open Lax330177.Paths
+open Lax330177.Examples
+
+axiom proper_separation : IsProper .undirected repeatedEdge ∧ ¬ IsSimple repeatedEdge ∧ IsProper .directed repeatedEdge
+end Lax330177.ProperSeparation
+import Lax330177.Paths
+import Mathlib.Combinatorics.Digraph.Basic
+
+/-!
+---
+title: The temporal reachability graph
+type: definition
+---
+Fix a traversal mode. The reachability graph is the static directed graph on the
+original vertex set with an arc from u to v exactly when u and v are distinct
+and a temporal path in that mode goes from u to v. Each arc records a whole
+journey. Even undirected temporal graphs can have asymmetric reachability.
+The zero-edge path witnesses reflexivity of the relation, while the graph omits
+diagonal arcs.
+
+[Strict and nonstrict reachability graphs on proper graphs.](Lax330177.ProperReachGraphs.html)
+-/
+namespace Lax330177.ReachabilityGraph
+open Lax330177.Representations Lax330177.Paths Lax330177.Settings
+
+def reachabilityGraph {n : ℕ} (G : Graph n) (mode : TraversalMode) : Digraph (Fin n) where
+  Adj u v := u ≠ v ∧ Reaches G mode u v
+
+def ofSetting {n : ℕ} {s : Setting} (G : InterpretedGraph n s) : Digraph (Fin n) :=
+  reachabilityGraph G.graph s.mode
+
+end Lax330177.ReachabilityGraph
+import Lax330177.Paths
+
+/-!
+---
+title: Temporal reachability is reflexive
+type: lemma
+---
+Every vertex reaches itself in both modes, including at lifetime zero.
+
+[Read the proof.](Lax330177Proofs.Observations.reflexive.html)
+-/
+namespace Lax330177.Reflexivity
+open Lax330177.Representations
+open Lax330177.Settings Lax330177.Paths
+variable {n k : ℕ} {G : Graph n} {mode : TraversalMode}
+
+axiom reflexive (G : Graph n) (mode : TraversalMode) (u : Fin n) : Reaches G mode u u
+end Lax330177.Reflexivity
+import Mathlib
+
+/-!
+---
+title: Three representations of temporal graphs
+type: definition
+---
+A finite lifetime includes empty snapshots. Chronological lists enumerate distinct arc occurrences. Ties can be permuted. Undirected edges have both orientations.
+
+- [Snapshots to labels and back.](Lax330177Proofs.Basic.snapshots_labels.html) Starting from snapshots, collecting the appearance times of each arc and reconstructing the snapshots recovers the original graph, including its lifetime.
+- [Labels to snapshots and back.](Lax330177Proofs.Basic.labels_snapshots.html) Starting from a time-labelled footprint, taking its snapshots and collecting the labels again recovers the original footprint, label sets, and lifetime.
+- [Events and adjacency.](Lax330177Proofs.Basic.stream_edges.html) At every time t, the snapshot reconstructed from the chronological event list contains the arc from u to v exactly when the original snapshot at t contains that arc.
+- [Recovering an event list.](Lax330177Proofs.Basic.stream_roundtrip.html) Converting a chronological event list to snapshots and back preserves every event with its multiplicity. Only the order of events at the same time can change.
+- [Snapshot adjacency and edge labels.](Lax330177.ActiveLabel.html) An arc is active at time t exactly when its label set contains t.
+-/
+namespace Lax330177.Representations
+noncomputable section
+attribute [local instance] Classical.propDecidable
+/-- A finite temporal graph with exactly `n` vertices. -/
+structure Graph (n : ℕ) where
+  lifetime : ℕ
+  edge : Fin lifetime → Fin n → Fin n → Prop
+  loopless : ∀ t u, ¬ edge t u u
+
+/-- Symmetric snapshots represent undirected edges. -/
+def IsUndirected {n : ℕ} (G : Graph n) : Prop :=
+  ∀ t u v, G.edge t u v ↔ G.edge t v u
+
+
+inductive Direction where
+  | directed | undirected
+  deriving DecidableEq
+
+inductive TraversalMode where
+  | strict | nonstrict
+  deriving DecidableEq
+
+def TimeLE (mode : TraversalMode) (a b : ℕ) : Prop :=
+  match mode with
+  | .strict => a < b
+  | .nonstrict => a ≤ b
+
+def ValidDirection {n : ℕ} (d : Direction) (G : Graph n) : Prop :=
+  match d with
+  | .directed => True
+  | .undirected => IsUndirected G
+
+def Footprint {n : ℕ} (G : Graph n) (u v : Fin n) : Prop := ∃ t, G.edge t u v
+
+/-- Explicit footprint and finite labels, with no unused footprint edges. -/
+structure LabeledGraph (n : ℕ) where
+  lifetime : ℕ
+  footprint : Fin n → Fin n → Prop
+  labels : Fin n → Fin n → Finset (Fin lifetime)
+  supported : ∀ u v, footprint u v ↔ (labels u v).Nonempty
+  loopless : ∀ u, ¬ footprint u u
+
+def toLabels {n : ℕ} (G : Graph n) : LabeledGraph n where
+  lifetime := G.lifetime
+  footprint := Footprint G
+  labels u v := Finset.univ.filter (fun t => G.edge t u v)
+  supported := by intro u v; simp [Footprint, Finset.Nonempty]
+  loopless := by intro u ⟨t, h⟩; exact G.loopless t u h
+
+def LabeledGraph.toSnapshots {n : ℕ} (G : LabeledGraph n) : Graph n where
+  lifetime := G.lifetime
+  edge t u v := t ∈ G.labels u v
+  loopless := by
+    intro t u h
+    exact G.loopless u ((G.supported u u).mpr ⟨t, h⟩)
+
+
+
+
+structure EventStream (n h : ℕ) where
+  events : List (Fin h × Fin n × Fin n)
+  chronological : events.Pairwise (fun a b => a.1 ≤ b.1)
+  unique : events.Nodup
+  loopless : ∀ e ∈ events, e.2.1 ≠ e.2.2
+
+def EventStream.snapshots {n h} (s : EventStream n h) : Graph n where
+  lifetime := h
+  edge t u v := (t,u,v) ∈ s.events
+  loopless := by intro t u he; exact s.loopless _ he rfl
+
+
+
+def occurrences {n} (G : Graph n) :=
+  Finset.univ.filter (fun e : Fin G.lifetime × Fin n × Fin n => G.edge e.1 e.2.1 e.2.2)
+
+def streamOf {n} (G : Graph n) : EventStream n G.lifetime := by
+  let xs := (occurrences G).toList
+  let cmp (a b : Fin G.lifetime × Fin n × Fin n) := decide (a.1 ≤ b.1)
+  refine ⟨xs.mergeSort cmp, ?_, ?_, ?_⟩
+  · have h := List.pairwise_mergeSort (le := cmp)
+        (by simpa [cmp] using (fun a b c => @le_trans _ _ a.1 b.1 c.1 : ∀ a b c : Fin G.lifetime × Fin n × Fin n, _))
+        (by intro a b; simpa [cmp] using le_total a.1 b.1) xs
+    simpa [cmp] using h
+  · exact (List.mergeSort_perm xs cmp).nodup_iff.mpr (Finset.nodup_toList _)
+  · rintro ⟨t,u,v⟩ he huv
+    change u = v at huv
+    subst v
+    exact G.loopless t u (by simpa [xs, occurrences] using he)
+
+
+
+end
+end Lax330177.Representations
+
+import Lax330177.Paths
+
+/-!
+---
+title: Enlarging the allowed vertex set
+type: lemma
+---
+A path restricted to C remains feasible in any vertex superset D.
+
+[Read the proof.](Lax330177Proofs.Observations.allowed_mono.html)
+-/
+namespace Lax330177.RestrictedMonotonicity
+open Lax330177.Representations
+open Lax330177.Settings Lax330177.Paths
+variable {n k : ℕ} {G : Graph n} {mode : TraversalMode}
+
+axiom allowed_mono {C D : Finset (Fin n)} (h : C ⊆ D) {u v} : ReachesIn G mode C u v → ReachesIn G mode D u v
+end Lax330177.RestrictedMonotonicity
+import Mathlib
+import Lax330177.Representations
+
+/-!
+---
+title: Temporal graph settings
+type: definition
+---
+A setting selects direction, traversal mode and restrictions on the labelling. At a fixed time, two composable arcs u → v and v → w may coexist only when w = u. Opposite arcs may share a time, as may arcs with a common tail or a common head. For symmetric snapshots this is exactly the matching condition. Happy graphs are both simple and proper.
+-/
+namespace Lax330177.Settings
+open Lax330177.Representations
+noncomputable section
+attribute [local instance] Classical.propDecidable
+/-- Identity of the static edge, respecting the selected direction convention. -/
+def SameStaticEdge (d : Direction) {n : ℕ} (u v x y : Fin n) : Prop :=
+  match d with
+  | .directed => u = x ∧ v = y
+  | .undirected => (u = x ∧ v = y) ∨ (u = y ∧ v = x)
+def IsSimple {n : ℕ} (G : Graph n) : Prop :=
+  ∀ u v t s, G.edge t u v → G.edge s u v → t = s
+
+def IsProper {n : ℕ} (d : Direction) (G : Graph n) : Prop :=
+  ValidDirection d G ∧ ∀ t u v w, G.edge t u v → G.edge t v w → u = w
+
+def IsHappy {n : ℕ} (d : Direction) (G : Graph n) : Prop :=
+  IsSimple G ∧ IsProper d G
+
+def LabelMultiplicityBound {n : ℕ} (G : Graph n) (b : ℕ) : Prop :=
+  ∀ u v, ((toLabels G).labels u v).card ≤ b
+
+structure Setting where
+  direction : Direction
+  mode : TraversalMode
+  requireSimple : Bool := false
+  requireProper : Bool := false
+
+def Setting.Admits {n : ℕ} (s : Setting) (G : Graph n) : Prop :=
+  ValidDirection s.direction G ∧ (s.requireSimple = true → IsSimple G) ∧
+    (s.requireProper = true → IsProper s.direction G)
+
+structure InterpretedGraph (n : ℕ) (s : Setting) where
+  graph : Graph n
+  admitted : s.Admits graph
+
+abbrev StrictTemporalGraph (n : ℕ) (d : Direction) (simple proper : Bool) :=
+  InterpretedGraph n ⟨d, .strict, simple, proper⟩
+abbrev NonstrictTemporalGraph (n : ℕ) (d : Direction) (simple proper : Bool) :=
+  InterpretedGraph n ⟨d, .nonstrict, simple, proper⟩
+
+end
+end Lax330177.Settings
+import Lax330177.Examples
+
+/-!
+---
+title: A simple graph can separate the traversal modes
+type: lemma
+---
+The directed chain with both arcs available only at time 0 is simple and fails properness. Its first vertex reaches its last nonstrictly but cannot reach it strictly.
+
+[Read the proof.](Lax330177Proofs.Basic.simple_separation.html)
+-/
+namespace Lax330177.SimpleSeparation
+open Lax330177.Representations
+open Lax330177.Settings
+open Lax330177.Paths
+open Lax330177.Examples
+
+axiom simple_separation : IsSimple simultaneousChain ∧ ¬ IsProper .directed simultaneousChain ∧ Reaches simultaneousChain .nonstrict 0 2 ∧ ¬ Reaches simultaneousChain .strict 0 2
+end Lax330177.SimpleSeparation
+import Lax330177.CostExamples
+
+/-!
+---
+title: A shortest path can wait longer
+type: lemma
+---
+On the three-vertex chain and its shortcut triangle, each traversal takes c units, where c is zero or one. On the chain without the shortcut, departures at 0 and 3 give a shortest path for either traversal cost. Another feasible path arrives in less elapsed time and has less total waiting.
+
+[Read the proof.](Lax330177Proofs.CostExamples.slow_shortest.html)
+-/
+namespace Lax330177.SlowShortest
+open Lax330177.Representations Lax330177.Durations Lax330177.OptimalPaths
+open Lax330177.CostExamples
+
+axiom slow_shortest (c : Fin 2) : Shortest (via false true c) ∧
+    ¬ Fastest (via false true c) ∧ ¬ MinimumWaiting (via false true c)
+end Lax330177.SlowShortest
+import Lax330177.Representations
+
+/-!
+---
+title: Snapshots to labels and back
+type: lemma
+---
+Starting from snapshots, collecting the appearance times of each arc and reconstructing the snapshots recovers the original graph, including its lifetime.
+
+[Read the proof.](Lax330177Proofs.Basic.snapshots_labels.html)
+-/
+namespace Lax330177.SnapshotsLabels
+
+open Lax330177.Representations
+
+axiom snapshots_labels {n} (G : Graph n) : (toLabels G).toSnapshots = G
+end Lax330177.SnapshotsLabels
+import Lax330177.Representations
+
+/-!
+---
+title: Events and adjacency
+type: lemma
+---
+At every time t, the snapshot reconstructed from the chronological event list contains the arc from u to v exactly when the original snapshot at t contains that arc.
+
+[Read the proof.](Lax330177Proofs.Basic.stream_edges.html)
+-/
+namespace Lax330177.StreamEdges
+
+open Lax330177.Representations
+
+axiom stream_edges {n} (G : Graph n) (t : Fin G.lifetime) (u v : Fin n) : (streamOf G).snapshots.edge t u v ↔ G.edge t u v
+end Lax330177.StreamEdges
+import Lax330177.Representations
+
+/-!
+---
+title: Recovering an event list
+type: lemma
+---
+Converting a chronological event list to snapshots and back preserves every event with its multiplicity. Only the order of events at the same time can change.
+
+[Read the proof.](Lax330177Proofs.Basic.stream_roundtrip.html)
+-/
+namespace Lax330177.StreamRoundtrip
+
+open Lax330177.Representations
+
+axiom stream_roundtrip {n h} (s : EventStream n h) : (streamOf s.snapshots).events.Perm s.events
+end Lax330177.StreamRoundtrip
+import Lax330177.Paths
+
+/-!
+---
+title: Strict paths give nonstrict reachability
+type: lemma
+---
+If u can reach v by a strict temporal path, then u can also reach v by a nonstrict temporal path in the same graph.
+
+[Read the proof.](Lax330177Proofs.Basic.strict_inclusion.html)
+-/
+namespace Lax330177.StrictInclusion
+open Lax330177.Representations
+open Lax330177.Settings
+open Lax330177.Paths
+
+axiom strict_inclusion {n} {G : Graph n} {u v} : Reaches G .strict u v → Reaches G .nonstrict u v
+end Lax330177.StrictInclusion
+import Lax330177.Paths
+
+/-!
+---
+title: Strict walks are temporal-edge trails
+type: lemma
+---
+A strict walk never repeats an edge-time occurrence.
+
+[Read the proof.](Lax330177Proofs.Observations.strict_trail.html)
+-/
+namespace Lax330177.StrictWalkTrail
+open Lax330177.Representations
+open Lax330177.Settings Lax330177.Paths
+variable {n k : ℕ} {G : Graph n} {mode : TraversalMode}
+
+axiom strict_trail (d : Direction) (w : Walk G .strict k) : w.IsTemporalEdgeTrail d
+end Lax330177.StrictWalkTrail
+import Lax330177.Paths
+
+/-!
+---
+title: Path supports determine reachability
+type: lemma
+---
+If two graphs on the same vertices realize exactly the same ordered vertex sequences as temporal paths in their respective modes, then they have the same reachability relation.
+
+[Read the proof.](Lax330177Proofs.Basic.support_reach.html)
+-/
+namespace Lax330177.SupportReach
+open Lax330177.Representations
+open Lax330177.Settings
+open Lax330177.Paths
+
+axiom support_reach {n} (G H : Graph n) (m l : TraversalMode) (h : SupportEquivalent G H m l) (u v) : Reaches G m u v ↔ Reaches H l u v
+end Lax330177.SupportReach
+import Lax330177.Paths
+
+/-!
+---
+title: Properness of symmetric snapshots
+type: lemma
+---
+On symmetric snapshots, directed properness is equivalent to undirected properness.
+
+[Read the proof.](Lax330177Proofs.Observations.symmetric_proper.html)
+-/
+namespace Lax330177.SymmetricProper
+open Lax330177.Representations
+open Lax330177.Settings Lax330177.Paths
+variable {n k : ℕ} {G : Graph n} {mode : TraversalMode}
+
+axiom symmetric_proper (G : Graph n) (h : IsUndirected G) : IsProper .directed G ↔ IsProper .undirected G
+end Lax330177.SymmetricProper
+import Lax330177.Paths
+
+/-!
+---
+title: Static-edge trails are temporal-edge trails
+type: lemma
+---
+A walk that never repeats a static edge never repeats an edge-time occurrence.
+
+[Read the proof.](Lax330177Proofs.Observations.trail_inclusion.html)
+-/
+namespace Lax330177.TrailInclusion
+open Lax330177.Representations
+open Lax330177.Settings Lax330177.Paths
+variable {n k : ℕ} {G : Graph n} {mode : TraversalMode}
+
+axiom trail_inclusion (d : Direction) (w : Walk G mode k) (h : w.IsStaticEdgeTrail d) : w.IsTemporalEdgeTrail d
+end Lax330177.TrailInclusion
+import Lax330177.Examples
+
+/-!
+---
+title: A temporal-edge trail can repeat a static edge
+type: lemma
+---
+Crossing one undirected edge at time 0 and returning at time 1 gives a temporal-edge trail that repeats its static edge.
+
+[Read the proof.](Lax330177Proofs.Observations.trail_separation.html)
+-/
+namespace Lax330177.TrailSeparation
+open Lax330177.Representations
+open Lax330177.Settings Lax330177.Paths
+open Lax330177.Examples
+variable {n k : ℕ} {G : Graph n} {mode : TraversalMode}
+
+axiom trail_separation : bounce.IsTemporalEdgeTrail .undirected ∧ ¬ bounce.IsStaticEdgeTrail .undirected
+end Lax330177.TrailSeparation
+import Lax330177.OptimalPaths
+
+/-!
+---
+title: Optimality under uniform traversal times
+type: definition
+---
+With constant traversal time c, elapsed time equals total internal waiting plus
+c times the number of hops. At c = 0, fastest and minimum-waiting paths coincide.
+At c = 1 a hop contributes one unit even if the path never waits.
+
+- [Elapsed time splits into travel and waiting.](Lax330177Proofs.UniformCosts.elapsed_eq.html) If every available traversal takes c time units, every feasible path has elapsed time equal to its total internal waiting time plus c times its number of hops.
+- [Zero traversal time.](Lax330177Proofs.UniformCosts.zero_optima.html) With uniform traversal time zero, a feasible path is fastest exactly when it minimizes total internal waiting time.
+- [Unit traversal time.](Lax330177Proofs.UniformCosts.unit_optima.html) With uniform traversal time one, a feasible path is fastest exactly when it minimizes the sum of its hop count and its total internal waiting time.
+-/
+namespace Lax330177.UniformCosts
+open Lax330177.Representations Lax330177.OptimalPaths
+variable {n : ℕ} {G : Graph n} {q : Query G}
+def Uniform (q : Query G) (c : ℕ) := ∀ t u v, G.edge t u v → q.transit t u v = c
+
+end Lax330177.UniformCosts
+import Lax330177.Durations
+
+/-!
+---
+title: Feasible departure times
+type: lemma
+---
+For integer timestamps, a departure sequence is feasible with traversal time zero exactly when it is weakly increasing. With traversal time one, it is feasible exactly when it is strictly increasing.
+
+[Read the proof.](Lax330177Proofs.Basic.uniform_modes.html)
+-/
+namespace Lax330177.UniformModes
+open Lax330177.Representations
+open Lax330177.Paths
+open Lax330177.Durations
+
+axiom uniform_modes {k} (t : Fin k → ℕ) (m : TraversalMode) : Feasible t (fun _ => if m = .strict then 1 else 0) ↔ ∀ i j, i < j → TimeLE m (t i) (t j)
+end Lax330177.UniformModes
+import Lax330177.Durations
+
+/-!
+---
+title: The same timed paths
+type: lemma
+---
+Fix the vertex sequence and every departure time. They form a path with uniform traversal time zero exactly when they form a nonstrict temporal path, and with uniform time one exactly when they form a strict temporal path.
+
+[Read the proof.](Lax330177Proofs.Basic.uniform_paths.html)
+-/
+namespace Lax330177.UniformPaths
+open Lax330177.Representations
+open Lax330177.Paths
+open Lax330177.Durations
+
+axiom uniform_paths {n k} (G : Graph n) (m : TraversalMode) (x : Fin (k+1) → Fin n) (t : Fin k → Fin G.lifetime) : DurationPath G (fun _ _ _ => if m = .strict then 1 else 0) x t ↔ ∃ w : TemporalPath G m k, w.val.vertex = x ∧ w.val.time = t
+end Lax330177.UniformPaths
+import Lax330177.Durations
+
+/-!
+---
+title: The same reachable pairs
+type: lemma
+---
+For every pair of vertices, reachability with uniform traversal time zero is equivalent to nonstrict reachability, and reachability with uniform time one is equivalent to strict reachability.
+
+[Read the proof.](Lax330177Proofs.Basic.uniform_reaches.html)
+-/
+namespace Lax330177.UniformReaches
+open Lax330177.Representations
+open Lax330177.Paths
+open Lax330177.Durations
+
+axiom uniform_reaches {n} (G : Graph n) (m : TraversalMode) (u v) : DurationReaches G (fun _ _ _ => if m = .strict then 1 else 0) u v ↔ Reaches G m u v
+end Lax330177.UniformReaches
+import Lax330177.UniformCosts
+
+/-!
+---
+title: Unit traversal time
+type: lemma
+---
+With uniform traversal time one, a feasible path is fastest exactly when it minimizes the sum of its hop count and its total internal waiting time.
+
+[Read the proof.](Lax330177Proofs.UniformCosts.unit_optima.html)
+-/
+namespace Lax330177.UnitOptima
+open Lax330177.Representations Lax330177.OptimalPaths
+open Lax330177.UniformCosts
+variable {n : ℕ} {G : Graph n} {q : Query G}
+
+axiom unit_optima (p : Candidate q) (h : Uniform q 1) :
+    Fastest p ↔ IsMinOn (fun x : Candidate q => x.waiting + x.hops) Set.univ p
+end Lax330177.UnitOptima
+import Lax330177.Paths
+
+/-!
+---
+title: Allowing all vertices
+type: lemma
+---
+Restricting the path to the full vertex set recovers ordinary temporal reachability.
+
+[Read the proof.](Lax330177Proofs.Observations.allow_all.html)
+-/
+namespace Lax330177.UnrestrictedVertices
+open Lax330177.Representations
+open Lax330177.Settings Lax330177.Paths
+variable {n k : ℕ} {G : Graph n} {mode : TraversalMode}
+
+axiom allow_all (G : Graph n) (mode : TraversalMode) (u v : Fin n) : ReachesIn G mode Finset.univ u v ↔ Reaches G mode u v
+end Lax330177.UnrestrictedVertices
+import Lax330177.Paths
+
+/-!
+---
+title: Walks and paths have the same reachability
+type: theorem
+---
+In either traversal mode, a temporal walk from u to v exists exactly when a temporal path from u to v exists.
+
+[Read the proof.](Lax330177Proofs.Basic.walk_path_reach.html)
+-/
+namespace Lax330177.WalkPathReach
+open Lax330177.Representations
+open Lax330177.Settings
+open Lax330177.Paths
+
+axiom walk_path_reach {n} (G : Graph n) (m : TraversalMode) (u v) : WalkReaches G m u v ↔ Reaches G m u v
+end Lax330177.WalkPathReach
+import Lax330177.UniformCosts
+
+/-!
+---
+title: Zero traversal time
+type: lemma
+---
+With uniform traversal time zero, a feasible path is fastest exactly when it minimizes total internal waiting time.
+
+[Read the proof.](Lax330177Proofs.UniformCosts.zero_optima.html)
+-/
+namespace Lax330177.ZeroOptima
+open Lax330177.Representations Lax330177.OptimalPaths
+open Lax330177.UniformCosts
+variable {n : ℕ} {G : Graph n} {q : Query G}
+
+axiom zero_optima (p : Candidate q) (h : Uniform q 0) : Fastest p ↔ MinimumWaiting p
+end Lax330177.ZeroOptima
+import Lax330177Proofs.Foundations
+import Lax330177
+namespace Lax330177Proofs.Basic
+open Lax330177Proofs.Foundations
+open Lax330177.Representations
+open Lax330177.Settings
+open Lax330177.Paths
+open Lax330177.Durations
+open Lax330177.Examples
+/--
+---
+conclusion: Lax330177.SnapshotsLabels.snapshots_labels
+---
+Fix a time and an ordered pair of vertices. The label set of that pair contains the time exactly when the original snapshot contains the arc. Reconstructing the snapshot tests this same membership, so it recovers every arc at every time. The lifetime is copied as well, even when the final snapshot is empty.
+-/
+theorem snapshots_labels {n} (G : Graph n) : (toLabels G).toSnapshots = G := snapshot_roundtrip G
+
+/--
+---
+conclusion: Lax330177.LabelsSnapshots.labels_snapshots
+---
+An arc appears in the reconstructed snapshot at time t exactly when t belongs to its original label set. Collecting its appearance times therefore recovers that set. The footprint is recovered too, since its edges are precisely the pairs with nonempty label sets, and both conversions preserve the lifetime.
+-/
+theorem labels_snapshots {n} (G : LabeledGraph n) : toLabels G.toSnapshots = G := label_roundtrip G
+
+/--
+---
+conclusion: Lax330177.StrictInclusion.strict_inclusion
+---
+Take a strict path between the two vertices and keep its vertices and departure times. Every strict increase is also a weak increase, so the same path witnesses nonstrict reachability.
+-/
+theorem strict_inclusion {n} {G : Graph n} {u v} : Reaches G .strict u v → Reaches G .nonstrict u v := strict_reaches_nonstrict
+
+/--
+---
+conclusion: Lax330177.ProperModes.proper_modes
+---
+A strict path also satisfies the nonstrict timing rule. For the converse, take a nonstrict path. Consecutive edges form a two-step path with distinct outer vertices. Properness prevents both steps from using the same time. Their weakly increasing times must therefore increase strictly, giving a strict path with the same endpoints.
+-/
+theorem proper_modes {n} (G : Graph n) (d : Direction) (h : IsProper d G) (u v) : Reaches G .strict u v ↔ Reaches G .nonstrict u v  := by
+  constructor
+  · exact Lax330177.StrictInclusion.strict_inclusion
+  · rintro ⟨k,w,hp,hs,hf⟩
+    have ho := Lax330177.ProperPathTimes.proper_path_times G d h ⟨w,hp⟩
+    exact ⟨k,⟨w.vertex,w.time,w.available,ho⟩,hp,hs,hf⟩
+
+/--
+---
+conclusion: Lax330177.UniformModes.uniform_modes
+---
+Suppose one traversal departs at time a and a later traversal departs at b. With traversal time zero the first arrival is a, so feasibility requires a ≤ b. With traversal time one the arrival is a + 1. Since timestamps are integers, a + 1 ≤ b holds exactly when a < b. Applying this to every pair of steps gives both equivalences.
+-/
+theorem uniform_modes {k} (t : Fin k → ℕ) (m : TraversalMode) : Feasible t (fun _ => if m = .strict then 1 else 0) ↔ ∀ i j, i < j → TimeLE m (t i) (t j) := by cases m <;> simp [Feasible, TimeLE]
+
+/--
+---
+conclusion: Lax330177.BounceSameTime.bounce_same_time
+---
+Use a graph on two vertices with one undirected edge. It is proper because there is no second edge incident to either endpoint. A walk can cross that edge and immediately cross it back at the same timestamp. Its two equal departure times satisfy the nonstrict rule and violate the strict rule.
+-/
+theorem bounce_same_time : IsProper .undirected repeatedEdge ∧ ¬ StrictMono simultaneousBounce.time := ⟨repeatedEdge_proper, proper_walk_need_not_be_strict⟩
+
+/--
+---
+conclusion: Lax330177.ChainFailure.chain_failure
+---
+On the undirected chain 0–1–2, edge 0–1 appears at time 1 and edge 1–2 at time 0. Each edge alone gives reachability between its endpoints in either mode. But the only path from 0 to 2 would have to use time 1 before time 0. Thus 0 reaches 1 and 1 reaches 2, while 0 cannot reach 2.
+-/
+theorem chain_failure (m : TraversalMode) : ¬ (∀ u v z, Reaches backwardsChain m u v → Reaches backwardsChain m v z → Reaches backwardsChain m u z) := by cases m <;> first | exact strict_reachability_not_transitive | exact nonstrict_reachability_not_transitive
+/--
+---
+conclusion: Lax330177.StreamEdges.stream_edges
+---
+List one event for every arc in every snapshot, then sort the list by time. Sorting preserves membership. Looking for the event with time t and endpoints u and v therefore succeeds exactly when the original snapshot at t contains the arc from u to v.
+-/
+theorem stream_edges {n} (G : Graph n) (t : Fin G.lifetime) (u v : Fin n) : (streamOf G).snapshots.edge t u v ↔ G.edge t u v := by simp [streamOf, EventStream.snapshots, occurrences]
+/--
+---
+conclusion: Lax330177.UniformReaches.uniform_reaches
+---
+Choose a path witnessing reachability. With uniform traversal time one, feasibility requires strictly increasing integer departures. With time zero, it requires weakly increasing departures. In either case the same timed path witnesses reachability in the corresponding mode. Reading the timing equivalence in reverse gives the converse.
+-/
+theorem uniform_reaches {n} (G : Graph n) (m : TraversalMode) (u v) : DurationReaches G (fun _ _ _ => if m = .strict then 1 else 0) u v ↔ Reaches G m u v := by
+  constructor
+  · rintro ⟨k,x,t,⟨hp,ha,ho⟩,hs,hf⟩
+    exact ⟨k, ⟨x,t,ha,(uniform_modes (fun i => (t i).val) m).mp ho⟩, hp,hs,hf⟩
+  · rintro ⟨k,w,hp,hs,hf⟩
+    exact ⟨k,w.vertex,w.time,⟨hp,w.available,(uniform_modes _ m).mpr w.ordered⟩,hs,hf⟩
+/--
+---
+conclusion: Lax330177.BidirectPaths.bidirect_paths
+---
+An undirected snapshot allows each active edge to be traversed in either direction. Replacing it by its two directed arcs permits exactly the same ordered steps at exactly the same times. The conditions on repeated vertices and on departure order are unchanged, so every timed path is preserved in both directions.
+-/
+theorem bidirect_paths {n s} (G : InterpretedGraph n s) (_ : s.direction = .undirected) (k : ℕ) : TemporalPath (bidirect G).graph s.mode k = TemporalPath G.graph s.mode k := rfl
+/--
+---
+conclusion: Lax330177.SimpleSeparation.simple_separation
+---
+Let the only arcs be 0 → 1 and 1 → 2, both at time 0. Each has one label, so the graph is simple. They form a two-step path from 0 to 2 at the same time, so it fails properness. Taking both arcs at time 0 reaches vertex 2 nonstrictly from 0. A strict path would need two distinct times, since there is no direct arc.
+-/
+theorem simple_separation : IsSimple simultaneousChain ∧ ¬ IsProper .directed simultaneousChain ∧ Reaches simultaneousChain .nonstrict 0 2 ∧ ¬ Reaches simultaneousChain .strict 0 2 := by
+  refine ⟨fun _ _ _ _ _ _ => Subsingleton.elim .., ?_, ⟨2,chainPath,Function.injective_id,rfl,rfl⟩, ?_⟩
+  · intro h
+    exact (by decide : (0 : Fin 3) ≠ 2) (h.2 0 0 1 2 (by decide) (by decide))
+  · rintro ⟨k,w,hp,hs,hf⟩
+    have hb := path_length_bound w hp
+    have hk : k ≤ 2 := by omega
+    interval_cases k
+    · exact (by decide : (0 : Fin 3) ≠ 2) (hs.symm.trans hf)
+    · have he := w.available 0
+      change simultaneousChain.edge _ w.start w.finish at he
+      rw [hs,hf] at he
+      simpa [simultaneousChain] using he
+    · have h := w.ordered 0 1 (by decide)
+      have e : w.time 0 = w.time 1 := Subsingleton.elim .. 
+      rw [e] at h
+      exact (lt_irrefl _) h
+/--
+---
+conclusion: Lax330177.ProperSeparation.proper_separation
+---
+Let the single undirected edge between 0 and 1 appear at times 0 and 1. Each snapshot contains just that edge, so the graph is proper. Its two labels violate simplicity. In the directed interpretation, every two-step traversal returns to its starting vertex, so properness also holds there.
+-/
+theorem proper_separation : IsProper .undirected repeatedEdge ∧ ¬ IsSimple repeatedEdge ∧ IsProper .directed repeatedEdge := by
+  refine ⟨repeatedEdge_proper, ?_, ?_⟩
+  · intro h
+    exact (by decide : (0 : Fin 2) ≠ 1) (h 0 1 0 1 (by decide) (by decide))
+  · exact ⟨trivial,repeatedEdge_proper.2⟩
+/--
+---
+conclusion: Lax330177.WalkPathReach.walk_path_reach
+---
+If a walk visits a vertex twice, delete the steps between those visits. The remaining prefix and suffix join at the same vertex. Their departure times form a subsequence of the original times, so they still satisfy the chosen timing rule. Each deletion shortens the walk and preserves its endpoints. Eventually no vertex repeats, giving a path. Conversely, every path is already a walk.
+-/
+theorem walk_path_reach {n} (G : Graph n) (m : TraversalMode) (u v) : WalkReaches G m u v ↔ Reaches G m u v := by
+  classical
+  constructor
+  · rintro ⟨k,w,hs,hf⟩
+    induction k using Nat.strong_induction_on with
+    | h k ih =>
+      by_cases hp : w.IsPath
+      · exact ⟨k,w,hp,hs,hf⟩
+      change ¬ Function.Injective w.vertex at hp
+      simp only [Function.Injective, not_forall] at hp
+      obtain ⟨a,b,hab⟩ := hp
+      obtain ⟨he,hne⟩ := hab
+      obtain ⟨a,b,hab,he⟩ : ∃ a b : Fin (k+1), a < b ∧ w.vertex a = w.vertex b := by
+        rcases lt_or_gt_of_ne hne with h | h
+        · exact ⟨a,b,h,he⟩
+        · exact ⟨b,a,h,he.symm⟩
+      let d := b.val - a.val
+      have ha := a.isLt
+      have hb := b.isLt
+      change a.val < b.val at hab
+      let idx (i : Fin (k-d)) : Fin k :=
+        ⟨if i.val < a.val then i.val else i.val+d, by split <;> dsimp [d] at * <;> omega⟩
+      let vx (i : Fin (k-d+1)) : Fin (k+1) :=
+        ⟨if i.val ≤ a.val then i.val else i.val+d, by split <;> dsimp [d] at * <;> omega⟩
+      let z : Walk G m (k-d) := {
+        vertex := fun i => w.vertex (vx i)
+        time := fun i => w.time (idx i)
+        available := by
+          intro i
+          have h₁ : w.vertex (vx i.castSucc) = w.vertex (idx i).castSucc := by
+            by_cases eq : i.val = a.val
+            · convert he using 2 <;> apply Fin.ext <;> simp [vx,idx,eq,d] <;> omega
+            · congr 1; apply Fin.ext; simp [vx,idx]; split <;> (try split) <;> omega
+          have h₂ : vx i.succ = (idx i).succ := by
+            apply Fin.ext; simp [vx,idx]; split <;> (try split) <;> omega
+          rw [h₁,h₂]; exact w.available _
+        ordered := by
+          intro i j hij
+          apply w.ordered
+          change i.val < j.val at hij
+          change (if i.val < a.val then i.val else i.val+d) < (if j.val < a.val then j.val else j.val+d)
+          split <;> (try split) <;> omega }
+      apply ih (k-d) (by dsimp [d]; omega) z
+      · change w.vertex (vx 0) = u
+        rw [show vx 0 = 0 by apply Fin.ext; simp [vx]]; exact hs
+      · change w.vertex (vx (Fin.last (k-d))) = v
+        by_cases h : k-d ≤ a.val
+        · have h₁ : vx (Fin.last (k-d)) = a := by apply Fin.ext; simp [vx,h]; dsimp [d] at *; omega
+          have h₂ : b = Fin.last k := by apply Fin.ext; simp; dsimp [d] at *; omega
+          rw [h₁,he,h₂]; exact hf
+        · have h₁ : vx (Fin.last (k-d)) = Fin.last k := by apply Fin.ext; simp [vx,h]; dsimp [d] at *; omega
+          rw [h₁]; exact hf
+  · rintro ⟨k,w,_,hs,hf⟩
+    exact ⟨k,w,hs,hf⟩
+/--
+---
+conclusion: Lax330177.UniformPaths.uniform_paths
+---
+Fix the vertex sequence and its departure times. Both path definitions require distinct vertices and an available edge at every departure. For uniform time zero, arrival before or at the next departure means that departure times are weakly increasing. For uniform time one, it means that the integer times are strictly increasing. Thus the same sequences satisfy either description exactly in the stated mode.
+-/
+theorem uniform_paths {n k} (G : Graph n) (m : TraversalMode) (x : Fin (k+1) → Fin n) (t : Fin k → Fin G.lifetime) : DurationPath G (fun _ _ _ => if m = .strict then 1 else 0) x t ↔ ∃ w : TemporalPath G m k, w.val.vertex = x ∧ w.val.time = t := by
+  constructor
+  · rintro ⟨hp,ha,ho⟩
+    exact ⟨⟨⟨x,t,ha,(uniform_modes _ m).mp ho⟩,hp⟩,rfl,rfl⟩
+  · rintro ⟨⟨w,hp⟩,rfl,rfl⟩
+    exact ⟨hp,w.available,(uniform_modes _ m).mpr w.ordered⟩
+/--
+---
+conclusion: Lax330177.ProperPathTimes.proper_path_times
+---
+Consecutive steps have the form u → v → w with u and w distinct because the path never repeats a vertex. Properness forbids equal departure times for these two steps. Since the times are already weakly increasing, each is strictly smaller than its successor.
+-/
+theorem proper_path_times {n k} (G : Graph n) (d : Direction) (hg : IsProper d G) (w : TemporalPath G .nonstrict k) : StrictMono w.val.time := proper_path_strict d w.val hg w.property
+/--
+---
+conclusion: Lax330177.StreamRoundtrip.stream_roundtrip
+---
+Forming snapshots from the stream records exactly which triples of time and endpoints occur. Converting back lists each recorded triple once. The original stream also lists each triple once, so the two lists are permutations of each other. Both are chronological, hence their orders can differ only among events at the same time.
+-/
+theorem stream_roundtrip {n h} (s : EventStream n h) : (streamOf s.snapshots).events.Perm s.events := by
+  apply (List.perm_ext_iff_of_nodup (streamOf s.snapshots).unique s.unique).mpr
+  rintro ⟨t,u,v⟩
+  exact stream_edges s.snapshots t u v
+/--
+---
+conclusion: Lax330177.SupportReach.support_reach
+---
+Take the ordered vertex sequence of a path witnessing reachability in the first graph. Support equivalence supplies a path with that same sequence in the second graph, so its first and last vertices are the required endpoints. Exchanging the graphs proves the reverse implication.
+-/
+theorem support_reach {n} (G H : Graph n) (m l : TraversalMode) (h : SupportEquivalent G H m l) (u v) : Reaches G m u v ↔ Reaches H l u v := by
+  constructor <;> rintro ⟨k,w,hp,hs,hf⟩
+  · obtain ⟨z,hz⟩ := (h k w.vertex).mp ⟨⟨w,hp⟩,rfl⟩
+    exact ⟨k,z.val,z.property,(congrFun hz 0).trans hs,(congrFun hz _).trans hf⟩
+  · obtain ⟨z,hz⟩ := (h k w.vertex).mpr ⟨⟨w,hp⟩,rfl⟩
+    exact ⟨k,z.val,z.property,(congrFun hz 0).trans hs,(congrFun hz _).trans hf⟩
+/--
+---
+conclusion: Lax330177.HappyAsymmetry.happy_asymmetry
+---
+Give the undirected edge 1–2 time 0 and the edge 0–1 time 1. Each edge has one label and each snapshot contains just one edge, so the graph is happy. From 2 to 0 the chain uses times 0 then 1, valid in both modes. From 0 to 2 the only possible path requires those times in decreasing order.
+-/
+theorem happy_asymmetry (m : TraversalMode) : IsHappy .undirected backwardsChain ∧ Reaches backwardsChain m 2 0 ∧ ¬ Reaches backwardsChain m 0 2 := by
+  have happy : IsHappy .undirected backwardsChain := by
+    dsimp [IsHappy, IsSimple, IsProper, ValidDirection, IsUndirected, SameStaticEdge, backwardsChain]
+    constructor
+    · intro u v t s ht hs; grind
+    · constructor
+      · intro t u v; grind
+      · intro t u v w huv hvw; grind
+  have hr : Reaches backwardsChain .strict 2 0 :=
+    ⟨2,reverseChainPath,by change Function.Injective ![(2 : Fin 3),1,0]; decide,rfl,rfl⟩
+  exact ⟨happy,by cases m <;> first | exact hr | exact strict_reaches_nonstrict hr,not_reaches_endpoints m⟩
+end Lax330177Proofs.Basic
+
+
+
+
+
+
+
+import Lax330177.DirectChoices
+import Lax330177.SlowShortest
+import Lax330177.NoWaitDetour
+import Lax330177.CostExamples
+import Lax330177Proofs.UniformCosts
+namespace Lax330177Proofs.CostExamples
+open Lax330177.OptimalPaths Lax330177.CostExamples
+open Lax330177Proofs.UniformCosts
+
+private theorem positive {b c} (p : Candidate (query b c)) : 1 ≤ p.hops := by
+  by_contra! h
+  have eq : (0 : Fin (p.hops+1)) = Fin.last p.hops := Fin.ext (by simp; omega)
+  have hv := p.starts.symm.trans ((congrArg p.vertex eq).trans p.ends)
+  exact (by decide : (0 : Fin 3) ≠ 2) hv
+
+private theorem lower {b c} (p : Candidate (query b c)) : c.val ≤ p.elapsed := by
+  rw [elapsed_eq p c.val (by intro; intros; rfl)]
+  have hp := positive p
+  exact le_trans (by simpa using Nat.mul_le_mul_right c.val hp) (Nat.le_add_left ..)
+
+private theorem direct_best (late : Bool) (c : Fin 2) :
+    Shortest (direct late c) ∧ Fastest (direct late c) ∧ MinimumWaiting (direct late c) := by
+  have he : (direct late c).elapsed = c.val := by cases late <;> fin_cases c <;> decide
+  have hw : (direct late c).waiting = 0 := by cases late <;> fin_cases c <;> decide
+  exact ⟨isMinOn_univ_iff.mpr positive,isMinOn_univ_iff.mpr (fun p => he ▸ lower p),
+    isMinOn_univ_iff.mpr (fun _ => hw ▸ Nat.zero_le _)⟩
+
+/--
+---
+conclusion: Lax330177.DirectChoices.direct_choices
+---
+Vertices 0 and 2 are distinct, so every path needs at least one traversal and takes at least c time units. A direct traversal attains both bounds and has zero waiting, whether it departs at 0 or at 3. Departing at 0 gives arrival c, the earliest possible from release time 0. Departing at 3 uses the last available snapshot. Comparing the two direct paths shows that the early one loses on latest departure and the late one loses on foremost arrival.
+-/
+theorem direct_choices (c : Fin 2) :
+    Shortest (direct false c) ∧ Fastest (direct false c) ∧ MinimumWaiting (direct false c) ∧
+    Foremost (direct false c) ∧ ¬ LatestDeparture (direct false c) ∧
+    Shortest (direct true c) ∧ Fastest (direct true c) ∧ MinimumWaiting (direct true c) ∧
+    LatestDeparture (direct true c) ∧ ¬ Foremost (direct true c) := by
+  obtain ⟨s,f,w⟩ := direct_best false c
+  obtain ⟨s',f',w'⟩ := direct_best true c
+  refine ⟨s,f,w,isMinOn_univ_iff.mpr ?_,?_,s',f',w',isMaxOn_univ_iff.mpr ?_,?_⟩
+  · intro p
+    have h := lower p
+    change c.val ≤ p.arrival - p.departure at h
+    change 0 + c.val ≤ p.arrival
+    omega
+  · intro h
+    exact (by decide : ¬ 3 ≤ 0) (isMaxOn_univ_iff.mp h (direct true c))
+  · intro p
+    have hd := p.first (by have := positive p; omega)
+    change p.departure ≤ 3
+    rw [hd]; exact Nat.le_of_lt_succ (p.time _).isLt
+  · intro h
+    have he := isMinOn_univ_iff.mp h (direct false c)
+    change 3+c.val ≤ 0+c.val at he
+    omega
+
+/--
+---
+conclusion: Lax330177.SlowShortest.slow_shortest
+---
+Without the shortcut, every path from 0 to 2 must traverse both arcs of the chain. Departing at times 0 and 3 therefore gives a shortest path, but it waits at vertex 1 from time c until time 3. Departing instead at 0 and c removes that positive wait while keeping both traversals. This second path both waits less and finishes sooner, for c equal to zero or one.
+-/
+theorem slow_shortest (c : Fin 2) : Shortest (via false true c) ∧
+    ¬ Fastest (via false true c) ∧ ¬ MinimumWaiting (via false true c) := by
+  refine ⟨isMinOn_univ_iff.mpr ?_,?_,?_⟩
+  · intro p
+    have pos := positive p
+    change 2 ≤ p.hops
+    by_contra! h
+    have hk : p.hops = 1 := by omega
+    let i : Fin p.hops := ⟨0,by omega⟩
+    have hs : i.castSucc = 0 := rfl
+    have hf : i.succ = Fin.last p.hops := Fin.ext (by simpa [i] using hk.symm)
+    have he := p.feasible.2.1 i
+    rw [hs,hf,p.starts,p.ends] at he
+    exact (by decide : ¬ ((0:ℕ)+1=2 ∨ (false=true ∧ (0:Fin 3)=0 ∧ (2:Fin 3)=2))) he
+  · intro h
+    have he := isMinOn_univ_iff.mp h (via false false c)
+    fin_cases c <;> revert he <;> decide
+  · intro h
+    have he := isMinOn_univ_iff.mp h (via false false c)
+    fin_cases c <;> revert he <;> decide
+
+/--
+---
+conclusion: Lax330177.NoWaitDetour.no_wait_detour
+---
+Depart on the two arcs at times 0 and c. The second departure is exactly the first arrival, so total waiting is zero, the least possible. The direct arc uses one hop instead of two. With c equal to zero the detour also takes zero elapsed time and is fastest. With c equal to one it takes two units, while the direct arc takes only one.
+-/
+theorem no_wait_detour (c : Fin 2) : MinimumWaiting (via true false c) ∧
+    ¬ Shortest (via true false c) ∧ (Fastest (via true false c) ↔ c.val = 0) := by
+  have hw : (via true false c).waiting = 0 := by fin_cases c <;> decide
+  refine ⟨isMinOn_univ_iff.mpr (fun _ => hw ▸ Nat.zero_le _),?_,?_⟩
+  · intro h
+    exact (by decide : ¬ 2 ≤ 1) (isMinOn_univ_iff.mp h (direct false c))
+  · constructor
+    · intro h
+      have he := isMinOn_univ_iff.mp h (direct false c)
+      fin_cases c <;> revert he <;> decide
+    · intro hz
+      apply isMinOn_univ_iff.mpr
+      intro p
+      have he : (via true false c).elapsed = 0 := by fin_cases c <;> first | rfl | contradiction
+      rw [he]; exact Nat.zero_le _
+end Lax330177Proofs.CostExamples
+import Lax330177.Examples
+
+namespace Lax330177Proofs.Foundations
+open Lax330177.Representations Lax330177.Paths Lax330177.Paths.Walk Lax330177.Settings Lax330177.Examples
+noncomputable section
+attribute [local instance] Classical.propDecidable
+variable {n k : ℕ} {G : Graph n} {mode : TraversalMode}
+
+@[simp] theorem snapshot_label_edge {n : ℕ} (G : Graph n)
+    (t : Fin G.lifetime) (u v : Fin n) :
+    (toLabels G).toSnapshots.edge t u v ↔ G.edge t u v := by
+  simp [toLabels, LabeledGraph.toSnapshots]
+
+@[simp] theorem snapshot_roundtrip {n : ℕ} (G : Graph n) :
+    (toLabels G).toSnapshots = G := by
+  cases G with
+  | mk l e h =>
+    simp only [toLabels, LabeledGraph.toSnapshots]
+    congr 1
+    funext t u v
+    exact propext ⟨fun h => (Finset.mem_filter.mp h).2,
+      fun h => Finset.mem_filter.mpr ⟨Finset.mem_univ _, h⟩⟩
+
+@[simp] theorem label_roundtrip {n : ℕ} (G : LabeledGraph n) :
+    toLabels G.toSnapshots = G := by
+  cases G with
+  | mk l e labels supported loopless =>
+    dsimp [toLabels, LabeledGraph.toSnapshots, Footprint]
+    congr 1
+    · funext u v
+      exact propext (supported u v).symm
+    · funext u v
+      calc
+        _ = Finset.univ.filter (fun t => t ∈ labels u v) :=
+          Finset.filter_congr_decidable _ _ _
+        _ = labels u v := by ext t; simp
+
+theorem nil_isPath (G : Graph n) (mode : TraversalMode) (v : Fin n) :
+    (nil G mode v).IsPath := by intro i j _; apply Fin.ext; omega
+
+theorem staticTrail_temporalTrail (d : Direction) (w : Walk G mode k)
+    (h : w.IsStaticEdgeTrail d) : w.IsTemporalEdgeTrail d := by
+  intro i j he _; exact h i j he
+
+theorem path_staticTrail (d : Direction) (w : Walk G mode k) (hp : w.IsPath) :
+    w.IsStaticEdgeTrail d := by
+  intro i j he
+  cases d with
+  | directed =>
+    have h := congrArg Fin.val (hp he.1)
+    exact Fin.ext h
+  | undirected =>
+    rcases he with he | he
+    · exact Fin.ext (congrArg (fun x : Fin (k + 1) => x.val) (hp he.1))
+    · have h1 := congrArg Fin.val (hp he.1)
+      have h2 := congrArg Fin.val (hp he.2)
+      simp only [Fin.val_castSucc, Fin.val_succ] at h1 h2
+      omega
+
+theorem path_length_bound (w : Walk G mode k) (hp : w.IsPath) : k + 1 ≤ n := by
+  have h := Fintype.card_le_of_injective w.vertex hp
+  simpa using h
+
+theorem proper_path_strict (d : Direction) (w : Walk G .nonstrict k)
+    (hg : IsProper d G) (hp : w.IsPath) : StrictMono w.time := by
+  intro i j hij
+  have hle : (w.time i).val ≤ (w.time j).val := w.ordered i j hij
+  by_contra hn
+  have heq : (w.time i).val = (w.time j).val := by
+    change ¬ (w.time i).val < (w.time j).val at hn
+    omega
+  let r : Fin k := ⟨i.val + 1, by have := j.isLt; change i.val < j.val at hij; omega⟩
+  have hir : i < r := by change i.val < i.val + 1; omega
+  have hrj : r ≤ j := by change i.val + 1 ≤ j.val; change i.val < j.val at hij; omega
+  have ht1 : (w.time i).val ≤ (w.time r).val := w.ordered i r hir
+  have ht2 : (w.time r).val ≤ (w.time j).val := by
+    rcases lt_or_eq_of_le hrj with h | h
+    · exact w.ordered r j h
+    · rw [h]
+  have ht : w.time r = w.time i := Fin.ext (by omega)
+  have har := w.available r
+  rw [ht] at har
+  have shared : w.vertex i.succ = w.vertex r.castSucc := by
+    apply congrArg w.vertex
+    apply Fin.ext
+    rfl
+  rw [← shared] at har
+  have eq := hp (hg.2 _ _ _ _ (w.available i) har)
+  have impossible := congrArg Fin.val eq
+  change i.val = i.val + 1 + 1 at impossible
+  omega
+
+theorem strict_temporalTrail (d : Direction) (w : Walk G .strict k) :
+    w.IsTemporalEdgeTrail d := by
+  intro i j _ he
+  by_contra hn
+  rcases lt_or_gt_of_ne hn with h | h
+  · have ht := w.ordered i j h
+    simp only [TimeLE] at ht
+    rw [he] at ht
+    exact Nat.lt_irrefl _ ht
+  · have ht := w.ordered j i h
+    simp only [TimeLE] at ht
+    rw [he] at ht
+    exact Nat.lt_irrefl _ ht
+
+theorem reaches_refl {n : ℕ} (G : Graph n) (mode : TraversalMode) (u : Fin n) :
+    Reaches G mode u u := ⟨0, Walk.nil G mode u, nil_isPath G mode u, rfl, rfl⟩
+
+theorem reachesIn_reaches {n : ℕ} {G : Graph n} {mode : TraversalMode}
+    {C : Finset (Fin n)} {u v : Fin n} (h : ReachesIn G mode C u v) :
+    Reaches G mode u v := by
+  obtain ⟨k, w, hp, _, hs, ht⟩ := h
+  exact ⟨k, w, hp, hs, ht⟩
+
+theorem reachesIn_mono {n : ℕ} {G : Graph n} {mode : TraversalMode}
+    {C D : Finset (Fin n)} (hCD : C ⊆ D) {u v : Fin n}
+    (h : ReachesIn G mode C u v) : ReachesIn G mode D u v := by
+  obtain ⟨k, w, hp, hC, hs, ht⟩ := h
+  exact ⟨k, w, hp, fun i => hCD (hC i), hs, ht⟩
+
+theorem reachesIn_univ {n : ℕ} (G : Graph n) (mode : TraversalMode) (u v : Fin n) :
+    ReachesIn G mode Finset.univ u v ↔ Reaches G mode u v := by
+  constructor
+  · exact reachesIn_reaches
+  · rintro ⟨k, w, hp, hs, ht⟩
+    exact ⟨k, w, hp, fun _ => Finset.mem_univ _, hs, ht⟩
+
+theorem strict_reaches_nonstrict {n : ℕ} {G : Graph n} {u v : Fin n}
+    (h : Reaches G .strict u v) : Reaches G .nonstrict u v := by
+  obtain ⟨k, w, hp, hs, ht⟩ := h
+  exact ⟨k, w.forgetStrict, hp, hs, ht⟩
+
+theorem bounce_temporalTrail : bounce.IsTemporalEdgeTrail .undirected :=
+  strict_temporalTrail .undirected bounce
+
+theorem bounce_not_staticTrail : ¬ bounce.IsStaticEdgeTrail .undirected := by
+  intro h
+  have he : SameStaticEdge .undirected
+      (bounce.vertex (0 : Fin 2).castSucc) (bounce.vertex (0 : Fin 2).succ)
+      (bounce.vertex (1 : Fin 2).castSucc) (bounce.vertex (1 : Fin 2).succ) := by
+    exact Or.inr ⟨rfl, rfl⟩
+  have hi := h 0 1 he
+  exact (by decide : (0 : Fin 2) ≠ 1) hi
+
+theorem repeatedEdge_proper : IsProper .undirected repeatedEdge := by
+  constructor
+  · intro t u v; exact ne_comm
+  · intro t u v z huv hvz
+    fin_cases u <;> fin_cases v <;> fin_cases z <;> simp_all [repeatedEdge]
+
+theorem proper_walk_need_not_be_strict : ¬ StrictMono simultaneousBounce.time := by
+  intro h
+  have he := h (show (0 : Fin 2) < 1 by decide)
+  exact (lt_irrefl (0 : Fin 2)) he
+
+theorem reaches_first : Reaches backwardsChain .strict 0 1 := by
+  refine ⟨1, firstLeg, ?_, rfl, rfl⟩
+  intro i j h
+  fin_cases i <;> fin_cases j <;> simp_all [firstLeg]
+
+theorem reaches_second : Reaches backwardsChain .strict 1 2 := by
+  refine ⟨1, secondLeg, ?_, rfl, rfl⟩
+  intro i j h
+  fin_cases i <;> fin_cases j <;> simp_all [secondLeg]
+
+theorem not_reaches_endpoints (mode : TraversalMode) : ¬ Reaches backwardsChain mode 0 2 := by
+  rintro ⟨k, w, hp, hs, ht⟩
+  have hb := path_length_bound w hp
+  have hk : k ≤ 2 := by omega
+  interval_cases k
+  · have he : (0 : Fin 3) = 2 := hs.symm.trans ht
+    exact (by decide : (0 : Fin 3) ≠ 2) he
+  · have he := w.available 0
+    change backwardsChain.edge (w.time 0) w.start w.finish at he
+    rw [hs, ht] at he
+    simp [backwardsChain] at he
+  · have h0 := w.available (0 : Fin 2)
+    have h1 := w.available (1 : Fin 2)
+    change backwardsChain.edge (w.time 0) w.start (w.vertex 1) at h0
+    change backwardsChain.edge (w.time 1) (w.vertex 1) w.finish at h1
+    rw [hs] at h0
+    rw [ht] at h1
+    have ho := w.ordered (0 : Fin 2) 1 (by decide)
+    simp [backwardsChain] at h0 h1
+    cases mode <;> simp_all [TimeLE]
+
+theorem strict_reachability_not_transitive :
+    ¬ (∀ u v z, Reaches backwardsChain .strict u v → Reaches backwardsChain .strict v z →
+      Reaches backwardsChain .strict u z) := by
+  intro h
+  exact not_reaches_endpoints .strict (h 0 1 2 reaches_first reaches_second)
+
+theorem nonstrict_reachability_not_transitive :
+    ¬ (∀ u v z, Reaches backwardsChain .nonstrict u v → Reaches backwardsChain .nonstrict v z →
+      Reaches backwardsChain .nonstrict u z) := by
+  intro h
+  exact not_reaches_endpoints .nonstrict
+    (h 0 1 2 (strict_reaches_nonstrict reaches_first) (strict_reaches_nonstrict reaches_second))
+end
+end Lax330177Proofs.Foundations
+import Lax330177
+import Lax330177Proofs.Foundations
+
+namespace Lax330177Proofs.Observations
+open Lax330177.Representations Lax330177.Settings Lax330177.Paths Lax330177.Examples Lax330177Proofs.Foundations
+variable {n k : ℕ} {G : Graph n} {mode : TraversalMode}
+
+/--
+---
+conclusion: Lax330177.ActiveLabel.active_label
+---
+The label set collects exactly the appearance times of the ordered pair.
+-/
+theorem active_label (G : Graph n) (t : Fin G.lifetime) (u v : Fin n) : t ∈ (toLabels G).labels u v ↔ G.edge t u v := snapshot_label_edge G t u v
+
+/--
+---
+conclusion: Lax330177.Reflexivity.reflexive
+---
+The zero-edge path at the vertex has no timing constraints.
+-/
+theorem reflexive (G : Graph n) (mode : TraversalMode) (u : Fin n) : Reaches G mode u u := reaches_refl G mode u
+
+/--
+---
+conclusion: Lax330177.RestrictedMonotonicity.allowed_mono
+---
+Keep the path and use containment for each visited vertex.
+-/
+theorem allowed_mono {C D : Finset (Fin n)} (h : C ⊆ D) {u v} : ReachesIn G mode C u v → ReachesIn G mode D u v := reachesIn_mono h
+
+/--
+---
+conclusion: Lax330177.UnrestrictedVertices.allow_all
+---
+Forget the restriction in one direction. Conversely, every vertex on the witnessing path belongs to the full set.
+-/
+theorem allow_all (G : Graph n) (mode : TraversalMode) (u v : Fin n) : ReachesIn G mode Finset.univ u v ↔ Reaches G mode u v := reachesIn_univ G mode u v
+
+/--
+---
+conclusion: Lax330177.PathTrail.path_trail
+---
+Repeating a static edge forces an endpoint to occur at two different positions.
+-/
+theorem path_trail (d : Direction) (w : Walk G mode k) (h : w.IsPath) : w.IsStaticEdgeTrail d := path_staticTrail d w h
+
+/--
+---
+conclusion: Lax330177.TrailInclusion.trail_inclusion
+---
+A repeated edge-time occurrence would use the same static edge twice.
+-/
+theorem trail_inclusion (d : Direction) (w : Walk G mode k) (h : w.IsStaticEdgeTrail d) : w.IsTemporalEdgeTrail d := staticTrail_temporalTrail d w h
+
+/--
+---
+conclusion: Lax330177.StrictWalkTrail.strict_trail
+---
+Different traversals have different times.
+-/
+theorem strict_trail (d : Direction) (w : Walk G .strict k) : w.IsTemporalEdgeTrail d := strict_temporalTrail d w
+
+/--
+---
+conclusion: Lax330177.TrailSeparation.trail_separation
+---
+The two occurrences have different times but use the same undirected edge.
+-/
+theorem trail_separation : bounce.IsTemporalEdgeTrail .undirected ∧ ¬ bounce.IsStaticEdgeTrail .undirected := ⟨bounce_temporalTrail,bounce_not_staticTrail⟩
+
+/--
+---
+conclusion: Lax330177.SymmetricProper.symmetric_proper
+---
+Both conditions exclude exactly the same simultaneous two-step traversals with distinct outer vertices. Symmetry supplies the undirected graph condition.
+-/
+theorem symmetric_proper (G : Graph n) (h : IsUndirected G) : IsProper .directed G ↔ IsProper .undirected G := ⟨fun p => ⟨h,p.2⟩,fun p => ⟨trivial,p.2⟩⟩
+open Lax330177.ReachabilityGraph
+
+/--
+---
+conclusion: Lax330177.ProperReachGraphs.proper_graphs
+---
+Both graphs omit diagonal arcs. For distinct vertices, their adjacency agrees
+because strict and nonstrict paths give the same reachability on a proper graph.
+-/
+theorem proper_graphs (G : Graph n) (d : Direction) (h : IsProper d G) :
+    reachabilityGraph G .strict = reachabilityGraph G .nonstrict := by
+  ext u v
+  exact and_congr_right (fun _ => Lax330177.ProperModes.proper_modes G d h u v)
+
+end Lax330177Proofs.Observations
+import Lax330177.OptimaExist
+import Lax330177.OptimalPaths
+
+namespace Lax330177Proofs.OptimalPaths
+open Lax330177.Representations Lax330177.OptimalPaths
+
+private theorem minimum {α : Type} (h : Nonempty α) (cost : α → ℕ) :
+    ∃ p, IsMinOn cost Set.univ p := by
+  classical
+  obtain ⟨w⟩ := h
+  have hex : ∃ a, ∃ p, cost p = a := ⟨_,w,rfl⟩
+  obtain ⟨p,hp⟩ := Nat.find_spec hex
+  exact ⟨p,isMinOn_univ_iff.mpr (fun x => hp ▸ Nat.find_min' hex ⟨x,rfl⟩)⟩
+
+/--
+---
+conclusion: Lax330177.OptimaExist.optima_exist
+---
+For each of hop count, elapsed time, arrival time and total waiting, collect the values attained by feasible paths. If a feasible path exists, each collection is a nonempty set of natural numbers and has a least member. A path attaining that member is optimal for the chosen criterion. For latest departure, minimize the deadline minus the departure time. Every feasible departure is at or before the deadline, so a path minimizing this difference departs as late as possible.
+-/
+theorem optima_exist {n : ℕ} {G : Graph n} {q : Query G} (h : Nonempty (Candidate q)) :
+    (∃ p : Candidate q, Shortest p) ∧ (∃ p : Candidate q, Fastest p) ∧
+    (∃ p : Candidate q, Foremost p) ∧ (∃ p : Candidate q, LatestDeparture p) ∧
+    (∃ p : Candidate q, MinimumWaiting p) := by
+  refine ⟨minimum h _,minimum h _,minimum h _,?_,minimum h _⟩
+  obtain ⟨p,hp⟩ := minimum h (fun x => q.deadline - x.departure)
+  refine ⟨p,isMaxOn_univ_iff.mpr ?_⟩
+  intro x
+  have hx := isMinOn_univ_iff.mp hp x
+  have h₁ := p.inOrder.trans p.onTime
+  have h₂ := x.inOrder.trans x.onTime
+  change q.deadline - p.departure ≤ q.deadline - x.departure at hx
+  change x.departure ≤ p.departure
+  omega
+end Lax330177Proofs.OptimalPaths
+import Lax330177.ElapsedEq
+import Lax330177.ZeroOptima
+import Lax330177.UnitOptima
+import Lax330177.UniformCosts
+namespace Lax330177Proofs.UniformCosts
+open Lax330177.Representations Lax330177.OptimalPaths Lax330177.UniformCosts
+variable {n : ℕ} {G : Graph n} {q : Query G}
+
+private theorem telescope {k : ℕ} (t : Fin (k+1) → ℕ) (c : ℕ)
+    (h : ∀ i : Fin k, t i.castSucc + c ≤ t i.succ) :
+    t 0 + k*c + (∑ i : Fin k, (t i.succ - (t i.castSucc + c))) = t (Fin.last k) := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    have ht := ih (fun i => t i.castSucc) (fun i => h i.castSucc)
+    rw [Fin.sum_univ_castSucc, Nat.succ_mul]
+    have hl := h (Fin.last k)
+    change t (Fin.last k).castSucc + c ≤ t (Fin.last (k+1)) at hl
+    change t 0 + k*c + (∑ i : Fin k, (t i.castSucc.succ - (t i.castSucc.castSucc + c))) = t (Fin.last k).castSucc at ht
+    change t 0 + (k*c+c) + ((∑ i : Fin k, (t i.castSucc.succ - (t i.castSucc.castSucc+c))) + (t (Fin.last (k+1)) - (t (Fin.last k).castSucc+c))) = _
+    omega
+
+/--
+---
+conclusion: Lax330177.ElapsedEq.elapsed_eq
+---
+Split the interval from first departure to final arrival into the traversals and the gaps between them. Each traversal contributes c time units. Each gap runs from one arrival to the next departure and contributes exactly the waiting time there. These pieces cover the interval in order, so elapsed time equals total waiting plus c times the hop count. A zero-hop path departs and arrives at the same instant, making both sides zero.
+-/
+theorem elapsed_eq (p : Candidate q) (c : ℕ) (h : Uniform q c) :
+    p.elapsed = p.waiting + p.hops * c := by
+  have hu (i : Fin p.hops) := h _ _ _ (p.feasible.2.1 i)
+  cases hk : p.hops with
+  | zero =>
+    simp [Candidate.elapsed,Candidate.waiting,p.instantaneous hk,hk]
+  | succ k =>
+    let e (i : Fin (k+1)) : Fin p.hops := ⟨i.val,by omega⟩
+    let t (i : Fin (k+1)) := (p.time (e i)).val
+    have mono (i : Fin k) : t i.castSucc + c ≤ t i.succ := by
+      have h₀ := p.feasible.2.2 (e i.castSucc) (e i.succ) (by exact Nat.lt_succ_self i.val)
+      simpa only [hu] using h₀
+    have ht := telescope t c mono
+    have hd : p.departure = t 0 := p.first (by omega)
+    have ha : p.arrival = t (Fin.last k) + c := by
+      rw [p.last (by omega), hu]
+      congr 2
+      apply congrArg p.time
+      apply Fin.ext
+      simp [e,hk]
+    have hw : p.waiting = ∑ i : Fin k, (t i.succ - (t i.castSucc + c)) := by
+      unfold Candidate.waiting
+      rw [← Equiv.sum_comp (finCongr hk.symm)]
+      rw [Fin.sum_univ_castSucc]
+      simp [hk,hu,t,e] <;> rfl
+    rw [Candidate.elapsed,hd,ha,hw,Nat.succ_mul]
+    omega
+
+/--
+---
+conclusion: Lax330177.ZeroOptima.zero_optima
+---
+Set c to zero in the elapsed-time identity. Every path then has elapsed time equal to its own waiting time. Consequently two feasible paths compare in exactly the same order under the two criteria, including ties, and their sets of minimizers coincide.
+-/
+theorem zero_optima (p : Candidate q) (h : Uniform q 0) : Fastest p ↔ MinimumWaiting p := by
+  simp only [Fastest,MinimumWaiting,isMinOn_univ_iff,Lax330177.ElapsedEq.elapsed_eq _ 0 h,Nat.mul_zero,Nat.add_zero]
+
+/--
+---
+conclusion: Lax330177.UnitOptima.unit_optima
+---
+Set c to one in the elapsed-time identity. A path with k hops and w units of waiting takes k + w units from departure to arrival. Comparing this sum over all feasible paths is therefore exactly the comparison that defines a fastest path.
+-/
+theorem unit_optima (p : Candidate q) (h : Uniform q 1) :
+    Fastest p ↔ IsMinOn (fun x : Candidate q => x.waiting + x.hops) Set.univ p := by
+  simp only [Fastest,isMinOn_univ_iff,Lax330177.ElapsedEq.elapsed_eq _ 1 h,Nat.mul_one]
+end Lax330177Proofs.UniformCosts
+
+

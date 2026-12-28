@@ -1,0 +1,18 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Combinatorics.SimpleGraph.Acyclic
+import Mathlib.Data.ZMod.Basic
+
+-- Lax902677.Labels
+section
+namespace Lax902677.Labels
+
+variable {V A : Type*}
+
+def colour [AddCommMagma A] (f : V → A) : Sym2 V → A :=
+  Sym2.lift ⟨fun u v => f u + f v, fun u v => add_comm (f u) (f v)⟩
+
+end Lax902677.Labels
+end

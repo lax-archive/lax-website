@@ -1,0 +1,168 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Data.Finite.Sigma
+import Mathlib.Data.Fintype.EquivFin
+import Mathlib.Data.Fintype.Lattice
+import Mathlib.Data.Prod.Lex
+import Mathlib.Data.Set.Card
+import Mathlib.Data.Set.Finite.Lemmas
+import Mathlib.Logic.Basic
+import Mathlib.Logic.Equiv.Fin.Basic
+import Mathlib.Logic.Equiv.Prod
+import Mathlib.ModelTheory.Complexity
+import Mathlib.ModelTheory.Order
+import Mathlib.ModelTheory.Semantics
+import Mathlib.ModelTheory.Syntax
+import Mathlib.Order.PiLex
+import Mathlib.SetTheory.Cardinal.Finite
+import Mathlib.Tactic.FinCases
+
+-- Lax904597.Problems
+section
+namespace Lax904597.Problems
+end Lax904597.Problems
+end
+
+-- Lax485149.Problems
+section
+namespace Lax485149.Problems
+end Lax485149.Problems
+end
+
+-- Lax904597.SecondOrder
+section
+namespace Lax904597.SecondOrder
+
+open FirstOrder FirstOrder.Language Lax904597.Problems
+
+/-- A second-order quantifier block: finitely many relation variables, with
+given arities. The index type is arbitrary rather than an initial segment of
+`ℕ`, so that constructions on blocks can build their natural index types. -/
+structure SOBlock : Type 1 where
+  /-- The index type of the relation variables of the block. -/
+  ι : Type
+  /-- A block has finitely many relation variables. -/
+  [ιFinite : Finite ι]
+  /-- The arity of each relation variable. -/
+  arity : ι → ℕ
+
+attribute [instance] SOBlock.ιFinite
+
+variable {L : Language.{0, 0}}
+
+end Lax904597.SecondOrder
+end
+
+-- Lax904597.Classes
+section
+namespace Lax904597.Classes
+end Lax904597.Classes
+end
+
+-- Lax604544.Degrees
+section
+namespace Lax604544.Degrees
+end Lax604544.Degrees
+end
+
+-- Lax604544.RelationIsomorphism
+section
+namespace Lax604544.RelationIsomorphism
+end Lax604544.RelationIsomorphism
+end
+
+-- Lax799700.Problems
+section
+namespace Lax799700.Problems
+end Lax799700.Problems
+end
+
+-- Lax799700.SubgraphIso
+section
+namespace Lax799700.SubgraphIso
+
+open FirstOrder
+
+open FirstOrder.Language
+
+/-- The relation symbols of the language. -/
+inductive twoGraphsRel : ℕ → Type where
+/-- `patV a`: `a` is a vertex of the pattern graph. -/
+  | patV : twoGraphsRel 1
+/-- `hostV a`: `a` is a vertex of the host graph. -/
+  | hostV : twoGraphsRel 1
+/-- `patE a b`: there is an edge of the pattern from `a` to `b`. -/
+  | patE : twoGraphsRel 2
+/-- `hostE a b`: there is an edge of the host from `a` to `b`. -/
+  | hostE : twoGraphsRel 2
+  deriving DecidableEq
+
+/-- The relational language of pattern-and-host graphs: two graphs sharing a
+universe, each with its own vertex mark and adjacency relation. -/
+def twoGraphs : FirstOrder.Language :=
+  ⟨fun _ => Empty, twoGraphsRel⟩
+
+open FirstOrder
+
+open Language Structure Lax904597.SecondOrder.SOBlock
+
+section Generic
+
+variable {A : Type}
+
+end Generic
+
+section Problem
+
+section Shorthands
+
+variable {A : Type} [twoGraphs.Structure A]
+
+end Shorthands
+
+variable (A : Type) [twoGraphs.Structure A]
+
+end Problem
+
+open Lax904597.Problems Lax904597.Classes Lax799700.Problems
+
+end Lax799700.SubgraphIso
+end
+
+-- Lax604544.GraphIsomorphism
+section
+namespace Lax604544.GraphIsomorphism
+
+open FirstOrder FirstOrder.Language
+
+open Lax904597.Problems Lax904597.Classes Lax485149.Problems Lax799700.SubgraphIso
+
+open Lax604544.RelationIsomorphism Lax604544.Degrees
+
+section Problem
+
+variable (A : Type) [twoGraphs.Structure A]
+
+end Problem
+
+section Generic
+
+variable {A : Type}
+
+/-- The relation `E` is symmetric and irreflexive on the marked set `V`: a
+simple graph, as opposed to an arbitrary binary relation. -/
+def SimpleOn (V : A → Prop) (E : A → A → Prop) : Prop :=
+  (∀ x y, V x → V y → E x y → E y x) ∧ ∀ x, V x → ¬E x x
+
+end Generic
+
+section Problem
+
+variable (A : Type) [twoGraphs.Structure A]
+
+end Problem
+
+end Lax604544.GraphIsomorphism
+end

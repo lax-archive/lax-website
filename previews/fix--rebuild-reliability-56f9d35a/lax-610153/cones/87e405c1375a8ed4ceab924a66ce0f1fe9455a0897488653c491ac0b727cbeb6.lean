@@ -1,0 +1,140 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.Order.Field.Rat
+import Mathlib.Combinatorics.SimpleGraph.Clique
+import Mathlib.Data.Finset.Card
+import Mathlib.Data.Fintype.Basic
+import Mathlib.Data.Prod.Lex
+import Mathlib.Data.Rat.Cast.Order
+import Mathlib.Data.Rat.Floor
+import Mathlib.Data.Real.Basic
+import Mathlib.Data.Set.Card
+import Mathlib.Logic.Relation
+import Mathlib.Order.Interval.Set.Disjoint
+import Mathlib.Topology.Connected.Basic
+import Mathlib.Topology.Instances.Real.Lemmas
+import Mathlib.Topology.Order.DenselyOrdered
+
+-- Lax610153.Ranking
+section
+namespace Lax610153.Ranking
+
+structure Interval (α : Type*) where
+  lo : α
+  hi : α
+
+structure Box (α : Type*) where
+  x : Interval α
+  y : Interval α
+
+end Lax610153.Ranking
+end
+
+-- Lax610153.Definitions
+section
+namespace Lax610153.Definitions
+end Lax610153.Definitions
+end
+
+-- Lax610153.Spines
+section
+namespace Lax610153.Spines
+end Lax610153.Spines
+end
+
+-- Lax610153.Regions
+section
+namespace Lax610153.Regions
+end Lax610153.Regions
+end
+
+-- Lax610153.Extensions
+section
+namespace Lax610153.Extensions
+end Lax610153.Extensions
+end
+
+-- Lax610153.Tiling
+section
+namespace Lax610153.Tiling
+end Lax610153.Tiling
+end
+
+-- Lax610153.Lines
+section
+namespace Lax610153.Lines
+end Lax610153.Lines
+end
+
+-- Lax610153.Mixed
+section
+namespace Lax610153.Mixed
+
+open Lax610153.Definitions Lax610153.Ranking Lax610153.Spines
+
+open Lax610153.Extensions Lax610153.Lines
+
+structure Labels where
+  south : Option ℕ
+  east : Option ℕ
+  north : Option ℕ
+  west : Option ℕ
+
+end Lax610153.Mixed
+end
+
+-- Lax610153.Rotate
+section
+namespace Lax610153.Rotate
+end Lax610153.Rotate
+end
+
+-- Lax610153.Sectors
+section
+namespace Lax610153.Sectors
+
+open Lax610153.Definitions Lax610153.Ranking Lax610153.Spines
+
+open Lax610153.Regions Lax610153.Extensions Lax610153.Lines Lax610153.Mixed
+
+abbrev Dir := Bool × Bool
+
+def horizontal (L : Labels) (d : Dir) := if d.2 then L.south else L.north
+
+def vertical (L : Labels) (d : Dir) := if d.1 then L.west else L.east
+
+def MixedAt (L : Labels) (d : Dir) := horizontal L d ≠ vertical L d
+
+end Lax610153.Sectors
+end
+
+-- Lax610153.Groups
+section
+namespace Lax610153.Groups
+
+open Lax610153.Definitions Lax610153.Ranking Lax610153.Extensions
+
+open Lax610153.Sectors Lax610153.Mixed
+
+abbrev Cell := Box ℝ
+
+abbrev Incidence := Cell × Dir
+
+end Lax610153.Groups
+end
+
+-- Lax610153.Atlas
+section
+namespace Lax610153.Atlas
+
+open Lax610153.Definitions Lax610153.Extensions Lax610153.Lines Lax610153.Tiling
+
+open Lax610153.Rotate Lax610153.Mixed Lax610153.Groups Lax610153.Sectors
+
+def changes (F : Finset Cell) (L : Cell → Labels) : Set Incidence :=
+  {z | z.1 ∈ F ∧ MixedAt (L z.1) z.2}
+
+end Lax610153.Atlas
+end

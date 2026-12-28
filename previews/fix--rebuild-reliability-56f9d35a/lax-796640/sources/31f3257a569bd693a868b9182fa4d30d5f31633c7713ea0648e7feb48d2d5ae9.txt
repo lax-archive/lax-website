@@ -1,0 +1,1982 @@
+import Lax796640.ProofNetworks
+
+/-!
+---
+title: Certificates for the exact set of established statements
+type: theorem
+---
+A certificate is a list of statements paired with their chosen proofs, in
+dependency order. Each proof must use only initial assumptions or statements
+already established earlier in the list. A final check requires the resulting
+set to be closed under every rule in the network.
+
+The ordered witnesses show that nothing was falsely added. The closure check
+shows that nothing derivable was omitted. Thus one certificate can justify
+both the proved and unproved classifications for an entire snapshot.
+Unproved here means not derivable from the available rules; it does not mean
+that the mathematical statement is false.
+-/
+
+namespace Lax796640.Certificates
+
+open Declarations ProofNetworks
+
+/-- A step names the statement being established and the proof rule used. -/
+structure Step where
+  statement : Nat
+  proofId : Nat
+  deriving DecidableEq, BEq, Repr
+
+/-- Check witnesses in order; each new statement must have a grounded proof. -/
+def checkSteps (n : Network) : List Nat → List Step → Option (List Nat)
+  | known, [] => some known.eraseDups
+  | known, step :: rest =>
+      if !known.contains step.statement && n.rules.any (fun r =>
+          r.proofId == step.proofId && r.conclusion == step.statement &&
+          includes known r.assumptions) then
+        checkSteps n (known ++ [step.statement]) rest
+      else none
+
+/-- Check that every enabled proof rule has its conclusion in the result. -/
+def checkClosed (n : Network) (known : List Nat) : Bool :=
+  n.rules.all (fun r => !(includes known r.assumptions) || known.contains r.conclusion)
+
+/-- Proposed production entry point for checking an entire classification. -/
+def check (n : Network) (initial : List Nat) (steps : List Step) : Option (List Nat) :=
+  match checkSteps n initial steps with
+  | none => none
+  | some known => if checkClosed n known then some known else none
+
+/-- An accepted certificate describes precisely all derivable statements. -/
+axiom check_exact (n : Network) (h : WellFormed n) (initial : List Nat)
+    (admitted : ∀ a ∈ initial, a ∈ n.statements) (steps : List Step)
+    (known : List Nat) (accepted : check n initial steps = some known) (a : Nat) :
+    a ∈ known ↔ Derivable n initial a
+
+/-- Every well-formed finite network has a certificate of at most one step
+per statement. The producer is not assumed to be correct or trusted. -/
+axiom certificate_exists (n : Network) (h : WellFormed n) (initial : List Nat)
+    (admitted : ∀ a ∈ initial, a ∈ n.statements) :
+    ∃ steps known, steps.length ≤ n.statements.length ∧
+      check n initial steps = some known
+
+/-- A statement excluded by an accepted certificate has no finite derivation
+in this network from these initial assumptions. -/
+axiom unproved_certificate (n : Network) (h : WellFormed n) (initial : List Nat)
+    (admitted : ∀ a ∈ initial, a ∈ n.statements) (steps : List Step)
+    (known : List Nat) (accepted : check n initial steps = some known)
+    (a : Nat) (excluded : a ∉ known) : ¬ Derivable n initial a
+
+end Lax796640.Certificates
+import Mathlib.Data.List.Basic
+
+/-!
+---
+title: The finite input to the validator
+type: definition
+---
+The validator receives a finite table of packages and Lean declarations.
+A declaration is a named constant, such as a definition, an axiom, or a
+theorem. Its references include constants used in both its type and its body,
+and structural links such as an inductive declaration's constructors.
+
+Natural numbers are internal identifiers. Names are retained for readers and
+for identifying the three permitted background axioms. Distinct declarations
+must have distinct identifiers and names; the validation rules check this.
+
+This is the proposed interface of a production Lean component. An adapter
+must obtain these facts from the same artifacts that passed kernel replay.
+An input record containing `true` does not itself establish that fact.
+-/
+
+namespace Lax796640.Declarations
+
+/-- Background packages are the pinned Lean and Mathlib environment. -/
+inductive PackageRole where
+  | background
+  | concepts
+  | proofs
+  deriving DecidableEq, BEq, Repr
+
+/-- Only the distinctions needed for the mathematical validation rules. -/
+inductive DeclarationKind where
+  | axiomDecl
+  | theoremDecl
+  | other
+  deriving DecidableEq, BEq, Repr
+
+/-- A package and the packages it directly requires. -/
+structure Package where
+  id : Nat
+  role : PackageRole
+  environment : String
+  registered : Bool
+  requires : List Nat
+  deriving DecidableEq, BEq, Repr
+
+/-- Facts extracted from one kernel-checked declaration. -/
+structure Declaration where
+  id : Nat
+  name : String
+  package : Nat
+  kind : DeclarationKind
+  /-- Whether the declared type itself has type `Prop`. -/
+  isProposition : Bool
+  /-- References from types, bodies, and structural links to constructors. -/
+  references : List Nat
+  deriving DecidableEq, BEq, Repr
+
+/-- A kernel comparison and an import check for a proposed conclusion. -/
+structure Comparison where
+  theoremId : Nat
+  statementId : Nat
+  sameType : Bool
+  conclusionImported : Bool
+  deriving DecidableEq, BEq, Repr
+
+/-- An author's request to record a theorem as a proof of a statement. -/
+structure Claim where
+  theoremId : Nat
+  statementId : Nat
+  /-- Optional documentation, cross-checked against computed dependencies. -/
+  claimedAssumptions : Option (List Nat)
+  deriving DecidableEq, BEq, Repr
+
+/-- One environment and its complete relevant declaration table.
+`localPackages` are being validated now; other non-background packages must
+already be registered. Imported packages still have their declarations here.
+-/
+structure Snapshot where
+  environment : String
+  localPackages : List Nat
+  packages : List Package
+  declarations : List Declaration
+  comparisons : List Comparison
+  claims : List Claim
+  deriving DecidableEq, BEq, Repr
+
+/-- Find a declaration. Duplicate identifiers are rejected before acceptance. -/
+def declaration (s : Snapshot) (id : Nat) : Option Declaration :=
+  s.declarations.find? (fun d => d.id == id)
+
+/-- Find a package by its identifier. -/
+def package (s : Snapshot) (id : Nat) : Option Package :=
+  s.packages.find? (fun p => p.id == id)
+
+/-- Every requested identifier belongs to the supplied list. -/
+def includes (available requested : List Nat) : Bool :=
+  requested.all available.contains
+
+/-- Set equality ignores order and repeated identifiers. -/
+def sameMembers (left right : List Nat) : Bool :=
+  includes left right && includes right left
+
+/-- The graph conditions needed for bounded dependency traversal. -/
+def ReferencesWellFormed (s : Snapshot) : Prop :=
+  (s.declarations.map Declaration.id).Nodup ∧
+  ∀ d ∈ s.declarations, ∀ id ∈ d.references,
+    ∃ target ∈ s.declarations, target.id = id
+
+end Lax796640.Declarations
+import Lax796640.Declarations
+
+/-!
+---
+title: Finding every axiom used by a declaration
+type: theorem
+---
+A declaration depends on an axiom when following constant references can
+reach that axiom. We include a path of length zero: an axiom uses itself.
+References in types matter as well as references in proof bodies.
+
+The executable collector expands the set of reachable declarations once per
+round. There are at most as many necessary rounds as declarations. This
+handles cycles without relying on recursive calls through the graph.
+
+The two statements below are proof obligations. They concern the concrete
+functions in this file, given a complete finite reference table. Establishing
+that an inspector supplies that table is a separate integration obligation.
+-/
+
+namespace Lax796640.Dependencies
+
+open Declarations
+
+/-- The direct references of a declaration; absent entries have no references.
+Missing referenced declarations are nevertheless rejected by validation. -/
+def references (s : Snapshot) (id : Nat) : List Nat :=
+  ((declaration s id).map Declaration.references).getD []
+
+/-- A finite path in the graph of constant references. -/
+inductive Reaches (s : Snapshot) : Nat → Nat → Prop where
+  | self (id : Nat) : Reaches s id id
+  | next {start middle finish : Nat} :
+      Reaches s start middle → finish ∈ references s middle →
+      Reaches s start finish
+
+/-- One round retains known declarations and adds their direct references. -/
+def expand (s : Snapshot) (known : List Nat) : List Nat :=
+  (known ++ known.flatMap (references s)).eraseDups
+
+/-- Run a fixed number of rounds, using ordinary recursion on a natural number. -/
+def expandFor (s : Snapshot) : Nat → List Nat → List Nat
+  | 0, known => known
+  | rounds + 1, known => expandFor s rounds (expand s known)
+
+/-- The proposed executable collector, with its finite bound built in. -/
+def reachable (s : Snapshot) (start : Nat) : List Nat :=
+  expandFor s s.declarations.length [start]
+
+/-- Test the recorded kind of a declaration. -/
+def isAxiom (s : Snapshot) (id : Nat) : Bool :=
+  (declaration s id).any (fun d => d.kind == .axiomDecl)
+
+/-- The specification of an axiom dependency uses finite paths. -/
+def UsesAxiom (s : Snapshot) (start axiomId : Nat) : Prop :=
+  Reaches s start axiomId ∧ isAxiom s axiomId = true
+
+/-- Compute dependencies from references, never from an author's claimed list. -/
+def axiomsUsed (s : Snapshot) (start : Nat) : List Nat :=
+  (reachable s start).filter (isAxiom s)
+
+/-- The bounded traversal finds exactly the reachable declarations. -/
+axiom reachable_exact (s : Snapshot) (h : ReferencesWellFormed s)
+    (start : Nat) (existsStart : ∃ d ∈ s.declarations, d.id = start) (id : Nat) :
+    id ∈ reachable s start ↔ Reaches s start id
+
+/-- No used axiom is omitted, and no unrelated axiom is reported. -/
+axiom axiomsUsed_exact (s : Snapshot) (h : ReferencesWellFormed s)
+    (start : Nat) (existsStart : ∃ d ∈ s.declarations, d.id = start) (id : Nat) :
+    id ∈ axiomsUsed s start ↔ UsesAxiom s start id
+
+end Lax796640.Dependencies
+import Lax796640.Validation
+
+/-!
+---
+title: Requiring the right checks before approval
+type: theorem
+---
+The proposed controller records successful concept replay, successful proof
+replay, and inspection for one identified artifact. Receipts for another
+artifact are ignored. Any failure blocks approval for the rest of this run.
+A new artifact begins a new run with no inherited receipts.
+
+Artifact identifiers include the source commit, environment, captured files,
+and dependency snapshot. Equality of these strings is the controller's check;
+computing authentic digests and keeping the represented files immutable are
+obligations of the external runner. Similarly, a replay event is a receipt
+from the runner, not a formal proof of kernel execution.
+
+The functions here are intended to be used by the production controller.
+The stated guarantees are about these exact functions. Their adoption by the
+current Node pipeline is still planned work.
+-/
+
+namespace Lax796640.Pipeline
+
+open Declarations Validation
+
+/-- The identity shared by replay, inspection, and the eventual publication. -/
+structure ArtifactKey where
+  sourceCommit : String
+  environment : String
+  captureDigest : String
+  dependencyDigest : String
+  deriving DecidableEq, BEq, Repr
+
+/-- Reports from the external runner. Authenticating them is outside this controller. -/
+inductive Event where
+  | conceptsReplayed (key : ArtifactKey)
+  | proofsReplayed (key : ArtifactKey)
+  | inspected (key : ArtifactKey) (data : Snapshot)
+  | failed
+  deriving DecidableEq, BEq, Repr
+
+/-- Accumulated evidence for one artifact. -/
+structure State where
+  key : ArtifactKey
+  conceptsReplayed : Bool
+  proofsReplayed : Bool
+  inspection : Option Snapshot
+  failed : Bool
+  deriving DecidableEq, BEq, Repr
+
+/-- Starting a run clears every receipt, even if another run just succeeded. -/
+def start (key : ArtifactKey) : State :=
+  { key, conceptsReplayed := false, proofsReplayed := false,
+    inspection := none, failed := false }
+
+/-- Advance the controller. A failure is permanent within this run. -/
+def step (state : State) (event : Event) : State :=
+  if state.failed then state else
+  match event with
+  | .failed => { state with failed := true }
+  | .conceptsReplayed key =>
+      if key == state.key then { state with conceptsReplayed := true } else state
+  | .proofsReplayed key =>
+      if key == state.key then { state with proofsReplayed := true } else state
+  | .inspected key data =>
+      if key == state.key then { state with inspection := some data } else state
+
+/-- Execute a finite sequence of runner events. -/
+def run (key : ArtifactKey) (events : List Event) : State :=
+  events.foldl step (start key)
+
+/-- Approval requires both replays, an inspection in this environment,
+and acceptance by the concrete mathematical validator. -/
+def approve (state : State) : Bool :=
+  !state.failed && state.conceptsReplayed && state.proofsReplayed &&
+    state.inspection.any (fun data =>
+      data.environment == state.key.environment && validate data)
+
+/-- The exact inspected input approved at the end of this run, if any. -/
+def approvedInput (key : ArtifactKey) (events : List Event) : Option Snapshot :=
+  let state := run key events
+  if approve state then state.inspection else none
+
+/-- A declarative record of the required successful stages. -/
+def EvidenceComplete (key : ArtifactKey) (events : List Event) (data : Snapshot) : Prop :=
+  Event.conceptsReplayed key ∈ events ∧ Event.proofsReplayed key ∈ events ∧
+  Event.inspected key data ∈ events ∧ Event.failed ∉ events ∧
+  data.environment = key.environment ∧ Valid data
+
+/-- An approved input has all required evidence for the same artifact. -/
+axiom approval_requires_evidence (key : ArtifactKey) (events : List Event)
+    (data : Snapshot) (accepted : approvedInput key events = some data) :
+    EvidenceComplete key events data
+
+/-- A failed stage can never be repaired merely by later success receipts. -/
+axiom failure_blocks_approval (key : ArtifactKey) (events : List Event)
+    (failed : Event.failed ∈ events) : approvedInput key events = none
+
+/-- Starting a new run carries no approval from a previous artifact. -/
+axiom fresh_run_unapproved (key : ArtifactKey) : approve (start key) = false
+
+end Lax796640.Pipeline
+import Lax796640.Pipeline
+import Lax796640.RelativeSoundness
+
+/-!
+---
+title: The proposed production entry points and their guarantees
+type: theorem
+---
+The functions in this file combine the controller, validation rules, and
+certificate checker. The implementation to deploy is these same Lean
+definitions, not a separately handwritten translation of them.
+
+The general entry point reports the assumptions under which its results hold.
+The entry point for ordinary proved labels always supplies an empty assumption
+list. This prevents a conditional classification from silently being
+presented as an unconditional proof.
+
+The theorem statements are proved in the separate proof package. Replaying
+that package checks their proofs. Deployment still requires faithful input
+extraction, authentic runner receipts, correct execution, and a publisher that
+respects rejection and publishes the very artifact identified by the approved
+run.
+-/
+
+namespace Lax796640.Production
+
+open Declarations ProofNetworks Certificates Validation RelativeSoundness Pipeline
+
+/-- A classification retains the assumptions on which it depends. -/
+structure Classification where
+  assumed : List Nat
+  established : List Nat
+  deriving DecidableEq, BEq, Repr
+
+/-- Proposed production entry point for classification relative to assumptions. -/
+def validateAndClassify (key : ArtifactKey) (events : List Event)
+    (initial : List Nat) (certificate : List Step) : Option Classification :=
+  match approvedInput key events with
+  | none => none
+  | some data =>
+      let n := network data
+      if includes n.statements initial then
+        (check n initial certificate).map (fun known =>
+          { assumed := initial.eraseDups, established := known })
+      else none
+
+/-- Proposed entry point for unconditional proved labels. -/
+def validateAndProve (key : ArtifactKey) (events : List Event)
+    (certificate : List Step) : Option Classification :=
+  validateAndClassify key events [] certificate
+
+/-- The final result is exact for the very snapshot approved by the controller. -/
+axiom classification_exact (key : ArtifactKey) (events : List Event)
+    (initial : List Nat) (certificate : List Step) (result : Classification)
+    (accepted : validateAndClassify key events initial certificate = some result) :
+    result.assumed = initial.eraseDups ∧
+    ∃ data, approvedInput key events = some data ∧ Valid data ∧
+      ∀ a, a ∈ result.established ↔ Derivable (network data) initial a
+
+/-- Main proposed production guarantee. The runner/kernel contract applies to
+the actual approved input, not to an unrelated model or an arbitrary network. -/
+axiom production_sound (key : ArtifactKey) (events : List Event)
+    (certificate : List Step) (result : Classification) (meaning : Nat → Prop)
+    (trusted : ∀ data, approvedInput key events = some data → KernelContract data meaning)
+    (accepted : validateAndProve key events certificate = some result) :
+    result.assumed = [] ∧ ∀ a ∈ result.established, meaning a
+
+/-- A failure in the runner cannot yield a successful final classification. -/
+axiom production_rejects_failure (key : ArtifactKey) (events : List Event)
+    (failed : Event.failed ∈ events) (initial : List Nat) (certificate : List Step) :
+    validateAndClassify key events initial certificate = none
+
+end Lax796640.Production
+import Lax796640.Declarations
+
+/-!
+---
+title: Finite derivations in a proof network
+type: theorem
+---
+A proof rule says that its conclusion follows if all its assumptions have
+been established. Several rules may have the same conclusion. A derivation
+is a finite tree of rule applications, with designated assumptions at its
+leaves. A rule with no assumptions supplies a starting point.
+
+The closure algorithm repeatedly applies all available rules. Its result is
+specified by finite derivability, independently of the algorithm. The target
+equivalence concerns the rules in this snapshot, not all possible Lean proofs.
+-/
+
+namespace Lax796640.ProofNetworks
+
+open Declarations
+
+/-- One conditional proof, identified by its theorem declaration. -/
+structure Rule where
+  proofId : Nat
+  assumptions : List Nat
+  conclusion : Nat
+  deriving DecidableEq, BEq, Repr
+
+/-- Statements and the available rules for establishing them. -/
+structure Network where
+  statements : List Nat
+  rules : List Rule
+  deriving DecidableEq, BEq, Repr
+
+/-- Rules refer to existing statements and have distinct proof identifiers. -/
+def WellFormed (n : Network) : Prop :=
+  n.statements.Nodup ∧ (n.rules.map Rule.proofId).Nodup ∧
+  ∀ r ∈ n.rules, r.conclusion ∈ n.statements ∧
+    ∀ a ∈ r.assumptions, a ∈ n.statements
+
+/-- Establish a statement from designated assumptions using finitely many rules. -/
+inductive Derivable (n : Network) (initial : List Nat) : Nat → Prop where
+  | assumption {statement : Nat} :
+      statement ∈ initial → Derivable n initial statement
+  | apply {r : Rule} : r ∈ n.rules →
+      (∀ a ∈ r.assumptions, Derivable n initial a) →
+      Derivable n initial r.conclusion
+
+/-- A set is closed when every rule whose assumptions it contains stays in it. -/
+def Closed (n : Network) (known : List Nat) : Prop :=
+  ∀ r ∈ n.rules, (∀ a ∈ r.assumptions, a ∈ known) → r.conclusion ∈ known
+
+/-- One round of the executable closure algorithm. -/
+def advance (n : Network) (known : List Nat) : List Nat :=
+  (known ++ (n.rules.filter (fun r => includes known r.assumptions)).map
+    Rule.conclusion).eraseDups
+
+/-- Each recursive call consumes one round. -/
+def closeFor (n : Network) : Nat → List Nat → List Nat
+  | 0, known => known.eraseDups
+  | rounds + 1, known => closeFor n rounds (advance n known)
+
+/-- At most one round per statement suffices, even in a cyclic network. -/
+def closure (n : Network) (initial : List Nat) : List Nat :=
+  closeFor n n.statements.length initial
+
+/-- The computed set is exactly the set of finite derivations. -/
+axiom closure_exact (n : Network) (h : WellFormed n) (initial : List Nat)
+    (admitted : ∀ a ∈ initial, a ∈ n.statements) (statement : Nat) :
+    statement ∈ closure n initial ↔ Derivable n initial statement
+
+/-- The bound built into the algorithm reaches a fixed point. -/
+axiom closure_closed (n : Network) (h : WellFormed n) (initial : List Nat)
+    (admitted : ∀ a ∈ initial, a ∈ n.statements) :
+    Closed n (closure n initial)
+
+/-- Without initial assumptions or a rule with no assumptions, nothing starts. -/
+axiom no_ungrounded_proof (n : Network)
+    (noStart : ∀ r ∈ n.rules, r.assumptions ≠ []) (statement : Nat) :
+    ¬ Derivable n [] statement
+
+end Lax796640.ProofNetworks
+import Lax796640.Validation
+import Lax796640.Certificates
+
+/-!
+---
+title: What acceptance guarantees under the kernel contract
+type: theorem
+---
+Give each declaration identifier the proposition expressed by its type.
+The kernel contract below specifies the facts supplied by the trusted Lean
+boundary: a checked theorem follows from its actual axiom dependencies,
+successful type comparisons preserve meaning, and the permitted background
+axioms hold in the chosen interpretation.
+
+These are explicit hypotheses. This submission does not prove Lean's kernel
+sound, or establish that an arbitrary JSON report came from that kernel.
+Faithful extraction of declaration references and comparisons is necessary
+to apply the contract to the real archive.
+
+The important intermediate claim is derived rather than assumed: validation
+turns these declaration-level facts into sound proof-network rules. Finite
+derivations then compose those rules. A valid conditional proof may still
+have unproved assumptions; acceptance alone does not discharge them.
+-/
+
+namespace Lax796640.RelativeSoundness
+
+open Declarations Dependencies ProofNetworks Validation Certificates
+
+/-- The explicit logical interface to replay and faithful inspection.
+`meaning id` denotes the proposition expressed by the declaration's type;
+the contract is used only for theorems and their axiom dependencies.
+-/
+structure KernelContract (s : Snapshot) (meaning : Nat → Prop) : Prop where
+  /-- Kernel-checked theorem bodies establish their types from their axiom leaves. -/
+  theoremSound : ∀ d ∈ s.declarations, d.kind = .theoremDecl →
+    (∀ a, UsesAxiom s d.id a → meaning a) → meaning d.id
+  /-- Conversion compares the actual types, rather than their printed text. -/
+  comparisonSound : ∀ f ∈ s.comparisons, f.sameType = true →
+    (meaning f.theoremId ↔ meaning f.statementId)
+  /-- The three permitted background axioms hold in the chosen interpretation. -/
+  backgroundSound : ∀ a, backgroundAxiom s a = true → meaning a
+
+/-- Each recorded rule preserves truth when all of its assumptions hold. -/
+def RulesSound (n : Network) (meaning : Nat → Prop) : Prop :=
+  ∀ r ∈ n.rules, (∀ a ∈ r.assumptions, meaning a) → meaning r.conclusion
+
+/-- The validator's acceptance rules justify the edges it records. -/
+axiom validation_rules_sound (s : Snapshot) (meaning : Nat → Prop)
+    (kernel : KernelContract s meaning) (accepted : validate s = true) :
+    RulesSound (network s) meaning
+
+/-- Finite derivations compose sound rules without introducing new assumptions. -/
+axiom derivation_sound (n : Network) (meaning : Nat → Prop)
+    (rules : RulesSound n meaning) (initial : List Nat)
+    (assumptions : ∀ a ∈ initial, meaning a) (a : Nat)
+    (derived : Derivable n initial a) : meaning a
+
+/-- Main mathematical guarantee for the computed closure of accepted records. -/
+axiom established_sound (s : Snapshot) (meaning : Nat → Prop)
+    (kernel : KernelContract s meaning) (accepted : validate s = true)
+    (initial : List Nat) (admitted : ∀ a ∈ initial, a ∈ (network s).statements)
+    (assumptions : ∀ a ∈ initial, meaning a) (a : Nat)
+    (established : a ∈ closure (network s) initial) : meaning a
+
+/-- The same guarantee holds when an arbitrary producer supplies a certificate. -/
+axiom certificate_sound (s : Snapshot) (meaning : Nat → Prop)
+    (kernel : KernelContract s meaning) (accepted : validate s = true)
+    (initial : List Nat) (admitted : ∀ a ∈ initial, a ∈ (network s).statements)
+    (assumptions : ∀ a ∈ initial, meaning a) (steps : List Step)
+    (known : List Nat) (certificate : check (network s) initial steps = some known)
+    (a : Nat) (established : a ∈ known) : meaning a
+
+end Lax796640.RelativeSoundness
+import Lax796640.ProofNetworks
+
+/-!
+---
+title: Adding proofs, discharging assumptions, and renaming statements
+type: theorem
+---
+Several archive operations should preserve existing derivations. Adding
+available proofs cannot invalidate one. Assumptions can be replaced by their
+own derivations. Reordering the available rules does not change what follows.
+Renaming identifiers consistently also preserves the result, provided the
+renaming does not merge distinct statements.
+
+These statements concern immutable mathematical networks. Replacing an
+archived submission is covered only when the replacement satisfies the
+stated network relationship; a successor label alone is not such a proof.
+-/
+
+namespace Lax796640.Stability
+
+open ProofNetworks
+
+/-- Every original rule remains available in an extension. -/
+def Extends (original extended : Network) : Prop :=
+  ∀ r ∈ original.rules, r ∈ extended.rules
+
+/-- Rename statement identifiers in assumptions and conclusions. Proof ids stay fixed. -/
+def rename (f : Nat → Nat) (n : Network) : Network where
+  statements := n.statements.map f
+  rules := n.rules.map (fun r =>
+    { r with assumptions := r.assumptions.map f, conclusion := f r.conclusion })
+
+/-- Adding rules preserves all existing finite derivations. -/
+axiom extension_preserves (n larger : Network) (extension : Extends n larger)
+    (initial : List Nat) (a : Nat) :
+    Derivable n initial a → Derivable larger initial a
+
+/-- Derivations of the assumptions can be substituted into a derivation. -/
+axiom discharge_assumptions (n : Network) (initial replacement : List Nat)
+    (discharge : ∀ a ∈ initial, Derivable n replacement a) (a : Nat) :
+    Derivable n initial a → Derivable n replacement a
+
+/-- The order and multiplicity of identical proof rules have no semantic effect. -/
+axiom rules_order_irrelevant (left right : Network)
+    (sameRules : ∀ r, r ∈ left.rules ↔ r ∈ right.rules)
+    (initial : List Nat) (a : Nat) :
+    Derivable left initial a ↔ Derivable right initial a
+
+/-- An injective renaming preserves and reflects derivability. -/
+axiom renaming_exact (n : Network) (f : Nat → Nat) (injective : Function.Injective f)
+    (initial : List Nat) (a : Nat) :
+    Derivable (rename f n) (initial.map f) (f a) ↔ Derivable n initial a
+
+/-- Recomputing closure from an already closed result changes no membership. -/
+axiom closure_idempotent (n : Network) (h : WellFormed n) (initial : List Nat)
+    (admitted : ∀ a ∈ initial, a ∈ n.statements) (a : Nat) :
+    a ∈ closure n (closure n initial) ↔ a ∈ closure n initial
+
+end Lax796640.Stability
+import Lax796640.Dependencies
+import Lax796640.ProofNetworks
+
+/-!
+---
+title: The executable mathematical validation rules
+type: theorem
+---
+Validation has two descriptions here. `Valid` states the requirements using
+quantifiers and graph reachability. `validate` is a concrete Boolean program
+using finite lists and the executable axiom collector. The central obligation
+is that these descriptions agree on every input.
+
+Only `propext`, `Classical.choice`, and `Quot.sound` are permitted background
+axioms. A concept may state an axiom but may not use another statement as an
+assumption. Proof declarations may use background axioms and statements from
+directly required concept packages. A proof claim must name a theorem with
+the same type as its imported conclusion.
+
+These are mathematical acceptance rules. Source fetching, declaration
+extraction, namespaces, documentation, paper rendering, and ownership checks
+are outside this function. Package roles and kernel comparisons must be
+authenticated by the surrounding pipeline; their presence in this data
+structure is not authentication.
+-/
+
+namespace Lax796640.Validation
+
+open Declarations Dependencies ProofNetworks
+
+/-- The fixed background axiom policy of the intended Lax environment. -/
+def backgroundNames : List String :=
+  ["propext", "Classical.choice", "Quot.sound"]
+
+/-- A background axiom must have both the right name and a background origin. -/
+def backgroundAxiom (s : Snapshot) (id : Nat) : Bool :=
+  (declaration s id).any (fun d =>
+    d.kind == .axiomDecl && backgroundNames.contains d.name &&
+    (package s d.package).any (fun p => p.role == .background))
+
+/-- An admissible statement is a propositional axiom of a concept package. -/
+def isStatement (s : Snapshot) (id : Nat) : Bool :=
+  (declaration s id).any (fun d =>
+    d.kind == .axiomDecl && d.isProposition &&
+    (package s d.package).any (fun p => p.role == .concepts))
+
+/-- A proof package may assume statements only from directly required concepts. -/
+def allowedStatement (s : Snapshot) (proofPackage statement : Nat) : Bool :=
+  isStatement s statement &&
+    (package s proofPackage).any (fun p =>
+      (declaration s statement).any (fun d => p.requires.contains d.package))
+
+/-- An explicit successful comparison for this particular theorem and conclusion. -/
+def comparisonAgrees (s : Snapshot) (c : Claim) : Bool :=
+  s.comparisons.any (fun f => f.theoremId == c.theoremId &&
+    f.statementId == c.statementId && f.sameType && f.conclusionImported)
+
+/-- Statements used by a theorem, after removing permitted background axioms. -/
+def assumptionsOf (s : Snapshot) (theoremId : Nat) : List Nat :=
+  (axiomsUsed s theoremId).filter (fun a => !(backgroundAxiom s a))
+
+/-- Declarative requirements on identifiers, package relationships, and references. -/
+def TablesValid (s : Snapshot) : Prop :=
+  ReferencesWellFormed s ∧
+  (s.declarations.map Declaration.name).Nodup ∧
+  (s.packages.map Package.id).Nodup ∧ s.localPackages.Nodup ∧
+  (∀ id ∈ s.localPackages, ∃ p ∈ s.packages, p.id = id) ∧
+  (∀ d ∈ s.declarations, ∃ p ∈ s.packages, p.id = d.package) ∧
+  (∀ p ∈ s.packages,
+    p.environment = s.environment ∧
+    (p.role = .background ∨ p.id ∈ s.localPackages ∨ p.registered = true) ∧
+    (∀ id ∈ p.requires, ∃ q ∈ s.packages, q.id = id) ∧
+    (p.role = .concepts → ∀ id ∈ p.requires,
+      ∀ q ∈ s.packages, q.id = id → q.role ≠ .proofs)) ∧
+  (∀ f ∈ s.comparisons,
+    (∃ d ∈ s.declarations, d.id = f.theoremId) ∧
+    (∃ d ∈ s.declarations, d.id = f.statementId))
+
+/-- The axiom policy for one declaration, stated without the collector program. -/
+def DeclarationValid (s : Snapshot) (d : Declaration) : Prop :=
+  ∃ p ∈ s.packages, p.id = d.package ∧
+    match p.role with
+    | .background => True
+    | .concepts =>
+        (d.kind = .axiomDecl → d.isProposition = true) ∧
+        ∀ a, UsesAxiom s d.id a →
+          backgroundAxiom s a = true ∨ (d.kind = .axiomDecl ∧ a = d.id)
+    | .proofs =>
+        ∀ a, UsesAxiom s d.id a →
+          backgroundAxiom s a = true ∨ allowedStatement s d.package a = true
+
+/-- A proof claim agrees with declaration facts and with its actual dependencies. -/
+def ClaimValid (s : Snapshot) (c : Claim) : Prop :=
+  ∃ d ∈ s.declarations, d.id = c.theoremId ∧ d.kind = .theoremDecl ∧
+    (package s d.package).any (fun p => p.role == .proofs) = true ∧
+    allowedStatement s d.package c.statementId = true ∧
+    comparisonAgrees s c = true ∧
+    ∀ claimed, c.claimedAssumptions = some claimed →
+      ∀ a, a ∈ claimed ↔ UsesAxiom s c.theoremId a ∧ backgroundAxiom s a = false
+
+/-- The independent mathematical specification of acceptance. -/
+def Valid (s : Snapshot) : Prop :=
+  TablesValid s ∧ (∀ d ∈ s.declarations, DeclarationValid s d) ∧
+  (s.claims.map Claim.theoremId).Nodup ∧ (∀ c ∈ s.claims, ClaimValid s c)
+
+/-- Check finite table integrity before relying on lookups. -/
+def checkTables (s : Snapshot) : Bool :=
+  let declIds := s.declarations.map Declaration.id
+  let declNames := s.declarations.map Declaration.name
+  let packageIds := s.packages.map Package.id
+  declIds.eraseDups.length == declIds.length &&
+  declNames.eraseDups.length == declNames.length &&
+  packageIds.eraseDups.length == packageIds.length &&
+  s.localPackages.eraseDups.length == s.localPackages.length &&
+  includes packageIds s.localPackages &&
+  s.declarations.all (fun d => packageIds.contains d.package &&
+    includes declIds d.references) &&
+  s.packages.all (fun p => p.environment == s.environment &&
+    (p.role == .background || s.localPackages.contains p.id || p.registered) &&
+    includes packageIds p.requires &&
+    (p.role != .concepts || p.requires.all (fun id =>
+      (package s id).any (fun q => q.role != .proofs)))) &&
+  s.comparisons.all (fun f => declIds.contains f.theoremId &&
+    declIds.contains f.statementId)
+
+/-- Check the declaration policy using computed axiom dependencies. -/
+def checkDeclaration (s : Snapshot) (d : Declaration) : Bool :=
+  match package s d.package with
+  | none => false
+  | some p =>
+      match p.role with
+      | .background => true
+      | .concepts =>
+          (d.kind != .axiomDecl || d.isProposition) &&
+          (axiomsUsed s d.id).all (fun a => backgroundAxiom s a ||
+            (d.kind == .axiomDecl && a == d.id))
+      | .proofs =>
+          (axiomsUsed s d.id).all (fun a => backgroundAxiom s a ||
+            allowedStatement s d.package a)
+
+/-- Check a proof claim; author-supplied assumptions can never hide a dependency. -/
+def checkClaim (s : Snapshot) (c : Claim) : Bool :=
+  (declaration s c.theoremId).any (fun d =>
+    d.kind == .theoremDecl &&
+    (package s d.package).any (fun p => p.role == .proofs) &&
+    allowedStatement s d.package c.statementId && comparisonAgrees s c &&
+    match c.claimedAssumptions with
+    | none => true
+    | some claimed => sameMembers claimed (assumptionsOf s c.theoremId))
+
+/-- Proposed production entry point for mathematical validation.
+This function is executable; it does not call any stated proof obligation. -/
+def validate (s : Snapshot) : Bool :=
+  checkTables s && s.declarations.all (checkDeclaration s) &&
+  (s.claims.map Claim.theoremId).eraseDups.length == s.claims.length &&
+  s.claims.all (checkClaim s)
+
+/-- The network recorded after acceptance, built from recomputed assumptions. -/
+def network (s : Snapshot) : Network where
+  statements := (s.declarations.map Declaration.id).filter (isStatement s)
+  rules := s.claims.map (fun c =>
+    { proofId := c.theoremId, assumptions := assumptionsOf s c.theoremId,
+      conclusion := c.statementId })
+
+/-- No network is returned when the mathematical rules fail. -/
+def acceptedNetwork (s : Snapshot) : Option Network :=
+  if validate s then some (network s) else none
+
+/-- Exact agreement between the executable validator and its specification. -/
+axiom validate_exact (s : Snapshot) : validate s = true ↔ Valid s
+
+/-- Accepted records produce a network with no dangling or duplicate identities. -/
+axiom accepted_network_wellFormed (s : Snapshot) (accepted : validate s = true) :
+    WellFormed (network s)
+
+/-- Every recorded assumption is an actual, non-background axiom dependency. -/
+axiom recorded_assumptions_exact (s : Snapshot) (accepted : validate s = true)
+    (c : Claim) (present : c ∈ s.claims) (a : Nat) :
+    a ∈ assumptionsOf s c.theoremId ↔
+      UsesAxiom s c.theoremId a ∧ backgroundAxiom s a = false
+
+end Lax796640.Validation
+import Lax796640.Certificates
+import Lax796640Proofs.Common
+
+namespace Lax796640Proofs.Certificates
+
+open Lax796640.Declarations Lax796640.ProofNetworks Lax796640.Certificates
+
+@[simp] theorem checkClosed_iff (n : Network) (known : List Nat) :
+    checkClosed n known = true ↔ Closed n known := by
+  simp [checkClosed, Closed, includes_iff, or_iff_not_imp_left]
+
+theorem check_eq_some (n : Network) (initial : List Nat) (steps : List Step)
+    (known : List Nat) :
+    check n initial steps = some known ↔
+      checkSteps n initial steps = some known ∧ Closed n known := by
+  unfold check
+  cases found : checkSteps n initial steps with
+  | none => simp
+  | some result =>
+      by_cases closed : checkClosed n result = true
+      · simp_all
+        rintro rfl
+        exact closed
+      · simp_all
+        rintro rfl
+        exact closed
+
+@[simp] theorem step_enabled_iff (n : Network) (known : List Nat) (step : Step) :
+    (!known.contains step.statement && n.rules.any (fun r =>
+      r.proofId == step.proofId && r.conclusion == step.statement &&
+      includes known r.assumptions)) = true ↔
+    step.statement ∉ known ∧ ∃ r ∈ n.rules, r.proofId = step.proofId ∧
+      r.conclusion = step.statement ∧ ∀ a ∈ r.assumptions, a ∈ known := by
+  simp [includes_iff, and_assoc]
+
+theorem checkSteps_invariant (n : Network) (initial : List Nat) (steps : List Step)
+    (current : List Nat) (sound : ∀ a ∈ current, Derivable n initial a)
+    (known : List Nat) (accepted : checkSteps n current steps = some known) :
+    (∀ a ∈ current, a ∈ known) ∧ (∀ a ∈ known, Derivable n initial a) := by
+  induction steps generalizing current with
+  | nil =>
+      have eq : current.eraseDups = known := by simpa [checkSteps] using accepted
+      subst known
+      simpa using sound
+  | cons step rest ih =>
+      simp only [checkSteps] at accepted
+      split at accepted
+      next enabled =>
+        obtain ⟨_, r, hr, _, conclusion, premises⟩ := (step_enabled_iff _ _ _).1 enabled
+        have newSound : Derivable n initial step.statement := by
+          rw [← conclusion]
+          exact .apply hr (fun a ha => sound a (premises a ha))
+        have soundNext : ∀ a ∈ current ++ [step.statement], Derivable n initial a := by
+          intro a ha
+          simp only [List.mem_append, List.mem_singleton] at ha
+          rcases ha with ha | rfl
+          · exact sound a ha
+          · exact newSound
+        obtain ⟨retained, resultSound⟩ := ih (current ++ [step.statement]) soundNext accepted
+        exact ⟨fun a ha => retained a (List.mem_append_left _ ha), resultSound⟩
+      next => simp at accepted
+
+/--
+---
+conclusion: Lax796640.Certificates.check_exact
+assumptions:
+---
+Ordered witnesses justify every added statement. The final closure check then
+contains every finite derivation, so no derivable statement is omitted.
+-/
+theorem check_exact (n : Network) (_h : WellFormed n) (initial : List Nat)
+    (_admitted : ∀ a ∈ initial, a ∈ n.statements) (steps : List Step)
+    (known : List Nat) (accepted : check n initial steps = some known) (a : Nat) :
+    a ∈ known ↔ Derivable n initial a := by
+  obtain ⟨checked, closed⟩ := (check_eq_some _ _ _ _).1 accepted
+  obtain ⟨retained, sound⟩ := checkSteps_invariant n initial steps initial
+    (fun _ ha => .assumption ha) known checked
+  constructor
+  · exact sound a
+  · intro derived
+    induction derived with
+    | assumption ha => exact retained _ ha
+    | apply hr _ ih => exact closed _ hr ih
+
+theorem certificate_with_budget (n : Network) (h : WellFormed n) (budget : Nat)
+    (initial : List Nat) (admitted : ∀ a ∈ initial, a ∈ n.statements)
+    (enough : n.statements.toFinset.card ≤ initial.toFinset.card + budget) :
+    ∃ steps known, steps.length ≤ budget ∧ check n initial steps = some known := by
+  classical
+  induction budget generalizing initial with
+  | zero =>
+      have equal : initial.toFinset = n.statements.toFinset := by
+        apply Finset.eq_of_subset_of_card_le
+        · intro a ha
+          simpa using admitted a (by simpa using ha)
+        · simpa using enough
+      have closed : Closed n initial.eraseDups := by
+        intro r hr _
+        have : r.conclusion ∈ initial.toFinset := by
+          rw [equal]
+          simpa using (h.2.2 r hr).1
+        simpa using this
+      exact ⟨[], initial.eraseDups, by simp,
+        (check_eq_some _ _ _ _).2 ⟨rfl, closed⟩⟩
+  | succ budget ih =>
+      by_cases closed : Closed n initial
+      · exact ⟨[], initial.eraseDups, by simp,
+          (check_eq_some _ _ _ _).2 ⟨rfl, by simpa [Closed] using closed⟩⟩
+      · obtain ⟨r, hr, premises, missing⟩ :
+          ∃ r ∈ n.rules, (∀ a ∈ r.assumptions, a ∈ initial) ∧ r.conclusion ∉ initial := by
+          unfold Closed at closed
+          push Not at closed
+          exact closed
+        let step : Step := ⟨r.conclusion, r.proofId⟩
+        have nextAdmitted : ∀ a ∈ initial ++ [r.conclusion], a ∈ n.statements := by
+          intro a ha
+          simp only [List.mem_append, List.mem_singleton] at ha
+          rcases ha with ha | rfl
+          · exact admitted a ha
+          · exact (h.2.2 r hr).1
+        have size : (initial ++ [r.conclusion]).toFinset.card = initial.toFinset.card + 1 := by
+          simp [List.toFinset_append, Finset.union_singleton, missing]
+        obtain ⟨rest, known, length, checked⟩ := ih (initial ++ [r.conclusion])
+          nextAdmitted (by omega)
+        refine ⟨step :: rest, known, by simpa using Nat.succ_le_succ length, ?_⟩
+        obtain ⟨checkedSteps, resultClosed⟩ := (check_eq_some _ _ _ _).1 checked
+        apply (check_eq_some _ _ _ _).2
+        refine ⟨?_, resultClosed⟩
+        have enabled : (!initial.contains step.statement && n.rules.any (fun rule =>
+            rule.proofId == step.proofId && rule.conclusion == step.statement &&
+            includes initial rule.assumptions)) = true :=
+          (step_enabled_iff _ _ _).2 ⟨missing, r, hr, rfl, rfl, premises⟩
+        simpa only [checkSteps, enabled, ↓reduceIte] using checkedSteps
+
+/--
+---
+conclusion: Lax796640.Certificates.certificate_exists
+assumptions:
+---
+Keep adding an enabled conclusion that is still missing. Each step consumes a
+distinct statement, so the process reaches closure within the stated bound.
+-/
+theorem certificate_exists (n : Network) (h : WellFormed n) (initial : List Nat)
+    (admitted : ∀ a ∈ initial, a ∈ n.statements) :
+    ∃ steps known, steps.length ≤ n.statements.length ∧
+      check n initial steps = some known := by
+  apply certificate_with_budget n h n.statements.length initial admitted
+  have bound := List.toFinset_card_le n.statements
+  omega
+
+/--
+---
+conclusion: Lax796640.Certificates.unproved_certificate
+assumptions:
+  - Lax796640.Certificates.check_exact
+---
+Exactness turns an omitted statement into a certificate of non-derivability
+from the available rules, without asserting that the statement is false.
+-/
+theorem unproved_certificate (n : Network) (h : WellFormed n) (initial : List Nat)
+    (admitted : ∀ a ∈ initial, a ∈ n.statements) (steps : List Step)
+    (known : List Nat) (accepted : check n initial steps = some known)
+    (a : Nat) (excluded : a ∉ known) : ¬ Derivable n initial a :=
+  fun derived => excluded ((Lax796640.Certificates.check_exact n h initial admitted steps known accepted a).2 derived)
+
+end Lax796640Proofs.Certificates
+import Lax796640.Declarations
+import Mathlib.Data.Finset.Card
+import Mathlib.Tactic
+
+/-! Shared facts about lists, Boolean tests, and unique table lookups.
+This module contains no annotated submission proofs. Dependencies between the
+main results are expressed through their concept statements instead. -/
+
+namespace Lax796640Proofs
+
+open Lax796640.Declarations
+
+instance : LawfulBEq PackageRole where
+  eq_of_beq := by intro a b; cases a <;> cases b <;> decide
+  rfl := by intro a; cases a <;> rfl
+
+instance : LawfulBEq DeclarationKind where
+  eq_of_beq := by intro a b; cases a <;> cases b <;> decide
+  rfl := by intro a; cases a <;> rfl
+
+@[simp] theorem eraseDups_toFinset (xs : List Nat) :
+    xs.eraseDups.toFinset = xs.toFinset := by
+  ext a
+  simp
+
+@[simp] theorem includes_iff (available requested : List Nat) :
+    includes available requested = true ↔ ∀ a ∈ requested, a ∈ available := by
+  simp [includes, List.all_eq_true]
+
+@[simp] theorem sameMembers_iff (left right : List Nat) :
+    sameMembers left right = true ↔ ∀ a, a ∈ left ↔ a ∈ right := by
+  simp only [sameMembers, Bool.and_eq_true, includes_iff]
+  aesop
+
+theorem find_id_exact {α : Type} (xs : List α) (id : α → Nat)
+    (unique : (xs.map id).Nodup) (key : Nat) (x : α) :
+    xs.find? (fun d => id d == key) = some x ↔ x ∈ xs ∧ id x = key := by
+  constructor
+  · intro found
+    exact ⟨List.mem_of_find?_eq_some found, by simpa using List.find?_some found⟩
+  · rintro ⟨hx, keyEq⟩
+    cases found : xs.find? (fun d => id d == key) with
+    | none =>
+        have missing := List.find?_eq_none.mp found x hx
+        simp [keyEq] at missing
+    | some y =>
+        have hy := List.mem_of_find?_eq_some found
+        have ykey : id y = key := by simpa using List.find?_some found
+        have same : y = x := List.inj_on_of_nodup_map unique hy hx (ykey.trans keyEq.symm)
+        simp [same]
+
+theorem declaration_exact (s : Snapshot) (unique : (s.declarations.map Declaration.id).Nodup)
+    (id : Nat) (d : Declaration) :
+    declaration s id = some d ↔ d ∈ s.declarations ∧ d.id = id :=
+  find_id_exact _ _ unique id d
+
+end Lax796640Proofs
+import Lax796640.Dependencies
+import Lax796640Proofs.FiniteSaturation
+
+/-! Dependency collection is reachability in the finite reference table.
+The proof includes references through cycles and the length-zero path. -/
+
+namespace Lax796640Proofs.Dependencies
+
+open Lax796640.Declarations Lax796640.Dependencies
+
+theorem references_within (s : Snapshot) (h : ReferencesWellFormed s)
+    (id a : Nat) (ha : a ∈ references s id) :
+    a ∈ s.declarations.map Declaration.id := by
+  cases found : declaration s id with
+  | none => simp [references, found] at ha
+  | some d =>
+      have hd := (declaration_exact s h.1 id d).1 found
+      have href : a ∈ d.references := by simpa [references, found] using ha
+      obtain ⟨target, ht, eq⟩ := h.2 d hd.1 a href
+      exact List.mem_map.mpr ⟨target, ht, eq⟩
+
+@[simp] theorem mem_expand (s : Snapshot) (known : List Nat) (a : Nat) :
+    a ∈ expand s known ↔ a ∈ known ∨ ∃ b ∈ known, a ∈ references s b := by
+  simp [expand]
+
+noncomputable def nextSet (s : Snapshot) (known : Finset Nat) : Finset Nat :=
+  (expand s known.toList).toFinset
+
+@[simp] theorem mem_nextSet (s : Snapshot) (known : Finset Nat) (a : Nat) :
+    a ∈ nextSet s known ↔ a ∈ known ∨ ∃ b ∈ known, a ∈ references s b := by
+  simp [nextSet]
+
+theorem expand_toFinset (s : Snapshot) (known : List Nat) :
+    (expand s known).toFinset = nextSet s known.toFinset := by
+  ext a
+  simp
+
+theorem expandFor_toFinset (s : Snapshot) (rounds : Nat) (known : List Nat) :
+    (expandFor s rounds known).toFinset = (nextSet s)^[rounds] known.toFinset := by
+  induction rounds generalizing known with
+  | zero => rfl
+  | succ rounds ih =>
+      simp only [expandFor, ih, expand_toFinset, Function.iterate_succ_apply]
+
+theorem reachable_fixed (s : Snapshot) (h : ReferencesWellFormed s)
+    (start : Nat) (existsStart : ∃ d ∈ s.declarations, d.id = start) :
+    nextSet s (reachable s start).toFinset = (reachable s start).toFinset := by
+  unfold reachable
+  rw [expandFor_toFinset]
+  apply finite_saturation (s.declarations.map Declaration.id).toFinset (nextSet s)
+  · intro known a ha
+    exact (mem_nextSet _ _ _).2 (.inl ha)
+  · intro known within a ha
+    rcases (mem_nextSet _ _ _).1 ha with ha | ⟨b, _, href⟩
+    · exact within ha
+    · simpa using references_within s h b a href
+  · simpa using List.mem_map.mpr existsStart
+  · have bound := List.toFinset_card_le (s.declarations.map Declaration.id)
+    simp only [List.length_map] at bound
+    simpa using Nat.le_trans bound (Nat.le_add_left s.declarations.length 1)
+
+theorem expandFor_initial (s : Snapshot) (rounds : Nat) (known : List Nat)
+    (a : Nat) (ha : a ∈ known) : a ∈ expandFor s rounds known := by
+  induction rounds generalizing known with
+  | zero => exact ha
+  | succ rounds ih => exact ih (expand s known) ((mem_expand _ _ _).2 (.inl ha))
+
+theorem expandFor_sound (s : Snapshot) (start : Nat) (known : List Nat)
+    (sound : ∀ a ∈ known, Reaches s start a) (rounds : Nat) :
+    ∀ a ∈ expandFor s rounds known, Reaches s start a := by
+  induction rounds generalizing known with
+  | zero => exact sound
+  | succ rounds ih =>
+      apply ih (expand s known)
+      intro a ha
+      rcases (mem_expand _ _ _).1 ha with ha | ⟨b, hb, href⟩
+      · exact sound a ha
+      · exact .next (sound b hb) href
+
+/--
+---
+conclusion: Lax796640.Dependencies.reachable_exact
+assumptions:
+---
+The finite bound saturates the reference graph. Every added reference extends
+a path, and every finite path lies in the saturated set.
+-/
+theorem reachable_exact (s : Snapshot) (h : ReferencesWellFormed s)
+    (start : Nat) (existsStart : ∃ d ∈ s.declarations, d.id = start) (id : Nat) :
+    id ∈ reachable s start ↔ Reaches s start id := by
+  constructor
+  · apply expandFor_sound s start [start]
+    intro a ha
+    have : a = start := by simpa using ha
+    subst a
+    exact .self start
+  · intro path
+    induction path with
+    | self => exact expandFor_initial s _ [start] start (by simp)
+    | @next middle finish path href ih =>
+        have member : finish ∈ nextSet s (reachable s start).toFinset := by
+          apply (mem_nextSet _ _ _).2
+          exact .inr ⟨middle, by simpa using ih, href⟩
+        rw [reachable_fixed s h start existsStart] at member
+        simpa using member
+
+/--
+---
+conclusion: Lax796640.Dependencies.axiomsUsed_exact
+assumptions:
+  - Lax796640.Dependencies.reachable_exact
+---
+Filtering the exact reachability result by declaration kind gives exactly the
+used axioms, including an axiom's dependency on itself.
+-/
+theorem axiomsUsed_exact (s : Snapshot) (h : ReferencesWellFormed s)
+    (start : Nat) (existsStart : ∃ d ∈ s.declarations, d.id = start) (id : Nat) :
+    id ∈ axiomsUsed s start ↔ UsesAxiom s start id := by
+  simp [axiomsUsed, UsesAxiom, Lax796640.Dependencies.reachable_exact s h start existsStart id]
+
+end Lax796640Proofs.Dependencies
+import Lax796640Proofs.Common
+import Mathlib.Logic.Function.Iterate
+
+namespace Lax796640Proofs
+
+theorem finite_saturation (ambient : Finset Nat) (next : Finset Nat → Finset Nat)
+    (grows : ∀ set, set ⊆ next set)
+    (preserves : ∀ set, set ⊆ ambient → next set ⊆ ambient)
+    (rounds : Nat) (initial : Finset Nat) (within : initial ⊆ ambient)
+    (enough : ambient.card ≤ initial.card + rounds) :
+    next (next^[rounds] initial) = next^[rounds] initial := by
+  induction rounds generalizing initial with
+  | zero =>
+      have equal : initial = ambient :=
+        Finset.eq_of_subset_of_card_le within (by simpa using enough)
+      subst initial
+      exact Finset.Subset.antisymm (preserves ambient (Finset.Subset.refl _)) (grows ambient)
+  | succ rounds ih =>
+      by_cases fixed : next initial = initial
+      · rw [Function.iterate_fixed fixed]
+        exact fixed
+      · have strict : initial.card < (next initial).card := by
+          by_contra notStrict
+          have equal := Finset.eq_of_subset_of_card_le (grows initial)
+            (Nat.le_of_not_gt notStrict)
+          exact fixed equal.symm
+        rw [Function.iterate_succ_apply]
+        exact ih (next initial) (preserves initial within) (by omega)
+
+end Lax796640Proofs
+import Lax796640.Pipeline
+import Lax796640Proofs.Common
+
+namespace Lax796640Proofs.Pipeline
+
+open Lax796640.Declarations Lax796640.Validation Lax796640.Pipeline
+
+deriving instance ReflBEq, LawfulBEq for ArtifactKey
+
+/-- Each receipt retained by the controller has a matching event in this run.
+The failure flag records exactly whether any stage has failed. -/
+def Tracks (key : ArtifactKey) (events : List Event) (state : State) : Prop :=
+  state.key = key ∧
+  (state.conceptsReplayed = true → Event.conceptsReplayed key ∈ events) ∧
+  (state.proofsReplayed = true → Event.proofsReplayed key ∈ events) ∧
+  (∀ data, state.inspection = some data → Event.inspected key data ∈ events) ∧
+  (state.failed = true ↔ Event.failed ∈ events)
+
+theorem tracks_start (key : ArtifactKey) : Tracks key [] (start key) := by
+  simp [Tracks, start]
+
+theorem tracks_step (key : ArtifactKey) (events : List Event) (state : State)
+    (tracked : Tracks key events state) (event : Event) :
+    Tracks key (events ++ [event]) (step state event) := by
+  rcases state with ⟨stateKey, concepts, proofs, inspection, failed⟩
+  rcases tracked with ⟨rfl, hc, hp, hi, hf⟩
+  cases failed <;> cases event <;>
+    simp_all [Tracks, step, List.mem_append] <;>
+    split_ifs <;> simp_all
+
+theorem run_tracks (key : ArtifactKey) (events : List Event) :
+    Tracks key events (run key events) := by
+  induction events using List.reverseRecOn with
+  | nil => exact tracks_start key
+  | append_singleton events event ih =>
+      simpa only [run, List.foldl_append, List.foldl_cons, List.foldl_nil] using
+        tracks_step key events (run key events) ih event
+
+/--
+---
+conclusion: Lax796640.Pipeline.approval_requires_evidence
+assumptions:
+  - Lax796640.Validation.validate_exact
+---
+The controller invariant links every accepted receipt to this artifact and
+this run. Approval additionally supplies the environment and validation checks.
+-/
+theorem approval_requires_evidence (key : ArtifactKey) (events : List Event)
+    (data : Snapshot) (accepted : approvedInput key events = some data) :
+    EvidenceComplete key events data := by
+  have tracked := run_tracks key events
+  dsimp only [approvedInput] at accepted
+  split at accepted
+  next approved =>
+    rcases tracked with ⟨keyEq, concepts, proofs, inspection, failure⟩
+    have facts := approved
+    simp only [approve, Bool.and_eq_true, accepted, Option.any_some,
+      beq_iff_eq] at facts
+    rcases facts with ⟨⟨⟨notFailed, conceptsOk⟩, proofsOk⟩, environment, validated⟩
+    refine ⟨concepts conceptsOk, proofs proofsOk, inspection data accepted, ?_, ?_,
+      (Lax796640.Validation.validate_exact data).1 validated⟩
+    · intro failed
+      have := failure.mpr failed
+      simp [this] at notFailed
+    · exact environment.trans (congrArg ArtifactKey.environment keyEq)
+  next => simp at accepted
+
+/--
+---
+conclusion: Lax796640.Pipeline.failure_blocks_approval
+assumptions:
+---
+Failure is recorded permanently; later successful receipts cannot clear it.
+-/
+theorem failure_blocks_approval (key : ArtifactKey) (events : List Event)
+    (failed : Event.failed ∈ events) : approvedInput key events = none := by
+  have failure := (run_tracks key events).2.2.2.2.mpr failed
+  simp [approvedInput, approve, failure]
+
+/--
+---
+conclusion: Lax796640.Pipeline.fresh_run_unapproved
+assumptions:
+---
+A fresh controller state has none of the receipts required for approval.
+-/
+theorem fresh_run_unapproved (key : ArtifactKey) : approve (start key) = false := by
+  rfl
+
+end Lax796640Proofs.Pipeline
+import Lax796640.Production
+import Lax796640Proofs.Common
+
+namespace Lax796640Proofs.Production
+
+open Lax796640.Declarations Lax796640.ProofNetworks Lax796640.Certificates
+open Lax796640.Validation Lax796640.RelativeSoundness Lax796640.Pipeline
+open Lax796640.Production
+
+/--
+---
+conclusion: Lax796640.Production.classification_exact
+assumptions:
+  - Lax796640.Certificates.check_exact
+  - Lax796640.Pipeline.approval_requires_evidence
+  - Lax796640.Validation.accepted_network_wellFormed
+  - Lax796640.Validation.validate_exact
+---
+Successful execution identifies the very inspected snapshot that passed the
+controller and validator. The certificate result is exact for that network,
+and the returned assumptions are precisely the supplied assumptions.
+-/
+theorem classification_exact (key : ArtifactKey) (events : List Event)
+    (initial : List Nat) (certificate : List Step) (result : Classification)
+    (accepted : validateAndClassify key events initial certificate = some result) :
+    result.assumed = initial.eraseDups ∧
+    ∃ data, approvedInput key events = some data ∧ Valid data ∧
+      ∀ a, a ∈ result.established ↔ Derivable (network data) initial a := by
+  unfold validateAndClassify at accepted
+  cases approved : approvedInput key events with
+  | none => simp [approved] at accepted
+  | some data =>
+      simp only [approved] at accepted
+      split at accepted
+      next admitted =>
+        cases checked : check (network data) initial certificate with
+        | none => simp [checked] at accepted
+        | some known =>
+            have resultEq : { assumed := initial.eraseDups, established := known : Classification } = result := by
+              simpa [checked] using accepted
+            subst result
+            have evidence := Lax796640.Pipeline.approval_requires_evidence key events data approved
+            have valid := evidence.2.2.2.2.2
+            refine ⟨rfl, data, rfl, valid, ?_⟩
+            intro a
+            exact Lax796640.Certificates.check_exact (network data)
+              (Lax796640.Validation.accepted_network_wellFormed data ((Lax796640.Validation.validate_exact data).2 valid))
+              initial ((includes_iff _ _).1 admitted) certificate known checked a
+      next => simp at accepted
+
+/--
+---
+conclusion: Lax796640.Production.production_sound
+assumptions:
+  - Lax796640.Production.classification_exact
+  - Lax796640.RelativeSoundness.derivation_sound
+  - Lax796640.RelativeSoundness.validation_rules_sound
+  - Lax796640.Validation.validate_exact
+---
+The unconditional entry point supplies no assumptions. Exact classification
+therefore gives a finite derivation from sound rules for every proved label,
+under the kernel contract for the actual approved snapshot.
+-/
+theorem production_sound (key : ArtifactKey) (events : List Event)
+    (certificate : List Step) (result : Classification) (meaning : Nat → Prop)
+    (trusted : ∀ data, approvedInput key events = some data → KernelContract data meaning)
+    (accepted : validateAndProve key events certificate = some result) :
+    result.assumed = [] ∧ ∀ a ∈ result.established, meaning a := by
+  obtain ⟨assumed, data, approved, valid, exactResult⟩ :=
+    Lax796640.Production.classification_exact key events [] certificate result accepted
+  refine ⟨assumed, ?_⟩
+  intro a ha
+  exact Lax796640.RelativeSoundness.derivation_sound (network data) meaning
+    (Lax796640.RelativeSoundness.validation_rules_sound data meaning (trusted data approved)
+      ((Lax796640.Validation.validate_exact data).2 valid)) [] (by simp) a ((exactResult a).1 ha)
+
+/--
+---
+conclusion: Lax796640.Production.production_rejects_failure
+assumptions:
+  - Lax796640.Pipeline.failure_blocks_approval
+---
+The final entry point immediately rejects whenever the controller records a
+failure, regardless of the proposed assumptions or certificate.
+-/
+theorem production_rejects_failure (key : ArtifactKey) (events : List Event)
+    (failed : Event.failed ∈ events) (initial : List Nat) (certificate : List Step) :
+    validateAndClassify key events initial certificate = none := by
+  simp [validateAndClassify, Lax796640.Pipeline.failure_blocks_approval key events failed]
+
+end Lax796640Proofs.Production
+import Lax796640.ProofNetworks
+import Lax796640Proofs.FiniteSaturation
+
+/-! The list algorithm reaches its least fixed point after at most one round
+per statement. Cardinality supplies the termination bound; induction on finite
+derivations supplies the independent specification. -/
+
+namespace Lax796640Proofs.ProofNetworks
+
+open Lax796640.Declarations Lax796640.ProofNetworks
+
+@[simp] theorem mem_advance (n : Network) (known : List Nat) (a : Nat) :
+    a ∈ advance n known ↔ a ∈ known ∨
+      ∃ r ∈ n.rules, (∀ b ∈ r.assumptions, b ∈ known) ∧ r.conclusion = a := by
+  simp [advance, includes_iff, and_assoc]
+
+noncomputable def nextSet (n : Network) (known : Finset Nat) : Finset Nat :=
+  (advance n known.toList).toFinset
+
+@[simp] theorem mem_nextSet (n : Network) (known : Finset Nat) (a : Nat) :
+    a ∈ nextSet n known ↔ a ∈ known ∨
+      ∃ r ∈ n.rules, (∀ b ∈ r.assumptions, b ∈ known) ∧ r.conclusion = a := by
+  simp [nextSet]
+
+theorem advance_toFinset (n : Network) (known : List Nat) :
+    (advance n known).toFinset = nextSet n known.toFinset := by
+  ext a
+  simp
+
+theorem closeFor_toFinset (n : Network) (rounds : Nat) (known : List Nat) :
+    (closeFor n rounds known).toFinset = (nextSet n)^[rounds] known.toFinset := by
+  induction rounds generalizing known with
+  | zero => simp [closeFor]
+  | succ rounds ih =>
+      simp only [closeFor, ih, advance_toFinset, Function.iterate_succ_apply]
+
+theorem nextSet_grows (n : Network) (known : Finset Nat) :
+    known ⊆ nextSet n known := by
+  intro a ha
+  exact (mem_nextSet n known a).2 (Or.inl ha)
+
+theorem nextSet_preserves (n : Network) (h : WellFormed n) (known : Finset Nat)
+    (within : known ⊆ n.statements.toFinset) :
+    nextSet n known ⊆ n.statements.toFinset := by
+  intro a ha
+  rcases (mem_nextSet n known a).1 ha with ha | ⟨r, hr, _, rfl⟩
+  · exact within ha
+  · simpa using (h.2.2 r hr).1
+
+theorem closure_fixed (n : Network) (h : WellFormed n) (initial : List Nat)
+    (admitted : ∀ a ∈ initial, a ∈ n.statements) :
+    nextSet n (closure n initial).toFinset = (closure n initial).toFinset := by
+  change nextSet n (closeFor n n.statements.length initial).toFinset =
+    (closeFor n n.statements.length initial).toFinset
+  rw [closeFor_toFinset]
+  apply finite_saturation n.statements.toFinset (nextSet n)
+    (nextSet_grows n) (nextSet_preserves n h)
+  · intro a ha
+    simpa using admitted a (by simpa using ha)
+  · have bound := List.toFinset_card_le n.statements
+    omega
+
+theorem closeFor_initial (n : Network) (rounds : Nat) (known : List Nat)
+    (a : Nat) (ha : a ∈ known) : a ∈ closeFor n rounds known := by
+  induction rounds generalizing known with
+  | zero => simpa [closeFor] using ha
+  | succ rounds ih => exact ih (advance n known) ((mem_advance n known a).2 (.inl ha))
+
+theorem closeFor_sound (n : Network) (initial known : List Nat)
+    (sound : ∀ a ∈ known, Derivable n initial a) (rounds : Nat) :
+    ∀ a ∈ closeFor n rounds known, Derivable n initial a := by
+  induction rounds generalizing known with
+  | zero => simpa [closeFor] using sound
+  | succ rounds ih =>
+      apply ih (advance n known)
+      intro a ha
+      rcases (mem_advance n known a).1 ha with ha | ⟨r, hr, enabled, rfl⟩
+      · exact sound a ha
+      · exact Derivable.apply hr (fun b hb => sound b (enabled b hb))
+
+/--
+---
+conclusion: Lax796640.ProofNetworks.closure_closed
+assumptions:
+---
+If another round could add a statement, the strictly growing finite set would
+already have exceeded the number of statements in the network.
+-/
+theorem closure_closed (n : Network) (h : WellFormed n) (initial : List Nat)
+    (admitted : ∀ a ∈ initial, a ∈ n.statements) :
+    Closed n (closure n initial) := by
+  intro r hr enabled
+  have member : r.conclusion ∈ nextSet n (closure n initial).toFinset := by
+    apply (mem_nextSet _ _ _).2
+    exact .inr ⟨r, hr, (by simpa using enabled), rfl⟩
+  rw [closure_fixed n h initial admitted] at member
+  simpa using member
+
+/--
+---
+conclusion: Lax796640.ProofNetworks.closure_exact
+assumptions:
+  - Lax796640.ProofNetworks.closure_closed
+---
+Each round only adds valid rule conclusions. Conversely, the fixed point
+contains the leaves and is closed under every rule in a finite derivation.
+-/
+theorem closure_exact (n : Network) (h : WellFormed n) (initial : List Nat)
+    (admitted : ∀ a ∈ initial, a ∈ n.statements) (statement : Nat) :
+    statement ∈ closure n initial ↔ Derivable n initial statement := by
+  constructor
+  · exact closeFor_sound n initial initial (fun _ ha => .assumption ha) _ statement
+  · intro derived
+    induction derived with
+    | assumption ha => exact closeFor_initial n _ initial _ ha
+    | apply hr _ ih => exact Lax796640.ProofNetworks.closure_closed n h initial admitted _ hr ih
+
+/--
+---
+conclusion: Lax796640.ProofNetworks.no_ungrounded_proof
+assumptions:
+---
+A finite derivation must have a leaf. With no assumptions and no rule without
+premises, even a cycle cannot supply one.
+-/
+theorem no_ungrounded_proof (n : Network)
+    (noStart : ∀ r ∈ n.rules, r.assumptions ≠ []) (statement : Nat) :
+    ¬ Derivable n [] statement := by
+  intro derived
+  induction derived with
+  | assumption ha => simp at ha
+  | @apply r hr _ ih =>
+      obtain ⟨a, ha⟩ := List.exists_mem_of_ne_nil _ (noStart r hr)
+      exact ih a ha
+
+end Lax796640Proofs.ProofNetworks
+import Lax796640.RelativeSoundness
+import Lax796640Proofs.Common
+
+namespace Lax796640Proofs.RelativeSoundness
+
+open Lax796640.Declarations Lax796640.Dependencies Lax796640.ProofNetworks
+open Lax796640.Validation Lax796640.Certificates Lax796640.RelativeSoundness
+
+/--
+---
+conclusion: Lax796640.RelativeSoundness.validation_rules_sound
+assumptions:
+  - Lax796640.Validation.recorded_assumptions_exact
+  - Lax796640.Validation.validate_exact
+---
+Partition a theorem's actual axiom dependencies into background axioms and
+recorded assumptions. The kernel contract establishes the theorem, and its
+successful type comparison transfers that meaning to the claimed conclusion.
+-/
+theorem validation_rules_sound (s : Snapshot) (meaning : Nat → Prop)
+    (kernel : KernelContract s meaning) (accepted : validate s = true) :
+    RulesSound (network s) meaning := by
+  have valid := (Lax796640.Validation.validate_exact s).1 accepted
+  intro r hr assumptions
+  obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hr
+  obtain ⟨d, hd, did, kind, _, _, compared, _⟩ := valid.2.2.2 c hc
+  have theoremTrue : meaning c.theoremId := by
+    rw [← did]
+    apply kernel.theoremSound d hd kind
+    intro a used
+    by_cases background : backgroundAxiom s a = true
+    · exact kernel.backgroundSound a background
+    · apply assumptions a
+      apply (Lax796640.Validation.recorded_assumptions_exact s accepted c hc a).2
+      exact ⟨did ▸ used, by simpa using background⟩
+  simp only [comparisonAgrees, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at compared
+  obtain ⟨comparison, present, ⟨⟨theoremId, statementId⟩, sameType⟩, _⟩ := compared
+  have comparisonTrue := kernel.comparisonSound comparison present sameType
+  rw [theoremId, statementId] at comparisonTrue
+  exact comparisonTrue.mp theoremTrue
+
+/--
+---
+conclusion: Lax796640.RelativeSoundness.derivation_sound
+assumptions:
+---
+Induction on a finite derivation composes truth-preserving rules.
+-/
+theorem derivation_sound (n : Network) (meaning : Nat → Prop)
+    (rules : RulesSound n meaning) (initial : List Nat)
+    (assumptions : ∀ a ∈ initial, meaning a) (a : Nat)
+    (derived : Derivable n initial a) : meaning a := by
+  induction derived with
+  | assumption ha => exact assumptions _ ha
+  | apply hr _ ih => exact rules _ hr ih
+
+/--
+---
+conclusion: Lax796640.RelativeSoundness.established_sound
+assumptions:
+  - Lax796640.ProofNetworks.closure_exact
+  - Lax796640.RelativeSoundness.derivation_sound
+  - Lax796640.RelativeSoundness.validation_rules_sound
+  - Lax796640.Validation.accepted_network_wellFormed
+---
+The concrete closure algorithm produces finite derivations, whose rules are
+sound under the explicit kernel contract.
+-/
+theorem established_sound (s : Snapshot) (meaning : Nat → Prop)
+    (kernel : KernelContract s meaning) (accepted : validate s = true)
+    (initial : List Nat) (admitted : ∀ a ∈ initial, a ∈ (network s).statements)
+    (assumptions : ∀ a ∈ initial, meaning a) (a : Nat)
+    (established : a ∈ closure (network s) initial) : meaning a := by
+  apply Lax796640.RelativeSoundness.derivation_sound (network s) meaning
+    (Lax796640.RelativeSoundness.validation_rules_sound s meaning kernel accepted)
+    initial assumptions a
+  exact (Lax796640.ProofNetworks.closure_exact (network s)
+    (Lax796640.Validation.accepted_network_wellFormed s accepted) initial admitted a).1 established
+
+/--
+---
+conclusion: Lax796640.RelativeSoundness.certificate_sound
+assumptions:
+  - Lax796640.Certificates.check_exact
+  - Lax796640.RelativeSoundness.derivation_sound
+  - Lax796640.RelativeSoundness.validation_rules_sound
+  - Lax796640.Validation.accepted_network_wellFormed
+---
+The certificate checker supplies the same finite derivations without trusting
+the program that produced the certificate.
+-/
+theorem certificate_sound (s : Snapshot) (meaning : Nat → Prop)
+    (kernel : KernelContract s meaning) (accepted : validate s = true)
+    (initial : List Nat) (admitted : ∀ a ∈ initial, a ∈ (network s).statements)
+    (assumptions : ∀ a ∈ initial, meaning a) (steps : List Step)
+    (known : List Nat) (certificate : check (network s) initial steps = some known)
+    (a : Nat) (established : a ∈ known) : meaning a := by
+  apply Lax796640.RelativeSoundness.derivation_sound (network s) meaning
+    (Lax796640.RelativeSoundness.validation_rules_sound s meaning kernel accepted)
+    initial assumptions a
+  exact (Lax796640.Certificates.check_exact (network s)
+    (Lax796640.Validation.accepted_network_wellFormed s accepted) initial admitted steps known certificate a).1 established
+
+end Lax796640Proofs.RelativeSoundness
+import Lax796640.Stability
+import Lax796640Proofs.Common
+
+namespace Lax796640Proofs.Stability
+
+open Lax796640.ProofNetworks Lax796640.Stability
+
+/--
+---
+conclusion: Lax796640.Stability.extension_preserves
+assumptions:
+---
+Reuse the same finite derivation in the larger network.
+-/
+theorem extension_preserves (n larger : Network) (extension : Extends n larger)
+    (initial : List Nat) (a : Nat) :
+    Derivable n initial a → Derivable larger initial a := by
+  intro derived
+  induction derived with
+  | assumption ha => exact .assumption ha
+  | apply hr _ ih => exact .apply (extension _ hr) ih
+
+/--
+---
+conclusion: Lax796640.Stability.discharge_assumptions
+assumptions:
+---
+Replace each assumption leaf with its supplied derivation.
+-/
+theorem discharge_assumptions (n : Network) (initial replacement : List Nat)
+    (discharge : ∀ a ∈ initial, Derivable n replacement a) (a : Nat) :
+    Derivable n initial a → Derivable n replacement a := by
+  intro derived
+  induction derived with
+  | assumption ha => exact discharge _ ha
+  | apply hr _ ih => exact .apply hr ih
+
+/--
+---
+conclusion: Lax796640.Stability.rules_order_irrelevant
+assumptions:
+  - Lax796640.Stability.extension_preserves
+---
+Rule membership is the only feature of the rule list used by derivations.
+-/
+theorem rules_order_irrelevant (left right : Network)
+    (sameRules : ∀ r, r ∈ left.rules ↔ r ∈ right.rules)
+    (initial : List Nat) (a : Nat) :
+    Derivable left initial a ↔ Derivable right initial a :=
+  ⟨Lax796640.Stability.extension_preserves left right (fun r hr => (sameRules r).1 hr) initial a,
+   Lax796640.Stability.extension_preserves right left (fun r hr => (sameRules r).2 hr) initial a⟩
+
+theorem rename_forward (n : Network) (f : Nat → Nat) (initial : List Nat)
+    (a : Nat) (derived : Derivable n initial a) :
+    Derivable (rename f n) (initial.map f) (f a) := by
+  induction derived with
+  | assumption ha => exact .assumption (List.mem_map.mpr ⟨_, ha, rfl⟩)
+  | @apply r hr _ ih =>
+      apply Derivable.apply (r := { r with assumptions := r.assumptions.map f, conclusion := f r.conclusion })
+      · exact List.mem_map.mpr ⟨r, hr, rfl⟩
+      · intro b hb
+        obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hb
+        exact ih a ha
+
+theorem rename_backward (n : Network) (f : Nat → Nat) (injective : Function.Injective f)
+    (initial : List Nat) (b : Nat)
+    (derived : Derivable (rename f n) (initial.map f) b) :
+    ∀ a, b = f a → Derivable n initial a := by
+  induction derived with
+  | assumption hb =>
+      intro a eq
+      obtain ⟨a', ha', mapped⟩ := List.mem_map.mp hb
+      have : a' = a := injective (mapped.trans eq)
+      exact .assumption (this ▸ ha')
+  | @apply r hr _ ih =>
+      intro a eq
+      obtain ⟨original, present, rfl⟩ := List.mem_map.mp hr
+      have : original.conclusion = a := injective eq
+      subst a
+      apply Derivable.apply present
+      intro b hb
+      exact ih (f b) (List.mem_map.mpr ⟨b, hb, rfl⟩) b rfl
+
+/--
+---
+conclusion: Lax796640.Stability.renaming_exact
+assumptions:
+---
+Map the derivation in one direction. Injectivity permits each mapped rule and
+assumption to be recovered in the other direction.
+-/
+theorem renaming_exact (n : Network) (f : Nat → Nat) (injective : Function.Injective f)
+    (initial : List Nat) (a : Nat) :
+    Derivable (rename f n) (initial.map f) (f a) ↔ Derivable n initial a :=
+  ⟨fun h => rename_backward n f injective initial (f a) h a rfl,
+   rename_forward n f initial a⟩
+
+/--
+---
+conclusion: Lax796640.Stability.closure_idempotent
+assumptions:
+  - Lax796640.ProofNetworks.closure_exact
+  - Lax796640.Stability.discharge_assumptions
+---
+An assumption in the first closure already has a derivation from the original
+assumptions. Substituting those derivations makes a second closure redundant.
+-/
+theorem closure_idempotent (n : Network) (h : WellFormed n) (initial : List Nat)
+    (admitted : ∀ a ∈ initial, a ∈ n.statements) (a : Nat) :
+    a ∈ closure n (closure n initial) ↔ a ∈ closure n initial := by
+  have exactFirst := Lax796640.ProofNetworks.closure_exact n h initial admitted
+  have inNetwork : ∀ b ∈ closure n initial, b ∈ n.statements := by
+    intro b hb
+    cases (exactFirst b).1 hb with
+    | assumption hi => exact admitted b hi
+    | apply hr _ => exact (h.2.2 _ hr).1
+  rw [Lax796640.ProofNetworks.closure_exact n h (closure n initial) inNetwork]
+  constructor
+  · intro derived
+    apply (exactFirst a).2
+    exact Lax796640.Stability.discharge_assumptions n (closure n initial) initial
+      (fun b hb => (exactFirst b).1 hb) a derived
+  · exact Derivable.assumption
+
+end Lax796640Proofs.Stability
+import Lax796640.Validation
+import Lax796640Proofs.Common
+
+namespace Lax796640Proofs.Validation
+
+open Lax796640.Declarations Lax796640.Dependencies Lax796640.ProofNetworks
+open Lax796640.Validation
+
+theorem eraseDups_length_le {α : Type} [BEq α] [LawfulBEq α] (xs : List α) :
+    xs.eraseDups.length ≤ xs.length := by
+  induction xs using List.reverseRecOn with
+  | nil => simp
+  | append_singleton xs a ih =>
+      rw [List.eraseDups_append]
+      by_cases member : a ∈ xs <;>
+        simp [List.removeAll, List.eraseDups_cons, member] <;> omega
+
+@[simp] theorem eraseDups_length_eq_iff {α : Type} [BEq α] [LawfulBEq α] (xs : List α) :
+    xs.eraseDups.length = xs.length ↔ xs.Nodup := by
+  induction xs using List.reverseRecOn with
+  | nil => simp
+  | append_singleton xs a ih =>
+      have nodup : (xs ++ [a]).Nodup ↔ a ∉ xs ∧ xs.Nodup := by
+        simpa only [List.concat_eq_append] using List.nodup_concat xs a
+      rw [nodup]
+      rw [List.eraseDups_append]
+      by_cases member : a ∈ xs
+      · have bound := eraseDups_length_le xs
+        simp [List.removeAll, member]
+        omega
+      · simpa [List.removeAll, List.eraseDups_cons, member] using ih
+
+theorem package_exact (s : Snapshot) (unique : (s.packages.map Package.id).Nodup)
+    (id : Nat) (p : Package) :
+    package s id = some p ↔ p ∈ s.packages ∧ p.id = id :=
+  find_id_exact _ _ unique id p
+
+theorem declaration_any (s : Snapshot) (unique : (s.declarations.map Declaration.id).Nodup)
+    (id : Nat) (test : Declaration → Bool) :
+    (declaration s id).any test = true ↔
+      ∃ d ∈ s.declarations, d.id = id ∧ test d = true := by
+  simp only [Option.any_eq_true, declaration_exact s unique]
+  aesop
+
+theorem package_role_check (s : Snapshot) (unique : (s.packages.map Package.id).Nodup)
+    (id : Nat) (existsPackage : ∃ p ∈ s.packages, p.id = id) :
+    (package s id).any (fun q => q.role != .proofs) = true ↔
+      ∀ q ∈ s.packages, q.id = id → q.role ≠ .proofs := by
+  obtain ⟨p, hp, eq⟩ := existsPackage
+  rw [(package_exact s unique id p).2 ⟨hp, eq⟩]
+  simp only [Option.any_some, bne_iff_ne]
+  constructor
+  · intro good q hq qid
+    have same : q = p := List.inj_on_of_nodup_map unique hq hp (qid.trans eq.symm)
+    simpa [same] using good
+  · intro good
+    exact good p hp eq
+
+theorem required_concepts_exact (s : Snapshot) (unique : (s.packages.map Package.id).Nodup)
+    (p : Package) (existsRequired : ∀ id ∈ p.requires, ∃ q ∈ s.packages, q.id = id) :
+    (p.role != .concepts || p.requires.all (fun id =>
+      (package s id).any (fun q => q.role != .proofs))) = true ↔
+    (p.role = .concepts → ∀ id ∈ p.requires,
+      ∀ q ∈ s.packages, q.id = id → q.role ≠ .proofs) := by
+  simp only [Bool.or_eq_true, bne_iff_ne, List.all_eq_true]
+  have allEq : (∀ id ∈ p.requires, (package s id).any (fun q => q.role != .proofs) = true) ↔
+      (∀ id ∈ p.requires, ∀ q ∈ s.packages, q.id = id → q.role ≠ .proofs) := by
+    apply forall_congr'
+    intro id
+    apply forall_congr'
+    intro present
+    exact package_role_check s unique id (existsRequired id present)
+  rw [allEq]
+  tauto
+
+theorem package_checks (s : Snapshot) (unique : (s.packages.map Package.id).Nodup)
+    (p : Package) :
+    (p.environment == s.environment &&
+      (p.role == .background || s.localPackages.contains p.id || p.registered) &&
+      includes (s.packages.map Package.id) p.requires &&
+      (p.role != .concepts || p.requires.all (fun id =>
+        (package s id).any (fun q => q.role != .proofs)))) = true ↔
+    p.environment = s.environment ∧
+    (p.role = .background ∨ p.id ∈ s.localPackages ∨ p.registered = true) ∧
+    (∀ id ∈ p.requires, ∃ q ∈ s.packages, q.id = id) ∧
+    (p.role = .concepts → ∀ id ∈ p.requires,
+      ∀ q ∈ s.packages, q.id = id → q.role ≠ .proofs) := by
+  simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, List.contains_iff_mem,
+    includes_iff, List.mem_map, and_assoc, or_assoc]
+  apply and_congr_right
+  intro _
+  apply and_congr_right
+  intro _
+  apply and_congr_right
+  intro existsRequired
+  simpa only [Bool.or_eq_true] using required_concepts_exact s unique p existsRequired
+
+theorem checkTables_exact (s : Snapshot) : checkTables s = true ↔ TablesValid s := by
+  by_cases unique : (s.packages.map Package.id).Nodup
+  · simp only [checkTables, Bool.and_eq_true]
+    simp only [beq_iff_eq, eraseDups_length_eq_iff, includes_iff, List.all_eq_true,
+      package_checks s unique, List.contains_iff_mem, List.mem_map, Bool.and_eq_true]
+    unfold TablesValid ReferencesWellFormed
+    constructor
+    · rintro ⟨⟨⟨⟨⟨⟨⟨ids, names⟩, packages⟩, locals⟩, localRefs⟩, declarations⟩, packagesValid⟩, comparisons⟩
+      exact ⟨⟨ids, fun d hd => (declarations d hd).2⟩, names, packages, locals,
+        localRefs, (fun d hd => (declarations d hd).1), packagesValid, comparisons⟩
+    · rintro ⟨⟨ids, refs⟩, names, packages, locals, localRefs, declarations, packagesValid, comparisons⟩
+      exact ⟨⟨⟨⟨⟨⟨⟨ids, names⟩, packages⟩, locals⟩, localRefs⟩,
+        fun d hd => ⟨declarations d hd, refs d hd⟩⟩, packagesValid⟩, comparisons⟩
+  · simp only [checkTables, Bool.and_eq_true, beq_iff_eq, eraseDups_length_eq_iff,
+      unique, and_false, false_and, TablesValid]
+
+theorem checkDeclaration_exact (s : Snapshot) (tables : TablesValid s)
+    (d : Declaration) (present : d ∈ s.declarations) :
+    checkDeclaration s d = true ↔ DeclarationValid s d := by
+  rcases tables with ⟨refs, _, unique, _, _, packageExists, _, _⟩
+  obtain ⟨p, hp, pid⟩ := packageExists d present
+  have found := (package_exact s unique d.package p).2 ⟨hp, pid⟩
+  have depends := Lax796640.Dependencies.axiomsUsed_exact s refs d.id ⟨d, present, rfl⟩
+  unfold checkDeclaration DeclarationValid
+  rw [found]
+  simp only [← and_assoc, ← package_exact s unique, found, Option.some.injEq]
+  cases role : p.role <;>
+    simp [role, Bool.and_eq_true, List.all_eq_true, depends, or_iff_not_imp_left]
+
+theorem assumptionsOf_exact (s : Snapshot) (refs : ReferencesWellFormed s)
+    (id : Nat) (existsDeclaration : ∃ d ∈ s.declarations, d.id = id) (a : Nat) :
+    a ∈ assumptionsOf s id ↔ UsesAxiom s id a ∧ backgroundAxiom s a = false := by
+  simp [assumptionsOf, Lax796640.Dependencies.axiomsUsed_exact s refs id existsDeclaration]
+
+theorem checkClaim_exact (s : Snapshot) (tables : TablesValid s) (c : Claim) :
+    checkClaim s c = true ↔ ClaimValid s c := by
+  rw [checkClaim, declaration_any s tables.1.1]
+  unfold ClaimValid
+  apply exists_congr
+  intro d
+  apply and_congr_right
+  intro present
+  apply and_congr_right
+  intro did
+  have depends := assumptionsOf_exact s tables.1 c.theoremId ⟨d, present, did⟩
+  cases c.claimedAssumptions <;>
+    simp [Bool.and_eq_true, and_assoc, sameMembers_iff, depends]
+
+/--
+---
+conclusion: Lax796640.Validation.validate_exact
+assumptions:
+  - Lax796640.Dependencies.axiomsUsed_exact
+---
+Unique table identifiers make lookups exact. The dependency collector is exact
+as well, so each Boolean check is equivalent to its declarative requirement.
+-/
+theorem validate_exact (s : Snapshot) : validate s = true ↔ Valid s := by
+  have claimIds : ((s.claims.map Claim.theoremId).eraseDups.length == s.claims.length) = true ↔
+      (s.claims.map Claim.theoremId).Nodup := by
+    simpa only [beq_iff_eq, List.length_map] using
+      eraseDups_length_eq_iff (s.claims.map Claim.theoremId)
+  by_cases tables : TablesValid s
+  · simp +contextual only [validate, Valid, Bool.and_eq_true, checkTables_exact, tables,
+      List.all_eq_true, checkDeclaration_exact s tables, checkClaim_exact s tables,
+      claimIds, true_and, and_assoc]
+  · simp [validate, Valid, Bool.and_eq_true, checkTables_exact, tables]
+
+/--
+---
+conclusion: Lax796640.Validation.recorded_assumptions_exact
+assumptions:
+  - Lax796640.Dependencies.axiomsUsed_exact
+  - Lax796640.Validation.validate_exact
+---
+The stored assumptions come from the actual dependency traversal, with exactly
+the permitted background axioms removed.
+-/
+theorem recorded_assumptions_exact (s : Snapshot) (accepted : validate s = true)
+    (c : Claim) (present : c ∈ s.claims) (a : Nat) :
+    a ∈ assumptionsOf s c.theoremId ↔
+      UsesAxiom s c.theoremId a ∧ backgroundAxiom s a = false := by
+  have valid := (Lax796640.Validation.validate_exact s).1 accepted
+  obtain ⟨d, hd, did, _⟩ := valid.2.2.2 c present
+  exact assumptionsOf_exact s valid.1.1 c.theoremId ⟨d, hd, did⟩ a
+
+theorem statement_in_network (s : Snapshot) (a : Nat) (statement : isStatement s a = true) :
+    a ∈ (network s).statements := by
+  have details := statement
+  simp only [isStatement, Option.any_eq_true] at details
+  obtain ⟨d, found, _⟩ := details
+  have present := List.mem_of_find?_eq_some found
+  have id : d.id = a := by simpa using List.find?_some found
+  exact List.mem_filter.mpr ⟨List.mem_map.mpr ⟨d, present, id⟩, statement⟩
+
+theorem allowed_isStatement (s : Snapshot) (proofPackage a : Nat)
+    (allowed : allowedStatement s proofPackage a = true) : isStatement s a = true := by
+  simp only [allowedStatement, Bool.and_eq_true] at allowed
+  exact allowed.1
+
+theorem claim_assumptions_allowed (s : Snapshot) (valid : Valid s)
+    (c : Claim) (present : c ∈ s.claims) (a : Nat)
+    (used : UsesAxiom s c.theoremId a) (notBackground : backgroundAxiom s a = false) :
+    ∃ proofPackage, allowedStatement s proofPackage a = true := by
+  obtain ⟨d, hd, did, _, proofRole, _⟩ := valid.2.2.2 c present
+  obtain ⟨p, hp, pid, policy⟩ := valid.2.1 d hd
+  have found := (package_exact s valid.1.2.2.1 d.package p).2 ⟨hp, pid⟩
+  have role : p.role = .proofs := by simpa [found] using proofRole
+  rw [role] at policy
+  have allowed := policy a (did.symm ▸ used)
+  simp only [notBackground, Bool.false_eq_true, false_or] at allowed
+  exact ⟨d.package, allowed⟩
+
+/--
+---
+conclusion: Lax796640.Validation.accepted_network_wellFormed
+assumptions:
+  - Lax796640.Validation.recorded_assumptions_exact
+  - Lax796640.Validation.validate_exact
+---
+Validation supplies unique statement and proof identifiers. Every conclusion
+and recomputed assumption is an admitted concept statement in the table.
+-/
+theorem accepted_network_wellFormed (s : Snapshot) (accepted : validate s = true) :
+    WellFormed (network s) := by
+  have valid := (Lax796640.Validation.validate_exact s).1 accepted
+  refine ⟨valid.1.1.1.filter _, ?_, ?_⟩
+  · simpa [network, List.map_map, Function.comp_def] using valid.2.2.1
+  · intro r hr
+    obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hr
+    obtain ⟨d, _, _, _, _, conclusion, _⟩ := valid.2.2.2 c hc
+    constructor
+    · exact statement_in_network s c.statementId (allowed_isStatement s _ _ conclusion)
+    · intro a ha
+      obtain ⟨used, notBackground⟩ := (Lax796640.Validation.recorded_assumptions_exact s accepted c hc a).1 ha
+      obtain ⟨proofPackage, allowed⟩ := claim_assumptions_allowed s valid c hc a used notBackground
+      exact statement_in_network s a (allowed_isStatement s _ _ allowed)
+
+end Lax796640Proofs.Validation

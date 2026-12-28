@@ -1,0 +1,758 @@
+import Lax266678.Definability
+
+/-!
+---
+title: Order-invariant cluster first-order logic is included in first-order logic on bounded-degree graphs
+type: theorem
+---
+Fix a finite vocabulary consisting of adjacency and $c$ unary predicates.
+A closed cluster first-order sentence $f$ over this vocabulary with an
+additional linear order is order-invariant if, for every finite simple graph
+$G$ over the vocabulary and every two linear orders on its vertices, $f$ has
+the same truth value in the two ordered graphs. For every such $f$, every
+natural number $d$, and every class $C$ of finite graphs of maximum degree
+at most $d$, there exists a closed first-order sentence over adjacency and
+the unary predicates that agrees with $f$ on every graph in $C$ under every
+linear order on its vertices.
+-/
+namespace Lax266678.Collapse
+open Lax977378.Logic
+
+axiom orderInvariantCFO_in_FO {c d : Nat} (C : Graph c → Prop)
+    (bounded : ∀ G, C G → G.Bounded d) (f : Formula c) (legal : Legal [] f)
+    (inv : ∀ G : Graph c, ∀ a b, Holds G a f ↔ Holds G b f) :
+    ∃ φ : Formula c, Plain [] φ ∧ ∀ G, C G → ∀ a, Holds G a f ↔ Unordered G φ
+
+end Lax266678.Collapse
+import Lax266678.Transfer
+
+/-!
+---
+title: First-order definability from agreement at bounded rank
+type: lemma
+---
+Fix a finite graph vocabulary with $c$ unary predicates, a class $C$ of finite
+graphs, a property $P$ of finite graphs and a natural number $q$. Suppose
+that whenever two members of $C$ agree on all order-free first-order
+sentences of quantifier rank at most $q$, either both have $P$ or neither
+does. Then a single order-free first-order sentence defines $P$ on $C$.
+-/
+namespace Lax266678.Definability
+open Lax977378.Logic Lax266678.Transfer
+
+axiom definable {c : Nat} (C P : Graph c → Prop) (q : Nat)
+    (stable : ∀ A B, C A → C B → equivalentAt q A B → (P A ↔ P B)) :
+    ∃ f : Formula c, Plain [] f ∧ ∀ A, C A → (P A ↔ Unordered A f)
+
+end Lax266678.Definability
+import Lax977378.OuterContexts
+
+/-!
+---
+title: Transferring a refinement order between first-order equivalent graphs
+type: theorem
+---
+Fix $c$ unary predicates, a maximum degree $d$ and a context depth $k$.
+There is a rank $q$ such that every finite simple graph $A$ of degree at most
+$d$ admits a linear order $a$ with the following property. For every finite
+simple graph $B$ in the same vocabulary of degree at most $d$ which agrees
+with $A$ on every order-free first-order sentence of quantifier rank at most
+$q$, there is a linear order $b$ on $B$ such that $(A,a)$ and $(B,b)$ realise
+the same outer $k$-contexts. The source order is chosen before $B$.
+-/
+namespace Lax266678.Transfer
+open Lax977378.Logic Lax977378.OuterContexts
+
+def equivalentAt {c : Nat} (q : Nat) (A B : Graph c) : Prop :=
+  ∀ f : Formula c, Plain [] f → rank f ≤ q → (Unordered A f ↔ Unordered B f)
+
+axiom transferOrder (c d k : Nat) : ∃ q : Nat, ∀ A : Graph c, A.Bounded d →
+  ∃ a : LinearOrder (Fin A.size), ∀ B : Graph c, B.Bounded d → equivalentAt q A B →
+    ∃ b : LinearOrder (Fin B.size), spectrumAgrees A B a b k
+
+end Lax266678.Transfer
+import Lax977378.RecordTests
+
+/-!
+---
+title: Quantifier rank of a sentence describing counts and a marked neighbourhood
+type: lemma
+---
+Fix a finite graph vocabulary, a radius $r$ for pointed types, a window
+radius $R$, a finite graph $W$ with two distinguished subsets of vertices,
+a count cap $t$, a list of pointed types with prescribed counts up to $t$,
+and a list of frequent types. Suppose all listed pointed patterns have at
+most $b$ vertices, the prescribed counts are at most $t$, and $|W|\le U$.
+There is an order-free first-order sentence of rank at most
+$\max(b+r+t+4,U+\max(R,b+r)+5)$ with the following meaning.
+Each specified count below $t$ is exact, and a count equal to $t$ is a
+lower bound. There is an induced copy of $W$ whose vertex set is the full
+radius-$R$ neighbourhood of the first distinguished subset. The image of
+the second distinguished subset consists exactly of the vertices whose
+radius-$r$ type is absent from the list of frequent types.
+-/
+namespace Lax266678.WindowRank
+open Lax977378.Logic Lax977378.RecordTests
+
+def bound (b r cap U R : Nat) : Nat := max (b+r+cap+4) (U+max R (b+r)+5)
+
+axiom windowSentence {c : Nat} (D : TestData c) (b U : Nat)
+    (counts : ∀ e ∈ D.counts, e.1.pattern.size ≤ b ∧ e.2 ≤ D.cap)
+    (freq : ∀ e ∈ D.frequent, e.pattern.size ≤ b) (size : D.windowGraph.size ≤ U) :
+    ∃ f : Formula c, Plain [] f ∧ rank f ≤ bound b D.radius D.cap U D.windowRadius ∧
+      ∀ G, Unordered G f ↔ Passes D G
+
+end Lax266678.WindowRank
+import Lax266678.Collapse
+import Lax977378.Collapse
+import Mathlib.Tactic
+
+namespace Lax266678Proofs
+open Lax977378.Logic
+
+private abbrev naturalOrder (n : Nat) : LinearOrder (Fin n) := inferInstance
+
+/--
+---
+conclusion: Lax266678.Collapse.orderInvariantCFO_in_FO
+assumptions:
+  - Lax266678.Transfer.transferOrder
+  - Lax977378.Collapse.comparison
+  - Lax266678.Definability.definable
+---
+Choose context depth one less than the quantifier rank, using depth zero for
+rank zero. Transfer the source order, compare the ordered graphs at that
+depth, and use order invariance on each graph to obtain a property constant
+on bounded-rank first-order classes.
+-/
+theorem orderInvariantCFO_in_FO {c d : Nat} (C : Graph c → Prop)
+    (bounded : ∀ G, C G → G.Bounded d) (f : Formula c) (legal : Legal [] f)
+    (inv : ∀ G : Graph c, ∀ a b, Holds G a f ↔ Holds G b f) :
+    ∃ φ : Formula c, Plain [] φ ∧ ∀ G, C G → ∀ a, Holds G a f ↔ Unordered G φ := by
+  let k := rank f - 1
+  obtain ⟨q, tr⟩ := Lax266678.Transfer.transferOrder c d k
+  apply Exists.elim (Lax266678.Definability.definable C (fun G => Unordered G f) q ?_)
+  · rintro φ ⟨hp,h⟩
+    exact ⟨φ,hp,fun G hG a => (inv G a (naturalOrder G.size)).trans (h G hG)⟩
+  · intro A B hA hB eq
+    obtain ⟨a, move⟩ := tr A (bounded A hA)
+    obtain ⟨b, agree⟩ := move B (bounded B hB) eq
+    exact (inv A (naturalOrder A.size) a).trans
+      ((Lax977378.Collapse.comparison k A B a b agree f legal (by dsimp [k]; omega)).trans
+        (inv B b (naturalOrder B.size)))
+
+end Lax266678Proofs
+import Lax266678.Definability
+import Mathlib.Tactic
+
+namespace Lax266678Proofs.Definability
+open Lax977378.Logic Lax266678.Transfer
+
+-- The atomic diagram of an n-tuple, followed by the set of one-point
+-- extensions at each remaining depth.
+private abbrev Atomic (c n : Nat) :=
+  (Fin n → Fin n → Bool) × (Fin n → Fin n → Bool) × (Fin c → Fin n → Bool)
+
+private def Code (c : Nat) : Nat → Nat → Type
+  | 0, n => Atomic c n
+  | q+1, n => Atomic c n × Finset (Code c q (n+1))
+
+private instance codeFinite (c q n : Nat) : Finite (Code c q n) := by
+  induction q generalizing n with
+  | zero => change Finite (Atomic c n); infer_instance
+  | succ q ih =>
+    let := ih (n+1)
+    change Finite (Atomic c n × Finset (Code c q (n+1)))
+    infer_instance
+
+private noncomputable def atoms {c n} (G : Graph c) (a : Fin n → Fin G.size) :
+    Atomic c n := by
+  classical exact (fun i j => decide (a i = a j), fun i j => decide (G.edge (a i) (a j)),
+    fun p i => decide (G.pred p (a i)))
+
+private noncomputable def profile {c} (G : Graph c) : (q n : Nat) →
+    (Fin n → Fin G.size) → Code c q n
+  | 0, _, a => atoms G a
+  | q+1, n, a => by
+    classical exact (atoms G a, Finset.univ.image (fun x => profile G q (n+1) (Fin.cons x a)))
+
+private def Covered {c n} {A B : Graph c} (S : List Var)
+    (a : Fin n → Fin A.size) (b : Fin n → Fin B.size)
+    (ea : Var → Option (Fin A.size)) (eb : Var → Option (Fin B.size)) :=
+  ∀ x ∈ S, ∃ i, ea x = some (a i) ∧ eb x = some (b i)
+
+private theorem extendCovered {c n} {A B : Graph c} {S a b ea eb}
+    (h : @Covered c n A B S a b ea eb) (x : Var) (v : Fin A.size) (w : Fin B.size) :
+    Covered (x::S) (Fin.cons v a) (Fin.cons w b)
+      (fun z => if z=x then some v else ea z) (fun z => if z=x then some w else eb z) := by
+  intro z hz
+  by_cases eq : z=x
+  · subst z; exact ⟨0,by simp,by simp⟩
+  · obtain ⟨i,hi,hj⟩ := h z ((List.mem_cons.mp hz).resolve_left eq)
+    exact ⟨i.succ,by simpa [eq] using hi,by simpa [eq] using hj⟩
+
+private theorem atomsAgree {c q n} {A B : Graph c} {a b}
+    (h : profile A q n a = profile B q n b) : atoms A a = atoms B b := by
+  cases q with
+  | zero => exact h
+  | succ => exact congrArg Prod.fst h
+
+private theorem matchPoint {c q n} {A B : Graph c} {a b}
+    (h : profile A (q+1) n a = profile B (q+1) n b) (x : Fin A.size) :
+    ∃ y, profile A q (n+1) (Fin.cons x a) = profile B q (n+1) (Fin.cons y b) := by
+  classical
+  have hs := congrArg Prod.snd h
+  change Finset.univ.image (fun v => profile A q (n+1) (Fin.cons v a)) =
+    Finset.univ.image (fun w => profile B q (n+1) (Fin.cons w b)) at hs
+  have mem := Finset.mem_image_of_mem (fun v => profile A q (n+1) (Fin.cons v a))
+    (Finset.mem_univ x)
+  rw [hs] at mem
+  obtain ⟨y,_,hy⟩ := Finset.mem_image.mp mem
+  exact ⟨y,hy.symm⟩
+
+private theorem profileSound {c} (f : Formula c) {S} (hp : Plain S f)
+    {q n} {A B : Graph c} {a b ea eb} (limit : rank f ≤ q)
+    (h : profile A q n a = profile B q n b) (vars : Covered S a b ea eb) :
+    eval A inferInstance ea f ↔ eval B inferInstance eb f := by
+  classical
+  induction f generalizing S q n A B with
+  | pred p x =>
+    obtain ⟨i,hi,hj⟩ := vars x hp
+    have eq := congrArg (fun t : Atomic c n => t.2.2 p i) (atomsAgree h)
+    simpa [eval,hi,hj,atoms] using eq
+  | edge x y =>
+    obtain ⟨i,hi,hj⟩ := vars x hp.1
+    obtain ⟨j,hu,hv⟩ := vars y hp.2
+    have eq := congrArg (fun t : Atomic c n => t.2.1 i j) (atomsAgree h)
+    simpa [eval,hi,hj,hu,hv,atoms] using eq
+  | eq x y =>
+    obtain ⟨i,hi,hj⟩ := vars x hp.1
+    obtain ⟨j,hu,hv⟩ := vars y hp.2
+    have eq := congrArg (fun t : Atomic c n => t.1 j i) (atomsAgree h)
+    simpa [eval,hi,hj,hu,hv,atoms] using eq
+  | lt => exact False.elim hp
+  | neg f ih => exact not_congr (ih hp limit h vars)
+  | disj f g ih jh =>
+    exact or_congr (ih hp.1 ((Nat.le_max_left ..).trans limit) h vars)
+      (jh hp.2 ((Nat.le_max_right ..).trans limit) h vars)
+  | ex x f ih =>
+    cases q with
+    | zero => simp [rank] at limit
+    | succ q =>
+      have small : rank f ≤ q := Nat.le_of_succ_le_succ limit
+      constructor
+      · rintro ⟨v,hv⟩
+        obtain ⟨w,eq⟩ := matchPoint h v
+        exact ⟨w,(ih hp small eq (extendCovered vars x v w)).mp hv⟩
+      · rintro ⟨w,hw⟩
+        obtain ⟨v,eq⟩ := matchPoint h.symm w
+        exact ⟨v,(ih hp small eq.symm (extendCovered vars x v w)).mpr hw⟩
+
+private def bottom (c : Nat) : Formula c := .ex root (.neg (.eq root root))
+
+private def disjoin {c} (fs : List (Formula c)) := fs.foldr Formula.disj (bottom c)
+
+private theorem disjoinPlain {c} (fs : List (Formula c)) (hs : ∀ f ∈ fs, Plain [] f) :
+    Plain [] (disjoin fs) := by
+  induction fs with
+  | nil => simp [disjoin,bottom,Plain]
+  | cons f fs ih => exact ⟨hs _ List.mem_cons_self,ih (fun g hg => hs _ (List.mem_cons_of_mem _ hg))⟩
+
+private theorem disjoinSat {c} (G : Graph c) (fs : List (Formula c)) :
+    Unordered G (disjoin fs) ↔ ∃ f ∈ fs, Unordered G f := by
+  induction fs with
+  | nil => simp [Unordered,Holds,eval,disjoin,bottom]
+  | cons f fs ih =>
+    change (Unordered G f ∨ Unordered G (disjoin fs)) ↔ _
+    simp [ih]
+
+/--
+---
+conclusion: Lax266678.Definability.definable
+---
+A tuple profile consists of its atomic diagram and, recursively, the finite
+set of profiles obtained by adjoining one vertex. Equal depth-q profiles
+give the same truth values to all order-free formulas of rank at most q,
+by induction on formulas. Take one graph per realised empty-tuple profile
+in the class. Separate each positive representative from each negative
+representative by a rank-bounded sentence and form the finite Boolean combination.
+-/
+theorem definable {c : Nat} (C P : Graph c → Prop) (q : Nat)
+    (stable : ∀ A B, C A → C B → equivalentAt q A B → (P A ↔ P B)) :
+    ∃ f : Formula c, Plain [] f ∧ ∀ A, C A → (P A ↔ Unordered A f) := by
+  classical
+  let sig (G : Graph c) := profile G q 0 Fin.elim0
+  have same {G H : Graph c} (eq : sig G = sig H) : equivalentAt q G H := by
+    intro f hp hr
+    exact profileSound f hp hr eq (by intro x hx; simp at hx)
+  let I := {s : Code c q 0 // ∃ G, C G ∧ sig G = s}
+  let : Fintype I := Fintype.ofFinite _
+  choose rep repClass repSig using fun i : I => i.property
+  let pos := Finset.univ.filter (fun i : I => P (rep i))
+  let negs := Finset.univ.filter (fun i : I => ¬ P (rep i))
+  have separates (i : pos) (j : negs) : ∃ f : Formula c,
+      Plain [] f ∧ rank f ≤ q ∧ Unordered (rep i.val) f ∧ ¬ Unordered (rep j.val) f := by
+    have yes : P (rep i.val) := (Finset.mem_filter.mp i.property).2
+    have no : ¬ P (rep j.val) := (Finset.mem_filter.mp j.property).2
+    have bad : ¬ equivalentAt q (rep i.val) (rep j.val) :=
+      fun e => no ((stable _ _ (repClass _) (repClass _) e).mp yes)
+    unfold equivalentAt at bad
+    push Not at bad
+    obtain ⟨f,hp,hr,h⟩ := bad
+    by_cases ht : Unordered (rep i.val) f
+    · exact ⟨f,hp,hr,ht,fun ht' => by simp [ht,ht'] at h⟩
+    · refine ⟨.neg f,hp,hr,ht,?_⟩
+      change ¬ ¬ Unordered (rep j.val) f
+      intro hn
+      simp [ht,hn] at h
+  choose sep good using separates
+  let exclusion (i : pos) := disjoin (Finset.univ.toList.map (fun j : negs => Formula.neg (sep i j)))
+  let fs := Finset.univ.toList.map (fun i : pos => Formula.neg (exclusion i))
+  refine ⟨disjoin fs,disjoinPlain _ ?_,?_⟩
+  · intro f hf
+    obtain ⟨i,_,rfl⟩ := List.mem_map.mp hf
+    apply disjoinPlain
+    intro g hg
+    obtain ⟨j,_,rfl⟩ := List.mem_map.mp hg
+    exact (good i j).1
+  · intro G hG
+    let idx : I := ⟨sig G,G,hG,rfl⟩
+    have eq := same (repSig idx)
+    have hp := stable _ _ (repClass idx) hG eq
+    rw [disjoinSat]
+    constructor
+    · intro yes
+      let i : pos := ⟨idx,Finset.mem_filter.mpr ⟨Finset.mem_univ _,hp.mpr yes⟩⟩
+      refine ⟨_,List.mem_map.mpr ⟨i,by simp,rfl⟩,?_⟩
+      change ¬ Unordered G (exclusion i)
+      intro hx
+      obtain ⟨_,hm,hn⟩ := (disjoinSat _ _).mp hx
+      obtain ⟨j,_,rfl⟩ := List.mem_map.mp hm
+      exact hn ((eq _ (good i j).1 (good i j).2.1).mp (good i j).2.2.1)
+    · rintro ⟨_,hm,yes⟩
+      obtain ⟨i,_,rfl⟩ := List.mem_map.mp hm
+      by_contra hn
+      let j : negs := ⟨idx,Finset.mem_filter.mpr ⟨Finset.mem_univ _,fun h => hn (hp.mp h)⟩⟩
+      apply yes
+      apply (disjoinSat _ _).mpr
+      refine ⟨_,List.mem_map.mpr ⟨j,by simp,rfl⟩,?_⟩
+      exact fun h => (good i j).2.2.2 ((eq _ (good i j).1 (good i j).2.1).mpr h)
+
+end Lax266678Proofs.Definability
+import Lax266678.Transfer
+import Lax977378.SourceRecord
+import Lax977378.TargetWindow
+import Lax977378.TargetOrder
+import Lax977378.CommonPalette
+import Lax977378.WindowColour
+import Lax266678.WindowRank
+import Mathlib.Tactic
+
+namespace Lax266678Proofs.Transfer
+open Lax977378.Logic Lax977378.OuterContexts Lax977378.Stage
+open Lax977378.SourceRun Lax977378.SourceTables Lax977378.TagSafety Lax977378.CountParameters
+open Lax977378.Planting Lax977378.RecordTests Lax977378
+
+private theorem grow {c : Nat} {G : Graph c} {r s : Nat} {x y : Fin G.size}
+    (h : within G r x y) (hrs : r ≤ s) : within G s x y := by
+  induction s, hrs using Nat.le_induction with
+  | base => exact h
+  | succ k _ ih => exact Or.inl ih
+
+private theorem join {c : Nat} {G : Graph c} {r s : Nat} {x y z : Fin G.size}
+    (h : within G r x y) (k : within G s y z) : within G (r+s) x z := by
+  induction s generalizing z with
+  | zero => exact (show y = z from k) ▸ h
+  | succ s ih =>
+    rcases k with k | ⟨v,hv,he⟩
+    · exact Or.inl (ih k)
+    · exact Or.inr ⟨v,ih hv,he⟩
+
+private theorem centerWithin {c : Nat} (G : Graph c) (r : Nat) (x : Fin G.size) : within G r x x := by
+  induction r with
+  | zero => rfl
+  | succ r ih => exact Or.inl ih
+
+private theorem reverseWithin {c} {G : Graph c} {r : Nat} {x y : Fin G.size}
+    (h : within G r x y) : within G r y x := by
+  induction r generalizing y with
+  | zero => exact Eq.symm h
+  | succ r ih =>
+    rcases h with h | ⟨z,hz,he⟩
+    · exact Or.inl (ih h)
+    · have step : within G 1 y z := Or.inr ⟨y,rfl,G.symm _ _ he⟩
+      simpa [Nat.add_comm] using join step (ih hz)
+
+private theorem limitMono (d : Nat) (N : Nat → Nat) (j : Nat) :
+    Monotone (fun s => limit d N s j) := by
+  induction j with
+  | zero => exact monotone_id
+  | succ i ih => intro x y h; exact Nat.mul_le_mul_left _ (ih h)
+
+set_option maxHeartbeats 1500000
+
+/--
+---
+conclusion: Lax266678.Transfer.transferOrder
+assumptions:
+  - Lax977378.SourceRecord.sourceRecord
+  - Lax977378.CommonPalette.uniform
+  - Lax266678.WindowRank.windowSentence
+  - Lax977378.TargetWindow.targetWindow
+  - Lax977378.WindowColour.precolour
+  - Lax977378.TargetOrder.targetOrder
+---
+Bound the number of rare vertices and the size of the exceptional neighbourhood
+before choosing either graph. The bound on the number of window vertices and the maximum size of a
+pointed neighbourhood pattern give an explicit rank budget for the count and
+induced-neighbourhood sentence. Choose the source colouring, the refinement order and its endpoints.
+Rank equivalence transfers the actual source neighbourhood sentence to the target.
+Copy the inner colouring, realise the frequent coloured types away from the
+exceptional vertices, and transfer the source order along the resulting window.
+-/
+theorem transferOrder (c d K : Nat) : ∃ q : Nat, ∀ A : Graph c, A.Bounded d →
+    ∃ a : LinearOrder (Fin A.size), ∀ B : Graph c, B.Bounded d →
+      Lax266678.Transfer.equivalentAt q A B →
+      ∃ b : LinearOrder (Fin B.size), spectrumAgrees A B a b K := by
+  classical
+  obtain ⟨N,source⟩ := Lax977378.SourceRecord.sourceRecord c d K
+  let r := radius K
+  let p := r+r
+  let R := r+p
+  let q := (d+1)^p
+  let bound s := limit d N (s+2^c*q) K
+  let g s := bound s * (d+1)^r
+  have bg s : bound s ≤ g s := Nat.le_mul_of_pos_right _ (by positivity)
+  have mono : Monotone bound := fun _ _ h => limitMono d N K (Nat.add_le_add_right h _)
+  have gm : Monotone g := fun _ _ h => Nat.mul_le_mul_right _ (mono h)
+  obtain ⟨n,types,cap,threshold,seeds,uniform⟩ := Lax977378.CommonPalette.uniform c d r q le_rfl g gm
+  let vec (G : Graph c) (j : Fin n) := min cap (locations (types j) r G).card
+  have kr : K ≤ r := by cases K with
+                         | zero => exact Nat.zero_le _
+                         | succ j => exact Nat.le_add_left _ _
+  let patternSize (j : Fin n) := (types j).pattern.size
+  let ballBound := Finset.univ.sup patternSize
+  have smallPattern (j : Fin n) : (types j).pattern.size ≤ ballBound :=
+    Finset.le_sup (f := patternSize) (Finset.mem_univ j)
+  let windowBound := bound (n*(cap-1)) * (d+1)^R
+  let qFO := Lax266678.WindowRank.bound ballBound r cap windowBound R
+  refine ⟨qFO,?_⟩
+  intro A ha
+  let v := vec A
+  let t := threshold v
+  let Z := rareSet types r A v t
+  obtain ⟨_,tcap,rareBound,typesA,paintA⟩ := uniform A ha
+  have qpos : 0 < q := by dsimp [q]; positivity
+  obtain ⟨κ,_,proper,copiesA⟩ := paintA ∅ (fun _ => ⟨0,qpos⟩) (by simp) (by simp [ProperOn])
+  have smaller : ProperOn A (K+K) Finset.univ κ := fun x hx u hu ne path =>
+    proper x hx u hu ne (grow path (Nat.add_le_add kr kr))
+  obtain ⟨a,T,D,zero,base,next,numExc,hr,hR,hcap,cnts,freq,wbound,⟨y,wy,named,rareA⟩,passA⟩ :=
+    source A ha q κ smaller types r R cap t v (fun _ => rfl)
+  have sourceRare : Z ⊆ (T K).exceptions := by
+    have inc j (hj : j ≤ K) : Z ⊆ (T j).exceptions := by
+      induction j with
+      | zero => exact zero ▸ Finset.Subset.rfl
+      | succ j ih =>
+        intro x hx
+        exact ((next j (by omega)).1 x).mpr ⟨x,Or.inl (ih (by omega) hx),centerWithin ..⟩
+    exact inc K le_rfl
+  obtain ⟨ω,plainω,rankω,description⟩ :=
+    Lax266678.WindowRank.windowSentence D ballBound windowBound (by
+      intro e he
+      rw [cnts] at he
+      obtain ⟨j,rfl⟩ := List.mem_ofFn.mp he
+      exact ⟨smallPattern j,hcap ▸ min_le_left ..⟩) (by
+      intro e he
+      rw [freq] at he
+      obtain ⟨j,_,rfl⟩ := List.mem_map.mp he
+      exact smallPattern j) (wbound.trans (Nat.mul_le_mul_right _ (mono rareBound)))
+  rw [hr,hR,hcap] at rankω
+  refine ⟨a,?_⟩
+  intro B hb eq
+  have passB := (description B).mp ((eq ω plainω rankω).mp ((description A).mpr passA))
+  obtain ⟨cb,_,z,wz,rareB,_⟩ := Lax977378.TargetWindow.targetWindow A B D types v t
+    (hcap.symm ▸ tcap) cnts freq y (hR.symm ▸ wy) passB
+  rw [hr,hcap] at cb
+  rw [hr] at rareB
+  rw [hR] at wz
+  have sameV : vec B = v := funext (fun j => (cb j).symm)
+  let Zb := rareSet types r B v t
+  have cardZ : Zb.card = Z.card := by
+    change (rareSet types r B v t).card = (rareSet types r A v t).card
+    rw [← rareB,←rareA,Finset.card_image_of_injective _ wz.1.1,Finset.card_image_of_injective _ wy.1.1]
+  have cardM : D.marked.card = (T K).exceptions.card := by
+    rw [←named,Finset.card_image_of_injective _ wy.1.1]
+  have rareMarks : D.rare ⊆ D.marked := by
+    intro j hj
+    have h : y j ∈ Z := by change y j ∈ rareSet types r A v t; rw [←rareA]; exact Finset.mem_image_of_mem _ hj
+    obtain ⟨u,hu,eq⟩ := Finset.mem_image.mp (named.symm ▸ sourceRare h)
+    exact wy.1.1 eq ▸ hu
+  have targetRare : Zb ⊆ D.marked.image z := by
+    change rareSet types r B v t ⊆ _
+    rw [←rareB]; exact Finset.image_subset_image rareMarks
+  obtain ⟨P,paint,psz,hprop,localCol⟩ := Lax977378.WindowColour.precolour D.windowGraph A B hb D.marked
+    y z wy wz κ proper qpos
+  have allowance : P.card ≤ g Zb.card := by
+    rw [cardZ]; apply psz.trans
+    rw [cardM]; exact Nat.mul_le_mul_right _ numExc
+  have ub := uniform B hb
+  change 0 < threshold (vec B) ∧ threshold (vec B) ≤ cap ∧
+    (rareSet types r B (vec B) (threshold (vec B))).card ≤ n*(cap-1) ∧ _ at ub
+  have hv : (fun j => min cap (locations (types j) r B).card) = v := sameV
+  unfold vec at ub
+  rw [hv] at ub
+  obtain ⟨_,_,_,typesB,paintB⟩ := ub
+  obtain ⟨k,keep,properB,copiesB⟩ := paintB P paint allowance hprop
+  have sep x : Function.Injective (fun u : Ball A K x => (T 0).part.block u.val) := by
+    intro u w eq
+    apply Subtype.ext
+    rcases (base _ _).mp eq with h | ⟨_,_,col,_⟩
+    · exact h
+    · by_contra ne
+      exact smaller _ (by simp) _ (by simp) ne (join (reverseWithin u.property) w.property) col
+  have bbase := base
+  rw [←zero] at bbase
+  obtain ⟨b,agree⟩ := Lax977378.TargetOrder.targetOrder D.windowGraph A B ha hb a T next κ k bbase sep
+    D.marked y z wy wz named (fun j h => ((keep _ (localCol j h).1).trans (localCol j h).2).symm)
+    (seeds v) (fun x hx => typesA κ proper x (fun h => hx (sourceRare h)))
+    (fun x hx => typesB k properB x (fun h => hx (targetRare h)))
+    (fun s hs => copiesA s hs _ (numExc.trans (bg _)))
+    (fun s hs => copiesB s hs _ (by rw [Finset.card_image_of_injective _ wz.1.1,cardM,cardZ]; exact numExc.trans (bg _)))
+  exact ⟨b,agree⟩
+
+end Lax266678Proofs.Transfer
+import Lax266678.WindowRank
+import Mathlib.Tactic
+
+namespace Lax266678Proofs.WindowRank
+open Lax266678.WindowRank
+open Lax977378.Logic Lax977378.OuterContexts Lax977378.RecordTests
+
+private abbrev Query (c : Nat) (I : Type) := (G : Graph c) → (I → Fin G.size) → Prop
+private def Expressible {c : Nat} {I : Type} (budget : Nat) (P : Query c I) : Prop :=
+  ∀ (scope : List Var) (names : I → Var), (∀ i, names i ∈ scope) →
+    ∃ f : Formula c, Plain scope f ∧ rank f ≤ budget ∧ ∀ G o env v, (∀ i, env (names i) = some (v i)) →
+      (eval G o env f ↔ P G v)
+
+private theorem weaken {c : Nat} {I : Type} {P : Query c I} {a b}
+    (hp : Expressible a P) (le : a ≤ b) : Expressible b P := by
+  intro S nm h
+  obtain ⟨f,hf,hr,eq⟩ := hp S nm h
+  exact ⟨f,hf,hr.trans le,eq⟩
+
+private theorem constant {c : Nat} {I : Type} (p : Prop) :
+    Expressible (c:=c) (I:=I) 1 (fun _ _ => p) := by
+  classical
+  intro S _ _
+  let bot : Formula c := .ex root (.neg (.eq root root))
+  have hp : Plain S bot := by simp [bot, Plain]
+  have hf (G : Graph c) o env : ¬ eval G o env bot := by simp [bot, eval]
+  by_cases h : p
+  · exact ⟨.neg bot, hp, by simp [rank,bot], fun G o env _ _ => iff_of_true (hf G o env) h⟩
+  · exact ⟨bot,hp,by simp [rank,bot],fun G o env _ _ => iff_of_false (hf G o env) h⟩
+
+private theorem eqQ {c : Nat} {I : Type} (i j : I) :
+    Expressible (c:=c) 1 (fun _ v => v i = v j) := by
+  intro S nm hn
+  exact ⟨.eq (nm i) (nm j),⟨hn i,hn j⟩,by simp [rank],fun G o env v h => by simp [eval,h,eq_comm]⟩
+
+private theorem edgeQ {c : Nat} {I : Type} (i j : I) :
+    Expressible (c:=c) 1 (fun G v => G.edge (v i) (v j)) := by
+  intro S nm hn
+  exact ⟨.edge (nm i) (nm j),⟨hn i,hn j⟩,by simp [rank],fun G o env v h => by simp [eval,h]⟩
+
+private theorem predQ {c : Nat} {I : Type} (p : Fin c) (i : I) :
+    Expressible 1 (fun G v => G.pred p (v i)) := by
+  intro S nm hn
+  exact ⟨.pred p (nm i),hn i,by simp [rank],fun G o env v h => by simp [eval,h]⟩
+
+private theorem negQ {c b : Nat} {I : Type} {P : Query c I} (hp : Expressible b P) :
+    Expressible b (fun G v => ¬ P G v) := by
+  intro S nm hn
+  obtain ⟨f,hf,rf,h⟩ := hp S nm hn
+  exact ⟨.neg f,hf,rf,fun G o env v hv => not_congr (h G o env v hv)⟩
+
+private theorem orQ {c b : Nat} {I : Type} {P Q : Query c I}
+    (hp : Expressible b P) (hq : Expressible b Q) : Expressible b (fun G v => P G v ∨ Q G v) := by
+  intro S nm hn
+  obtain ⟨f,hf,rf,h⟩ := hp S nm hn
+  obtain ⟨g,hg,rg,k⟩ := hq S nm hn
+  exact ⟨.disj f g, ⟨hf,hg⟩,max_le rf rg,fun G o env v hv => or_congr (h G o env v hv) (k G o env v hv)⟩
+
+private theorem congrQ {c b : Nat} {I : Type} {P Q : Query c I} (hp : Expressible b P)
+    (h : ∀ G v, P G v ↔ Q G v) : Expressible b Q := by
+  intro S nm hn
+  obtain ⟨f,hf,rf,h₁⟩ := hp S nm hn
+  exact ⟨f,hf,rf,fun G o env v hv => (h₁ G o env v hv).trans (h G v)⟩
+
+private theorem andQ {c b : Nat} {I : Type} {P Q : Query c I}
+    (hp : Expressible b P) (hq : Expressible b Q) : Expressible b (fun G v => P G v ∧ Q G v) :=
+  congrQ (negQ (orQ (negQ hp) (negQ hq))) (fun _ _ => by simp)
+
+private theorem iffQ {c b : Nat} {I : Type} {P Q : Query c I}
+    (hp : Expressible b P) (hq : Expressible b Q) : Expressible b (fun G v => P G v ↔ Q G v) :=
+  congrQ (andQ (orQ (negQ hp) hq) (orQ (negQ hq) hp)) (fun _ _ => by tauto)
+
+private theorem renameQ {c b : Nat} {I J : Type} {P : Query c I} (hp : Expressible b P)
+    (idx : I → J) : Expressible b (fun G v => P G (v ∘ idx)) := by
+  intro S nm hn
+  obtain ⟨f,hf,rf,h⟩ := hp S (nm ∘ idx) (fun i => hn _)
+  exact ⟨f,hf,rf,fun G o env v hv => h G o env _ (fun i => hv _)⟩
+
+private theorem exQ {c b : Nat} {I : Type} {P : Query c (Option I)} (hp : Expressible b P) :
+    Expressible (b+1) (fun G v => ∃ x, P G (fun z => z.elim x v)) := by
+  intro S nm hn
+  let fresh : Var := ([],(S.map Prod.snd).sum + 1)
+  have hnew : fresh ∉ S := by
+    intro hs
+    have hmem : fresh.2 ∈ S.map Prod.snd := List.mem_map.mpr ⟨_,hs,rfl⟩
+    have := List.single_le_sum (fun n _ => Nat.zero_le n) fresh.2 hmem
+    simp [fresh] at this
+  let names (z : Option I) : Var := z.elim fresh nm
+  obtain ⟨f,hf,rf,h⟩ := hp (fresh :: S) names (by intro z; cases z <;> simp [names,hn])
+  refine ⟨.ex fresh f,hf,Nat.succ_le_succ rf,?_⟩
+  intro G o env v hv
+  apply exists_congr
+  intro x
+  apply h
+  intro z
+  cases z with
+  | none => simp [names]
+  | some i =>
+    have ne : nm i ≠ fresh := fun he => hnew (he ▸ hn i)
+    simp [names,ne,hv]
+
+private theorem everyQ {c b : Nat} {I : Type} {P : Query c (Option I)} (hp : Expressible b P) :
+    Expressible (b+1) (fun G v => ∀ x, P G (fun z => z.elim x v)) :=
+  congrQ (negQ (exQ (negQ hp))) (fun _ _ => by simp)
+
+private theorem listAll {c b : Nat} {I J : Type} (hb : 1 ≤ b) (xs : List J) (P : J → Query c I)
+    (hp : ∀ i ∈ xs, Expressible b (P i)) : Expressible b (fun G v => ∀ i ∈ xs, P i G v) := by
+  induction xs with
+  | nil => exact congrQ (weaken (constant True) hb) (by simp)
+  | cons i xs ih => exact congrQ (andQ (hp i List.mem_cons_self) (ih (fun j hj => hp j (List.mem_cons_of_mem i hj)))) (by simp)
+
+private theorem finiteAll {c b : Nat} {I J : Type} [Fintype J] (hb : 1 ≤ b) (P : J → Query c I)
+    (hp : ∀ i, Expressible b (P i)) : Expressible b (fun G v => ∀ i, P i G v) := by
+  classical
+  exact congrQ (listAll hb (Finset.univ : Finset J).toList P (fun j _ => hp j)) (by simp)
+
+private theorem listAny {c b : Nat} {I J : Type} (hb : 1 ≤ b) (xs : List J) (P : J → Query c I)
+    (hp : ∀ i ∈ xs, Expressible b (P i)) : Expressible b (fun G v => ∃ i ∈ xs, P i G v) :=
+  congrQ (negQ (listAll hb xs (fun i G v => ¬ P i G v) (fun i hi => negQ (hp i hi))))
+    (fun _ _ => by simp)
+
+private theorem tupleEx {c b : Nat} {I : Type} (n : Nat) {P : Query c (Sum (Fin n) I)}
+    (hp : Expressible b P) : Expressible (b+n) (fun G v => ∃ y, P G (Sum.elim y v)) := by
+  induction n generalizing I with
+  | zero => exact congrQ (renameQ hp (Sum.elim Fin.elim0 id)) (by
+      intro G v
+      have he (f : Fin 0 → Fin G.size) : (v ∘ Sum.elim Fin.elim0 id) = Sum.elim f v := by
+        funext z; cases z with
+        | inl i => exact i.elim0
+        | inr _ => rfl
+      exact ⟨fun h => ⟨Fin.elim0, he _ ▸ h⟩,fun ⟨f,h⟩ => he f ▸ h⟩)
+  | succ k ih =>
+    let m : Sum (Fin (k+1)) I → Sum (Fin k) (Option I) :=
+      Sum.elim (Fin.cases (.inr none) Sum.inl) (fun i => .inr (some i))
+    apply congrQ (exQ (ih (renameQ hp m)))
+    intro G v
+    have he (x : Fin G.size) (y : Fin k → Fin G.size) :
+        (Sum.elim y (fun z : Option I => z.elim x v)) ∘ m = Sum.elim (Fin.cons x y) v := by
+      funext z; cases z with
+      | inl i => refine Fin.cases ?_ (fun _ => ?_) i <;> rfl
+      | inr _ => rfl
+    constructor
+    · rintro ⟨x,y,hy⟩; exact ⟨_,he x y ▸ hy⟩
+    · rintro ⟨ys,hy⟩
+      refine ⟨ys 0,Fin.tail ys,?_⟩
+      simpa only [he,Fin.cons_self_tail] using hy
+
+private theorem distQ {c : Nat} {I : Type} (r : Nat) (u v : I) :
+    Expressible (c:=c) (r+1) (fun G y => within G r (y u) (y v)) := by
+  induction r generalizing I with
+  | zero => exact eqQ u v
+  | succ r ih =>
+    exact orQ (weaken (ih u v) (by omega))
+      (exQ (andQ (ih (some u) none) (weaken (edgeQ none (some v)) (by omega))))
+
+private theorem injectiveQ {c : Nat} {I J : Type} [Fintype J] (idx : J → I) :
+    Expressible (c:=c) 1 (fun _ v => Function.Injective (v ∘ idx)) := by
+  apply congrQ (finiteAll (by decide) (fun i G v => ∀ j, (v (idx i) = v (idx j) → i = j))
+    (fun i => finiteAll (by decide) _ (fun j =>
+      congrQ (orQ (negQ (eqQ (idx i) (idx j))) (constant (i = j))) (fun _ _ => by tauto))))
+  intro G v; exact ⟨fun h i j => h i j, fun h i j => @h i j⟩
+
+private theorem diagramQ {c : Nat} {I : Type} (W : Graph c) (idx : Fin W.size → I) :
+    Expressible 1 (fun G v => Diagram W G (v ∘ idx)) := by
+  apply andQ (injectiveQ idx)
+  apply andQ
+  · exact finiteAll le_rfl _ (fun i => finiteAll le_rfl _ (fun j =>
+      iffQ (constant (W.edge i j)) (edgeQ (idx i) (idx j))))
+  · exact finiteAll le_rfl _ (fun p => finiteAll le_rfl _ (fun i =>
+      iffQ (constant (W.pred p i)) (predQ p (idx i))))
+
+private theorem imageQ {c : Nat} {I J : Type} (xs : Finset J) (idx : J → I) (z : I) :
+    Expressible (c:=c) 1 (fun _ v => ∃ i ∈ xs, v (idx i) = v z) :=
+  congrQ (listAny le_rfl xs.toList _ (fun i _ => eqQ (idx i) z)) (by simp)
+
+private theorem windowQ {c : Nat} {I : Type} (W : Graph c) (r : Nat)
+    (marked : Finset (Fin W.size)) (idx : Fin W.size → I) :
+    Expressible (r+2) (fun G v => Window W G r marked (v ∘ idx)) := by
+  apply andQ (weaken (diagramQ W idx) (by omega))
+  apply congrQ (everyQ (iffQ (weaken (imageQ Finset.univ (some ∘ idx) none) (by omega))
+    (listAny (by omega) marked.toList _ (fun i _ => distQ r (some (idx i)) none))))
+  simp
+
+private theorem occursQ {c : Nat} {I : Type} (t : Pointed c) (r : Nat) (z : I) :
+    Expressible (r+2+t.pattern.size) (fun G v => Occurs t r G (v z)) := by
+  exact tupleEx t.pattern.size (andQ (windowQ t.pattern r {t.center} Sum.inl)
+    (weaken (eqQ (Sum.inl t.center) (Sum.inr z)) (by omega)))
+
+private theorem atLeastQ {c : Nat} {I : Type} (t : Pointed c) (r k : Nat) :
+    Expressible (I:=I) (r+2+t.pattern.size+k) (fun G _ => AtLeast t r k G) := by
+  exact tupleEx k (andQ (weaken (injectiveQ Sum.inl) (by omega))
+    (finiteAll (by omega) _ (fun i => occursQ t r (Sum.inl i))))
+
+private theorem passesQ {c : Nat} {I : Type} (D : TestData c) (b U : Nat)
+    (counts : ∀ e ∈ D.counts, e.1.pattern.size ≤ b ∧ e.2 ≤ D.cap)
+    (freq : ∀ e ∈ D.frequent, e.pattern.size ≤ b) (size : D.windowGraph.size ≤ U) :
+    Expressible (I:=I) (bound b D.radius D.cap U D.windowRadius) (fun G _ => Passes D G) := by
+  unfold bound
+  apply andQ
+  · apply listAll (by omega) D.counts
+    intro e he
+    obtain ⟨hs,ht⟩ := counts e he
+    apply andQ (weaken (constant _) (by omega))
+    apply andQ (weaken (atLeastQ e.1 D.radius e.2) (by omega))
+    exact congrQ (orQ (weaken (negQ (constant (e.2 < D.cap))) (by omega))
+      (weaken (negQ (atLeastQ e.1 D.radius (e.2+1))) (by omega))) (fun _ _ => by tauto)
+  · let inner := max D.windowRadius (b+D.radius) + 4
+    apply weaken (a := inner+D.windowGraph.size) _ (by dsimp [inner]; omega)
+    have rareAt : Expressible (c:=c) (I:=Option (Sum (Fin D.windowGraph.size) I))
+        (D.radius+2+b) (fun G v => ∃ t ∈ D.frequent, Occurs t D.radius G (v none)) :=
+      listAny (by omega) D.frequent _ (fun t ht =>
+        weaken (occursQ t D.radius none) (by have := freq t ht; omega))
+    exact tupleEx D.windowGraph.size (andQ
+      (weaken (windowQ D.windowGraph D.windowRadius D.marked Sum.inl) (by dsimp [inner]; omega))
+      (weaken (everyQ (iffQ (weaken (imageQ D.rare (some ∘ Sum.inl) none) (by omega))
+        (negQ rareAt))) (by dsimp [inner]; omega)))
+
+/--
+---
+conclusion: Lax266678.WindowRank.windowSentence
+---
+Build a sentence by existentially naming the window vertices, specifying their
+induced diagram, and checking exact neighbourhood coverage and rarity. Compile
+bounded distance, rooted types and count inequalities with a rank budget that
+is preserved by finite Boolean combinations.
+-/
+theorem windowSentence {c : Nat} (D : TestData c) (b U : Nat)
+    (counts : ∀ e ∈ D.counts, e.1.pattern.size ≤ b ∧ e.2 ≤ D.cap)
+    (freq : ∀ e ∈ D.frequent, e.pattern.size ≤ b) (size : D.windowGraph.size ≤ U) :
+    ∃ f : Formula c, Plain [] f ∧ rank f ≤ bound b D.radius D.cap U D.windowRadius ∧
+      ∀ G, Unordered G f ↔ Passes D G := by
+  obtain ⟨f,hp,hr,h⟩ := passesQ (I := Empty) D b U counts freq size [] Empty.elim (fun i => i.elim)
+  exact ⟨f,hp,hr,fun G => h G _ _ Empty.elim (fun i => i.elim)⟩
+
+end Lax266678Proofs.WindowRank

@@ -1,0 +1,4779 @@
+import Lax904597.Classes
+import Lax117614.WebsiteGraphs
+import Lax117614.GraphCrawlingProblem
+import Lax117614.CrawlInstances
+
+/-!
+---
+title: Decoding, and well-formed graph crawling is NP-complete
+type: theorem
+---
+The decoder is sound: an instance it reads off a presented website has a
+crawl within budget exactly when the presented website graph is a
+yes-instance of the graph crawling problem. It is total on well-formed
+websites: every nonempty presented website with exactly one root decodes
+to an instance. And well-formed graph crawling, whose yes-instances are
+exactly the website graphs with one root and a cheap crawl, is NP-complete,
+so the restriction the decoder needs loses nothing.
+-/
+
+namespace Lax117614.CrawlDecoding
+
+open FirstOrder FirstOrder.Language Structure
+open Lax904597.Problems Lax904597.Classes
+open Lax117614.WebsiteGraphs Lax117614.GraphCrawlingProblem Lax117614.CrawlInstances
+
+/-- The decoder is sound: an instance it reads off a presented website has a
+crawl within budget exactly when the presented website graph is a
+yes-instance of GraphCrawling. -/
+axiom crawlDecode_sound : ∀ (S : FinPresentation siteGraph) (i : CrawlInstance),
+  i ∈ crawlDecode S → (ConcreteCrawlHolds i ↔ GraphCrawling (Fin S.card))
+
+/-- The decoder is total on well-formed websites: a nonempty presented website
+with exactly one root decodes to an instance. -/
+axiom crawlDecode_total : ∀ S : FinPresentation siteGraph,
+  0 < S.card → Fin S.card ⊨ crawlWFSentence → (crawlDecode S).isSome
+
+/-- The yes-instances of WFGraphCrawling are exactly the website graphs with
+exactly one root satisfying `HasCheapCrawl`. -/
+axiom wfGraphCrawling_iff : ∀ (A : Type) [siteGraph.Structure A],
+  WFGraphCrawling A ↔ (A ⊨ crawlWFSentence ∧ HasCheapCrawl A)
+
+/-- WFGraphCrawling is NP-complete: the restriction to well-formed websites
+loses nothing. -/
+axiom wfGraphCrawling_NP_complete : NP.Complete WFGraphCrawling
+
+end Lax117614.CrawlDecoding
+import Lax117614.WebsiteGraphs
+import Lax117614.GraphCrawlingProblem
+import Lax117614.CrawlInstances
+
+/-!
+---
+title: The encoding of crawling instances is faithful and size-honest
+type: theorem
+---
+A packaged crawling instance has a crawl within budget exactly when the
+website graph it encodes is a yes-instance of the graph crawling problem;
+the encoded website graph has at most as many pages as the size of the
+instance; and the size of the instance is at most $4(n+2)^2$ for $n+1$
+pages. The encoding neither pads nor compresses.
+-/
+
+namespace Lax117614.CrawlEncoding
+
+open FirstOrder FirstOrder.Language Structure
+open Lax117614.WebsiteGraphs Lax117614.GraphCrawlingProblem Lax117614.CrawlInstances
+
+/-- The encoding is faithful: a packaged instance has a crawl within budget
+exactly when the website graph it encodes is a yes-instance of
+GraphCrawling. -/
+axiom crawlEncoding_faithful : ∀ i : CrawlInstance,
+  ConcreteCrawlHolds i ↔ GraphCrawling (Fin (i.n + 1))
+
+/-- No padding: the encoded structure has at most as many elements as the
+textbook size of the instance. -/
+axiom crawlSize_ge_card : ∀ i : CrawlInstance, i.n + 1 ≤ crawlSize i
+
+/-- No compression: the textbook size of an instance is polynomial in the
+number of elements of the encoded structure. -/
+axiom crawlSize_le_card : ∀ i : CrawlInstance, crawlSize i ≤ 4 * (i.n + 2) ^ 2
+
+end Lax117614.CrawlEncoding
+import Mathlib.ModelTheory.Semantics
+import Mathlib.ModelTheory.Syntax
+import Mathlib.Data.Fintype.Lattice
+import Mathlib.Data.Fintype.EquivFin
+import Mathlib.Logic.Equiv.Fin.Basic
+import Mathlib.Tactic.FinCases
+import Lax117614.WebsiteGraphs
+import Lax117614.GraphCrawlingProblem
+
+/-!
+---
+title: Packaged crawling instances
+type: definition
+---
+A packaged crawling instance is the website as a user handles it: a page
+count, a finite set of hyperlinks, a root page, a finite set of target pages
+and a budget, clamped to the page count since a crawl never has more pages
+than the site. Its size is the textbook one, pages, links, targets and the
+budget in unary, and its semantics the textbook one, some set of pages
+containing the root and the targets, reachable from the root inside itself,
+within budget. The encoder computes the website graph of an instance, on its
+pages as universe. A presentation is a raw relation table on a finite
+universe; a presented website is well-formed when it has exactly one root
+page, which a first-order sentence states, and the decoder reads a packaged
+instance off a well-formed presented website. Well-formed graph crawling is
+the graph crawling problem restricted to well-formed website graphs.
+-/
+
+namespace Lax117614.CrawlInstances
+
+open FirstOrder
+
+open FirstOrder.Language Structure
+
+open Lax904597.Problems Lax904597.Classes Lax799700.Problems
+open Lax117614.WebsiteGraphs Lax117614.GraphCrawlingProblem
+
+/-- A concretely presented finite `L`-structure: a size and a computable
+relation table. This is the input type of decoders – the “raw bytes” a
+decoding computation reads. -/
+structure FinPresentation (L : Language.{0, 0}) where
+  /-- The number of elements. -/
+  card : ℕ
+  /-- The relations, as computations on `Fin card`. -/
+  relBool : ∀ {n}, L.Relations n → (Fin n → Fin card) → Bool
+
+/-- The `L`-structure a presentation presents. -/
+instance FinPresentation.str {L : Language.{0, 0}} [L.IsRelational] (S : FinPresentation L) :
+    L.Structure (Fin S.card) where
+  funMap f := isEmptyElim f
+  RelMap R x := S.relBool R x = true
+
+/-- A packaged concrete crawling instance: `n + 1` pages, the hyperlinks, the
+root page, the target pages, and the budget (clamped to `n + 1` by its type:
+a crawl never has more pages than the site). -/
+structure CrawlInstance where
+  /-- The page count, minus one: pages are `Fin (n + 1)`, so a website is
+  never empty. -/
+  n : ℕ
+  /-- The hyperlinks. -/
+  edges : Finset (Fin (n + 1) × Fin (n + 1))
+  /-- The root page, where crawls start. -/
+  root : Fin (n + 1)
+  /-- The target pages. -/
+  targets : Finset (Fin (n + 1))
+  /-- The budget, clamped by its type: a crawl never has more pages than the
+  site. -/
+  budget : Fin (n + 2)
+  deriving DecidableEq
+
+/-- The textbook size of a packaged instance: pages, links, targets, and the
+budget in unary. The one audited line of the encoding. -/
+def crawlSize : CrawlInstance → ℕ
+  | ⟨n, E, _, T, B⟩ => (n + 1) + E.card + T.card + B.1
+
+/-- The textbook semantics of a packaged instance: some set of pages
+containing the root and every target, each of its pages reachable from the
+root by links inside it, within budget. -/
+def ConcreteCrawlHolds : CrawlInstance → Prop
+  | ⟨n, E, r, T, B⟩ => ∃ S : Finset (Fin (n + 1)), r ∈ S ∧ T ⊆ S ∧
+      (∀ v ∈ S, Relation.ReflTransGen (fun a b => a ∈ S ∧ b ∈ S ∧ (a, b) ∈ E) r v) ∧
+      S.card ≤ B.1
+
+/-- The encoder, standalone and auditable: a plain `def`, so the compiler
+vouches that it computes. -/
+def crawlRelBool (i : CrawlInstance) {n : ℕ} (R : siteGraph.Relations n) :
+    (Fin n → Fin (i.n + 1)) → Bool :=
+  match n, R with
+  | _, .edge => fun x => decide ((x 0, x 1) ∈ i.edges)
+  | _, .root => fun x => decide (x 0 = i.root)
+  | _, .target => fun x => decide (x 0 ∈ i.targets)
+  | _, .marked => fun x => decide ((x 0).1 < i.budget.1)
+
+/-- The website graph a packaged instance encodes: the pages themselves as
+universe, the relations the encoder's computations read as propositions. -/
+instance crawlStructure (i : CrawlInstance) : siteGraph.Structure (Fin (i.n + 1)) where
+  funMap f := isEmptyElim f
+  RelMap R x := crawlRelBool i R x = true
+
+/-- Well-formedness of a website graph: exactly one root page. What makes an
+honest decoder possible. -/
+noncomputable def crawlWFSentence : siteGraph.Sentence :=
+  FirstOrder.Language.Formula.iExs (Fin 1)
+  (FirstOrder.Language.Relations.formula₁ wsRoot (FirstOrder.Language.Term.var (Sum.inr 0)) ⊓
+    FirstOrder.Language.Formula.iAlls (Fin 1)
+      ((FirstOrder.Language.Relations.formula₁ wsRoot
+          (FirstOrder.Language.Term.var (Sum.inr 0))).imp
+        (FirstOrder.Language.Term.equal (FirstOrder.Language.Term.var (Sum.inr 0))
+          (FirstOrder.Language.Term.var (Sum.inl (Sum.inr 0))))))
+
+section Decoder
+
+variable (S : FinPresentation siteGraph)
+
+/-- The root pages of a presented website. -/
+def crawlRoots : Finset (Fin S.card) :=
+  Finset.univ.filter fun x => S.relBool wsRoot ![x]
+
+/-- Decode a presented website whose unique root has been found: read the
+links, targets and budget off the tables, the budget clamped to the page
+count as the packaging requires. (The root's existence is what makes the
+page count positive.) -/
+def crawlDecodeAt (r : Fin S.card) : CrawlInstance :=
+  ⟨S.card - 1,
+    Finset.univ.filter fun p : Fin (S.card - 1 + 1) × Fin (S.card - 1 + 1) =>
+      S.relBool wsEdge ![Fin.cast (Nat.succ_pred_eq_of_pos r.pos) p.1,
+        Fin.cast (Nat.succ_pred_eq_of_pos r.pos) p.2],
+    Fin.cast (Nat.succ_pred_eq_of_pos r.pos).symm r,
+    Finset.univ.filter fun x : Fin (S.card - 1 + 1) =>
+      S.relBool wsTarget ![Fin.cast (Nat.succ_pred_eq_of_pos r.pos) x],
+    ⟨min ((Finset.univ.filter fun x : Fin (S.card - 1 + 1) =>
+        S.relBool wsMarked ![Fin.cast (Nat.succ_pred_eq_of_pos r.pos) x]).card)
+      (S.card - 1 + 1), by omega⟩⟩
+
+/-- The decoder: `none` unless the site has exactly one root. -/
+def crawlDecode : Option CrawlInstance :=
+  match (crawlRoots S).sort (· ≤ ·) with
+  | [] => none
+  | [r] => some (crawlDecodeAt S r)
+  | _ :: _ :: _ => none
+
+end Decoder
+
+/-- Graph crawling on well-formed websites: those with exactly one root, the
+ones the decoder handles. -/
+def WFGraphCrawling : DecisionProblem siteGraph :=
+  DecisionProblem.ofPred fun (A : Type) [siteGraph.Structure A] =>
+    A ⊨ crawlWFSentence ∧ HasCheapCrawl A
+
+end Lax117614.CrawlInstances
+import Lax904597.Classes
+import Lax799700.Problems
+import Lax117614.WebsiteGraphs
+import Lax117614.GraphCrawlingProblem
+
+/-!
+---
+title: Invariance and characterization of graph crawling
+type: lemma
+---
+Having a cheap crawl is invariant under isomorphism of website graphs, and
+a website graph is a yes-instance of the graph crawling problem exactly
+when it has a cheap crawl.
+-/
+
+namespace Lax117614.GraphCrawlingInvariance
+
+open FirstOrder
+
+open FirstOrder.Language Structure
+
+open Lax904597.Problems Lax904597.Classes Lax799700.Problems
+open Lax117614.WebsiteGraphs Lax117614.GraphCrawlingProblem
+
+/-- The property `HasCheapCrawl` is isomorphism-invariant. -/
+axiom hasCheapCrawl_iso : ∀ {A B : Type} [siteGraph.Structure A] [siteGraph.Structure B],
+  (A ≃[siteGraph] B) → (HasCheapCrawl A ↔ HasCheapCrawl B)
+
+/-- The yes-instances of GraphCrawling are exactly the website graphs
+satisfying `HasCheapCrawl`. -/
+axiom graphCrawling_iff : ∀ (A : Type) [siteGraph.Structure A],
+  GraphCrawling A ↔ HasCheapCrawl A
+
+end Lax117614.GraphCrawlingInvariance
+import Lax904597.Classes
+import Lax799700.Problems
+import Lax117614.WebsiteGraphs
+import Lax117614.GraphCrawlingProblem
+
+/-!
+---
+title: Graph crawling is NP-complete
+type: theorem
+---
+The graph crawling problem is NP-complete, in the sense of the NP core: it
+is definable in existential second-order logic, and every problem of NP
+reduces to it by an ordered first-order reduction. This is Proposition 4 of
+Gauquier, Manolescu and Senellart (EDBT 2026) at unit page costs, hardness
+coming from Set Cover by the paper's reduction.
+-/
+
+namespace Lax117614.GraphCrawlingNPComplete
+
+open Lax904597.Classes Lax117614.GraphCrawlingProblem
+
+/-- GraphCrawling is NP-complete (Proposition 4 of the paper). -/
+axiom graphCrawling_NP_complete : NP.Complete GraphCrawling
+
+end Lax117614.GraphCrawlingNPComplete
+import Mathlib.SetTheory.Cardinal.Finite
+import Mathlib.ModelTheory.Semantics
+import Mathlib.Data.Set.Card
+import Mathlib.Data.Set.Finite.Lemmas
+import Lax904597.Classes
+import Lax799700.Problems
+import Lax117614.WebsiteGraphs
+
+/-!
+---
+title: The graph crawling problem
+type: definition
+---
+A crawl of a website graph is a set of pages containing a root page and
+every target page, each of its pages reachable from the root by hyperlinks
+inside the set; this is the node set of a rooted subtree, the crawl of
+Gauquier, Manolescu and Senellart (EDBT 2026). A website graph has a cheap
+crawl when it is finite and some crawl has at most as many pages as the
+marked set has elements, the budget. The graph crawling problem is the
+decision problem on website graphs whose yes-instances are the website
+graphs isomorphic to one with a cheap crawl.
+-/
+
+namespace Lax117614.GraphCrawlingProblem
+
+open FirstOrder
+
+open FirstOrder.Language Structure
+
+open Lax904597.Problems Lax904597.Classes Lax799700.Problems Lax117614.WebsiteGraphs
+
+section Reachability
+
+variable {A : Type}
+
+/-- The directed step available inside a chosen set: an edge whose two
+endpoints are both chosen. -/
+def DiLink (Adjp : A → A → Prop) (S : A → Prop) (a b : A) : Prop :=
+  S a ∧ S b ∧ Adjp a b
+
+/-- Every member of `S` is reachable from `r` by directed steps inside `S` –
+the shape of an `r`-rooted subtree with node set `S`, reachability being all a
+breadth-first traversal needs to assemble the tree. -/
+def ReachesAllOn (Adjp : A → A → Prop) (r : A) (S : A → Prop) : Prop :=
+  ∀ x, S x → Relation.ReflTransGen (DiLink Adjp S) r x
+
+end Reachability
+
+section Generic
+
+variable {A : Type}
+
+/-- Some marked root admits a crawl: a set of pages containing the root and
+every target, entirely reachable from the root inside itself, of size (the
+paper's total cost, at unit page costs) at most the number encoded by the
+marked set. -/
+def CrawlOn (Adjp : A → A → Prop) (Rp Tp Kp : A → Prop) : Prop :=
+  ∃ r, Rp r ∧ ∃ S : A → Prop, S r ∧ (∀ x, Tp x → S x) ∧ ReachesAllOn Adjp r S ∧
+    {x | S x}.ncard ≤ {x | Kp x}.ncard
+
+end Generic
+
+section Problem
+
+variable (A : Type) [siteGraph.Structure A]
+
+/-- A website graph admits a crawl within budget: a set of pages containing
+the marked root and every target, reachable from the root inside itself, with
+at most as many pages as the marked set has elements. (Finiteness of the
+universe is part of the property: cardinality thresholds are only meaningful
+on finite structures.) -/
+def HasCheapCrawl : Prop :=
+  Finite A ∧ CrawlOn (WSEdge (A := A)) WSRoot WSTarget WSMarked
+
+end Problem
+
+/-- GRAPH CRAWLING, decision variant at unit page costs: does the website
+graph satisfy `HasCheapCrawl`? -/
+def GraphCrawling : DecisionProblem siteGraph :=
+  DecisionProblem.ofPred HasCheapCrawl
+
+end Lax117614.GraphCrawlingProblem
+import Mathlib.ModelTheory.Semantics
+import Mathlib.ModelTheory.Syntax
+import Mathlib.Data.Fintype.Lattice
+
+/-!
+---
+title: Website graphs
+type: definition
+---
+A website graph is a finite structure with a binary relation, the
+hyperlinks between pages, and three unary relations: the root pages, the
+target pages, and a marked set of pages whose cardinality is the crawling
+budget, in unary representation. This is the website of Gauquier, Manolescu
+and Senellart (EDBT 2026) at unit page costs, the budget being then a
+number of pages.
+-/
+
+namespace Lax117614.WebsiteGraphs
+
+open FirstOrder
+
+open FirstOrder.Language Structure
+
+/-- The relation symbols of the language. -/
+inductive siteGraphRel : ℕ → Type where
+/-- `edge a b`: a hyperlink from page `a` to page `b`. -/
+  | edge : siteGraphRel 2
+/-- `root a`: the page `a` is the crawl's starting point. -/
+  | root : siteGraphRel 1
+/-- `target a`: the page `a` must be crawled. -/
+  | target : siteGraphRel 1
+/-- `marked a`: the page `a` belongs to the marked set carrying the
+  budget. -/
+  | marked : siteGraphRel 1
+  deriving DecidableEq
+
+/-- The relational language of website graphs: directed links, a root, a set
+of target pages, and a marked set whose cardinality is the crawling budget. -/
+def siteGraph : FirstOrder.Language :=
+  ⟨fun _ => Empty, siteGraphRel⟩
+
+instance instIsRelationalSiteGraph : FirstOrder.Language.IsRelational siteGraph := fun _ =>
+  (inferInstance : IsEmpty Empty)
+
+/-- `edge a b`: a hyperlink from page `a` to page `b`. -/
+abbrev wsEdge : siteGraph.Relations 2 :=
+  .edge
+
+/-- `root a`: the page `a` is the crawl's starting point. -/
+abbrev wsRoot : siteGraph.Relations 1 :=
+  .root
+
+/-- `target a`: the page `a` must be crawled. -/
+abbrev wsTarget : siteGraph.Relations 1 :=
+  .target
+
+/-- `marked a`: the page `a` belongs to the marked set carrying the
+  budget. -/
+abbrev wsMarked : siteGraph.Relations 1 :=
+  .marked
+
+section Shorthands
+
+variable {A : Type} [siteGraph.Structure A]
+
+/-- A hyperlink in a website graph. -/
+def WSEdge (a b : A) : Prop := RelMap wsEdge ![a, b]
+
+/-- Being the root of a website graph. -/
+def WSRoot (a : A) : Prop := RelMap wsRoot ![a]
+
+/-- Being a target page. -/
+def WSTarget (a : A) : Prop := RelMap wsTarget ![a]
+
+/-- Belonging to the marked set carrying the budget. -/
+def WSMarked (a : A) : Prop := RelMap wsMarked ![a]
+
+end Shorthands
+
+end Lax117614.WebsiteGraphs
+import Lax904597.CookLevin
+import Lax904597.NPClass
+import Lax799700.SetFamily
+import Lax117614.WebsiteGraphs
+import Lax117614.GraphCrawlingProblem
+import Lax117614.GraphCrawlingInvariance
+import Lax117614.GraphCrawlingNPComplete
+import Lax117614.CrawlInstances
+import Lax117614.CrawlEncoding
+import Lax117614.CrawlDecoding
+import Lax117614Proofs.DescriptiveComplexity.Examples.GraphCrawling
+
+/-!
+# The crawling statements, from the library's theorems
+
+Each claim of the concept module is proved from the library's theorem of the
+same name, transported along the agreement between the library's bundled
+problem and the concept's, which is given by the invariance of the property.
+NP-completeness assumes the catalog's statement for Set Cover and the core's
+closure laws, so the archive's proof network shows the reduction from Set
+Cover as an edge.
+-/
+
+namespace Lax117614Proofs.Bridge
+
+open FirstOrder FirstOrder.Language
+open Lax904597.Problems Lax904597.Interpretations Lax904597.Classes Lax799700.Problems
+open Lax117614.WebsiteGraphs Lax117614.GraphCrawlingProblem Lax117614.CrawlInstances
+
+/-- For an invariant property, the problem it gives holds exactly where the
+property does. -/
+theorem ofPred_iff {L : Language.{0, 0}} [L.IsRelational] {P : ∀ (A : Type) [L.Structure A], Prop}
+    (hP : ∀ {A B : Type} [L.Structure A] [L.Structure B], (A ≃[L] B) → (P A ↔ P B))
+    (V : Type) [L.Structure V] : DecisionProblem.ofPred P V ↔ P V := by
+  constructor
+  · rintro ⟨B, i, f, h⟩
+    exact (hP f).mp h
+  · intro h
+    exact ⟨V, inferInstance, Language.Equiv.refl _ _, h⟩
+
+/-- An ordered first-order reduction transported along agreements of its two
+ends. -/
+def OrderedFOReduction.congr {L L' : Language.{0, 0}} [L.IsRelational] [L'.IsRelational]
+    {P P' : DecisionProblem L} {Q Q' : DecisionProblem L'}
+    (hP : ∀ (A : Type) [L.Structure A], P A ↔ P' A) (hQ : ∀ (A : Type) [L'.Structure A], Q A ↔ Q' A)
+    (f : OrderedFOReduction P Q) : OrderedFOReduction P' Q' :=
+  letI := f.tagFinite
+  letI := f.tagNonempty
+  { Tag := f.Tag
+    dim := f.dim
+    toInterpretation := f.toInterpretation
+    correct := fun A _ _ _ _ => ((hP A).symm.trans (f.correct A)).trans (hQ _) }
+
+/--
+---
+conclusion: Lax117614.GraphCrawlingInvariance.hasCheapCrawl_iso
+---
+The library's invariance theorem for HasCheapCrawl.
+-/
+theorem hasCheapCrawl_iso {A B : Type} [siteGraph.Structure A] [siteGraph.Structure B]
+    (e : A ≃[siteGraph] B) : HasCheapCrawl A ↔ HasCheapCrawl B :=
+  DescriptiveComplexity.hasCheapCrawl_iso e
+
+/--
+---
+conclusion: Lax117614.GraphCrawlingInvariance.graphCrawling_iff
+---
+The problem given by an invariant property holds exactly where the property
+does.
+-/
+theorem graphCrawling_iff (A : Type) [siteGraph.Structure A] : GraphCrawling A ↔ HasCheapCrawl A :=
+  ofPred_iff @DescriptiveComplexity.hasCheapCrawl_iso A
+
+/-- The library's bundled GraphCrawling and the concept's agree on every
+website graph. -/
+theorem graphCrawling_agree (A : Type) [siteGraph.Structure A] :
+    DescriptiveComplexity.GraphCrawling A ↔ GraphCrawling A :=
+  (graphCrawling_iff A).symm
+
+/-- The library's bundled Set Cover and the catalog's agree on every set
+system, by the catalog's characterization of its problem. -/
+theorem setCover_agree (A : Type) [Lax799700.SetFamily.setSystem.Structure A] :
+    DescriptiveComplexity.SetCover A ↔ Lax799700.SetFamily.SetCover A :=
+  (Lax799700.SetFamily.setCover_iff A).symm
+
+/--
+---
+conclusion: Lax117614.GraphCrawlingNPComplete.graphCrawling_NP_complete
+---
+Membership from the library's existential second-order definition of graph
+crawling; hardness from the library's ordered first-order reduction out of
+Set Cover, which is NP-hard by the catalog's statement for it. Both are
+transported to the concept's problem along the agreements.
+-/
+theorem graphCrawling_NP_complete : NP.Complete GraphCrawling :=
+  ⟨(Lax904597.NPClass.NP_mem_congr_finite fun A _ _ => graphCrawling_agree A).mp
+      DescriptiveComplexity.graphCrawling_sigmaSODefinable,
+    Lax904597.NPClass.cofinalHard_of_orderedReduction
+      (OrderedFOReduction.congr setCover_agree graphCrawling_agree
+        DescriptiveComplexity.setCover_ordered_fo_reduction_graphCrawling)
+      Lax799700.SetFamily.setCover_NP_complete.2⟩
+
+/--
+---
+conclusion: Lax117614.CrawlEncoding.crawlEncoding_faithful
+---
+The library's faithfulness theorem for its bundled encoding, whose structure
+on the pages of an instance is the concept's.
+-/
+theorem crawlEncoding_faithful (i : CrawlInstance) :
+    ConcreteCrawlHolds i ↔ GraphCrawling (Fin (i.n + 1)) :=
+  (DescriptiveComplexity.crawlEncoding_faithful i).trans (graphCrawling_agree _)
+
+/--
+---
+conclusion: Lax117614.CrawlEncoding.crawlSize_ge_card
+---
+The page count is one of the summands of the textbook size.
+-/
+theorem crawlSize_ge_card (i : CrawlInstance) : i.n + 1 ≤ crawlSize i := by
+  obtain ⟨n, E, r, T, B⟩ := i
+  simp only [crawlSize]
+  omega
+
+/--
+---
+conclusion: Lax117614.CrawlEncoding.crawlSize_le_card
+---
+The bound the library discharges when it bundles the encoding: links are at
+most quadratic in the pages, targets and the clamped budget at most linear.
+-/
+theorem crawlSize_le_card (i : CrawlInstance) : crawlSize i ≤ 4 * (i.n + 2) ^ 2 := by
+  obtain ⟨n, E, r, T, B⟩ := i
+  have hE : E.card ≤ (n + 1) * (n + 1) := by
+    simpa [Fintype.card_prod, Fintype.card_fin] using E.card_le_univ
+  have hT : T.card ≤ n + 1 := by
+    simpa [Fintype.card_fin] using T.card_le_univ
+  have hB : B.1 < n + 2 := B.isLt
+  simp only [crawlSize]
+  nlinarith
+
+/--
+---
+conclusion: Lax117614.CrawlDecoding.crawlDecode_sound
+---
+The library's soundness theorem for its decoder, the structure a presentation
+presents being the concept's.
+-/
+theorem crawlDecode_sound (S : FinPresentation siteGraph) (i : CrawlInstance)
+    (hi : i ∈ crawlDecode S) : ConcreteCrawlHolds i ↔ GraphCrawling (Fin S.card) :=
+  (DescriptiveComplexity.crawlDecode_sound S i hi).trans (graphCrawling_agree _)
+
+/--
+---
+conclusion: Lax117614.CrawlDecoding.crawlDecode_total
+---
+The library's totality theorem for its decoder.
+-/
+theorem crawlDecode_total (S : FinPresentation siteGraph) (hpos : 0 < S.card)
+    (hwf : Fin S.card ⊨ crawlWFSentence) : (crawlDecode S).isSome :=
+  DescriptiveComplexity.crawlDecode_total S hpos hwf
+
+/-- Well-formedness together with the crawling property is invariant. -/
+theorem wf_and_hasCheapCrawl_iso {A B : Type} [siteGraph.Structure A] [siteGraph.Structure B]
+    (e : A ≃[siteGraph] B) :
+    (A ⊨ crawlWFSentence ∧ HasCheapCrawl A) ↔ (B ⊨ crawlWFSentence ∧ HasCheapCrawl B) :=
+  and_congr (StrongHomClass.realize_sentence e _) (DescriptiveComplexity.hasCheapCrawl_iso e)
+
+/--
+---
+conclusion: Lax117614.CrawlDecoding.wfGraphCrawling_iff
+---
+The problem given by an invariant property holds exactly where the property
+does.
+-/
+theorem wfGraphCrawling_iff (A : Type) [siteGraph.Structure A] :
+    WFGraphCrawling A ↔ (A ⊨ crawlWFSentence ∧ HasCheapCrawl A) :=
+  ofPred_iff @wf_and_hasCheapCrawl_iso A
+
+/-- The library's well-formed problem, the meet of the well-formedness
+sentence with its bundled problem, and the concept's agree on every website
+graph. -/
+theorem wfGraphCrawling_agree (A : Type) [siteGraph.Structure A] :
+    (DecisionProblem.ofSentence crawlWFSentence ⊓ DescriptiveComplexity.GraphCrawling) A ↔
+      WFGraphCrawling A :=
+  ((DescriptiveComplexity.DecisionProblem.min_holds _ _ A).trans
+    (and_congr (DescriptiveComplexity.DecisionProblem.ofSentence_holds _ A)
+      ((graphCrawling_agree A).trans (graphCrawling_iff A)))).trans
+    (wfGraphCrawling_iff A).symm
+
+/--
+---
+conclusion: Lax117614.CrawlDecoding.wfGraphCrawling_NP_complete
+---
+Membership from the library's existential second-order definition of graph
+crawling, strengthened by the first-order well-formedness sentence; hardness
+from the library's ordered first-order reduction out of Set Cover, whose image
+is well-formed, Set Cover being NP-hard by the catalog's statement for it.
+Both are transported to the concept's problem along the agreements.
+-/
+theorem wfGraphCrawling_NP_complete : NP.Complete WFGraphCrawling :=
+  ⟨(Lax904597.NPClass.NP_mem_congr_finite fun A _ _ => wfGraphCrawling_agree A).mp
+      (DescriptiveComplexity.graphCrawling_sigmaSODefinable.inf_ofSentence crawlWFSentence),
+    Lax904597.NPClass.cofinalHard_of_orderedReduction
+      (OrderedFOReduction.congr setCover_agree wfGraphCrawling_agree
+        (DescriptiveComplexity.setCover_ordered_fo_reduction_graphCrawling.withInvariant _
+          fun A _ _ _ _ => DescriptiveComplexity.crawlInterp_wf A))
+      Lax799700.SetFamily.setCover_NP_complete.2⟩
+
+end Lax117614Proofs.Bridge
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax117614Proofs.DescriptiveComplexity.SecondOrder
+import Lax117614Proofs.DescriptiveComplexity.Vocabulary
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Declaring a second-order block
+
+A `Lax117614Proofs.DescriptiveComplexity.SigmaSODefinable` witness guesses its certificate in a
+`Lax117614Proofs.DescriptiveComplexity.SOBlock`, and its kernel is a sentence over the base
+vocabulary summed with the block's. Setting that up means an index type with a
+`Fintype` instance, the block itself, one `⟨.i, rfl⟩` symbol per relation
+variable, the summed language, and – for *every* symbol of the base vocabulary
+as well – an abbreviation injecting it into the sum. None of that is guessable
+from the mathematics, and all of it is determined by the arities.
+
+`fo_block` writes it:
+
+```
+/-- The existential block of Subgraph Isomorphism. -/
+fo_block isoGuessBlock over Language.twoGraphs tg into subgraphSOLang with sg where
+  /-- The guessed map from the pattern to the host. -/
+  map : 2
+```
+
+reads the symbols of `Language.twoGraphs` out of the environment, and declares
+`IsoGuessBlockIx` (with `DecidableEq` and `Fintype`), `isoGuessBlock`,
+`subgraphSOLang`, the relation variable `sgMapRel`, and the symbols of the sum:
+`sgPatVSym`, `sgHostVSym`, `sgPatESym`, `sgHostESym` on the left and `sgMapSym`
+on the right. The base vocabulary is named with the prefix its symbols carry,
+so that the command can find `tgPatV` from the constructor `patV`; it must
+therefore have been declared by `Lax117614Proofs.DescriptiveComplexity.fo_language`, or by hand
+following the same convention.
+
+The generated declarations are the hand-written ones. The index type is a named
+inductive rather than `Unit` or `Fin k` even for a single variable: a numeral
+does not elaborate at the `ι` field, and a named constructor is what the
+`⟨.i, rfl⟩` symbols and the assignment `ρ` read.
+-/
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open Lean Elab Command Meta FOVocabulary
+
+/-- One relation variable of a block: `map : 2`. -/
+syntax foVarDecl := (docComment)? ident " : " num
+
+/-- Declare a `Lax117614Proofs.DescriptiveComplexity.SOBlock`, the summed vocabulary and every
+symbol of the sum; see the module docstring. -/
+syntax (name := foBlock) (docComment)?
+  "fo_block " ident " over " ident ident " into " ident " with " ident " where"
+    manyIndent(ppLine foVarDecl) : command
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax117614Proofs.DescriptiveComplexity.Relativized
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Abstract complexity classes, the polynomial hierarchy, and NP-completeness
+
+Complexity classes are introduced *abstractly*: a `ComplexityClass` assigns to
+decision problems (over arbitrary vocabularies) a membership predicate and a
+hardness predicate, and is required to be closed under (ordered) first-order
+reductions – membership downward (`P ≤ᶠᵒ Q` and `Q ∈ 𝒞` give `P ∈ 𝒞`),
+hardness upward (`P ≤ᶠᵒ Q` and `P` `𝒞`-hard give `Q` `𝒞`-hard). Since FO
+reductions are computable in AC⁰ ⊆ LOGSPACE ⊆ PTIME, every class from
+LOGSPACE up is closed in this sense, so this is a mild requirement. Note that
+closure must be part of the *definition* of a complexity class rather than an
+axiom quantified over all classes: arbitrary collections of problems need not
+be closed, and the quantified axiom would be inconsistent.
+
+This file also defines the complement of a decision problem
+(`DecisionProblem.compl`, notation `Pᶜ`), and the observation that a reduction
+complements: the same interpretation reduces `Pᶜ` to `Qᶜ`
+(`Lax117614Proofs.DescriptiveComplexity.FOReduction.compl`).
+
+The polynomial hierarchy itself – `Lax117614Proofs.DescriptiveComplexity.SigmaP`/`Lax117614Proofs.DescriptiveComplexity.PiP`, with
+levels `k ≥ 1` *defined* by second-order quantifier alternation and level 0
+polynomial time – lives in `Lax117614Proofs.DescriptiveComplexity.Hierarchy`; the Cook–Levin
+theorem ([Cook 1971][cook1971complexity]; [Levin 1973][levin1973universal]) lives
+with the problem SAT in `Lax117614Proofs.DescriptiveComplexity.Problems.Sat`, and
+completeness theorems for other problems in their files under
+`Lax117614Proofs.DescriptiveComplexity/Problems/` (e.g., `Lax117614Proofs.DescriptiveComplexity.threeCol_NP_complete` in
+`Lax117614Proofs.DescriptiveComplexity.Problems.ThreeColorability`).
+-/
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language
+
+/-- An abstract complexity class: a collection of decision problems (its
+`Mem`bership predicate) together with a `Hard`ness predicate, closed under
+(ordered) first-order reductions. Both predicates are left completely
+abstract; the closure requirements are sound for every class containing
+LOGSPACE, since (ordered) FO reductions are computable in AC⁰.
+
+Hardness is a field of its own rather than a function of `Mem`: the naive
+“every member reduces to `P`” cannot even be stated here, since a reduction
+has a *relational* target while `Hard` ranges over arbitrary vocabularies. The
+classes of this library take it to be cofinal hardness for their own members
+and are built by `Lax117614Proofs.DescriptiveComplexity.ComplexityClass.ofMem`, which supplies both
+that reading of `Hard` and the three closure proofs it needs; keeping the field
+abstract leaves room for the two that read hardness differently
+(`Lax117614Proofs.DescriptiveComplexity.ComplexityClass.empty`, `Lax117614Proofs.DescriptiveComplexity.PH`). -/
+structure ComplexityClass where
+  /-- The problems belonging to the class. Use the notation `P ∈ 𝒞`. -/
+  Mem : ∀ {L : Language.{0, 0}} [L.IsRelational], Lax904597.Problems.DecisionProblem L → Prop
+  /-- The problems every problem of the class reduces to (“`𝒞`-hard”). -/
+  Hard : ∀ {L : Language.{0, 0}} [L.IsRelational], Lax904597.Problems.DecisionProblem L → Prop
+  /-- Membership travels backward along FO reductions. -/
+  mem_of_foReduction : ∀ {L L' : Language.{0, 0}} [L.IsRelational] [L'.IsRelational]
+    {P : Lax904597.Problems.DecisionProblem L} {Q : Lax904597.Problems.DecisionProblem L'}, (P ≤ᶠᵒ Q) → Mem Q → Mem P
+  /-- Hardness travels forward along FO reductions. -/
+  hard_of_foReduction : ∀ {L L' : Language.{0, 0}} [L.IsRelational] [L'.IsRelational]
+    {P : Lax904597.Problems.DecisionProblem L} {Q : Lax904597.Problems.DecisionProblem L'}, (P ≤ᶠᵒ Q) → Hard P → Hard Q
+  /-- Membership travels backward along ordered FO reductions. -/
+  mem_of_orderedReduction : ∀ {L L' : Language.{0, 0}} [L.IsRelational] [L'.IsRelational]
+    {P : Lax904597.Problems.DecisionProblem L} {Q : Lax904597.Problems.DecisionProblem L'}, (P ≤ᶠᵒ[≤] Q) → Mem Q → Mem P
+  /-- Hardness travels forward along ordered FO reductions. -/
+  hard_of_orderedReduction : ∀ {L L' : Language.{0, 0}} [L.IsRelational] [L'.IsRelational]
+    {P : Lax904597.Problems.DecisionProblem L} {Q : Lax904597.Problems.DecisionProblem L'}, (P ≤ᶠᵒ[≤] Q) → Hard P → Hard Q
+  /-- Hardness travels forward along relativized ordered FO reductions – the
+  reductions with a definable target universe, needed for spanning problems. -/
+  hard_of_relOrderedReduction : ∀ {L L' : Language.{0, 0}} [L.IsRelational] [L'.IsRelational]
+    {P : Lax904597.Problems.DecisionProblem L} {Q : Lax904597.Problems.DecisionProblem L'}, (P ≤ʳᶠᵒ[≤] Q) → Hard P → Hard Q
+  /-- Complexity classes speak about *finite* instances only: membership does
+  not depend on the behavior of a problem on infinite structures. -/
+  mem_congr_finite : ∀ {L : Language.{0, 0}} [L.IsRelational] {P Q : Lax904597.Problems.DecisionProblem L},
+    (∀ (A : Type) [L.Structure A] [Finite A], P A ↔ Q A) → (Mem P ↔ Mem Q)
+  /-- Hardness, too, only depends on the finite instances of a problem. -/
+  hard_congr_finite : ∀ {L : Language.{0, 0}} [L.IsRelational] {P Q : Lax904597.Problems.DecisionProblem L},
+    (∀ (A : Type) [L.Structure A] [Finite A], P A ↔ Q A) → (Hard P ↔ Hard Q)
+
+/-- `P ∈ 𝒞`: the problem `P` belongs to the complexity class `𝒞`. (This
+overloads the `∈` notation; the `Membership` class cannot be used here since
+the element type `DecisionProblem L` is not determined by `ComplexityClass`.) -/
+scoped notation:50 P:51 " ∈ " C:51 => ComplexityClass.Mem C P
+
+namespace ComplexityClass
+
+/-- Inclusion of complexity classes. -/
+instance : HasSubset ComplexityClass :=
+  ⟨fun C D => ∀ ⦃L : Language.{0, 0}⦄ [L.IsRelational] ⦃P : Lax904597.Problems.DecisionProblem L⦄,
+    C.Mem P → D.Mem P⟩
+
+variable (C : ComplexityClass) {L : Language.{0, 0}} [L.IsRelational]
+
+end ComplexityClass
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax117614Proofs.DescriptiveComplexity.Interpretation
+import Mathlib.Logic.Equiv.Fin.Basic
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Composition of first-order reductions (transitivity)
+
+The composite of two FO interpretations is an FO interpretation
+(`Lax117614Proofs.DescriptiveComplexity.FOInterpretation.comp`), and hence FO reducibility is transitive
+(`Lax117614Proofs.DescriptiveComplexity.FOReduction.trans`): from `P ≤ᶠᵒ Q` and `Q ≤ᶠᵒ R` one gets
+`P ≤ᶠᵒ R`.
+
+The composite of an interpretation `I : FOInterpretation L₁ L₂ Tag₁ d₁` with
+`J : FOInterpretation L₂ L₃ Tag₂ d₂` has tags `Tag₂ × (Fin d₂ → Tag₁)` and
+dimension `d₂ * d₁`: an element of the composite universe carries the outer
+tag, one inner tag per outer coordinate, and a `d₂ × d₁` matrix of elements.
+Its defining formulas are obtained by *pulling back* the defining `L₂`-formulas
+of `J` through `I` (`Lax117614Proofs.DescriptiveComplexity.FOInterpretation.pull`): atoms become the
+defining formulas of `I`, equality becomes componentwise equality (with tags
+compared statically), and a quantifier over the universe of `I.Map A` becomes
+a finite conjunction/disjunction over `Tag₁` of a block of `d₁` quantifiers
+over `A`.
+
+Two points deserve attention:
+
+* the composite's universe `(Tag₂ × (Fin d₂ → Tag₁)) × A^(d₂·d₁)` is only
+  *isomorphic* (`Lax117614Proofs.DescriptiveComplexity.FOInterpretation.compLEquiv`), not equal, to the
+  twice-interpreted `J.Map (I.Map A)`; transitivity therefore uses the
+  isomorphism-invariance of the target problem, which is part of the notion
+  of `DecisionProblem`;
+* pulling back quantifiers requires enumerating the (finitely many) inner
+  tags, so composite formulas are noncomputable (they are built with
+  `BoundedFormula.iInf`); this does not affect any of the theorems.
+-/
+
+/-! ### Terms of a relational language are variables
+
+These extend Mathlib's `FirstOrder.Language.Term` and live in its namespace
+(where Mathlib would want them, and where dot notation finds them). -/
+
+namespace FirstOrder
+
+open Language
+
+variable {L₂ : Language.{0, 0}}
+
+/-- In a relational language, every term is a variable. -/
+def _root_.Lax117614Proofs.Foreign.FirstOrder.Language.Term.varOf [L₂.IsRelational] {γ : Type*} : L₂.Term γ → γ
+  | .var x => x
+  | .func f _ => isEmptyElim f
+
+namespace Language.Term
+export Lax117614Proofs.Foreign.FirstOrder.Language.Term (varOf)
+end Language.Term
+
+@[simp]
+theorem _root_.Lax117614Proofs.Foreign.FirstOrder.Language.Term.varOf_var [L₂.IsRelational] {γ : Type*} (x : γ) :
+    (Term.var x : L₂.Term γ).varOf = x :=
+  rfl
+
+namespace Language.Term
+export Lax117614Proofs.Foreign.FirstOrder.Language.Term (varOf_var)
+end Language.Term
+
+@[simp]
+theorem _root_.Lax117614Proofs.Foreign.FirstOrder.Language.Term.realize_varOf [L₂.IsRelational] {γ : Type*} {M : Type*} [L₂.Structure M]
+    {v : γ → M} (t : L₂.Term γ) : t.realize v = v t.varOf := by
+  cases t with
+  | var => rfl
+  | func f _ => exact isEmptyElim f
+
+namespace Language.Term
+export Lax117614Proofs.Foreign.FirstOrder.Language.Term (realize_varOf)
+end Language.Term
+
+end FirstOrder
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure BoundedFormula
+
+variable {L₁ L₂ L₃ : Language.{0, 0}}
+
+/-! ### Pulling back a formula through an interpretation -/
+
+section Pull
+
+variable {Tag : Type} {d : ℕ} (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d) {β : Type}
+
+end Pull
+
+/-! ### Composition of interpretations -/
+
+section Comp
+
+variable {Tag₁ Tag₂ : Type} {d₁ d₂ : ℕ}
+
+variable [L₂.IsRelational] [L₃.IsRelational] [Finite Tag₁]
+
+variable (J : Lax904597.Interpretations.FOInterpretation L₂ L₃ Tag₂ d₂) (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag₁ d₁)
+
+variable (A : Type) [L₁.Structure A]
+
+end Comp
+
+/-! ### Transitivity of FO reductions -/
+
+section Trans
+
+variable {Tag₁ Tag₂ : Type} {d₁ d₂ : ℕ}
+
+variable [L₂.IsRelational] [L₃.IsRelational] [Finite Tag₁]
+
+end Trans
+
+/-! ### Reflexivity and the preorder structure -/
+
+section Refl
+
+variable (L : Language.{0, 0})
+
+variable [L.IsRelational] (A : Type) [L.Structure A]
+
+variable {L} {A}
+
+end Refl
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax117614Proofs.DescriptiveComplexity.SecondOrder
+import Lax117614Proofs.DescriptiveComplexity.Ordered
+import Lax117614Proofs.DescriptiveComplexity.Encoding
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Well-formed instances and computable decodings
+
+The decoding direction of an encoding (`Lax117614Proofs.DescriptiveComplexity.Encoding`):
+membership results transfer to the concrete problem along a faithful encoding
+for free, but reading a *hardness* theorem back to concrete data needs a
+converse – the abstract problem must not be hard only on junk structures the
+encoding never produces. This file makes that converse checkable, in two
+independent, composable pieces designed to keep the user-facing work minimal.
+
+**Well-formedness is a decision problem.** The junk-free structures are cut
+out by an isomorphism-invariant property `W` – typically a plain first-order
+sentence, bundled by `Lax117614Proofs.DescriptiveComplexity.DecisionProblem.ofSentence` so that
+invariance comes for free. Hardness *on well-formed instances* then needs no
+new framework at all: it is ordinary hardness of the conjunction `W ⊓ P`
+(pointwise `∧`, the `Min` instance below), and the library's existing
+machinery applies to it unchanged. A user upgrades an existing completeness
+proof with two one-liners:
+
+* **hardness**: a reduction into `P` whose images are all well-formed is a
+  reduction into `W ⊓ P` –
+  `Lax117614Proofs.DescriptiveComplexity.FOReduction.withInvariant` /
+  `Lax117614Proofs.DescriptiveComplexity.OrderedFOReduction.withInvariant` turn the existing
+  reduction plus an image lemma into the strengthened one;
+* **membership**: `Lax117614Proofs.DescriptiveComplexity.SigmaSODefinable.inf_ofSentence`
+  conjoins the sentence `W` into the existing `Σ₁` kernel.
+
+The choice of `W` is self-policing: chosen too narrow, the hardness reduction
+cannot land in it; chosen too wide, the decoding below cannot handle it.
+Both failure modes are proofs that do not close, never silent unsoundness.
+
+**Decodings are computations.** An *existential* decoding statement
+(`∀ A, ∃ i, Conc i ↔ P A`) is classically near-vacuous:
+casing on `P A` discharges it with no decoding whatsoever, whenever the
+concrete type has one yes- and one no-instance. The honest content is a
+*function*, so `Lax117614Proofs.DescriptiveComplexity.Decoding` bundles one, with the same
+computability hygiene as encoders: a plain `def`
+
+* `dec : FinPresentation L → Option ι` – from concretely presented finite
+  structures (`Lax117614Proofs.DescriptiveComplexity.FinPresentation`: a size and a `Bool`-valued
+  relation table) to concrete instances, `none` *being* the junk case, so no
+  proof-carrying arguments and no partiality tricks;
+* `sound` – whatever `dec` returns is decided by `Conc` exactly as the
+  presented structure is by `P`;
+* `total` – on well-formed (nonempty) presentations, `dec` returns something.
+
+Because `dec` is `Option`-valued and computable, it can be *run*: `#guard`s
+can test a decoder on small presentations exactly as they test encoders, and
+the compiler rejects a decoder whose data decides an undecidable predicate.
+The residual gap is also the same as for encoders: computability is enforced,
+a *complexity bound* is not (a decoder may brute-force the answer), since
+stating one means measuring the decoder against a machine model, which this
+interface does not do.
+
+The `Prop`-level consequence – every well-formed finite structure is
+semantically a concrete instance – is
+`Lax117614Proofs.DescriptiveComplexity.Decoding.exists_conc_iff`; unlike its removed
+predecessor it cannot be established by classical casing, because it is
+derived from the bundled function.
+
+Worked decoders are in the two tutorials
+(`Lax117614Proofs.DescriptiveComplexity.Examples.ConjunctiveQueries`,
+`Lax117614Proofs.DescriptiveComplexity.Examples.GraphCrawling`); the crawling one exists only
+thanks to well-formedness – on structures marking several roots no honest
+decoder can choose without computing reachability, and `W` (“exactly one
+root”) is what removes them. `Lax117614Proofs.DescriptiveComplexity.bwDecoding`
+(`Lax117614Proofs.DescriptiveComplexity.Encoding.BinarySubsetSum`) is the opposite extreme,
+`W` being `⊤`: a binary-weighted structure whose order is not linear is a
+definite no-instance, so a concrete no-instance decodes it and there is
+nothing to exclude.
+
+## Main declarations
+
+* `Lax117614Proofs.DescriptiveComplexity.DecisionProblem.ofSentence`: a first-order sentence
+  as a decision problem, the usual shape of a well-formedness condition;
+* the `Min` instance on `Lax117614Proofs.DescriptiveComplexity.DecisionProblem`, giving the
+  restriction `W ⊓ P`;
+* `Lax117614Proofs.DescriptiveComplexity.FOReduction.withInvariant` and
+  `Lax117614Proofs.DescriptiveComplexity.OrderedFOReduction.withInvariant`: strengthen a
+  reduction's target by an invariant its images satisfy;
+* `Lax117614Proofs.DescriptiveComplexity.SigmaSODefinable.inf_ofSentence`: conjoin a
+  first-order sentence into a `Σₖ` definition;
+* `Lax117614Proofs.DescriptiveComplexity.Encoding.Faithful.inf`: encoded instances that are
+  well-formed are faithful for the restricted problem;
+* `Lax117614Proofs.DescriptiveComplexity.FinPresentation` and `Lax117614Proofs.DescriptiveComplexity.Decoding`:
+  concretely presented structures and computable decodings, with
+  `Lax117614Proofs.DescriptiveComplexity.Decoding.exists_conc_iff` as the `Prop`-level
+  consequence.
+-/
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+/-! ### Well-formedness as a decision problem -/
+
+/-- The conjunction of two decision problems: a structure is a yes-instance
+when it is one of both. Written `W ⊓ P` (through the `Min` instance below);
+with `W` a well-formedness condition, `W ⊓ P` is “`P`, on well-formed
+instances”. -/
+protected def DecisionProblem.and [L.IsRelational] (W P : Lax904597.Problems.DecisionProblem L) :
+    Lax904597.Problems.DecisionProblem L where
+  Holds := fun A inst => @Lax904597.Problems.DecisionProblem.Holds L _ W A inst ∧ @Lax904597.Problems.DecisionProblem.Holds L _ P A inst
+  iso_invariant := fun e => and_congr (W.iso_invariant e) (P.iso_invariant e)
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax904597.Problems.DecisionProblem
+
+export Lax117614Proofs.DescriptiveComplexity.DecisionProblem (and)
+
+end Lax904597.Problems.DecisionProblem
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+instance [L.IsRelational] : Min (Lax904597.Problems.DecisionProblem L) :=
+  ⟨DecisionProblem.and⟩
+
+@[simp]
+theorem DecisionProblem.min_holds [L.IsRelational] (W P : Lax904597.Problems.DecisionProblem L) (A : Type)
+    [L.Structure A] :
+    (W ⊓ P) A ↔ W A ∧ P A :=
+  Iff.rfl
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax904597.Problems.DecisionProblem
+
+export Lax117614Proofs.DescriptiveComplexity.DecisionProblem (min_holds)
+
+end Lax904597.Problems.DecisionProblem
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+/-- A first-order sentence, read as a decision problem: the structures
+satisfying it. Isomorphism-invariance is automatic, which makes this the
+cheapest way to state a well-formedness condition `W`. -/
+protected def DecisionProblem.ofSentence [L.IsRelational] (ψ : L.Sentence) :
+    Lax904597.Problems.DecisionProblem L where
+  Holds := fun A inst => @Sentence.Realize L A inst ψ
+  iso_invariant := fun e => StrongHomClass.realize_sentence e ψ
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax904597.Problems.DecisionProblem
+
+export Lax117614Proofs.DescriptiveComplexity.DecisionProblem (ofSentence)
+
+end Lax904597.Problems.DecisionProblem
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+@[simp]
+theorem DecisionProblem.ofSentence_holds [L.IsRelational] (ψ : L.Sentence) (A : Type)
+    [L.Structure A] :
+    DecisionProblem.ofSentence ψ A ↔ A ⊨ ψ :=
+  Iff.rfl
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax904597.Problems.DecisionProblem
+
+export Lax117614Proofs.DescriptiveComplexity.DecisionProblem (ofSentence_holds)
+
+end Lax904597.Problems.DecisionProblem
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+/-! ### Reductions with an image invariant
+
+A reduction into `P` whose images all satisfy `W` is a reduction into
+`W ⊓ P` – so hardness of the restricted problem costs one image lemma on top
+of the reduction already at hand. Only the *last* hop of a reduction chain
+needs the lemma: composing any further reduction in front leaves the images
+unchanged. -/
+
+variable {L' : Language.{0, 0}} [L'.IsRelational]
+
+/-- Strengthen the target of an ordered reduction by an invariant its images
+satisfy. -/
+def OrderedFOReduction.withInvariant [L.IsRelational] {P : Lax904597.Problems.DecisionProblem L}
+    {Q : Lax904597.Problems.DecisionProblem L'}
+    (f : P ≤ᶠᵒ[≤] Q) (W : Lax904597.Problems.DecisionProblem L')
+    (h : ∀ (A : Type) [L.Structure A] [LinearOrder A] [Finite A] [Nonempty A],
+      W (f.toInterpretation.Map A)) :
+    P ≤ᶠᵒ[≤] (W ⊓ Q) :=
+  letI := f.tagFinite
+  letI := f.tagNonempty
+  { Tag := f.Tag
+    dim := f.dim
+    toInterpretation := f.toInterpretation
+    correct := fun A _ _ _ _ => (f.correct A).trans ⟨fun hq => ⟨h A, hq⟩, And.right⟩ }
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax904597.Interpretations.OrderedFOReduction
+
+export Lax117614Proofs.DescriptiveComplexity.OrderedFOReduction (withInvariant)
+
+end Lax904597.Interpretations.OrderedFOReduction
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+variable {L' : Language.{0, 0}} [L'.IsRelational]
+
+/-! ### Conjoining a sentence into a second-order definition -/
+
+instance (B : Lax904597.SecondOrder.SOBlock) (A : Type) : Nonempty (B.Assignment A) :=
+  ⟨fun _ _ => True⟩
+
+/-- A sentence of the base language, lifted to the language of a kernel: the
+symbols are unchanged, only their address in the iterated sum grows. -/
+def soLift : ∀ {L : Language.{0, 0}} (Bs : List Lax904597.SecondOrder.SOBlock),
+    L.Sentence → (Lax904597.SecondOrder.soLang L Bs).Sentence
+  | _, [], ψ => ψ
+  | _, _ :: Bs, ψ => soLift Bs (LHom.sumInl.onSentence ψ)
+
+/-- Realization of a lifted sentence conjoined into a kernel: the lifted
+conjunct does not mention the quantified relation variables, so it pulls out
+of the second-order quantifiers. -/
+private theorem sorealize_soLift_inf :
+    ∀ (Bs : List Lax904597.SecondOrder.SOBlock) (L : Language.{0, 0}) (A : Type) (inst : L.Structure A)
+      (ψ : L.Sentence) (φ : (Lax904597.SecondOrder.soLang L Bs).Sentence) (pol : Bool),
+      @Lax904597.SecondOrder.SORealize L A inst Bs (soLift Bs ψ ⊓ φ) pol ↔
+        (@Sentence.Realize L A inst ψ ∧ @Lax904597.SecondOrder.SORealize L A inst Bs φ pol)
+  | [], L, A, inst, ψ, φ, pol => by
+    change @Sentence.Realize L A inst (ψ ⊓ φ) ↔ _
+    exact Formula.realize_inf
+  | B :: Bs, L, A, inst, ψ, φ, pol => by
+    have hψ : ∀ ρ : B.Assignment A,
+        @Sentence.Realize (L.sum B.lang) A (@sumStructure L B.lang A inst (B.structure ρ))
+            (LHom.sumInl.onSentence ψ) ↔
+          @Sentence.Realize L A inst ψ := fun ρ => by
+      let := B.structure ρ
+      exact LHom.sumInl.realize_onSentence (M := A) ψ
+    cases pol with
+    | true =>
+      constructor
+      · rintro ⟨ρ, hρ⟩
+        obtain ⟨h1, h2⟩ := (sorealize_soLift_inf Bs (L.sum B.lang) A
+          (@sumStructure L B.lang A inst (B.structure ρ)) _ φ false).mp hρ
+        exact ⟨(hψ ρ).mp h1, ρ, h2⟩
+      · rintro ⟨h1, ρ, h2⟩
+        exact ⟨ρ, (sorealize_soLift_inf Bs (L.sum B.lang) A
+          (@sumStructure L B.lang A inst (B.structure ρ)) _ φ false).mpr
+            ⟨(hψ ρ).mpr h1, h2⟩⟩
+    | false =>
+      constructor
+      · intro h
+        obtain ⟨ρ₀⟩ : Nonempty (B.Assignment A) := inferInstance
+        refine ⟨(hψ ρ₀).mp ((sorealize_soLift_inf Bs (L.sum B.lang) A
+          (@sumStructure L B.lang A inst (B.structure ρ₀)) _ φ true).mp (h ρ₀)).1,
+          fun ρ => ((sorealize_soLift_inf Bs (L.sum B.lang) A
+            (@sumStructure L B.lang A inst (B.structure ρ)) _ φ true).mp (h ρ)).2⟩
+      · rintro ⟨h1, h2⟩ ρ
+        exact (sorealize_soLift_inf Bs (L.sum B.lang) A
+          (@sumStructure L B.lang A inst (B.structure ρ)) _ φ true).mpr
+            ⟨(hψ ρ).mpr h1, h2 ρ⟩
+
+/-- **Conjoining a first-order sentence preserves `Σₖ`-definability**: the
+sentence joins the kernel, lifted along the block languages. This is the
+membership half of restricting a problem to its well-formed instances. -/
+theorem SigmaSODefinable.inf_ofSentence {k : ℕ} [L.IsRelational] {P : Lax904597.Problems.DecisionProblem L}
+    (h : Lax904597.SecondOrder.SigmaSODefinable k P) (ψ : L.Sentence) :
+    Lax904597.SecondOrder.SigmaSODefinable k (DecisionProblem.ofSentence ψ ⊓ P) := by
+  obtain ⟨Bs, hlen, φ, hφ⟩ := h
+  refine ⟨Bs, hlen, soLift Bs ψ ⊓ φ, ?_⟩
+  intro A inst _ _
+  exact (and_congr Iff.rfl (hφ A)).trans
+    (sorealize_soLift_inf Bs L A inst ψ φ true).symm
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SigmaSODefinable
+
+export Lax117614Proofs.DescriptiveComplexity.SigmaSODefinable (inf_ofSentence)
+
+end Lax904597.SecondOrder.SigmaSODefinable
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+variable {L' : Language.{0, 0}} [L'.IsRelational]
+
+/-! ### Faithfulness for the restricted problem -/
+
+/-! ### Concretely presented structures and computable decodings -/
+
+/-- The `L`-structure a presentation presents. -/
+instance FinPresentation.str [L.IsRelational] (S : Lax117614.CrawlInstances.FinPresentation L) :
+    L.Structure (Fin S.card) where
+  funMap f := isEmptyElim f
+  RelMap R x := S.relBool R x = true
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax117614.CrawlInstances.FinPresentation
+
+export Lax117614Proofs.DescriptiveComplexity.FinPresentation (str)
+
+end Lax117614.CrawlInstances.FinPresentation
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+variable {L' : Language.{0, 0}} [L'.IsRelational]
+
+@[simp]
+theorem FinPresentation.relMap_iff [L.IsRelational] (S : Lax117614.CrawlInstances.FinPresentation L) {n}
+    (R : L.Relations n) (x : Fin n → Fin S.card) :
+    RelMap R x ↔ S.relBool R x = true :=
+  Iff.rfl
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax117614.CrawlInstances.FinPresentation
+
+export Lax117614Proofs.DescriptiveComplexity.FinPresentation (relMap_iff)
+
+end Lax117614.CrawlInstances.FinPresentation
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+variable {L' : Language.{0, 0}} [L'.IsRelational]
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Mathlib.SetTheory.Cardinal.Finite
+import Lax117614Proofs.DescriptiveComplexity.Interpretation
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Faithful encodings of concrete instance types
+
+A `Lax117614Proofs.DescriptiveComplexity.DecisionProblem` is a property of finite structures. A
+user of the library starts elsewhere: from *concrete data* – a list of atoms, a
+family of weights – which must be encoded as a structure before any theorem of
+the library applies. That encoding step carries two obligations:
+
+1. **semantic equivalence** – the abstract semantics on the encoded structure
+   agrees with the textbook semantics of the concrete data; and
+2. **representation faithfulness** – the encoded structure is of the right
+   *size*. Get this wrong and the complexity result is about a different
+   computational problem, however faithfully its meaning matches: encode a
+   number in unary (as the cardinality of a marked set) when the honest size
+   counts its bit length, and a subset-sum instance sits on a universe
+   exponential in its own size, so its NP-hardness silently evaporates.
+
+This file makes obligation 2 a *proof obligation*: `Lax117614Proofs.DescriptiveComplexity.Encoding`
+bundles the concrete instance type, its declared size, the encoding map, and
+polynomial bounds in **both** directions between the declared size and the
+cardinality of the encoded universe – so that an encoding cannot be constructed
+without discharging them. `card_le` forbids padding (protecting membership
+claims: pad the universe to `2 ^ size` and “in NP over structures” becomes a
+much weaker statement about the concrete problem); `le_card` forbids
+compression (protecting hardness claims), and also defends the definition
+against inflating `size` to make `card_le` vacuous. Obligation 1 remains a
+theorem the user proves, now packaged as `Lax117614Proofs.DescriptiveComplexity.Encoding.Faithful`.
+
+The bounds compare the declared size with `Nat.card` of the universe rather
+than with a bit size: the vocabulary is fixed and of fixed arity, so a
+structure on `n` elements takes `Θ(n ^ r)` bits – cardinality and bit size are
+polynomially related, and the criterion is polynomial.
+
+## Hygiene: computability, enforced
+
+The relations of an encoding are `Bool`-valued (`relBool`), and the
+`FirstOrder.Language.Structure` instance on the universe is *derived* from
+them, not supplied: an encoder is a computation, not an arbitrary `Prop`. This
+is enforced by the compiler rather than by convention – a definition whose
+*data* decides an undecidable predicate must be marked `noncomputable`, so the
+check to run on an encoder is simply **“its `relBool` elaborates as a plain
+`def`, with no `noncomputable` marker”**. Together with the `DecidableEq` and
+`Fintype` fields this makes an encoding genuinely executable: an encoded
+structure can be `#eval`-ed on a small instance and *tested* before anything is
+proved about it.
+
+Do not run `#print axioms` on a bundled `Encoding` to check its encoder:
+proof fields are erased by the compiler but not by `#print axioms`, so the
+bound proofs (which typically use classical axioms through `Nat.card`) mask
+the report. The axiom report is only informative on a standalone `relBool`
+definition – and even there “no axioms” is the expected answer only for
+quotient-free data: an encoder deciding `Finset` membership goes through
+`Multiset` quotients, whose `Decidable` instances cite the classical axioms
+in proof positions without affecting executability. The reliable checks are
+the two the compiler and evaluator give: no `noncomputable` marker, and a
+`#guard`/`#eval` that actually reduces.
+
+## What this does not buy
+
+Nothing here rules out an encoder that *computes the answer*: encode a SAT
+instance on a universe of the right size with one unary predicate marking an
+element iff the formula is satisfiable, and take the problem “some element is
+marked”. Both bounds hold, `Faithful` is provable, and the problem is even
+FO-definable; the illegitimacy is entirely in the computational power the
+encoder used. Computability of the encoder is enforced, a *complexity bound*
+on it is not: stating one means measuring the encoder against a machine model,
+which this interface does not do. The reader of an encoding is therefore told
+exactly which of the two obligations is machine-checked and which requires
+reading `relBool`.
+
+## The decoding direction
+
+Membership results transfer to the concrete problem along a faithful encoding;
+*hardness* results need a converse – the abstract problem must not be hard
+only on junk structures the encoding never produces. The machinery for that
+converse lives in `Lax117614Proofs.DescriptiveComplexity/Decoding.lean`: well-formedness as a
+decision problem (restricting hardness to `W ⊓ P`) and computable decodings
+(`Lax117614Proofs.DescriptiveComplexity.Decoding`), with the same hygiene as the encoders
+here. `Lax117614Proofs.DescriptiveComplexity.Encoding.Covers` below is the ideal,
+isomorphism-based decoding statement; junk conventions usually make it
+unprovable for honest encodings, which is exactly what the well-formedness
+route is for.
+
+## Main declarations
+
+* `Lax117614Proofs.DescriptiveComplexity.Encoding`: the bundled encoding, with its two size
+  bounds;
+* `Lax117614Proofs.DescriptiveComplexity.Encoding.str`: the derived structure on an encoded
+  universe;
+* `Lax117614Proofs.DescriptiveComplexity.Encoding.Faithful`: obligation 1, semantic
+  equivalence with a concrete predicate;
+* `Lax117614Proofs.DescriptiveComplexity.Encoding.Covers`: the ideal, isomorphism-based
+  decoding statement (see `Lax117614Proofs.DescriptiveComplexity/Decoding.lean` for the
+  practical route);
+* `Lax117614Proofs.DescriptiveComplexity.Encoding.linear_bound`: discharge a bound field from a
+  linear estimate, the common case.
+
+A worked example – the packaged conjunctive-query instances – is in
+`Lax117614Proofs.DescriptiveComplexity/Examples/ConjunctiveQueries.lean`; a second one, for a
+catalog problem whose numbers must be written in binary, is
+`Lax117614Proofs.DescriptiveComplexity/Encoding/BinarySubsetSum.lean`, which encodes a list of
+weights and a target and proves the encoding faithful for Knapsack. The
+theorem that the size bounds have teeth (no unary encoding of subset-sum
+satisfies them) is in `Lax117614Proofs.DescriptiveComplexity/Encoding/UnaryBlowup.lean`.
+-/
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+/-- An encoding of a concrete instance type `ι` by finite structures of the
+relational vocabulary `L`: a declared instance size, a computable (`Bool`-
+valued) family of structures, and polynomial bounds both ways between the
+declared size and the cardinality of the encoded universe – no padding
+(`card_le`) and no compression (`le_card`). See the module docstring for why
+the bounds are fields: an encoding must not be constructible with them
+postponed. -/
+structure Encoding (L : Language.{0, 0}) (ι : Type*) where
+  /-- The textbook size of a concrete instance. The one line a reader audits:
+  everything else is checked against it. -/
+  size : ι → ℕ
+  /-- The universe carrying the encoded structure of an instance. -/
+  Univ : ι → Type
+  /-- Decidable equality on the universe, so the encoding is testable. -/
+  deceq : ∀ i, DecidableEq (Univ i)
+  /-- The universe is (computably) finite. -/
+  fintype : ∀ i, Fintype (Univ i)
+  /-- The relations, as computations: `relBool i R x` decides whether the
+  tuple `x` is in relation `R` on the encoded instance `i`. Keep this a plain
+  `def`-legible field – a `noncomputable` encoder is a red flag (see the
+  module docstring). -/
+  relBool : ∀ i, ∀ {n}, L.Relations n → (Fin n → Univ i) → Bool
+  /-- No padding: the universe is polynomially bounded in the declared size. -/
+  card_le : ∃ c d : ℕ, ∀ i, Nat.card (Univ i) ≤ c * (size i + 1) ^ d
+  /-- No compression: the declared size is polynomially bounded in the
+  universe. -/
+  le_card : ∃ c d : ℕ, ∀ i, size i ≤ c * (Nat.card (Univ i) + 1) ^ d
+
+namespace Encoding
+
+variable {ι : Type*}
+
+instance (e : Encoding L ι) (i : ι) : DecidableEq (e.Univ i) := e.deceq i
+
+instance (e : Encoding L ι) (i : ι) : Fintype (e.Univ i) := e.fintype i
+
+instance (e : Encoding L ι) (i : ι) : Finite (e.Univ i) := Finite.of_fintype _
+
+/-- Discharge a `card_le`/`le_card` field from a linear estimate – the common
+case; every honest encoding in the catalog's reach is linear or nearly so. -/
+theorem linear_bound {f s : ι → ℕ} {c : ℕ} (h : ∀ i, f i ≤ c * (s i + 1)) :
+    ∃ c' d : ℕ, ∀ i, f i ≤ c' * (s i + 1) ^ d :=
+  ⟨c, 1, fun i => by rw [pow_one]; exact h i⟩
+
+/-- The `L`-structure an encoding puts on the universe of an instance: the
+relations are the encoder's computations, read as propositions. Derived from
+`relBool` rather than supplied, so that the structure of an encoded instance
+is exactly what the encoder computes. -/
+instance str [L.IsRelational] (e : Encoding L ι) (i : ι) : L.Structure (e.Univ i) where
+  funMap f := isEmptyElim f
+  RelMap R x := e.relBool i R x = true
+
+variable [L.IsRelational]
+
+/-- The relations of an encoded structure are the encoder's computations. The
+`simp` normal form for proofs about encoded structures. -/
+@[simp]
+theorem relMap_iff (e : Encoding L ι) (i : ι) {n} (R : L.Relations n)
+    (x : Fin n → e.Univ i) :
+    RelMap R x ↔ e.relBool i R x = true :=
+  Iff.rfl
+
+instance (e : Encoding L ι) (i : ι) {n} (R : L.Relations n) (x : Fin n → e.Univ i) :
+    Decidable (RelMap R x) :=
+  decidable_of_iff _ (e.relMap_iff i R x).symm
+
+/-- Semantic equivalence (obligation 1 of the module docstring): the abstract
+problem `P` computes the concrete predicate `Conc` on every encoded instance.
+A separate predicate rather than a field, because one encoding may serve
+several problems over the same vocabulary. -/
+def Faithful (e : Encoding L ι) (Conc : ι → Prop) (P : Lax904597.Problems.DecisionProblem L) : Prop :=
+  ∀ i, Conc i ↔ P (e.Univ i)
+
+end Encoding
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Mathlib.Data.Fintype.Lattice
+import Mathlib.Tactic.FinCases
+import Lax117614Proofs.DescriptiveComplexity.Block
+import Mathlib.ModelTheory.Semantics
+import Mathlib.ModelTheory.Syntax
+import Lax117614Proofs.DescriptiveComplexity.Encoding
+import Lax117614Proofs.DescriptiveComplexity.Decoding
+import Lax117614Proofs.DescriptiveComplexity.SecondOrder
+import Lax117614Proofs.DescriptiveComplexity.Ordered
+import Lax117614Proofs.DescriptiveComplexity.OrderWalk
+import Lax117614Proofs.DescriptiveComplexity.Problems.Steiner.Defs
+import Mathlib.Data.Finite.Sigma
+import Mathlib.Data.Fintype.EquivFin
+import Mathlib.Data.Prod.Lex
+import Mathlib.Data.Set.Finite.Lemmas
+import Mathlib.Order.PiLex
+import Lax117614Proofs.DescriptiveComplexity.Composition
+import Lax117614Proofs.DescriptiveComplexity.Interpretation
+import Lax117614Proofs.DescriptiveComplexity.Numbers.Unary
+import Lax117614Proofs.DescriptiveComplexity.Problems.SetFamily.Defs
+import Lax117614Proofs.DescriptiveComplexity.Relativized
+import Lax117614Proofs.DescriptiveComplexity.SecondOrderLift
+import Lax117614Proofs.DescriptiveComplexity.Vocabulary
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Worked example: web crawling – data acquisition as graph crawling
+
+This file is the library's second *tutorial*, a companion to
+`Lax117614Proofs.DescriptiveComplexity.Examples.ConjunctiveQueries`: it walks, step by step,
+through the addition of a new problem domain, ending in an NP-completeness
+theorem and a machine-checked concrete encoding. The domain is Web data
+acquisition: **graph crawling**, the optimization problem underlying focused
+crawling of structured documents, formalized by
+[Gauquier–Manolescu–Senellart 2026][gauquier2026efficient2]. A website is a
+rooted directed graph of pages and hyperlinks; a *crawl* is an `r`-rooted
+subtree; the decision problem asks for a crawl containing every *target* page
+within a cost budget. The paper proves this NP-complete (its Prop. 4) already
+for unit page costs, by reduction from Set Cover; that unit-cost variant is
+what this file formalizes, following the paper's proof.
+
+The file follows the user-first arc of the conjunctive-query tutorial: start
+from the *concrete problem in the user's own formalism* (step 1), construct
+the encoding with the machinery of `Lax117614Proofs.DescriptiveComplexity.Encoding` – size
+bounds discharged at construction (step 3) – prove the encoded problem
+equivalent to the concrete one (step 6), and only then establish the
+NP-completeness of the encoded variant (steps 7–9), which faithfulness reads
+back to the concrete instances. Every step exercises machinery the CQ file
+does not, which is why this example is worth reading second:
+
+* the budget is a *cardinality threshold* – a number in the unary
+  representation of `Lax117614Proofs.DescriptiveComplexity.Numbers.Unary`, honest here because
+  crawl costs are bounded by the page count – checked by a guessed injection
+  (`Lax117614Proofs.DescriptiveComplexity.nonempty_embedding_iff_ncard_le`);
+* the semantics contains a *reachability* condition, which is not
+  first-order; the membership proof replaces it by a certificate (an order in
+  which every crawled page has a crawled in-neighbor strictly below it),
+  the directed, single-root sibling of the Steiner-tree certificate;
+* the hardness reduction is an *ordered* FO reduction (`≤ᶠᵒ[≤]`): the
+  paper's budget `|U| + B + 1` needs a marked set with exactly one extra
+  element, and a canonical singleton is definable only from an order – the
+  same triage point as for Chromatic Number;
+* the concrete instance type is *single-sorted* with a clamped budget, a
+  second worked instance of `Lax117614Proofs.DescriptiveComplexity.Encoding` after the
+  two-sorted CQ one.
+
+Main results:
+
+* `Lax117614Proofs.DescriptiveComplexity.GraphCrawling`: the bundled decision problem;
+* `Lax117614Proofs.DescriptiveComplexity.graphCrawling_sigmaSODefinable`: membership in NP;
+* `Lax117614Proofs.DescriptiveComplexity.setCover_ordered_fo_reduction_graphCrawling :
+  SetCover ≤ᶠᵒ[≤] GraphCrawling`: the paper's reduction;
+* **`Lax117614Proofs.DescriptiveComplexity.graphCrawling_NP_complete`**;
+* `Lax117614Proofs.DescriptiveComplexity.crawlEncoding` with
+  `Lax117614Proofs.DescriptiveComplexity.crawlEncoding_faithful`: the size-honest concrete
+  encoding and its semantic faithfulness;
+* `Lax117614Proofs.DescriptiveComplexity.crawlDecoding` and
+  **`Lax117614Proofs.DescriptiveComplexity.crawlWF_NP_complete`**: the computable decoding of
+  well-formed (single-root) websites, and completeness restricted to them.
+-/
+
+/-!
+### Step 1: the concrete problem, in the user's own formalism
+
+A user does not start from finite structures: they start from the data of
+their own development. Here that is a packaged crawling instance – a page
+count, a set of links, a root, a set of targets, a budget – with the
+textbook semantics as a plain Lean predicate. Nothing in this step mentions
+model theory; it is the problem as the paper states it, and it is what the
+final completeness theorem will be *about*, through the faithfulness theorem
+of step 5.
+-/
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+end Lax117614Proofs.DescriptiveComplexity
+
+/-!
+### Step 2: the vocabulary of website graphs
+
+An instance is a single finite structure: the pages, the directed links, a
+mark for the root, a mark for the targets, and a marked set whose
+cardinality is the budget – the unary representation of numbers, as used
+by Set Cover, Steiner Tree and the other threshold problems of the catalog.
+-/
+
+namespace FirstOrder
+
+namespace Language
+
+end Language
+
+end FirstOrder
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-!
+### Step 3: the encoding, size bounds discharged at construction
+
+With the vocabulary fixed, the concrete instances are encoded as finite
+structures using `Lax117614Proofs.DescriptiveComplexity.Encoding`: a computable encoder
+(`crawlRelBool`, standalone so it can be audited in isolation) and the bundle
+whose `card_le`/`le_card` fields *force* the encoding to be size-honest – no
+padding, no compression – before anything is proved about its meaning.
+
+Two packaging choices are dictated by the machinery:
+
+* **the budget is clamped by the type** (`Fin (n + 2)`): a crawl never has
+  more than `n + 1` pages, so any larger budget is equivalent to `n + 1` –
+  and an unclamped `ℕ` budget, counted in unary in the size, would break
+  `le_card` exactly as `List`-repetition would for CQ atoms. The WLOG is
+  baked into the packaging;
+* **the budget is counted in unary** in `crawlSize`. This is the unary
+  representation of `Lax117614Proofs.DescriptiveComplexity.Numbers.Unary`, and it is *honest*
+  here because the clamp keeps the budget below the page count – contrast the
+  weighted problems of
+  `Lax117614Proofs.DescriptiveComplexity/Encoding/UnaryBlowup.lean`, where unary weights are
+  exactly what the size bounds reject.
+-/
+
+/-- The encoding of packaged crawling instances by
+`Language.siteGraph`-structures: the pages themselves as universe, the budget
+decoded as the marked initial segment `Lax117614Proofs.DescriptiveComplexity.initSeg`. Both size
+bounds are discharged at construction. -/
+def crawlEncoding : Encoding Lax117614.WebsiteGraphs.siteGraph Lax117614.CrawlInstances.CrawlInstance where
+  size := Lax117614.CrawlInstances.crawlSize
+  Univ := fun i => Fin (i.n + 1)
+  deceq := fun _ => inferInstance
+  fintype := fun _ => inferInstance
+  relBool := fun i {n} R => Lax117614.CrawlInstances.crawlRelBool i R
+  card_le := Encoding.linear_bound (c := 1) fun i => by
+    obtain ⟨n, E, r, T, B⟩ := i
+    simp only [Nat.card_eq_fintype_card, Fintype.card_fin, Lax117614.CrawlInstances.crawlSize]
+    omega
+  le_card := ⟨4, 2, fun i => by
+    obtain ⟨n, E, r, T, B⟩ := i
+    have hE : E.card ≤ (n + 1) * (n + 1) := by
+      simpa [Fintype.card_prod, Fintype.card_fin] using E.card_le_univ
+    have hT : T.card ≤ n + 1 := by
+      simpa [Fintype.card_fin] using T.card_le_univ
+    have hB : B.1 < n + 2 := B.isLt
+    obtain ⟨p, hp⟩ : ∃ p, (n + 1) * (n + 1) = p := ⟨_, rfl⟩
+    rw [hp] at hE
+    have key : n + 1 + p + (n + 1) + (n + 2) ≤ 4 * (n + 1 + 1) ^ 2 := by
+      have h : 4 * (n + 1 + 1) ^ 2 = 4 * ((n + 1) * (n + 1)) + 8 * (n + 1) + 4 := by
+        ring
+      rw [h, hp]
+      omega
+    simp only [Nat.card_eq_fintype_card, Fintype.card_fin, Lax117614.CrawlInstances.crawlSize]
+    exact le_trans (by omega) key⟩
+
+/-!
+### Step 4: abstract semantics – rooted reachability, crawls, and their certificates
+
+The paper defines a crawl as an `r`-rooted subtree of the website; the
+semantics below phrases “some `r`-rooted subtree with node set `S`” as
+“every node of `S` is reachable from `r` by edges inside `S`” – equivalent,
+since the parent pointers of a breadth-first traversal assemble any such
+reachable set into a tree, and it is precisely those parent pointers that
+the first-order certificate recovers (each non-root node has an in-neighbor
+strictly closer to the root). Reachability itself is a transitive-closure
+condition, not first-order; as for connectivity in the Steiner-tree problem,
+the certificate is what makes the membership proof possible, and it reuses
+the `Lax117614Proofs.DescriptiveComplexity.reachIn` staging for the distance that
+`Relation.ReflTransGen` does not carry.
+-/
+
+section Reachability
+
+variable {A : Type}
+
+open Classical in
+/-- The distance from `r`: the least number of steps in which `x` is
+reachable (and `0` when it is not reachable at all, a value the certificate
+never looks at). Same device as in `Lax117614Proofs.DescriptiveComplexity.Problems.Steiner.Defs`,
+over the directed step relation. -/
+private noncomputable def rdist (R : A → A → Prop) (r x : A) : ℕ :=
+  if h : ∃ n, reachIn R n r x then Nat.find h else 0
+
+private theorem rdist_step {R : A → A → Prop} {r x : A}
+    (hx : Relation.ReflTransGen R r x) (hne : x ≠ r) :
+    ∃ z, R z x ∧ rdist R r z < rdist R r x := by
+  classical
+  have hex : ∃ n, reachIn R n r x := (reflTransGen_iff_exists_reachIn R r x).mp hx
+  have hd : rdist R r x = Nat.find hex := dif_pos hex
+  have hfind : reachIn R (Nat.find hex) r x := Nat.find_spec hex
+  rcases hn : Nat.find hex with _ | m
+  · rw [hn] at hfind
+    exact absurd hfind.symm hne
+  · rw [hn] at hfind
+    rcases hfind with h | ⟨z, hz, hzx⟩
+    · have hle := Nat.find_le (h := hex) h
+      rw [hn] at hle
+      omega
+    · refine ⟨z, hzx, ?_⟩
+      have hzex : ∃ n, reachIn R n r z := ⟨m, hz⟩
+      have hle : rdist R r z ≤ m := by
+        rw [rdist, dif_pos hzex]
+        exact Nat.find_le hz
+      rw [hd, hn]
+      omega
+
+/-- **Rooted reachability is first-order certifiable**: every member of `S` is
+reachable from `r` inside `S` exactly when some strict partial order makes
+every non-root member of `S` have a chosen in-neighbor strictly below it.
+Walking down the order reaches the root; the order “distance to the root”
+witnesses the converse. The in-neighbors below are the parent pointers of an
+`r`-rooted spanning subtree of `S`. -/
+theorem reachesAllOn_iff_exists_order [Finite A] (Adjp : A → A → Prop) (r : A)
+    (S : A → Prop) :
+    Lax117614.GraphCrawlingProblem.ReachesAllOn Adjp r S ↔ ∃ Lt : A → A → Prop,
+      (∀ x y z, Lt x y → Lt y z → Lt x z) ∧ (∀ x, ¬Lt x x) ∧
+      ∀ x, S x → x ≠ r → ∃ y, S y ∧ Adjp y x ∧ Lt y x := by
+  constructor
+  · intro hreach
+    refine ⟨fun y x => rdist (Lax117614.GraphCrawlingProblem.DiLink Adjp S) r y < rdist (Lax117614.GraphCrawlingProblem.DiLink Adjp S) r x,
+      fun _ _ _ h₁ h₂ => lt_trans h₁ h₂, fun _ => lt_irrefl _, fun x hx hne => ?_⟩
+    obtain ⟨z, hzx, hlt⟩ := rdist_step (hreach x hx) hne
+    exact ⟨z, hzx.1, hzx.2.2, hlt⟩
+  · rintro ⟨Lt, htrans, hirr, hstep⟩
+    have : IsTrans A Lt := ⟨htrans⟩
+    have : Std.Irrefl Lt := ⟨hirr⟩
+    have hwf : WellFounded Lt := Finite.wellFounded_of_trans_of_irrefl Lt
+    intro x
+    induction x using hwf.induction with
+    | _ x ih =>
+      intro hx
+      rcases Classical.em (x = r) with rfl | hne
+      · exact Relation.ReflTransGen.refl
+      · obtain ⟨y, hy, hadj, hlt⟩ := hstep x hx hne
+        exact (ih y hlt hy).tail ⟨hy, hx, hadj⟩
+
+end Reachability
+
+/-! ### The crawling property -/
+
+section Generic
+
+variable {A : Type}
+
+/-- The certified form, with reachability witnessed by an order on the chosen
+set and the budget by an injection into the marked set: the shape the
+second-order definition guesses. The root is guessed as a relation constrained
+to hold of exactly one element, which the object language can express. -/
+theorem crawlOn_iff_certificate [Finite A] (Adjp : A → A → Prop) (Rp Tp Kp : A → Prop) :
+    Lax117614.GraphCrawlingProblem.CrawlOn Adjp Rp Tp Kp ↔ ∃ S : A → Prop, (∀ x, Tp x → S x) ∧
+      (∃ Rt : A → Prop, (∃ x, Rt x) ∧ (∀ x, Rt x → Rp x ∧ S x) ∧
+        (∀ x y, Rt x → Rt y → x = y) ∧
+        ∃ Lt : A → A → Prop, (∀ x y z, Lt x y → Lt y z → Lt x z) ∧ (∀ x, ¬Lt x x) ∧
+          ∀ x, S x → ¬Rt x → ∃ y, S y ∧ Adjp y x ∧ Lt y x) ∧
+      Nonempty ({x // S x} ↪ {x // Kp x}) := by
+  constructor
+  · rintro ⟨r, hRp, S, hSr, hT, hreach, hcard⟩
+    obtain ⟨Lt, htrans, hirr, hstep⟩ := (reachesAllOn_iff_exists_order Adjp r S).mp hreach
+    exact ⟨S, hT, ⟨(· = r), ⟨r, rfl⟩, fun x hx => hx ▸ ⟨hRp, hSr⟩,
+      fun x y hx hy => hx.trans hy.symm, Lt, htrans, hirr,
+      fun x hx hne => hstep x hx hne⟩,
+      (nonempty_embedding_iff_ncard_le _ _).mpr hcard⟩
+  · rintro ⟨S, hT, ⟨Rt, ⟨r, hr⟩, hRtP, huniq, Lt, htrans, hirr, hstep⟩, he⟩
+    obtain ⟨hRp, hSr⟩ := hRtP r hr
+    refine ⟨r, hRp, S, hSr, hT,
+      (reachesAllOn_iff_exists_order Adjp r S).mpr ⟨Lt, htrans, hirr, ?_⟩,
+      (nonempty_embedding_iff_ncard_le _ _).mp he⟩
+    intro x hx hne
+    exact hstep x hx fun hRtx => hne (huniq x r hRtx hr)
+
+variable {B : Type}
+
+private theorem reflTransGen_diLink_map (u : B ≃ A) {AdjB : B → B → Prop} {SB : B → Prop}
+    {AdjA : A → A → Prop} {SA : A → Prop}
+    (hadj : ∀ b b', AdjB b b' ↔ AdjA (u b) (u b')) (hS : ∀ b, SB b ↔ SA (u b))
+    {x y : B} (h : Relation.ReflTransGen (Lax117614.GraphCrawlingProblem.DiLink AdjB SB) x y) :
+    Relation.ReflTransGen (Lax117614.GraphCrawlingProblem.DiLink AdjA SA) (u x) (u y) := by
+  induction h with
+  | refl => exact Relation.ReflTransGen.refl
+  | tail _ hbc ih =>
+    exact ih.tail ⟨(hS _).mp hbc.1, (hS _).mp hbc.2.1, (hadj _ _).mp hbc.2.2⟩
+
+/-- `CrawlOn` transports along an equivalence commuting with the four
+predicates. -/
+theorem CrawlOn.of_equiv (u : B ≃ A) {AdjB : B → B → Prop} {RB TB KB : B → Prop}
+    {AdjA : A → A → Prop} {RA TA KA : A → Prop}
+    (hadj : ∀ b b', AdjB b b' ↔ AdjA (u b) (u b')) (hR : ∀ b, RB b ↔ RA (u b))
+    (hT : ∀ b, TB b ↔ TA (u b)) (hK : ∀ b, KB b ↔ KA (u b))
+    (h : Lax117614.GraphCrawlingProblem.CrawlOn AdjB RB TB KB) : Lax117614.GraphCrawlingProblem.CrawlOn AdjA RA TA KA := by
+  obtain ⟨r, hRr, S, hSr, hTs, hreach, hcard⟩ := h
+  refine ⟨u r, (hR r).mp hRr, fun a => S (u.symm a), by simpa using hSr,
+    fun x hx => hTs _ ((hT _).mpr (by simpa using hx)), fun a ha => ?_, ?_⟩
+  · have hpath := reflTransGen_diLink_map (SA := fun a => S (u.symm a)) u hadj
+      (fun b => by simp) (hreach (u.symm a) ha)
+    simpa using hpath
+  · rw [← ncard_setOf_equiv u hK, ← ncard_setOf_symm u S]
+    exact hcard
+
+end Generic
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax117614.GraphCrawlingProblem.CrawlOn
+
+export Lax117614Proofs.DescriptiveComplexity.CrawlOn (of_equiv)
+
+end Lax117614.GraphCrawlingProblem.CrawlOn
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Generic
+
+variable {A : Type}
+
+variable {B : Type}
+
+/-- `CrawlOn` transports along an equivalence, iff version. -/
+theorem CrawlOn.equiv_iff (u : B ≃ A) {AdjB : B → B → Prop} {RB TB KB : B → Prop}
+    {AdjA : A → A → Prop} {RA TA KA : A → Prop}
+    (hadj : ∀ b b', AdjB b b' ↔ AdjA (u b) (u b')) (hR : ∀ b, RB b ↔ RA (u b))
+    (hT : ∀ b, TB b ↔ TA (u b)) (hK : ∀ b, KB b ↔ KA (u b)) :
+    Lax117614.GraphCrawlingProblem.CrawlOn AdjB RB TB KB ↔ Lax117614.GraphCrawlingProblem.CrawlOn AdjA RA TA KA :=
+  ⟨CrawlOn.of_equiv u hadj hR hT hK,
+    CrawlOn.of_equiv u.symm (fun a a' => by rw [hadj]; simp) (fun a => by rw [hR]; simp)
+      (fun a => by rw [hT]; simp) fun a => by rw [hK]; simp⟩
+
+end Generic
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax117614.GraphCrawlingProblem.CrawlOn
+
+export Lax117614Proofs.DescriptiveComplexity.CrawlOn (equiv_iff)
+
+end Lax117614.GraphCrawlingProblem.CrawlOn
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Generic
+
+variable {A : Type}
+
+variable {B : Type}
+
+end Generic
+
+/-!
+### Step 5: isomorphism-invariance and the bundled problem
+
+As always, the invariance proof is a transport of the `RelMap` shorthands
+along the isomorphism via the shared `relMap_equiv₁`/`₂` lemmas; the junk
+conventions were stated with the semantics (a structure marking no root is a
+no-instance, one marking several is read disjunctively).
+-/
+
+section Problem
+
+section Shorthands
+
+variable {A : Type} [Lax117614.WebsiteGraphs.siteGraph.Structure A]
+
+end Shorthands
+
+variable (A : Type) [Lax117614.WebsiteGraphs.siteGraph.Structure A]
+
+end Problem
+
+section Iso
+
+variable {A B : Type} [Lax117614.WebsiteGraphs.siteGraph.Structure A] [Lax117614.WebsiteGraphs.siteGraph.Structure B]
+
+/-- The crawling property is isomorphism-invariant. -/
+theorem hasCheapCrawl_iso (e : A ≃[Lax117614.WebsiteGraphs.siteGraph] B) :
+    Lax117614.GraphCrawlingProblem.HasCheapCrawl A ↔ Lax117614.GraphCrawlingProblem.HasCheapCrawl B :=
+  and_congr e.toEquiv.finite_iff
+    (CrawlOn.equiv_iff e.toEquiv (fun a b => relMap_equiv₂ e Lax117614.WebsiteGraphs.wsEdge a b)
+      (fun a => relMap_equiv₁ e Lax117614.WebsiteGraphs.wsRoot a) (fun a => relMap_equiv₁ e Lax117614.WebsiteGraphs.wsTarget a)
+      fun a => relMap_equiv₁ e Lax117614.WebsiteGraphs.wsMarked a)
+
+end Iso
+
+/-- GRAPH CRAWLING ([Gauquier–Manolescu–Senellart 2026][gauquier2026efficient2],
+decision variant, unit page costs), as a problem on website graphs: is there a
+crawl – a set of pages containing the marked root and every target, reachable
+from the root inside itself – of at most as many pages as the marked set has
+elements? -/
+def GraphCrawling : Lax904597.Problems.DecisionProblem Lax117614.WebsiteGraphs.siteGraph where
+  Holds := fun A inst => @Lax117614.GraphCrawlingProblem.HasCheapCrawl A inst
+  iso_invariant := fun e => hasCheapCrawl_iso e
+
+/-!
+### Step 6: faithfulness – the encoded problem is the concrete one
+
+The bridge between steps 1 and 5: the abstract problem computes the textbook
+semantics on every encoded instance (`Encoding.Faithful`). With the size
+bounds already discharged by the bundle of step 3, this equivalence is the
+*whole* of the encoding obligation – from here on, every theorem about
+`GraphCrawling` reads back to the concrete instances. The worked instance
+and the `#guard`s then *run* the encoder against a hand computation.
+
+The decoding direction is what well-formedness is for. An abstract
+structure may mark several roots (read disjunctively by the semantics), and
+no packaged instance – carrying a single root – transcribes such a structure
+without *deciding* which root works, a computation a decoder should not
+contain. The well-formedness sentence `crawlWFSentence` (“exactly one root”)
+removes these, and on well-formed structures a computable decoder
+`crawlDecode` exists: find the root, read the links, targets and clamped
+budget off the tables. It assembles into
+`Lax117614Proofs.DescriptiveComplexity.crawlDecoding`, runs (`#guard`s below), and step 9
+restricts the completeness theorem to well-formed instances accordingly
+(`crawlWF_NP_complete`). See `Lax117614Proofs.DescriptiveComplexity/Decoding.lean` for why
+the bundled computation – and not an `∃`-only covering statement – is the
+meaningful notion.
+-/
+
+/-- **The packaged encoding is faithful**: the abstract problem
+`GraphCrawling` computes the textbook semantics on every encoded instance –
+obligation (1), with obligation (2) already discharged by the bundle. -/
+theorem crawlEncoding_faithful :
+    crawlEncoding.Faithful Lax117614.CrawlInstances.ConcreteCrawlHolds GraphCrawling := by
+  rintro ⟨n, E, r, T, B⟩
+  -- restate the abstract side at `Fin (n + 1)` with the encoder's relations
+  -- spelled out (all definitional): the whole proof then lives in one type,
+  -- where every decidability instance is found
+  change Lax117614.CrawlInstances.ConcreteCrawlHolds ⟨n, E, r, T, B⟩ ↔ Finite (Fin (n + 1)) ∧
+    Lax117614.GraphCrawlingProblem.CrawlOn (A := Fin (n + 1)) (fun a b => decide ((a, b) ∈ E) = true)
+      (fun a => decide (a = r) = true) (fun a => decide (a ∈ T) = true)
+      (fun a => decide ((a : ℕ) < B.1) = true)
+  -- the marked set of the encoded structure decodes the budget
+  have hRH : {x : Fin (n + 1) | (fun a => decide ((a : ℕ) < B.1) = true) x} =
+      initSeg (n + 1) B.1 := by
+    ext x
+    simp [initSeg]
+  constructor
+  · rintro ⟨S, hrS, hTS, hreach, hcard⟩
+    refine ⟨Finite.of_fintype _, r, decide_eq_true rfl, fun v => v ∈ S, hrS, ?_, ?_, ?_⟩
+    · exact fun x hx => hTS (of_decide_eq_true hx)
+    · intro x hx
+      exact Relation.ReflTransGen.mono
+        (fun a b hab => ⟨hab.1, hab.2.1, decide_eq_true hab.2.2⟩) _ _ (hreach x hx)
+    · rw [hRH, ncard_initSeg _ _ (Nat.lt_succ_iff.mp B.isLt)]
+      exact le_trans (le_of_eq (Set.ncard_coe_finset S)) hcard
+  · rintro ⟨-, r', hroot, S', hS'r, hTgt, hreach, hcard⟩
+    have hr' : r' = r := of_decide_eq_true hroot
+    subst hr'
+    classical
+    rw [hRH, ncard_initSeg _ _ (Nat.lt_succ_iff.mp B.isLt)] at hcard
+    refine ⟨Finset.univ.filter S', by simpa using hS'r, ?_, ?_, ?_⟩
+    · intro v hv
+      exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, hTgt v (decide_eq_true hv)⟩
+    · intro v hv
+      exact Relation.ReflTransGen.mono
+        (fun a b hab => ⟨Finset.mem_filter.mpr ⟨Finset.mem_univ _, hab.1⟩,
+          Finset.mem_filter.mpr ⟨Finset.mem_univ _, hab.2.1⟩,
+          of_decide_eq_true hab.2.2⟩) _ _ (hreach v (Finset.mem_filter.mp hv).2)
+    · have h2 : ((Finset.univ.filter S' : Finset (Fin (n + 1))) : Set (Fin (n + 1))) =
+          {x | S' x} := by
+        ext x
+        simp
+      have h3 : (Finset.univ.filter S').card = {x | S' x}.ncard := by
+        rw [← Set.ncard_coe_finset, h2]
+      rw [h3]
+      exact hcard
+
+/-!
+As in the CQ tutorial, the encoder can be *run*: the `#guard`s evaluate the
+encoded relations of the worked instance against the hand computation.
+-/
+
+section
+
+set_option linter.hashCommand false
+
+end
+
+/-!
+The well-formedness sentence, its meaning, and the decoder.
+-/
+
+theorem realize_crawlWFSentence {A : Type} [Lax117614.WebsiteGraphs.siteGraph.Structure A] :
+    A ⊨ Lax117614.CrawlInstances.crawlWFSentence ↔ ∃ x : A, Lax117614.WebsiteGraphs.WSRoot x ∧ ∀ y : A, Lax117614.WebsiteGraphs.WSRoot y → y = x := by
+  simp only [Lax117614.CrawlInstances.crawlWFSentence, Sentence.Realize, Formula.realize_iExs, Formula.realize_inf,
+    Formula.realize_iAlls, Formula.realize_imp, Formula.realize_rel₁, Formula.realize_equal,
+    Term.realize_var, Sum.elim_inr, Sum.elim_inl, Lax117614.WebsiteGraphs.WSRoot]
+  constructor
+  · rintro ⟨i, hr, hu⟩
+    exact ⟨i 0, hr, fun y hy => hu (fun _ => y) hy⟩
+  · rintro ⟨x, hr, hu⟩
+    exact ⟨fun _ => x, hr, fun j hj => hu (j 0) hj⟩
+
+section Decoder
+
+variable (S : Lax117614.CrawlInstances.FinPresentation Lax117614.WebsiteGraphs.siteGraph)
+
+theorem mem_crawlRoots (x : Fin S.card) : x ∈ Lax117614.CrawlInstances.crawlRoots S ↔ Lax117614.WebsiteGraphs.WSRoot x := by
+  simp [Lax117614.CrawlInstances.crawlRoots, Lax117614.WebsiteGraphs.WSRoot]
+
+private theorem gc_cast_cast {n m : ℕ} (h : n = m) (v : Fin n) :
+    Fin.cast h.symm (Fin.cast h v) = v := by
+  ext
+  simp
+
+private theorem gc_cast_cast' {n m : ℕ} (h : n = m) (v : Fin m) :
+    Fin.cast h (Fin.cast h.symm v) = v := by
+  ext
+  simp
+
+theorem crawlDecode_sound (i : Lax117614.CrawlInstances.CrawlInstance) (hi : i ∈ Lax117614.CrawlInstances.crawlDecode S) :
+    Lax117614.CrawlInstances.ConcreteCrawlHolds i ↔ GraphCrawling (Fin S.card) := by
+  unfold Lax117614.CrawlInstances.crawlDecode at hi
+  split at hi
+  · exact absurd hi (by simp)
+  case _ r hr =>
+    rw [Option.mem_def, Option.some.injEq] at hi
+    subst hi
+    have hn : S.card - 1 + 1 = S.card := Nat.succ_pred_eq_of_pos r.pos
+    have hroot : ∀ x : Fin S.card, Lax117614.WebsiteGraphs.WSRoot x ↔ x = r := by
+      intro x
+      rw [← mem_crawlRoots]
+      constructor
+      · intro hxx
+        have hxs : x ∈ (Lax117614.CrawlInstances.crawlRoots S).sort (· ≤ ·) := (Finset.mem_sort _).mpr hxx
+        rw [hr] at hxs
+        simpa using hxs
+      · rintro rfl
+        refine (Finset.mem_sort (α := Fin S.card) (· ≤ ·)).mp ?_
+        rw [hr]
+        simp
+    unfold Lax117614.CrawlInstances.crawlDecodeAt
+    -- the marked set of the presented structure, counted once for both
+    -- directions
+    have hiffm : ∀ b : Fin S.card, Lax117614.WebsiteGraphs.WSMarked b ↔
+        (finCongr hn.symm) b ∈ Finset.univ.filter
+          (fun x : Fin (S.card - 1 + 1) =>
+            S.relBool Lax117614.WebsiteGraphs.wsMarked ![Fin.cast (Nat.succ_pred_eq_of_pos r.pos) x]) := by
+      intro b
+      rw [finCongr_apply, Finset.mem_filter]
+      constructor
+      · intro hb
+        refine ⟨Finset.mem_univ _, ?_⟩
+        rw [gc_cast_cast']
+        exact hb
+      · rintro ⟨-, hb⟩
+        rw [gc_cast_cast'] at hb
+        exact hb
+    have h2 : {x : Fin S.card | Lax117614.WebsiteGraphs.WSMarked x}.ncard =
+        (Finset.univ.filter fun x : Fin (S.card - 1 + 1) =>
+          S.relBool Lax117614.WebsiteGraphs.wsMarked ![Fin.cast (Nat.succ_pred_eq_of_pos r.pos) x]).card := by
+      rw [ncard_setOf_equiv (finCongr hn.symm)
+        (KB := fun x : Fin S.card => Lax117614.WebsiteGraphs.WSMarked x) hiffm]
+      generalize (Finset.univ.filter fun x : Fin (S.card - 1 + 1) =>
+        S.relBool Lax117614.WebsiteGraphs.wsMarked ![Fin.cast (Nat.succ_pred_eq_of_pos r.pos) x]) = K
+      simp
+    constructor
+    · rintro ⟨Sc, hrS, hTS, hreach, hcard⟩
+      refine ⟨Finite.of_fintype _, r, (hroot r).mpr rfl,
+        fun v => Fin.cast hn.symm v ∈ Sc, hrS, ?_, ?_, ?_⟩
+      · intro x hx
+        refine hTS (Finset.mem_filter.mpr ⟨Finset.mem_univ _, ?_⟩)
+        rw [gc_cast_cast']
+        exact hx
+      · intro x hx
+        have hmap : ∀ {u v : Fin (S.card - 1 + 1)}, Relation.ReflTransGen
+            (fun a b => a ∈ Sc ∧ b ∈ Sc ∧ (a, b) ∈ Finset.univ.filter
+              (fun p : Fin (S.card - 1 + 1) × Fin (S.card - 1 + 1) =>
+                S.relBool Lax117614.WebsiteGraphs.wsEdge ![Fin.cast (Nat.succ_pred_eq_of_pos r.pos) p.1,
+                  Fin.cast (Nat.succ_pred_eq_of_pos r.pos) p.2])) u v →
+            Relation.ReflTransGen (Lax117614.GraphCrawlingProblem.DiLink (Lax117614.WebsiteGraphs.WSEdge (A := Fin S.card))
+              fun w => Fin.cast hn.symm w ∈ Sc) (Fin.cast hn u) (Fin.cast hn v) := by
+          intro u v hp
+          induction hp with
+          | refl => exact Relation.ReflTransGen.refl
+          | tail _ hcd ih =>
+            refine ih.tail ⟨?_, ?_, ?_⟩
+            · dsimp only
+              rw [gc_cast_cast]
+              exact hcd.1
+            · dsimp only
+              rw [gc_cast_cast]
+              exact hcd.2.1
+            · exact (Finset.mem_filter.mp hcd.2.2).2
+        have hpath := hmap (hreach (Fin.cast hn.symm x) hx)
+        rw [gc_cast_cast'] at hpath
+        exact hpath
+      · change {x : Fin S.card | Fin.cast hn.symm x ∈ Sc}.ncard ≤
+          {x : Fin S.card | Lax117614.WebsiteGraphs.WSMarked x}.ncard
+        have hiffs : ∀ b : Fin S.card, Fin.cast hn.symm b ∈ Sc ↔
+            (finCongr hn.symm) b ∈ Sc := fun b => by rw [finCongr_apply]
+        have h1 : {x : Fin S.card | Fin.cast hn.symm x ∈ Sc}.ncard = Sc.card := by
+          rw [ncard_setOf_equiv (finCongr hn.symm)
+            (KB := fun x : Fin S.card => Fin.cast hn.symm x ∈ Sc)
+            (KA := fun a : Fin (S.card - 1 + 1) => a ∈ Sc) hiffs]
+          simp
+        rw [h1, h2]
+        exact le_trans hcard (min_le_left _ _)
+    · rintro ⟨-, r'', hR'', S', hS'r, hTgt, hreach, hcard⟩
+      obtain rfl : r'' = r := (hroot r'').mp hR''
+      classical
+      refine ⟨Finset.univ.filter fun v : Fin (S.card - 1 + 1) => S' (Fin.cast hn v),
+        Finset.mem_filter.mpr ⟨Finset.mem_univ _, ?_⟩, ?_, ?_, ?_⟩
+      · rw [gc_cast_cast']
+        exact hS'r
+      · intro v hv
+        refine Finset.mem_filter.mpr ⟨Finset.mem_univ _, ?_⟩
+        exact hTgt _ (Finset.mem_filter.mp hv).2
+      · intro v hv
+        have hmap : ∀ {u w : Fin S.card}, Relation.ReflTransGen
+            (Lax117614.GraphCrawlingProblem.DiLink (Lax117614.WebsiteGraphs.WSEdge (A := Fin S.card)) S') u w →
+            Relation.ReflTransGen (fun a b =>
+              (a ∈ Finset.univ.filter fun v : Fin (S.card - 1 + 1) =>
+                S' (Fin.cast hn v)) ∧
+              (b ∈ Finset.univ.filter fun v : Fin (S.card - 1 + 1) =>
+                S' (Fin.cast hn v)) ∧
+              (a, b) ∈ Finset.univ.filter (fun p : Fin (S.card - 1 + 1) ×
+                  Fin (S.card - 1 + 1) =>
+                S.relBool Lax117614.WebsiteGraphs.wsEdge ![Fin.cast hn p.1, Fin.cast hn p.2]))
+              (Fin.cast hn.symm u) (Fin.cast hn.symm w) := by
+          intro u w hp
+          induction hp with
+          | refl => exact Relation.ReflTransGen.refl
+          | tail _ hcd ih =>
+            refine ih.tail ⟨Finset.mem_filter.mpr ⟨Finset.mem_univ _, ?_⟩,
+              Finset.mem_filter.mpr ⟨Finset.mem_univ _, ?_⟩,
+              Finset.mem_filter.mpr ⟨Finset.mem_univ _, ?_⟩⟩
+            · rw [gc_cast_cast']
+              exact hcd.1
+            · rw [gc_cast_cast']
+              exact hcd.2.1
+            · change (S.relBool Lax117614.WebsiteGraphs.wsEdge ![Fin.cast hn (Fin.cast hn.symm _),
+                Fin.cast hn (Fin.cast hn.symm _)]) = true
+              rw [gc_cast_cast', gc_cast_cast']
+              exact hcd.2.2
+        have hpath := hmap (hreach (Fin.cast hn v) (Finset.mem_filter.mp hv).2)
+        rw [gc_cast_cast] at hpath
+        exact hpath
+      · refine le_min ?_ ?_
+        · have hiffs : ∀ b : Fin S.card, S' b ↔
+              (finCongr hn.symm) b ∈ Finset.univ.filter
+                (fun v : Fin (S.card - 1 + 1) => S' (Fin.cast hn v)) := by
+            intro b
+            rw [finCongr_apply, Finset.mem_filter]
+            constructor
+            · intro hb
+              refine ⟨Finset.mem_univ _, ?_⟩
+              rw [gc_cast_cast']
+              exact hb
+            · rintro ⟨-, hb⟩
+              rw [gc_cast_cast'] at hb
+              exact hb
+          have h1 : (Finset.univ.filter fun v : Fin (S.card - 1 + 1) =>
+              S' (Fin.cast hn v)).card = {x : Fin S.card | S' x}.ncard := by
+            rw [ncard_setOf_equiv (finCongr hn.symm)
+              (KB := fun x : Fin S.card => S' x) hiffs]
+            generalize (Finset.univ.filter fun v : Fin (S.card - 1 + 1) =>
+              S' (Fin.cast hn v)) = K
+            simp
+          rw [h1, ← h2]
+          exact hcard
+        · simpa using Finset.card_le_univ (Finset.univ.filter
+            fun v : Fin (S.card - 1 + 1) => S' (Fin.cast hn v))
+  · exact absurd hi (by simp)
+
+theorem crawlDecode_total (_hpos : 0 < S.card)
+    (hW : DecisionProblem.ofSentence Lax117614.CrawlInstances.crawlWFSentence (Fin S.card)) :
+    (Lax117614.CrawlInstances.crawlDecode S).isSome := by
+  obtain ⟨x, hx, hu⟩ := realize_crawlWFSentence.mp hW
+  have hset : Lax117614.CrawlInstances.crawlRoots S = {x} := by
+    ext y
+    rw [mem_crawlRoots, Finset.mem_singleton]
+    exact ⟨fun hy => hu y hy, fun hy => hy ▸ hx⟩
+  unfold Lax117614.CrawlInstances.crawlDecode
+  split
+  · next hr =>
+    rw [hset, Finset.sort_singleton] at hr
+    exact absurd hr (by simp)
+  · rfl
+  · next _ _ _ hr =>
+    rw [hset, Finset.sort_singleton] at hr
+    exact absurd hr (by simp)
+
+end Decoder
+
+section
+
+set_option linter.hashCommand false
+
+end
+
+/-!
+### Step 7: membership in NP
+
+NP is *defined* as `Σ₁` second-order definability, so membership means
+exhibiting a second-order sentence: guess an object-level certificate, check
+it with a first-order kernel. The certificate is the one of
+`Lax117614Proofs.DescriptiveComplexity.crawlOn_iff_certificate`: the crawled set, its root, the
+order witnessing reachability, and the injection witnessing the budget – four
+relation variables, nine first-order clauses. The construction mirrors the
+Steiner-tree kernel (`Lax117614Proofs.DescriptiveComplexity.Problems.Steiner.Membership`), with
+three differences worth spotting: the step clause walks *into* each crawled
+page along a directed edge, the guessed root must exist and carry the
+vocabulary's root mark, and the budget injection is total on the whole
+crawled set, since the paper's cost counts every crawled page.
+-/
+
+open Lax904597.SecondOrder.SOBlock
+
+section SigmaOne
+
+end SigmaOne
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+/-- The relation variables of the block. -/
+inductive CrawlGuessBlockIx where
+/-- The crawled set of pages. -/
+
+  | set
+/-- The start page of the crawl. -/
+
+  | start
+/-- The order certifying reachability from the start page. -/
+
+  | order
+/-- The injection witnessing the budget. -/
+
+  | inj
+  deriving DecidableEq
+
+instance : Fintype _root_.Lax117614Proofs.DescriptiveComplexity.CrawlGuessBlockIx :=
+  ⟨List.toFinset [.set, .start, .order, .inj], by intro x; cases x <;> simp⟩
+
+/-- The single existential block of the `Σ₁` definition of Graph Crawling:
+the four relation variables it guesses. -/
+def crawlGuessBlock : Lax904597.SecondOrder.SOBlock
+    where
+  ι := _root_.Lax117614Proofs.DescriptiveComplexity.CrawlGuessBlockIx
+  arity := fun i =>
+    match i with
+    | .set => 1
+    | .start => 1
+    | .order => 2
+    | .inj => 2
+
+/-- The vocabulary of the kernel: the instance expanded by the block. -/
+abbrev crawlSOLang : FirstOrder.Language :=
+  (Lax117614.WebsiteGraphs.siteGraph).sum (Lax904597.SecondOrder.SOBlock.lang _root_.Lax117614Proofs.DescriptiveComplexity.crawlGuessBlock)
+
+/-- The `edge` symbol over the sum. -/
+abbrev kCrEdgeSym : (_root_.Lax117614Proofs.DescriptiveComplexity.crawlSOLang).Relations 2 :=
+  Sum.inl Lax117614.WebsiteGraphs.wsEdge
+
+/-- The `root` symbol over the sum. -/
+abbrev kCrRootSym : (_root_.Lax117614Proofs.DescriptiveComplexity.crawlSOLang).Relations 1 :=
+  Sum.inl Lax117614.WebsiteGraphs.wsRoot
+
+/-- The `target` symbol over the sum. -/
+abbrev kCrTargetSym : (_root_.Lax117614Proofs.DescriptiveComplexity.crawlSOLang).Relations 1 :=
+  Sum.inl Lax117614.WebsiteGraphs.wsTarget
+
+/-- The `marked` symbol over the sum. -/
+abbrev kCrMarkedSym : (_root_.Lax117614Proofs.DescriptiveComplexity.crawlSOLang).Relations 1 :=
+  Sum.inl Lax117614.WebsiteGraphs.wsMarked
+
+/-- The `set` relation variable. -/
+def kCrSetRel : (Lax904597.SecondOrder.SOBlock.lang _root_.Lax117614Proofs.DescriptiveComplexity.crawlGuessBlock).Relations 1 :=
+  ⟨.set, rfl⟩
+
+/-- The `set` symbol over the sum. -/
+abbrev kCrSetSym : (_root_.Lax117614Proofs.DescriptiveComplexity.crawlSOLang).Relations 1 :=
+  Sum.inr _root_.Lax117614Proofs.DescriptiveComplexity.kCrSetRel
+
+/-- The `start` relation variable. -/
+def kCrStartRel : (Lax904597.SecondOrder.SOBlock.lang _root_.Lax117614Proofs.DescriptiveComplexity.crawlGuessBlock).Relations 1 :=
+  ⟨.start, rfl⟩
+
+/-- The `start` symbol over the sum. -/
+abbrev kCrStartSym : (_root_.Lax117614Proofs.DescriptiveComplexity.crawlSOLang).Relations 1 :=
+  Sum.inr _root_.Lax117614Proofs.DescriptiveComplexity.kCrStartRel
+
+/-- The `order` relation variable. -/
+def kCrOrderRel : (Lax904597.SecondOrder.SOBlock.lang _root_.Lax117614Proofs.DescriptiveComplexity.crawlGuessBlock).Relations 2 :=
+  ⟨.order, rfl⟩
+
+/-- The `order` symbol over the sum. -/
+abbrev kCrOrderSym : (_root_.Lax117614Proofs.DescriptiveComplexity.crawlSOLang).Relations 2 :=
+  Sum.inr _root_.Lax117614Proofs.DescriptiveComplexity.kCrOrderRel
+
+/-- The `inj` relation variable. -/
+def kCrInjRel : (Lax904597.SecondOrder.SOBlock.lang _root_.Lax117614Proofs.DescriptiveComplexity.crawlGuessBlock).Relations 2 :=
+  ⟨.inj, rfl⟩
+
+/-- The `inj` symbol over the sum. -/
+abbrev kCrInjSym : (_root_.Lax117614Proofs.DescriptiveComplexity.crawlSOLang).Relations 2 :=
+  Sum.inr _root_.Lax117614Proofs.DescriptiveComplexity.kCrInjRel
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+open Lax904597.SecondOrder.SOBlock
+
+section SigmaOne
+
+/-! ### The clauses -/
+
+/-- Kernel clause: every target is crawled. -/
+private noncomputable def crTargetClause : crawlSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 1)
+      ((FirstOrder.Language.Relations.formula₁ kCrTargetSym (FirstOrder.Language.Term.var (Sum.inr 0))).imp
+        (FirstOrder.Language.Relations.formula₁ kCrSetSym (FirstOrder.Language.Term.var (Sum.inr 0))))
+
+/-- Kernel clause: some root is guessed. -/
+private noncomputable def crRootExistsClause : crawlSOLang.Sentence :=
+  FirstOrder.Language.Formula.iExs (Fin 1)
+      (FirstOrder.Language.Relations.formula₁ kCrStartSym (FirstOrder.Language.Term.var (Sum.inr 0)))
+
+/-- Kernel clause: the guessed root carries the vocabulary's root mark and is
+crawled. -/
+private noncomputable def crRootClause : crawlSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 1)
+      ((FirstOrder.Language.Relations.formula₁ kCrStartSym (FirstOrder.Language.Term.var (Sum.inr 0))).imp
+        (FirstOrder.Language.Relations.formula₁ kCrRootSym (FirstOrder.Language.Term.var (Sum.inr 0)) ⊓
+          FirstOrder.Language.Relations.formula₁ kCrSetSym (FirstOrder.Language.Term.var (Sum.inr 0))))
+
+/-- Kernel clause: there is at most one guessed root. -/
+private noncomputable def crRootUniqueClause : crawlSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 2)
+      ((FirstOrder.Language.Relations.formula₁ kCrStartSym (FirstOrder.Language.Term.var (Sum.inr 0)) ⊓
+            FirstOrder.Language.Relations.formula₁ kCrStartSym (FirstOrder.Language.Term.var (Sum.inr 1))).imp
+        (FirstOrder.Language.Term.equal (FirstOrder.Language.Term.var (Sum.inr 0))
+          (FirstOrder.Language.Term.var (Sum.inr 1))))
+
+/-- Kernel clause: the guessed order is transitive. -/
+private noncomputable def crTransClause : crawlSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 3)
+      ((FirstOrder.Language.Relations.formula₂ kCrOrderSym (FirstOrder.Language.Term.var (Sum.inr 0))
+              (FirstOrder.Language.Term.var (Sum.inr 1)) ⊓
+            FirstOrder.Language.Relations.formula₂ kCrOrderSym (FirstOrder.Language.Term.var (Sum.inr 1))
+              (FirstOrder.Language.Term.var (Sum.inr 2))).imp
+        (FirstOrder.Language.Relations.formula₂ kCrOrderSym (FirstOrder.Language.Term.var (Sum.inr 0))
+          (FirstOrder.Language.Term.var (Sum.inr 2))))
+
+/-- Kernel clause: the guessed order is irreflexive. -/
+private noncomputable def crIrreflClause : crawlSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 1)
+      (FirstOrder.Language.BoundedFormula.not
+        (FirstOrder.Language.Relations.formula₂ kCrOrderSym (FirstOrder.Language.Term.var (Sum.inr 0))
+          (FirstOrder.Language.Term.var (Sum.inr 0))))
+
+/-- Kernel clause: every crawled non-root page is linked from a crawled page
+strictly below it. -/
+private noncomputable def crStepClause : crawlSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 1)
+      ((FirstOrder.Language.Relations.formula₁ kCrSetSym (FirstOrder.Language.Term.var (Sum.inr 0)) ⊓
+            FirstOrder.Language.BoundedFormula.not
+              (FirstOrder.Language.Relations.formula₁ kCrStartSym (FirstOrder.Language.Term.var (Sum.inr 0)))).imp
+        (FirstOrder.Language.Formula.iExs (Fin 1)
+          (FirstOrder.Language.Relations.formula₁ kCrSetSym (FirstOrder.Language.Term.var (Sum.inr 0)) ⊓
+              FirstOrder.Language.Relations.formula₂ kCrEdgeSym (FirstOrder.Language.Term.var (Sum.inr 0))
+                (FirstOrder.Language.Term.var (Sum.inl (Sum.inr 0))) ⊓
+            FirstOrder.Language.Relations.formula₂ kCrOrderSym (FirstOrder.Language.Term.var (Sum.inr 0))
+              (FirstOrder.Language.Term.var (Sum.inl (Sum.inr 0))))))
+
+/-- Kernel clause: the guessed injection maps every crawled page to a marked
+element. -/
+private noncomputable def crTotalClause : crawlSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 1)
+      ((FirstOrder.Language.Relations.formula₁ kCrSetSym (FirstOrder.Language.Term.var (Sum.inr 0))).imp
+        (FirstOrder.Language.Formula.iExs (Fin 1)
+          (FirstOrder.Language.Relations.formula₂ kCrInjSym (FirstOrder.Language.Term.var (Sum.inl (Sum.inr 0)))
+              (FirstOrder.Language.Term.var (Sum.inr 0)) ⊓
+            FirstOrder.Language.Relations.formula₁ kCrMarkedSym (FirstOrder.Language.Term.var (Sum.inr 0)))))
+
+/-- Kernel clause: the guessed injection is injective. -/
+private noncomputable def crInjClause : crawlSOLang.Sentence :=
+  FirstOrder.Language.Formula.iAlls (Fin 3)
+      ((FirstOrder.Language.Relations.formula₂ kCrInjSym (FirstOrder.Language.Term.var (Sum.inr 0))
+              (FirstOrder.Language.Term.var (Sum.inr 2)) ⊓
+            FirstOrder.Language.Relations.formula₂ kCrInjSym (FirstOrder.Language.Term.var (Sum.inr 1))
+              (FirstOrder.Language.Term.var (Sum.inr 2))).imp
+        (FirstOrder.Language.Term.equal (FirstOrder.Language.Term.var (Sum.inr 0))
+          (FirstOrder.Language.Term.var (Sum.inr 1))))
+
+/-- The first-order kernel of the `Σ₁` definition of Graph Crawling. -/
+noncomputable def crawlKernel : crawlSOLang.Sentence :=
+  crTargetClause ⊓ (crRootExistsClause ⊓ (crRootClause ⊓ (crRootUniqueClause ⊓
+    (crTransClause ⊓ (crIrreflClause ⊓ (crStepClause ⊓ (crTotalClause ⊓ crInjClause)))))))
+
+/-! ### Realization -/
+
+section Realize
+
+variable {A : Type} [Lax117614.WebsiteGraphs.siteGraph.Structure A]
+  (ρ : crawlGuessBlock.Assignment A)
+
+/-- Realization at a structure expanded by an assignment of the block. -/
+private abbrev CRealize (φ : crawlSOLang.Sentence) : Prop :=
+  @Sentence.Realize crawlSOLang A
+    (@sumStructure _ _ A _ (crawlGuessBlock.structure ρ)) φ
+
+private theorem realize_crTargetClause :
+    CRealize ρ crTargetClause ↔ ∀ x : A, Lax117614.WebsiteGraphs.WSTarget x → ρ .set ![x] := by
+  let := crawlGuessBlock.structure ρ
+  have hS : ∀ (w : Fin 1 → A),
+      RelMap (L := crawlSOLang) (M := A) kCrSetSym w ↔ ρ .set w := fun _ => Iff.rfl
+  rw [crTargetClause]
+  simp only [CRealize, Sentence.Realize, Formula.realize_iAlls, Formula.realize_imp,
+    Formula.realize_rel₁, Term.realize_var, Sum.elim_inr, Language.relMap_sumInl, hS]
+  exact ⟨fun h x hx => h (fun _ => x) hx, fun h i hi => h (i 0) hi⟩
+
+private theorem realize_crRootExistsClause :
+    CRealize ρ crRootExistsClause ↔ ∃ x : A, ρ .start ![x] := by
+  let := crawlGuessBlock.structure ρ
+  have hR : ∀ (w : Fin 1 → A),
+      RelMap (L := crawlSOLang) (M := A) kCrStartSym w ↔ ρ .start w := fun _ => Iff.rfl
+  rw [crRootExistsClause]
+  simp only [CRealize, Sentence.Realize, Formula.realize_iExs, Formula.realize_rel₁,
+    Term.realize_var, Sum.elim_inr, hR]
+  exact ⟨fun ⟨i, hi⟩ => ⟨i 0, hi⟩, fun ⟨x, hx⟩ => ⟨fun _ => x, hx⟩⟩
+
+private theorem realize_crRootClause :
+    CRealize ρ crRootClause ↔ ∀ x : A, ρ .start ![x] → Lax117614.WebsiteGraphs.WSRoot x ∧ ρ .set ![x] := by
+  let := crawlGuessBlock.structure ρ
+  have hS : ∀ (w : Fin 1 → A),
+      RelMap (L := crawlSOLang) (M := A) kCrSetSym w ↔ ρ .set w := fun _ => Iff.rfl
+  have hR : ∀ (w : Fin 1 → A),
+      RelMap (L := crawlSOLang) (M := A) kCrStartSym w ↔ ρ .start w := fun _ => Iff.rfl
+  rw [crRootClause]
+  simp only [CRealize, Sentence.Realize, Formula.realize_iAlls, Formula.realize_imp,
+    Formula.realize_inf, Formula.realize_rel₁, Term.realize_var, Sum.elim_inr,
+    Language.relMap_sumInl, hS, hR]
+  exact ⟨fun h x hx => h (fun _ => x) hx, fun h i hi => h (i 0) hi⟩
+
+private theorem realize_crRootUniqueClause :
+    CRealize ρ crRootUniqueClause ↔ ∀ x y : A, ρ .start ![x] → ρ .start ![y] → x = y := by
+  let := crawlGuessBlock.structure ρ
+  have hR : ∀ (w : Fin 1 → A),
+      RelMap (L := crawlSOLang) (M := A) kCrStartSym w ↔ ρ .start w := fun _ => Iff.rfl
+  rw [crRootUniqueClause]
+  simp only [CRealize, Sentence.Realize, Formula.realize_iAlls, Formula.realize_imp,
+    Formula.realize_inf, Formula.realize_rel₁, Formula.realize_equal, Term.realize_var,
+    Sum.elim_inr, hR]
+  exact ⟨fun h x y hx hy => h ![x, y] ⟨hx, hy⟩, fun h i hi => h (i 0) (i 1) hi.1 hi.2⟩
+
+private theorem realize_crTransClause :
+    CRealize ρ crTransClause ↔
+      ∀ x y z : A, ρ .order ![x, y] → ρ .order ![y, z] → ρ .order ![x, z] := by
+  let := crawlGuessBlock.structure ρ
+  have hL : ∀ (w : Fin 2 → A),
+      RelMap (L := crawlSOLang) (M := A) kCrOrderSym w ↔ ρ .order w := fun _ => Iff.rfl
+  rw [crTransClause]
+  simp only [CRealize, Sentence.Realize, Formula.realize_iAlls, Formula.realize_imp,
+    Formula.realize_inf, Formula.realize_rel₂, Term.realize_var, Sum.elim_inr, hL]
+  exact ⟨fun h x y z h₁ h₂ => h ![x, y, z] ⟨h₁, h₂⟩,
+    fun h i hi => h (i 0) (i 1) (i 2) hi.1 hi.2⟩
+
+private theorem realize_crIrreflClause :
+    CRealize ρ crIrreflClause ↔ ∀ x : A, ¬ρ .order ![x, x] := by
+  let := crawlGuessBlock.structure ρ
+  have hL : ∀ (w : Fin 2 → A),
+      RelMap (L := crawlSOLang) (M := A) kCrOrderSym w ↔ ρ .order w := fun _ => Iff.rfl
+  rw [crIrreflClause]
+  simp only [CRealize, Sentence.Realize, Formula.realize_iAlls, Formula.realize_not,
+    Formula.realize_rel₂, Term.realize_var, Sum.elim_inr, hL]
+  exact ⟨fun h x => h fun _ => x, fun h i => h (i 0)⟩
+
+private theorem realize_crStepClause :
+    CRealize ρ crStepClause ↔ ∀ x : A, ρ .set ![x] → ¬ρ .start ![x] →
+      ∃ y : A, (ρ .set ![y] ∧ Lax117614.WebsiteGraphs.WSEdge y x) ∧ ρ .order ![y, x] := by
+  let := crawlGuessBlock.structure ρ
+  have hS : ∀ (w : Fin 1 → A),
+      RelMap (L := crawlSOLang) (M := A) kCrSetSym w ↔ ρ .set w := fun _ => Iff.rfl
+  have hR : ∀ (w : Fin 1 → A),
+      RelMap (L := crawlSOLang) (M := A) kCrStartSym w ↔ ρ .start w := fun _ => Iff.rfl
+  have hL : ∀ (w : Fin 2 → A),
+      RelMap (L := crawlSOLang) (M := A) kCrOrderSym w ↔ ρ .order w := fun _ => Iff.rfl
+  rw [crStepClause]
+  simp only [CRealize, Sentence.Realize, Formula.realize_iAlls, Formula.realize_imp,
+    Formula.realize_iExs, Formula.realize_inf, Formula.realize_not, Formula.realize_rel₁,
+    Formula.realize_rel₂, Term.realize_var, Sum.elim_inr, Sum.elim_inl,
+    Language.relMap_sumInl, hS, hR, hL]
+  constructor
+  · intro h x hx hnr
+    obtain ⟨y, hy⟩ := h (fun _ => x) ⟨hx, hnr⟩
+    exact ⟨y 0, ⟨hy.1.1, hy.1.2⟩, hy.2⟩
+  · intro h i hi
+    obtain ⟨y, hy⟩ := h (i 0) hi.1 hi.2
+    exact ⟨fun _ => y, ⟨hy.1.1, hy.1.2⟩, hy.2⟩
+
+private theorem realize_crTotalClause :
+    CRealize ρ crTotalClause ↔ ∀ x : A, ρ .set ![x] →
+      ∃ y : A, ρ .inj ![x, y] ∧ Lax117614.WebsiteGraphs.WSMarked y := by
+  let := crawlGuessBlock.structure ρ
+  have hS : ∀ (w : Fin 1 → A),
+      RelMap (L := crawlSOLang) (M := A) kCrSetSym w ↔ ρ .set w := fun _ => Iff.rfl
+  have hI : ∀ (w : Fin 2 → A),
+      RelMap (L := crawlSOLang) (M := A) kCrInjSym w ↔ ρ .inj w := fun _ => Iff.rfl
+  rw [crTotalClause]
+  simp only [CRealize, Sentence.Realize, Formula.realize_iAlls, Formula.realize_imp,
+    Formula.realize_iExs, Formula.realize_inf, Formula.realize_rel₁, Formula.realize_rel₂,
+    Term.realize_var, Sum.elim_inr, Sum.elim_inl, Language.relMap_sumInl, hS, hI]
+  constructor
+  · intro h x hx
+    obtain ⟨y, hy⟩ := h (fun _ => x) hx
+    exact ⟨y 0, hy⟩
+  · intro h i hi
+    obtain ⟨y, hy⟩ := h (i 0) hi
+    exact ⟨fun _ => y, hy⟩
+
+private theorem realize_crInjClause :
+    CRealize ρ crInjClause ↔ ∀ x x' y : A, ρ .inj ![x, y] → ρ .inj ![x', y] → x = x' := by
+  let := crawlGuessBlock.structure ρ
+  have hI : ∀ (w : Fin 2 → A),
+      RelMap (L := crawlSOLang) (M := A) kCrInjSym w ↔ ρ .inj w := fun _ => Iff.rfl
+  rw [crInjClause]
+  simp only [CRealize, Sentence.Realize, Formula.realize_iAlls, Formula.realize_imp,
+    Formula.realize_inf, Formula.realize_rel₂, Formula.realize_equal, Term.realize_var,
+    Sum.elim_inr, hI]
+  exact ⟨fun h x x' y h₁ h₂ => h ![x, x', y] ⟨h₁, h₂⟩,
+    fun h i hi => h (i 0) (i 1) (i 2) hi.1 hi.2⟩
+
+private theorem realize_crawlKernel :
+    CRealize ρ crawlKernel ↔
+      (∀ x : A, Lax117614.WebsiteGraphs.WSTarget x → ρ .set ![x]) ∧
+      (∃ x : A, ρ .start ![x]) ∧
+      (∀ x : A, ρ .start ![x] → Lax117614.WebsiteGraphs.WSRoot x ∧ ρ .set ![x]) ∧
+      (∀ x y : A, ρ .start ![x] → ρ .start ![y] → x = y) ∧
+      (∀ x y z : A, ρ .order ![x, y] → ρ .order ![y, z] → ρ .order ![x, z]) ∧
+      (∀ x : A, ¬ρ .order ![x, x]) ∧
+      (∀ x : A, ρ .set ![x] → ¬ρ .start ![x] →
+        ∃ y : A, (ρ .set ![y] ∧ Lax117614.WebsiteGraphs.WSEdge y x) ∧ ρ .order ![y, x]) ∧
+      (∀ x : A, ρ .set ![x] → ∃ y : A, ρ .inj ![x, y] ∧ Lax117614.WebsiteGraphs.WSMarked y) ∧
+      ∀ x x' y : A, ρ .inj ![x, y] → ρ .inj ![x', y] → x = x' := by
+  rw [crawlKernel]
+  simp only [CRealize, Sentence.Realize, Formula.realize_inf]
+  exact and_congr (realize_crTargetClause ρ)
+    (and_congr (realize_crRootExistsClause ρ)
+      (and_congr (realize_crRootClause ρ)
+        (and_congr (realize_crRootUniqueClause ρ)
+          (and_congr (realize_crTransClause ρ)
+            (and_congr (realize_crIrreflClause ρ)
+              (and_congr (realize_crStepClause ρ)
+                (and_congr (realize_crTotalClause ρ) (realize_crInjClause ρ))))))))
+
+end Realize
+
+/-- **Graph Crawling is `Σ₁`-definable**: guess the crawled set, its root, an
+order certifying that everything crawled is reachable from the root, and an
+injection of the crawled set into the marked set, then check the nine
+conditions first-order. -/
+theorem graphCrawling_sigmaSODefinable : Lax904597.SecondOrder.SigmaSODefinable 1 GraphCrawling := by
+  refine ⟨[crawlGuessBlock], rfl, crawlKernel, ?_⟩
+  intro A _ _ _
+  constructor
+  · rintro ⟨-, hcr⟩
+    obtain ⟨S, htargets, ⟨Rt, ⟨r, hr⟩, hRtP, huniq, Lt, htrans, hirr, hstep⟩, ⟨e⟩⟩ :=
+      (crawlOn_iff_certificate _ _ _ _).mp hcr
+    refine ⟨fun i => match i with
+      | .set => fun w : Fin 1 → A => S (w 0)
+      | .start => fun w : Fin 1 → A => Rt (w 0)
+      | .order => fun w : Fin 2 → A => Lt (w 0) (w 1)
+      | .inj => fun w : Fin 2 → A =>
+          ∃ h : S (w 0), (e ⟨w 0, h⟩ : {x // Lax117614.WebsiteGraphs.WSMarked x}).1 = w 1, ?_⟩
+    refine (realize_crawlKernel _).mpr ⟨htargets, ⟨r, hr⟩,
+      fun x hx => ⟨(hRtP x hx).1, (hRtP x hx).2⟩, huniq, htrans, hirr, ?_,
+      fun x hx => ⟨(e ⟨x, hx⟩).1, ⟨hx, rfl⟩, (e ⟨x, hx⟩).2⟩, ?_⟩
+    · intro x hx hnr
+      obtain ⟨y, hy, hadj, hlt⟩ := hstep x hx hnr
+      exact ⟨y, ⟨hy, hadj⟩, hlt⟩
+    · rintro x x' y ⟨h, hy⟩ ⟨h', hy'⟩
+      exact congrArg Subtype.val (e.injective (Subtype.ext (hy.trans hy'.symm)))
+  · rintro ⟨ρ, hρ⟩
+    obtain ⟨htargets, hex, hRtP, huniq, htrans, hirr, hstep, htot, hinj⟩ :=
+      (realize_crawlKernel ρ).mp hρ
+    have hch : ∀ x : {x : A // ρ .set ![x]}, ∃ y : A, ρ .inj ![x.1, y] ∧ Lax117614.WebsiteGraphs.WSMarked y :=
+      fun x => htot x.1 x.2
+    choose f hf1 hf2 using hch
+    refine ⟨‹Finite A›, (crawlOn_iff_certificate _ _ _ _).mpr
+      ⟨fun x => ρ .set ![x], htargets,
+        ⟨fun x => ρ .start ![x], hex, fun x hx => hRtP x hx, huniq,
+          fun x y => ρ .order ![x, y], htrans, hirr, ?_⟩,
+        ⟨⟨fun x => ⟨f x, hf2 x⟩, fun x x' hxx' => ?_⟩⟩⟩⟩
+    · intro x hx hnr
+      obtain ⟨y, ⟨hy, hadj⟩, hlt⟩ := hstep x hx hnr
+      exact ⟨y, hy, hadj, hlt⟩
+    · have hval : f x = f x' := congrArg Subtype.val hxx'
+      refine Subtype.ext (hinj x.1 x'.1 (f x) (hf1 x) ?_)
+      rw [hval]
+      exact hf1 x'
+
+end SigmaOne
+
+/-!
+### Step 8: NP-hardness, by reduction from Set Cover
+
+The hardness half follows the paper's proof: a set-cover instance becomes a
+depth-2 website – a root linking to one page per set of the family, each set
+page linking to the elements it contains – whose targets are the elements,
+and a cover of at most `B` sets is exactly a crawl of at most `|U| + B + 1`
+pages (the root, the chosen sets, and all the elements).
+
+The budget `|U| + B + 1` is assembled per tag: the marked set of the produced
+instance is the elements (on the element tag, `|U|`), the marked elements of
+the source (on the set tag, `B`), and one copy of the *minimum* of the
+input's order (on the root tag, `1`). The `+ 1` is why this is an *ordered*
+reduction: a marked set with exactly one more element needs a canonical
+singleton, which only an order provides. The root mark and the root's
+out-edges are guarded by minimality too, so the junk copies of the root tag
+are unmarked and edgeless.
+
+Cardinality bookkeeping is by tag slices: a set of interpreted elements that
+is a per-tag family of subsets of the input has as cardinality the sum of
+the slices (`Lax117614Proofs.DescriptiveComplexity.ncard_tagged_eq_sum`), and both the crawl
+produced from a cover and the marked set decompose this way, so both
+directions of the correctness proof reduce to arithmetic on three slice
+sizes.
+-/
+
+/-- Tags for the interpretation of website graphs in set systems. -/
+inductive CrawlTag : Type
+  /-- `(root, a)`: a copy of the crawl root (only the copy of the minimum is
+  marked as root, linked, and counted). -/
+  | root : CrawlTag
+  /-- `(fam, a)`: the page of the set `a` of the family. -/
+  | fam : CrawlTag
+  /-- `(elem, a)`: the page of the ground element `a` – a target. -/
+  | elem : CrawlTag
+  deriving DecidableEq, Nonempty
+
+instance : Fintype CrawlTag :=
+  ⟨{.root, .fam, .elem}, fun t => by cases t <;> decide⟩
+
+/-- The ground-element symbol over the ordered expansion of set systems. -/
+abbrev oSSElem : (Lax799700.SetFamily.setSystem.sum Language.order).Relations 1 := Sum.inl Lax799700.SetFamily.ssElem
+
+/-- The family symbol over the ordered expansion of set systems. -/
+abbrev oSSFam : (Lax799700.SetFamily.setSystem.sum Language.order).Relations 1 := Sum.inl Lax799700.SetFamily.ssFam
+
+/-- The incidence symbol over the ordered expansion of set systems. -/
+abbrev oSSMem : (Lax799700.SetFamily.setSystem.sum Language.order).Relations 2 := Sum.inl Lax799700.SetFamily.ssMem
+
+/-- The mark symbol over the ordered expansion of set systems. -/
+abbrev oSSMarked : (Lax799700.SetFamily.setSystem.sum Language.order).Relations 1 := Sum.inl Lax799700.SetFamily.ssMarked
+
+/-- The interpretation producing, from a set system, the depth-2 website of
+the paper's reduction: the minimum's root copy links to every set of the
+family, each set links to its elements, the elements are the targets, and the
+marked set carries `|U| + B + 1`. -/
+noncomputable def crawlInterp :
+    Lax904597.Interpretations.FOInterpretation (Lax799700.SetFamily.setSystem.sum Language.order) Lax117614.WebsiteGraphs.siteGraph
+      CrawlTag 1 where
+  relFormula {n} R :=
+    match n, R with
+    | _, .edge => fun t =>
+      match t 0, t 1 with
+      | .root, .fam => minF (0, 0) ⊓ FirstOrder.Language.Relations.formula₁ oSSFam (FirstOrder.Language.Term.var (1, 0))
+      | .fam, .elem => FirstOrder.Language.Relations.formula₂ oSSMem (FirstOrder.Language.Term.var (1, 0))
+                               (FirstOrder.Language.Term.var (0, 0)) ⊓
+                             FirstOrder.Language.Relations.formula₁ oSSFam (FirstOrder.Language.Term.var (0, 0)) ⊓
+                           FirstOrder.Language.Relations.formula₁ oSSElem (FirstOrder.Language.Term.var (1, 0))
+      | _, _ => ⊥
+    | _, .root => fun t =>
+      match t 0 with
+      | .root => minF (0, 0)
+      | _ => ⊥
+    | _, .target => fun t =>
+      match t 0 with
+      | .elem => FirstOrder.Language.Relations.formula₁ oSSElem (FirstOrder.Language.Term.var (0, 0))
+      | _ => ⊥
+    | _, .marked => fun t =>
+      match t 0 with
+      | .root => minF (0, 0)
+      | .fam => FirstOrder.Language.Relations.formula₁ oSSMarked (FirstOrder.Language.Term.var (0, 0))
+      | .elem => FirstOrder.Language.Relations.formula₁ oSSElem (FirstOrder.Language.Term.var (0, 0))
+
+section Characterizations
+
+variable {A : Type} [Lax799700.SetFamily.setSystem.Structure A] [LinearOrder A]
+
+@[simp]
+theorem crawl_edge_iff (t t' : CrawlTag) (w w' : Fin 1 → A) :
+    Lax117614.WebsiteGraphs.WSEdge (A := crawlInterp.Map A) (t, w) (t', w') ↔
+      (t = .root ∧ t' = .fam ∧ (∀ a : A, w 0 ≤ a) ∧ Lax799700.SetFamily.SSFam (w' 0)) ∨
+      (t = .fam ∧ t' = .elem ∧
+        (Lax799700.SetFamily.SSMem (w' 0) (w 0) ∧ Lax799700.SetFamily.SSFam (w 0)) ∧ Lax799700.SetFamily.SSElem (w' 0)) := by
+  change RelMap (M := crawlInterp.Map A) Lax117614.WebsiteGraphs.wsEdge ![(t, w), (t', w')] ↔ _
+  rw [FOInterpretation.relMap_map]
+  cases t <;> cases t' <;>
+    simp [crawlInterp, Lax799700.SetFamily.SSFam, Lax799700.SetFamily.SSElem, Lax799700.SetFamily.SSMem, Formula.realize_rel₁, Formula.realize_rel₂]
+
+@[simp]
+theorem crawl_root_iff (t : CrawlTag) (w : Fin 1 → A) :
+    Lax117614.WebsiteGraphs.WSRoot (A := crawlInterp.Map A) (t, w) ↔ t = .root ∧ ∀ a : A, w 0 ≤ a := by
+  change RelMap (M := crawlInterp.Map A) Lax117614.WebsiteGraphs.wsRoot ![(t, w)] ↔ _
+  rw [FOInterpretation.relMap_map]
+  cases t <;> simp [crawlInterp]
+
+@[simp]
+theorem crawl_target_iff (t : CrawlTag) (w : Fin 1 → A) :
+    Lax117614.WebsiteGraphs.WSTarget (A := crawlInterp.Map A) (t, w) ↔ t = .elem ∧ Lax799700.SetFamily.SSElem (w 0) := by
+  change RelMap (M := crawlInterp.Map A) Lax117614.WebsiteGraphs.wsTarget ![(t, w)] ↔ _
+  rw [FOInterpretation.relMap_map]
+  cases t <;> simp [crawlInterp, Lax799700.SetFamily.SSElem, Formula.realize_rel₁]
+
+@[simp]
+theorem crawl_marked_iff (t : CrawlTag) (w : Fin 1 → A) :
+    Lax117614.WebsiteGraphs.WSMarked (A := crawlInterp.Map A) (t, w) ↔
+      match t with
+      | .root => ∀ a : A, w 0 ≤ a
+      | .fam => Lax799700.SetFamily.SSMarked (w 0)
+      | .elem => Lax799700.SetFamily.SSElem (w 0) := by
+  change RelMap (M := crawlInterp.Map A) Lax117614.WebsiteGraphs.wsMarked ![(t, w)] ↔ _
+  rw [FOInterpretation.relMap_map]
+  cases t <;> simp [crawlInterp, Lax799700.SetFamily.SSMarked, Lax799700.SetFamily.SSElem, Formula.realize_rel₁]
+
+end Characterizations
+
+/-! ### Counting by tag slices -/
+
+section Counting
+
+variable {A : Type}
+
+/-- Membership in a per-tag family of subsets of the input, stated at the raw
+product type so that it applies to interpreted elements. -/
+def InSlices (s : CrawlTag → Set A) (p : CrawlTag × (Fin 1 → A)) : Prop :=
+  p.2 0 ∈ s p.1
+
+private theorem sum_crawlTag (f : CrawlTag → ℕ) :
+    ∑ t, f t = f .root + f .fam + f .elem := by
+  change ∑ t ∈ ({.root, .fam, .elem} : Finset CrawlTag), f t = _
+  rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide), Finset.sum_singleton]
+  omega
+
+variable [Lax799700.SetFamily.setSystem.Structure A] [LinearOrder A]
+
+omit [Lax799700.SetFamily.setSystem.Structure A] [LinearOrder A] in
+/-- The cardinality of a per-tag family of slices is the sum of the slice
+sizes. -/
+theorem ncard_inSlices [Finite A] (s : CrawlTag → Set A) :
+    {p : crawlInterp.Map A | InSlices s p}.ncard =
+      (s .root).ncard + (s .fam).ncard + (s .elem).ncard := by
+  have h1 : {q : CrawlTag × A | q.2 ∈ s q.1}.ncard =
+      {p : crawlInterp.Map A | InSlices s p}.ncard :=
+    ncard_setOf_equiv ((Equiv.refl CrawlTag).prodCongr (Equiv.funUnique (Fin 1) A).symm)
+      fun q => Iff.rfl
+  rw [← h1, ncard_tagged_eq_sum s, sum_crawlTag]
+
+/-- The tag slices of the crawl produced from a subfamily `G`: the minimum on
+the root tag, `G` on the set tag, the ground elements on the element tag.
+Instantiated at `G := SSMarked` this is also the decomposition of the marked
+set. -/
+def coverSlices (G : A → Prop) : CrawlTag → Set A
+  | .root => {a : A | ∀ b : A, a ≤ b}
+  | .fam => {a : A | G a}
+  | .elem => {a : A | Lax799700.SetFamily.SSElem a}
+
+omit [Lax799700.SetFamily.setSystem.Structure A] in
+/-- On a finite linearly ordered nonempty type, the set of minima is a
+singleton. -/
+theorem ncard_min_slice [Finite A] [Nonempty A] :
+    {a : A | ∀ b : A, a ≤ b}.ncard = 1 := by
+  obtain ⟨m, hm⟩ : ∃ m : A, ∀ a : A, m ≤ a := Finite.exists_min id
+  have hset : {a : A | ∀ b : A, a ≤ b} = {m} := by
+    ext a
+    constructor
+    · intro ha
+      exact le_antisymm (ha m) (hm a)
+    · rintro rfl
+      exact hm
+  rw [hset, Set.ncard_singleton]
+
+private theorem marked_iff_inSlices (p : crawlInterp.Map A) :
+    Lax117614.WebsiteGraphs.WSMarked p ↔ InSlices (coverSlices Lax799700.SetFamily.SSMarked) p := by
+  obtain ⟨t, w⟩ := p
+  cases t
+  · exact (crawl_marked_iff _ w).trans Iff.rfl
+  · exact (crawl_marked_iff _ w).trans Iff.rfl
+  · exact (crawl_marked_iff _ w).trans Iff.rfl
+
+/-- The marked set of the interpreted website decomposes into tag slices. -/
+theorem marked_eq_slices :
+    {p : crawlInterp.Map A | Lax117614.WebsiteGraphs.WSMarked p} =
+      {p : crawlInterp.Map A | InSlices (coverSlices Lax799700.SetFamily.SSMarked) p} :=
+  Set.ext fun p => marked_iff_inSlices p
+
+end Counting
+
+/-! ### Correctness -/
+
+section Correctness
+
+variable {A : Type}
+
+private theorem tuple_eta (w : Fin 1 → A) : w = fun _ => w 0 :=
+  funext fun j => congrArg w (Subsingleton.elim j 0)
+
+/-- Correctness of the interpretation: the set system has a small cover iff
+the interpreted website has a cheap crawl. -/
+theorem hasSmallSetCover_iff_crawl_map (A : Type) [Lax799700.SetFamily.setSystem.Structure A]
+    [LinearOrder A] [Finite A] [Nonempty A] :
+    Lax799700.SetFamily.HasSmallSetCover A ↔ Lax117614.GraphCrawlingProblem.HasCheapCrawl (crawlInterp.Map A) := by
+  have hfin : Finite (crawlInterp.Map A) := crawlInterp.map_finite A
+  obtain ⟨m, hm⟩ : ∃ m : A, ∀ a : A, m ≤ a := Finite.exists_min id
+  constructor
+  · -- a cover of at most `B` sets becomes a crawl: root, chosen sets, all
+    -- elements
+    rintro ⟨-, G, hGF, hcov, hcard⟩
+    refine ⟨hfin, (.root, fun _ => m), (crawl_root_iff _ _).mpr ⟨rfl, hm⟩,
+      InSlices (coverSlices G), hm, ?_, ?_, ?_⟩
+    · -- every target is crawled
+      rintro ⟨t, w⟩ hT
+      obtain ⟨rfl, hE⟩ := (crawl_target_iff t w).mp hT
+      exact hE
+    · -- everything crawled is reachable from the root
+      rintro ⟨t, w⟩ hp
+      cases t with
+      | root =>
+        have hw0 : w 0 = m := le_antisymm (hp m) (hm (w 0))
+        have heq : ((CrawlTag.root, w) : crawlInterp.Map A) = (.root, fun _ => m) := by
+          rw [tuple_eta w, hw0]
+        rw [heq]
+        exact Relation.ReflTransGen.refl
+      | fam =>
+        have hSr : InSlices (coverSlices G) (CrawlTag.root, fun _ => m) := hm
+        have hG : G (w 0) := hp
+        exact Relation.ReflTransGen.single ⟨hSr, hp,
+          (crawl_edge_iff _ _ _ _).mpr (Or.inl ⟨rfl, rfl, hm, hGF _ hG⟩)⟩
+      | elem =>
+        have hE : Lax799700.SetFamily.SSElem (w 0) := hp
+        obtain ⟨s, hGs, hmem⟩ := hcov (w 0) hE
+        have hSr : InSlices (coverSlices G) (CrawlTag.root, fun _ => m) := hm
+        have hSs : InSlices (coverSlices G) (CrawlTag.fam, fun _ => s) := hGs
+        refine Relation.ReflTransGen.tail (b := (CrawlTag.fam, fun _ => s)) ?_ ?_
+        · exact Relation.ReflTransGen.single ⟨hSr, hSs,
+            (crawl_edge_iff _ _ _ _).mpr (Or.inl ⟨rfl, rfl, hm, hGF s hGs⟩)⟩
+        · exact ⟨hSs, hp, (crawl_edge_iff _ _ _ _).mpr
+            (Or.inr ⟨rfl, rfl, ⟨hmem, hGF s hGs⟩, hE⟩)⟩
+    · -- the crawl stays within budget: compare the slices
+      rw [marked_eq_slices, ncard_inSlices, ncard_inSlices]
+      simp only [coverSlices]
+      have h1 : {a : A | ∀ b : A, a ≤ b}.ncard = 1 := ncard_min_slice
+      omega
+  · -- a cheap crawl yields a cover: the sets whose page is crawled
+    rintro ⟨-, r, hRr, S, hSr, hT, hreach, hcard⟩
+    obtain ⟨tr, wr⟩ := r
+    obtain ⟨htr, hwr⟩ := (crawl_root_iff tr wr).mp hRr
+    subst htr
+    -- crawled set pages are genuine sets of the family (reachability polices
+    -- the junk: the only edges into the set tag come from the root, guarded)
+    have hfam : ∀ w : Fin 1 → A, S (.fam, w) → Lax799700.SetFamily.SSFam (w 0) := by
+      intro w hw
+      rcases (hreach (.fam, w) hw).cases_tail with heq | ⟨c, -, hlink⟩
+      · exact CrawlTag.noConfusion
+          (congrArg (fun p : CrawlTag × (Fin 1 → A) => p.1) heq)
+      · obtain ⟨tc, wc⟩ := c
+        rcases (crawl_edge_iff tc .fam wc w).mp hlink.2.2 with ⟨-, -, -, hF⟩ | ⟨-, h, -⟩
+        · exact hF
+        · exact CrawlTag.noConfusion h
+    -- every crawled element page is entered from a crawled set page
+    have helem : ∀ w : Fin 1 → A, S (.elem, w) →
+        ∃ s, S (.fam, fun _ => s) ∧ Lax799700.SetFamily.SSMem (w 0) s := by
+      intro w hw
+      rcases (hreach (.elem, w) hw).cases_tail with heq | ⟨c, -, hlink⟩
+      · exact CrawlTag.noConfusion
+          (congrArg (fun p : CrawlTag × (Fin 1 → A) => p.1) heq)
+      · obtain ⟨tc, wc⟩ := c
+        rcases (crawl_edge_iff tc .elem wc w).mp hlink.2.2 with
+          ⟨-, h, -⟩ | ⟨htc, -, ⟨hmem, -⟩, -⟩
+        · exact CrawlTag.noConfusion h
+        · subst htc
+          refine ⟨wc 0, ?_, hmem⟩
+          rw [← tuple_eta wc]
+          exact hlink.1
+    refine ⟨‹Finite A›, fun s => S (.fam, fun _ => s), fun s hs => ?_, fun x hx => ?_, ?_⟩
+    · exact hfam _ hs
+    · obtain ⟨s, hs, hmem⟩ :=
+        helem (fun _ => x) (hT (.elem, fun _ => x) ((crawl_target_iff _ _).mpr ⟨rfl, hx⟩))
+      exact ⟨s, hs, hmem⟩
+    · -- the budget bounds the number of crawled set pages
+      have hsub : ∀ p : crawlInterp.Map A,
+          InSlices (coverSlices fun s => S (.fam, fun _ => s)) p → S p := by
+        intro p hp
+        obtain ⟨t, w⟩ := p
+        cases t with
+        | root =>
+          have hw : w = wr := funext fun j =>
+            (congrArg w (Subsingleton.elim j 0)).trans
+              ((le_antisymm (hp (wr 0)) (hwr (w 0))).trans
+                (congrArg wr (Subsingleton.elim (0 : Fin 1) j)))
+          exact (congrArg (Prod.mk CrawlTag.root) hw).symm ▸ hSr
+        | fam =>
+          have hG : S (.fam, fun _ => w 0) := hp
+          exact (congrArg (Prod.mk CrawlTag.fam) (tuple_eta w)).symm ▸ hG
+        | elem =>
+          have hE : Lax799700.SetFamily.SSElem (w 0) := hp
+          exact hT (.elem, w) ((crawl_target_iff _ _).mpr ⟨rfl, hE⟩)
+      have hle : {p : crawlInterp.Map A |
+            InSlices (coverSlices fun s => S (.fam, fun _ => s)) p}.ncard ≤
+          {x | S x}.ncard :=
+        Set.ncard_le_ncard (fun p hp => hsub p hp) (Set.toFinite _)
+      rw [ncard_inSlices] at hle
+      rw [marked_eq_slices, ncard_inSlices] at hcard
+      simp only [coverSlices] at hle hcard
+      have h1 : {a : A | ∀ b : A, a ≤ b}.ncard = 1 := ncard_min_slice
+      change {s : A | S (.fam, fun _ => s)}.ncard ≤ {x : A | Lax799700.SetFamily.SSMarked x}.ncard
+      omega
+
+end Correctness
+
+/-- **Set Cover ordered-FO-reduces to Graph Crawling** – the reduction of
+[Gauquier–Manolescu–Senellart 2026][gauquier2026efficient2], Prop. 4: a cover
+of at most `B` sets is a crawl of at most `|U| + B + 1` pages of the depth-2
+website. -/
+noncomputable def setCover_ordered_fo_reduction_graphCrawling :
+    SetCover ≤ᶠᵒ[≤] GraphCrawling where
+  Tag := CrawlTag
+  dim := 1
+  toInterpretation := crawlInterp
+  correct A _ _ _ _ := hasSmallSetCover_iff_crawl_map A
+
+/-!
+### Step 9: completeness
+
+Membership and hardness combine into the completeness theorem – the
+formalized counterpart of Prop. 4 of
+[Gauquier–Manolescu–Senellart 2026][gauquier2026efficient2]. Through the
+faithfulness theorem of step 6, it is a statement about the packaged
+concrete instances of step 1: `ConcreteCrawlHolds` is decided by a problem
+that is NP-complete, over an encoding that provably neither pads nor
+compresses.
+-/
+
+/-- The image of the hardness reduction is well-formed: the only root-marked
+page of an interpreted website is the minimum\'s root copy. -/
+theorem crawlInterp_wf (A : Type) [Lax799700.SetFamily.setSystem.Structure A] [LinearOrder A]
+    [Finite A] [Nonempty A] :
+    DecisionProblem.ofSentence Lax117614.CrawlInstances.crawlWFSentence (crawlInterp.Map A) := by
+  obtain ⟨mn, hmn⟩ : ∃ m : A, ∀ a : A, m ≤ a := Finite.exists_min id
+  refine realize_crawlWFSentence.mpr ⟨(.root, fun _ => mn),
+    (crawl_root_iff _ _).mpr ⟨rfl, hmn⟩, ?_⟩
+  rintro ⟨t, w⟩ hy
+  obtain ⟨rfl, hw⟩ := (crawl_root_iff t w).mp hy
+  have hw0 : w 0 = mn := le_antisymm (hw mn) (hmn (w 0))
+  exact congrArg (Prod.mk CrawlTag.root) (by rw [tuple_eta w, hw0])
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Mathlib.ModelTheory.Semantics
+import Mathlib.ModelTheory.Complexity
+import Mathlib.Tactic.FinCases
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# First-order interpretations and FO reductions
+
+Complexity theory is essentially absent from Mathlib because formalizing a
+machine model of computation (and resource bounds on it) is hard. However, many
+classical NP-hardness reductions do not need the full power of polynomial-time
+computation: the reduction is *first-order expressible* – the output structure
+can be described by fixed first-order formulas evaluated in the input
+structure. Such FO reductions are computable in AC⁰ ⊆ LOGSPACE ⊆ PTIME, so
+exhibiting an FO reduction is (much) stronger than exhibiting a Karp
+reduction ([Karp 1972][karp1972reducibility]), while being completely
+machine-model-free and therefore easy to
+formalize on top of Mathlib's `ModelTheory` library.
+
+This file defines:
+
+* `Lax117614Proofs.DescriptiveComplexity.DecisionProblem L`: a “problem” over the vocabulary `L`, i.e., a
+  property of `L`-structures;
+* `Lax117614Proofs.DescriptiveComplexity.FOInterpretation L L' Tag dim`: a tagged, `dim`-dimensional
+  first-order interpretation of a relational language `L'` in a language `L`,
+  mapping every `L`-structure `A` to an `L'`-structure `I.Map A` with universe
+  `Tag × (Fin dim → A)`;
+* `Lax117614Proofs.DescriptiveComplexity.FOInterpretation.IsQuantifierFree`: interpretations all of whose
+  defining formulas are quantifier-free (an even weaker reduction notion);
+* `Lax117614Proofs.DescriptiveComplexity.FOReduction P Q`: an FO reduction from problem `P` to problem
+  `Q`, i.e., an interpretation mapping yes-instances of `P` exactly to
+  yes-instances of `Q`.
+
+## Design notes
+
+The textbook notion of FO reduction maps a structure `A` to a structure with
+universe a definable subset of `A^k`, using a linear order on `A` to encode
+constantly many “sorts” of elements. To stay order-free and subset-free we
+instead tag tuples with elements of a finite type `Tag`, and use the full
+universe `Tag × A^dim`: junk elements are harmless in practice because the
+defining formulas can exclude them from all relations. Every tagged
+interpretation can be converted into a textbook `k`-ary FO reduction on
+ordered structures (using the order to encode constantly many tags), so the
+notion formalized here is a genuine form of FO reducibility.
+
+The universe of `I.Map A` is `Tag × (Fin dim → A)`, which is finite whenever
+`A` and `Tag` are (`FOInterpretation.map_finite`): FO reductions map finite
+structures to finite structures, as required for reductions between decision
+problems on finite structures.
+
+Following the usual convention of finite model theory, reductions are only
+required to be correct on *nonempty* structures (and their tag types are
+required to be nonempty, so that nonempty structures map to nonempty
+structures). Empty structures are degenerate: no fixed-dimension
+interpretation can produce a nonempty structure from an empty one, so e.g., no
+problem that is false on an empty structure could reduce to SAT (whose empty
+instance is trivially satisfiable), and hardness results would fail for
+spurious reasons.
+-/
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable (L L' : Language.{0, 0})
+
+namespace DecisionProblem
+
+variable {L} [L.IsRelational]
+
+@[ext]
+theorem ext {P Q : Lax904597.Problems.DecisionProblem L} (h : ∀ (A : Type) [L.Structure A], P A ↔ Q A) :
+    P = Q := by
+  obtain ⟨p, hp⟩ := P
+  obtain ⟨q, hq⟩ := Q
+  have : p = q := funext fun A => funext fun inst => propext (h A)
+  subst this
+  rfl
+
+end DecisionProblem
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax904597.Problems.DecisionProblem
+
+export Lax117614Proofs.DescriptiveComplexity.DecisionProblem (ext)
+
+end Lax904597.Problems.DecisionProblem
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable (L L' : Language.{0, 0})
+
+namespace DecisionProblem
+
+variable {L} [L.IsRelational]
+
+end DecisionProblem
+
+/-! ### Transport of relations along isomorphisms
+
+Proving the `iso_invariant` field of a `DecisionProblem` always starts the
+same way: the semantic property is phrased in terms of `RelMap r ![a]` /
+`RelMap r ![a, b]`, and one must know that these transport along an
+`L`-isomorphism. The two lemmas below package this step once and for all
+(`Mathlib`'s `StrongHomClass.map_rel` states it with `e ∘ ![a, b]`, which
+must first be normalized to `![e a, e b]`). -/
+
+section RelMapTransport
+
+variable {L} {A B : Type} [L.Structure A] [L.Structure B]
+
+/-- A unary relation transports along an `L`-isomorphism. -/
+theorem relMap_equiv₁ (e : A ≃[L] B) (r : L.Relations 1) (a : A) :
+    RelMap r ![a] ↔ RelMap r ![e a] := by
+  have h := StrongHomClass.map_rel e r ![a]
+  have hv : e ∘ ![a] = ![e a] := by
+    funext j
+    fin_cases j
+    simp
+  rw [hv] at h
+  exact h.symm
+
+/-- A binary relation transports along an `L`-isomorphism. -/
+theorem relMap_equiv₂ (e : A ≃[L] B) (r : L.Relations 2) (a b : A) :
+    RelMap r ![a, b] ↔ RelMap r ![e a, e b] := by
+  have h := StrongHomClass.map_rel e r ![a, b]
+  have hv : e ∘ ![a, b] = ![e a, e b] := by
+    funext j
+    fin_cases j <;> simp
+  rw [hv] at h
+  exact h.symm
+
+end RelMapTransport
+
+namespace FOInterpretation
+
+variable {L L' : Language.{0, 0}} {Tag : Type} {dim : ℕ}
+
+variable (I : Lax904597.Interpretations.FOInterpretation L L' Tag dim) (A : Type) [L.Structure A]
+
+theorem relMap_map [L'.IsRelational] {n : ℕ} (R : L'.Relations n) (xs : Fin n → I.Map A) :
+    RelMap R xs ↔ (I.relFormula R fun i => (xs i).1).Realize fun p => (xs p.1).2 p.2 :=
+  Iff.rfl
+
+end FOInterpretation
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax904597.Interpretations.FOInterpretation
+
+export Lax117614Proofs.DescriptiveComplexity.FOInterpretation (relMap_map)
+
+end Lax904597.Interpretations.FOInterpretation
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable (L L' : Language.{0, 0})
+
+namespace FOInterpretation
+
+variable {L L' : Language.{0, 0}} {Tag : Type} {dim : ℕ}
+
+variable (I : Lax904597.Interpretations.FOInterpretation L L' Tag dim) (A : Type) [L.Structure A]
+
+omit [L.Structure A] in
+/-- FO interpretations map finite structures to finite structures. -/
+theorem map_finite [Finite Tag] [Finite A] : Finite (I.Map A) :=
+  inferInstanceAs (Finite (Tag × (Fin dim → A)))
+
+end FOInterpretation
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax904597.Interpretations.FOInterpretation
+
+export Lax117614Proofs.DescriptiveComplexity.FOInterpretation (map_finite)
+
+end Lax904597.Interpretations.FOInterpretation
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable (L L' : Language.{0, 0})
+
+namespace FOInterpretation
+
+variable {L L' : Language.{0, 0}} {Tag : Type} {dim : ℕ}
+
+variable (I : Lax904597.Interpretations.FOInterpretation L L' Tag dim) (A : Type) [L.Structure A]
+
+end FOInterpretation
+
+variable {L L' : Language.{0, 0}}
+
+@[inherit_doc]
+scoped notation:50 P:51 " ≤ᶠᵒ " Q:51 => Lax904597.Interpretations.FOReduction P Q
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Mathlib.Data.Fintype.EquivFin
+import Mathlib.Data.Set.Card
+import Mathlib.SetTheory.Cardinal.Finite
+import Mathlib.Logic.Equiv.Prod
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Unary representation of numbers in finite structures
+
+The unary encoding: a number carried by an instance is the *cardinality of a
+marked set* – `Set.ncard` is the decoding function, and no order is needed.
+This file provides the shared lemma kit so that problem files do not hand-roll
+cardinality reasoning:
+
+* `Lax117614Proofs.DescriptiveComplexity.ncard_image_equiv` and its predicate form
+  `Lax117614Proofs.DescriptiveComplexity.ncard_setOf_equiv`: invariance of the decoded number under
+  equivalences (this is what feeds `DecisionProblem.iso_invariant` proofs);
+* `Lax117614Proofs.DescriptiveComplexity.initSeg` and `Lax117614Proofs.DescriptiveComplexity.ncard_initSeg`: the canonical encoding
+  of `k ≤ n` as the initial segment of `Fin n`;
+* `Lax117614Proofs.DescriptiveComplexity.ncard_compl_eq` and
+  `Lax117614Proofs.DescriptiveComplexity.ncard_compl_le_ncard_compl_iff`: complement cardinality
+  (`n - k`) and the resulting *reversal* of comparisons, which is what the
+  Vertex Cover ↔ Independent Set reductions run on;
+* `Lax117614Proofs.DescriptiveComplexity.nonempty_embedding_iff_ncard_le`: comparing decoded numbers is
+  comparing sizes – the bridge to the second-order rendering of a threshold,
+  where the injection witnessing the comparison is guessed as a relation
+  variable (used by the `Σ₁` definition of Clique);
+* `Lax117614Proofs.DescriptiveComplexity.nonempty_embedding_iff_ncard_le₂` and
+  `Lax117614Proofs.DescriptiveComplexity.ncard_setOf_equiv₂`: the same, for a threshold carried by a
+  marked *binary* relation – the arity-2 form of the representation, which is
+  what problems counting arcs rather than vertices need;
+* `Lax117614Proofs.DescriptiveComplexity.ncard_tagged_eq_sum`: cardinality under tag-disjoint union –
+  the tagged framework's *addition*;
+* `Lax117614Proofs.DescriptiveComplexity.ncard_univ_pi`: cardinality of a product of marked sets over
+  the coordinates of a tuple – the tagged framework's *multiplication*.
+
+Unary representation keeps numbers polynomial in the instance size; problems
+whose numbers must be exponential (SubsetSum and friends) use the binary
+representation of `Lax117614Proofs.DescriptiveComplexity.Numbers.Binary` instead.
+-/
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open Set
+
+/-- The decoded number is invariant under equivalences of the universe. -/
+theorem ncard_image_equiv {A B : Type} (e : A ≃ B) (s : Set A) :
+    (e '' s).ncard = s.ncard :=
+  Set.ncard_image_of_injective s e.injective
+
+/-- The number encoded by a marked set is invariant under an equivalence of
+universes carrying one mark predicate to the other. This is the form the
+transport of a threshold along an isomorphism (or along the equivalence
+underlying a one-dimensional interpretation) takes in practice. -/
+theorem ncard_setOf_equiv {A B : Type} (u : B ≃ A) {KB : B → Prop} {KA : A → Prop}
+    (hK : ∀ b, KB b ↔ KA (u b)) : {b | KB b}.ncard = {a | KA a}.ncard := by
+  rw [← ncard_image_equiv u {b | KB b}]
+  congr 1
+  ext a
+  constructor
+  · rintro ⟨b, hb, rfl⟩
+    exact (hK b).mp hb
+  · intro ha
+    exact ⟨u.symm a, (hK _).mpr (by simpa using ha), by simp⟩
+
+/-- Pulling a mark predicate back along `u.symm` does not change the number it
+encodes: the special case of `Lax117614Proofs.DescriptiveComplexity.ncard_setOf_equiv` where the
+predicate on the target universe is the transported one. -/
+theorem ncard_setOf_symm {A B : Type} (u : B ≃ A) (S : B → Prop) :
+    {b | S b}.ncard = {a | S (u.symm a)}.ncard :=
+  ncard_setOf_equiv u fun b => by simp
+
+/-- The canonical unary encoding of `k` in a universe of size `n`: the
+initial segment of `Fin n` of length `k`. -/
+def initSeg (n k : ℕ) : Set (Fin n) := {i | (i : ℕ) < k}
+
+/-- The initial segment of length `k ≤ n` indeed encodes `k`. -/
+theorem ncard_initSeg (n k : ℕ) (h : k ≤ n) : (initSeg n k).ncard = k := by
+  rw [← Nat.card_coe_set_eq]
+  have e : initSeg n k ≃ Fin k :=
+    { toFun := fun p => ⟨p.1.1, p.2⟩
+      invFun := fun j => ⟨⟨j.1, lt_of_lt_of_le j.2 h⟩, j.2⟩
+      left_inv := fun p => rfl
+      right_inv := fun j => rfl }
+  rw [Nat.card_congr e, Nat.card_eq_fintype_card, Fintype.card_fin]
+
+/-- **Comparing decoded numbers is comparing sizes**: on a finite universe the
+number encoded by the marked set `P` is at most the one encoded by `Q` exactly
+when the `P`-elements inject into the `Q`-elements. This is the bridge between
+the cardinality reading of a threshold and its second-order rendering, where
+the injection is *guessed* as a binary relation variable. -/
+theorem nonempty_embedding_iff_ncard_le {A : Type} [Finite A] (P Q : A → Prop) :
+    Nonempty ({x // P x} ↪ {x // Q x}) ↔ {x | P x}.ncard ≤ {x | Q x}.ncard := by
+  classical
+  have : Fintype A := Fintype.ofFinite A
+  have hP : {x | P x}.ncard = Nat.card {x // P x} := (Nat.card_coe_set_eq _).symm
+  have hQ : {x | Q x}.ncard = Nat.card {x // Q x} := (Nat.card_coe_set_eq _).symm
+  rw [hP, hQ, Nat.card_eq_fintype_card, Nat.card_eq_fintype_card]
+  exact Function.Embedding.nonempty_iff_card_le
+
+/-! ### Thresholds on pairs
+
+Problems whose objective counts *arcs* rather than vertices – Feedback Arc Set,
+Max Cut – need a threshold that can reach `n²`, which a marked subset of the
+universe cannot. The same unary idea one arity up does reach it: the number is
+the cardinality of a marked *binary* relation, decoded as the `Set.ncard` of the
+corresponding set of pairs. It stays order-free and isomorphism-invariant, and
+the whole kit above applies at the type `A × A`; the two lemmas below are just
+its curried form. -/
+
+/-- Cardinality under tag-disjoint union: on a universe of tagged elements,
+the cardinalities of the per-tag marked sets add up. This is how the tagged
+framework represents *addition*. -/
+theorem ncard_tagged_eq_sum {T A : Type} [Fintype T] [Finite A] (s : T → Set A) :
+    {p : T × A | p.2 ∈ s p.1}.ncard = ∑ t, (s t).ncard := by
+  rw [← Nat.card_coe_set_eq]
+  refine (Nat.card_congr (Equiv.subtypeProdEquivSigmaSubtype fun t a => a ∈ s t)).trans ?_
+  rw [Nat.card_sigma]
+  exact Finset.sum_congr rfl fun t _ => Nat.card_coe_set_eq (s t)
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax117614Proofs.DescriptiveComplexity.Interpretation
+import Mathlib.ModelTheory.Order
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Ordered first-order reductions
+
+Textbook FO reductions ([Immerman 1999][immerman1999descriptive],
+*Descriptive Complexity*, ch. 3) operate on *ordered* finite structures: the
+input structure comes with a linear order on
+its universe, which the defining formulas may mention. The order is essential
+for many reductions: e.g., reducing SAT to 3-colorability threads an OR-gadget
+chain along the order of each clause's literals, which no order-free
+first-order interpretation can express.
+
+This file provides the ordered variant of `Lax117614Proofs.DescriptiveComplexity.FOReduction`:
+
+* an `(L.sum Language.order).Structure` instance on any linearly ordered
+  `L`-structure, realizing the extra binary symbol `leSymb` as `≤`;
+* `Lax117614Proofs.DescriptiveComplexity.OrderedFOReduction P Q`: a first-order interpretation of `L'` in
+  the ordered expansion `L.sum Language.order`, mapping yes-instances of `P`
+  exactly to yes-instances of `Q` – for every *finite* linearly ordered input
+  structure. Finiteness matters: gadget constructions traverse the order and
+  need minima, maxima and successors.
+
+Since the problem `P` does not mention the order and correctness is required
+for *every* linear order on the input structure, an `OrderedFOReduction` is
+what descriptive complexity calls an order-invariant FO reduction.
+-/
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable (L : Language.{0, 0})
+
+section OrderedStructures
+
+variable (A : Type) [L.Structure A] [LE A]
+
+variable {L A}
+
+@[simp]
+theorem relMap_sumInl {n : ℕ} (r : L.Relations n) (x : Fin n → A) :
+    RelMap (L := L.sum Language.order) (Sum.inl r) x ↔ RelMap r x :=
+  Iff.rfl
+
+end OrderedStructures
+
+variable {L} {L' : Language.{0, 0}}
+
+@[inherit_doc]
+scoped notation:50 P:51 " ≤ᶠᵒ[≤] " Q:51 => Lax904597.Interpretations.OrderedFOReduction P Q
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Mathlib.Order.PiLex
+import Mathlib.Data.Prod.Lex
+import Mathlib.Data.Set.Card
+import Lax117614Proofs.DescriptiveComplexity.Ordered
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Walking a finite linear order, first-order
+
+Shared machinery for constructions that traverse a finite linear order – or the
+lexicographic order on tuples – one step at a time, with each step described by
+a first-order guard over the ordered expansion `L.sum Language.order`.
+
+Two clients, one technique. The SO-Horn definition of HORN-SAT
+(`Lax117614Proofs.DescriptiveComplexity.Problems.HornSat.Definability`) assembles the unbounded body of
+an input clause by walking the order of its elements; the translation of
+FO(LFP) into SO-Horn (`Lax117614Proofs.DescriptiveComplexity.FixedPointHorn`) walks the lexicographic
+order of *stage* and *valuation* tuples to derive the complement of a fixed
+point. Both need the same three ingredients, provided here:
+
+* **guards**: formulas `Lax117614Proofs.DescriptiveComplexity.minF`, `Lax117614Proofs.DescriptiveComplexity.maxF`,
+  `Lax117614Proofs.DescriptiveComplexity.succF` – being minimal, maximal, the immediate successor – and
+  their tuple analogues `Lax117614Proofs.DescriptiveComplexity.minTupF`, `Lax117614Proofs.DescriptiveComplexity.maxTupF`,
+  `Lax117614Proofs.DescriptiveComplexity.succTupF` for the lexicographic order, with realization lemmas
+  phrased purely in terms of the order of the structure;
+* **induction**: `Lax117614Proofs.DescriptiveComplexity.order_induction`, walking any finite linear order
+  from its minimum along immediate successors – applied not only to the
+  universe of a structure but to lexicographic tuple orders over it;
+* **the bridge to `Lex`**: the coordinatewise conditions realized by the tuple
+  guards characterize bottom, top and covering
+  (`Lax117614Proofs.DescriptiveComplexity.tupSucc_iff_covBy`…) in `Lex (Fin D → A)`, and
+  `Lax117614Proofs.DescriptiveComplexity.prodLex_covBy_iff`/`Lax117614Proofs.DescriptiveComplexity.finCovBy_iff` do the same for
+  the lexicographic product heading a static index; so a walk described by
+  guards is a walk along covers of a bona fide finite linear order.
+
+Finally `Lax117614Proofs.DescriptiveComplexity.orank` – the rank of an element of a finite linear order,
+the number of its strict predecessors – converts that walk into arithmetic:
+rank `0` at the bottom (`Lax117614Proofs.DescriptiveComplexity.orank_eq_zero`), `+1` along a cover
+(`Lax117614Proofs.DescriptiveComplexity.orank_covBy`), `Nat.card - 1` at the top
+(`Lax117614Proofs.DescriptiveComplexity.orank_isTop`). This is how a fixed-point stage indexed by a
+tuple is matched with the `ℕ`-indexed stages of
+`Lax117614Proofs.DescriptiveComplexity.derivesIn`.
+-/
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Order guards -/
+
+section Guards
+
+variable {L : Language.{0, 0}} {α : Type}
+
+/-- `x ≤ y`, as a formula over the ordered expansion. -/
+noncomputable def leF (x y : α) : (L.sum Language.order).Formula α :=
+  Relations.formula₂ leSymb (Term.var x) (Term.var y)
+
+/-- The variable `x` holds a minimum. -/
+noncomputable def minF (x : α) : (L.sum Language.order).Formula α :=
+  (leF (Sum.inl x) (Sum.inr 0)).iAlls (Fin 1)
+
+variable {A : Type} [L.Structure A] [LinearOrder A] {v : α → A}
+
+@[simp]
+theorem realize_leF (x y : α) : (leF (L := L) x y).Realize v ↔ v x ≤ v y := by
+  rw [leF, Formula.realize_rel₂, relMap_leSymb]
+  exact Iff.rfl
+
+@[simp]
+theorem realize_minF (x : α) : (minF (L := L) x).Realize v ↔ ∀ a : A, v x ≤ a := by
+  rw [minF]
+  simp only [Formula.realize_iAlls, realize_leF, Sum.elim_inl, Sum.elim_inr]
+  exact ⟨fun h a => h fun _ => a, fun h i => h (i 0)⟩
+
+end Guards
+
+/-! ### Immediate predecessors, and induction along a finite linear order -/
+
+section Pred
+
+variable {A : Type} [LinearOrder A] [Finite A]
+
+end Pred
+
+/-! ### The lexicographic successor of a tuple, coordinatewise -/
+
+section TupSucc
+
+variable {D : ℕ} {A : Type} [LinearOrder A]
+
+end TupSucc
+
+/-! ### Tuple guards, for the lexicographic order -/
+
+section TupGuards
+
+variable {D : ℕ} {L : Language.{0, 0}} {γ : Type}
+
+variable {A : Type} [L.Structure A] [LinearOrder A] {v : γ → A}
+
+end TupGuards
+
+/-! ### The bridge to `Lex`: bottom, top and covering, coordinatewise
+
+The tuple guards above speak coordinatewise; the walk they describe is along
+the finite linear order `Lex (Fin D → A)`. These lemmas identify the two
+languages. (`Lex` is a type synonym, so `Finite` and `Nonempty` instances are
+provided for it here.) -/
+
+section LexBridge
+
+instance {α : Type*} [Finite α] : Finite (Lex α) := Finite.of_equiv α toLex
+
+instance {α : Type*} [Nonempty α] : Nonempty (Lex α) := Nonempty.map toLex ‹_›
+
+variable {D : ℕ} {A : Type} [LinearOrder A]
+
+/-! #### The lexicographic product with a static head -/
+
+variable {J B : Type} [LinearOrder J] [LinearOrder B]
+
+end LexBridge
+
+/-! ### Deciding the lexicographic order of two tuples
+
+`Lax117614Proofs.DescriptiveComplexity.succTupF` *walks* the lexicographic order; the two
+guards below *decide* it, which is what a reduction defining the order of its
+image has to do. They are stated at arbitrary selectors `sel`, `sel'` into a
+shared variable type, rather than at the fixed layout `Fin 2 × Fin D` of
+`Lax117614Proofs.DescriptiveComplexity.lexTupleLeF`, because their consumers compare tuples
+sitting at arbitrary positions among the free variables. -/
+
+section LexDecide
+
+variable {D : ℕ} {L : Language.{0, 0}} {γ : Type}
+
+variable {A : Type} [L.Structure A] [LinearOrder A] {v : γ → A}
+
+end LexDecide
+
+/-! ### Reaching an element from below a cover -/
+
+section CovByCases
+
+variable {α : Type*} [LinearOrder α]
+
+end CovByCases
+
+/-! ### The rank of an element of a finite linear order -/
+
+section Rank
+
+variable {A : Type} [LinearOrder A]
+
+variable [Finite A]
+
+end Rank
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax117614Proofs.DescriptiveComplexity.Vocabulary
+import Lax117614Proofs.DescriptiveComplexity.Interpretation
+import Lax117614Proofs.DescriptiveComplexity.Numbers.Unary
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Set Cover, Hitting Set and Set Packing: definitions
+
+The three classical problems on set systems ([Karp 1972][karp1972reducibility]),
+as decision problems on `FirstOrder.Language.setSystem`-structures: a universe
+carrying two unary marks separating the ground *elements* from the *sets* of a
+family, a binary incidence relation between them, and a third unary mark
+carrying the numeric threshold `k` in the *unary representation* of
+`Lax117614Proofs.DescriptiveComplexity.Numbers.Unary` (the threshold is the cardinality
+`Set.ncard` of the marked set, order-free and isomorphism-invariant for free).
+
+* `Lax117614Proofs.DescriptiveComplexity.SetCover`: some subfamily of at most `k` sets covers every
+  element;
+* `Lax117614Proofs.DescriptiveComplexity.HittingSet`: some set of at most `k` elements meets every
+  set of the family;
+* `Lax117614Proofs.DescriptiveComplexity.SetPacking`: some subfamily of at least `k` pairwise
+  disjoint sets exists.
+
+They are the set-system counterparts of the clique family
+(`Lax117614Proofs.DescriptiveComplexity.Problems.CliqueFamily`), and are organized the same way: the
+semantics is carried by generic properties of predicates on a type –
+`Lax117614Proofs.DescriptiveComplexity.CoversOn`, its transpose `Lax117614Proofs.DescriptiveComplexity.HitsOn` (elements
+and sets exchanged, incidence read backwards) and `Lax117614Proofs.DescriptiveComplexity.PacksOn` –
+which the isomorphism-invariance proofs and the reductions share. Set Cover
+and Hitting Set being literally one property read in two directions is what
+makes them inter-reducible by a single interpretation
+(`Lax117614Proofs.DescriptiveComplexity.Problems.SetFamily.Reductions`), just as complementation
+relates Clique and Independent Set.
+
+Two conventions worth stating once:
+
+* Nothing forces an element of the universe to be an element or a set, or
+  forbids it to be both: elements outside both marks are junk that no
+  condition mentions, which is what lets a first-order interpretation build a
+  set system inside a tagged power of its input universe without a
+  definable-subset mechanism. Junk *marked* elements would change the
+  threshold, so interpretations remain responsible for the mark they define.
+* Disjointness in `Lax117614Proofs.DescriptiveComplexity.PacksOn` is required of the ground
+  elements only. This is not cosmetic: the interpretation of
+  `Lax117614Proofs.DescriptiveComplexity.Problems.SetFamily.FromGraphs` produces junk tuples incident
+  to two sets each, and those must not count as witnesses of an intersection.
+
+As with the clique family, cardinality thresholds are only meaningful on
+finite structures, so finiteness of the universe is part of the yes-instances;
+by `Lax117614Proofs.DescriptiveComplexity.ComplexityClass.mem_congr_finite` this does not affect
+any complexity-theoretic statement.
+-/
+
+namespace FirstOrder
+
+namespace Language
+
+end Language
+
+end FirstOrder
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### The generic covering property
+
+The property underlying both problems, for arbitrary unary predicates `Ep`
+(ground elements), `Fp` (sets of the family) and `Kp` (marks), and an
+arbitrary binary predicate `Mp` (incidence) on a type. -/
+
+section Generic
+
+variable {A : Type}
+
+/-! #### The threshold as an injection
+
+On a finite universe, comparing the decoded numbers is comparing sizes, so the
+threshold condition can equivalently be read as the existence of an injection.
+This is the form the second-order definitions guess. -/
+
+section Embedding
+
+variable [Finite A]
+
+end Embedding
+
+variable {B : Type}
+
+/-- `CoversOn` transports along an equivalence commuting with the four
+predicates. -/
+theorem CoversOn.of_equiv (u : B ≃ A) {EB FB KB : B → Prop} {MB : B → B → Prop}
+    {EA FA KA : A → Prop} {MA : A → A → Prop}
+    (hE : ∀ b, EB b ↔ EA (u b)) (hF : ∀ b, FB b ↔ FA (u b))
+    (hM : ∀ b b', MB b b' ↔ MA (u b) (u b')) (hK : ∀ b, KB b ↔ KA (u b))
+    (h : Lax799700.SetFamily.CoversOn EB FB MB KB) : Lax799700.SetFamily.CoversOn EA FA MA KA := by
+  obtain ⟨G, hGF, hcov, hcard⟩ := h
+  refine ⟨fun a => G (u.symm a), fun s hs => ?_, fun x hx => ?_, ?_⟩
+  · have := (hF (u.symm s)).mp (hGF _ hs)
+    simpa using this
+  · obtain ⟨s, hs, hms⟩ := hcov (u.symm x) ((hE (u.symm x)).mpr (by simpa using hx))
+    refine ⟨u s, by simpa using hs, ?_⟩
+    have := (hM (u.symm x) s).mp hms
+    simpa using this
+  · rw [← ncard_setOf_equiv u hK, ← ncard_setOf_symm u G]
+    exact hcard
+
+end Generic
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax799700.SetFamily.CoversOn
+
+export Lax117614Proofs.DescriptiveComplexity.CoversOn (of_equiv)
+
+end Lax799700.SetFamily.CoversOn
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Generic
+
+variable {A : Type}
+
+variable {B : Type}
+
+private theorem symm_hUn {PB : B → Prop} {PA : A → Prop} (u : B ≃ A)
+    (hP : ∀ b, PB b ↔ PA (u b)) (a : A) : PA a ↔ PB (u.symm a) := by
+  rw [hP]
+  simp
+
+private theorem symm_hBin {MB : B → B → Prop} {MA : A → A → Prop} (u : B ≃ A)
+    (hM : ∀ b b', MB b b' ↔ MA (u b) (u b')) (a a' : A) :
+    MA a a' ↔ MB (u.symm a) (u.symm a') := by
+  rw [hM]
+  simp
+
+/-- `CoversOn` transports along an equivalence, iff version. -/
+theorem CoversOn.equiv_iff (u : B ≃ A) {EB FB KB : B → Prop} {MB : B → B → Prop}
+    {EA FA KA : A → Prop} {MA : A → A → Prop}
+    (hE : ∀ b, EB b ↔ EA (u b)) (hF : ∀ b, FB b ↔ FA (u b))
+    (hM : ∀ b b', MB b b' ↔ MA (u b) (u b')) (hK : ∀ b, KB b ↔ KA (u b)) :
+    Lax799700.SetFamily.CoversOn EB FB MB KB ↔ Lax799700.SetFamily.CoversOn EA FA MA KA :=
+  ⟨CoversOn.of_equiv u hE hF hM hK,
+    CoversOn.of_equiv u.symm (symm_hUn u hE) (symm_hUn u hF) (symm_hBin u hM)
+      (symm_hUn u hK)⟩
+
+end Generic
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax799700.SetFamily.CoversOn
+
+export Lax117614Proofs.DescriptiveComplexity.CoversOn (equiv_iff)
+
+end Lax799700.SetFamily.CoversOn
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+section Generic
+
+variable {A : Type}
+
+variable {B : Type}
+
+end Generic
+
+/-! ### The two problems -/
+
+section Problems
+
+section Shorthands
+
+variable {A : Type} [Lax799700.SetFamily.setSystem.Structure A]
+
+end Shorthands
+
+variable (A : Type) [Lax799700.SetFamily.setSystem.Structure A]
+
+end Problems
+
+/-! ### Isomorphism-invariance and the bundled problems -/
+
+section Iso
+
+variable {A B : Type} [Lax799700.SetFamily.setSystem.Structure A] [Lax799700.SetFamily.setSystem.Structure B]
+
+private theorem ssElem_map (e : A ≃[Lax799700.SetFamily.setSystem] B) (a : A) :
+    Lax799700.SetFamily.SSElem a ↔ Lax799700.SetFamily.SSElem (e a) :=
+  relMap_equiv₁ e Lax799700.SetFamily.ssElem a
+
+private theorem ssFam_map (e : A ≃[Lax799700.SetFamily.setSystem] B) (a : A) :
+    Lax799700.SetFamily.SSFam a ↔ Lax799700.SetFamily.SSFam (e a) :=
+  relMap_equiv₁ e Lax799700.SetFamily.ssFam a
+
+private theorem ssMem_map (e : A ≃[Lax799700.SetFamily.setSystem] B) (a b : A) :
+    Lax799700.SetFamily.SSMem a b ↔ Lax799700.SetFamily.SSMem (e a) (e b) :=
+  relMap_equiv₂ e Lax799700.SetFamily.ssMem a b
+
+private theorem ssMarked_map (e : A ≃[Lax799700.SetFamily.setSystem] B) (a : A) :
+    Lax799700.SetFamily.SSMarked a ↔ Lax799700.SetFamily.SSMarked (e a) :=
+  relMap_equiv₁ e Lax799700.SetFamily.ssMarked a
+
+/-- The set-cover threshold property is isomorphism-invariant. -/
+theorem hasSmallSetCover_iso (e : A ≃[Lax799700.SetFamily.setSystem] B) :
+    Lax799700.SetFamily.HasSmallSetCover A ↔ Lax799700.SetFamily.HasSmallSetCover B :=
+  and_congr e.toEquiv.finite_iff
+    (CoversOn.equiv_iff e.toEquiv (ssElem_map e) (ssFam_map e) (ssMem_map e)
+      (ssMarked_map e))
+
+end Iso
+
+/-- SET COVER, as a problem on set systems: is there a subfamily covering
+every ground element, at most as large as the marked set? -/
+def SetCover : Lax904597.Problems.DecisionProblem Lax799700.SetFamily.setSystem where
+  Holds := fun A inst => @Lax799700.SetFamily.HasSmallSetCover A inst
+  iso_invariant := fun e => hasSmallSetCover_iso e
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax117614Proofs.DescriptiveComplexity.Vocabulary
+import Lax117614Proofs.DescriptiveComplexity.Interpretation
+import Lax117614Proofs.DescriptiveComplexity.Numbers.Unary
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Steiner Tree: definitions
+
+STEINER TREE ([Karp 1972][karp1972reducibility]) in its *node-weighted* form
+with unit weights: given a graph, a set of *terminals* and a threshold `k`, is
+there a connected set of vertices containing every terminal and using at most
+`k` non-terminals? The vocabulary `FirstOrder.Language.steinerGraph` is that of
+graphs with two unary marks – the terminals, and the marked set carrying `k`
+in the *unary representation* of `Lax117614Proofs.DescriptiveComplexity.Numbers.Unary`.
+
+Karp's original problem weights *edges* and bounds the total weight; on a tree
+the two readings differ by one (`#edges = #vertices - 1`), so the reduction
+below would carry over, but the bridge between them needs the fact that a
+connected graph has at least `n - 1` edges. Mathlib has it only for trees on a
+whole vertex type (`SimpleGraph.IsTree.card_edgeFinset`), so the edge-weighted
+version waits for that glue; the node-weighted version is the standard variant
+and is what this file formalizes.
+
+## Connectivity, and its first-order certificate
+
+Connectivity (`Lax117614Proofs.DescriptiveComplexity.ConnectedOn`) is stated with
+`Relation.ReflTransGen` over the *symmetric* restriction of adjacency to the
+chosen set, so it is the usual undirected notion and is not first-order. As
+for acyclicity in `Lax117614Proofs.DescriptiveComplexity.Problems.Feedback`, what saves the
+membership proof is a certificate: a root of the chosen set together with a
+strict partial order in which every other chosen vertex has a chosen neighbor
+strictly below it (`Lax117614Proofs.DescriptiveComplexity.connectedOn_iff_exists_root_order`). Walking
+down that order reaches the root, and the root joins any two vertices.
+
+Producing the certificate from connectivity is the direction with content: it
+needs a *distance*, which `Relation.ReflTransGen` does not carry. The
+`Lax117614Proofs.DescriptiveComplexity.reachIn` staging below supplies it – reachability in at most
+`n` steps, with `Nat.find` picking the least such `n` – and that is the whole
+of the extra machinery. It is stated for an arbitrary relation, so the
+Hamilton problems and the edge-weighted Steiner tree can reuse it.
+-/
+
+namespace FirstOrder
+
+namespace Language
+
+end Language
+
+end FirstOrder
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Connectivity and its certificate -/
+
+section Connectivity
+
+variable {A : Type}
+
+/-! #### Reachability in a bounded number of steps
+
+`Relation.ReflTransGen` carries no length, and the certificate needs one: the
+order it guesses is “distance to the root”. -/
+
+/-- Reachability in at most `n` steps. -/
+def reachIn (R : A → A → Prop) : ℕ → A → A → Prop
+  | 0, x, y => x = y
+  | n + 1, x, y => reachIn R n x y ∨ ∃ z, reachIn R n x z ∧ R z y
+
+/-- Reachability is reachability in some bounded number of steps. -/
+theorem reflTransGen_iff_exists_reachIn (R : A → A → Prop) (x y : A) :
+    Relation.ReflTransGen R x y ↔ ∃ n, reachIn R n x y := by
+  constructor
+  · intro h
+    induction h with
+    | refl => exact ⟨0, rfl⟩
+    | tail _ hbc ih =>
+      obtain ⟨n, hn⟩ := ih
+      exact ⟨n + 1, Or.inr ⟨_, hn, hbc⟩⟩
+  · rintro ⟨n, hn⟩
+    induction n generalizing y with
+    | zero => exact hn ▸ Relation.ReflTransGen.refl
+    | succ k ih =>
+      rcases hn with h | ⟨z, hz, hzy⟩
+      · exact ih _ h
+      · exact (ih _ hz).tail hzy
+
+/-! #### The certificate -/
+
+end Connectivity
+
+/-! #### Connectivity costs edges
+
+The certificate gives each non-root member of a connected set a *parent edge*,
+and that assignment is injective: two members sharing an edge would have to be
+each other's parent, hence strictly below each other. This is the
+`n - 1` edge bound for connected graphs, in the form the edge-weighted Steiner
+tree needs, and it is proved from the certificate rather than from a spanning
+tree. -/
+
+/-! ### The problem -/
+
+section Generic
+
+variable {A : Type}
+
+variable {B : Type}
+
+end Generic
+
+section Problem
+
+section Shorthands
+
+end Shorthands
+
+end Problem
+
+section Iso
+
+end Iso
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax117614Proofs.DescriptiveComplexity.Ordered
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Relativized first-order interpretations (definable target universes)
+
+An `Lax117614Proofs.DescriptiveComplexity.FOInterpretation` fixes the target universe to all of
+`Tag × A^dim`. That is convenient for *subset*-style problems – a yes-witness
+lives on part of the universe and junk elements sit isolated and unused – but
+it cannot target a **spanning** problem such as HAMILTON CIRCUIT, where a
+yes-witness (a tour) must visit *every* universe element: junk points with no
+valid incident edges make every interpreted instance a no-instance.
+
+The textbook remedy ([Immerman 1999][immerman1999descriptive]) is a **domain
+formula**: the target universe is a *definable subset* of `Tag × A^dim`. This
+file adds it as a layer *on top of* `FOInterpretation`, so that no existing
+interpretation, reduction or problem file changes:
+
+* `Lax117614Proofs.DescriptiveComplexity.RelFOInterpretation` extends `FOInterpretation` with a
+  `domFormula : Tag → L.Formula (Fin dim)`;
+* `Lax117614Proofs.DescriptiveComplexity.RelFOInterpretation.MapRel` is the interpreted structure carried by
+  the subtype `{x : Tag × A^dim // domFormula holds of x}`;
+* `Lax117614Proofs.DescriptiveComplexity.RelOrderedFOReduction` (notation `≤ʳᶠᵒ[≤]`) is the ordered reduction
+  through such an interpretation, carrying the extra obligation
+  `dom_nonempty` – a definable domain can be empty on a nonempty structure, so
+  `Nonempty Tag` does not by itself guarantee a nonempty output;
+* `Lax117614Proofs.DescriptiveComplexity.OrderedFOReduction.toRel` embeds an ordinary ordered reduction as a
+  relativized one with `domFormula := ⊤`, the transparency of the whole-universe
+  case being an isomorphism (`Lax117614Proofs.DescriptiveComplexity.FOInterpretation.toRelLEquiv`) rather than
+  a definitional equality.
+
+This is the hardness-side machinery of relativized reductions; it is what a
+hardness proof for a spanning problem needs. Membership closure under
+relativized reductions lives in `Lax117614Proofs.DescriptiveComplexity.FixedPointStepRel`, and is
+not needed when membership is a direct second-order sentence.
+-/
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L L' : Language.{0, 0}} {Tag : Type} {dim : ℕ}
+
+namespace RelFOInterpretation
+
+variable (I : Lax904597.Relativized.RelFOInterpretation L L' Tag dim) (A : Type) [L.Structure A]
+
+end RelFOInterpretation
+
+/-! ### Functoriality on isomorphisms -/
+
+namespace RelFOInterpretation
+
+variable [L'.IsRelational] (I : Lax904597.Relativized.RelFOInterpretation L L' Tag dim)
+  {M N : Type} [L.Structure M] [L.Structure N]
+
+end RelFOInterpretation
+
+/-! ### The whole-universe case is an ordinary interpretation -/
+
+/-! ### Relativized ordered reductions -/
+
+@[inherit_doc]
+scoped notation:50 P:51 " ≤ʳᶠᵒ[≤] " Q:51 => Lax904597.Relativized.RelOrderedFOReduction P Q
+
+namespace RelOrderedFOReduction
+
+variable [L.IsRelational] [L'.IsRelational] {P : Lax904597.Problems.DecisionProblem L} {Q : Lax904597.Problems.DecisionProblem L'}
+
+end RelOrderedFOReduction
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Mathlib.Data.Fintype.Lattice
+import Lax117614Proofs.DescriptiveComplexity.Complexity
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Second-order definability with bounded alternation
+
+Foundation for *defining* the levels `Σₖ`/`Πₖ` (`k ≥ 1`) of the polynomial
+hierarchy logically, by Fagin's ([Fagin 1974][fagin1974generalized]) and
+Stockmeyer's ([Stockmeyer 1976][stockmeyer1976polynomial]) theorems: `Σₖᵖ`
+consists of
+the problems definable by a second-order sentence with `k` alternating blocks
+of second-order quantifiers starting existentially – on unordered finite
+structures (the first existential block can guess a linear order, so the
+order-free definition is equivalent to the classical ordered one).
+
+No object-level second-order syntax is needed: a second-order quantifier
+block (`Lax117614Proofs.DescriptiveComplexity.SOBlock`) is a finite family of relation variables with
+given arities, its instantiations are Lean-level (`SOBlock.structure` turns
+an assignment of relations into a structure over the block's vocabulary
+`SOBlock.lang`), and only the first-order kernel is object-level – a sentence
+over the base language expanded by all blocks (`Lax117614Proofs.DescriptiveComplexity.soLang`).
+`Lax117614Proofs.DescriptiveComplexity.SORealize` evaluates the alternating quantification, and
+`Lax117614Proofs.DescriptiveComplexity.SigmaSODefinable` / `Lax117614Proofs.DescriptiveComplexity.PiSODefinable` state that a
+decision problem is defined by such a sentence *on nonempty finite
+structures*.
+
+This file proves the two structural facts about these notions that do not
+involve reductions:
+
+* isomorphism-invariance (`Lax117614Proofs.DescriptiveComplexity.sorealize_iso`) – so second-order
+  definable properties are bona fide decision problems;
+* the duality `Πₖ = co-Σₖ` (`Lax117614Proofs.DescriptiveComplexity.piSODefinable_iff_compl`), by
+  negating the kernel and flipping the quantifiers.
+
+The rest of the definitional theory lives in dedicated files: functoriality
+and padding in `Lax117614Proofs.DescriptiveComplexity.SecondOrderLift`, closure under FO reductions in
+`Lax117614Proofs.DescriptiveComplexity.SecondOrderPull`, closure under ordered FO reductions in
+`Lax117614Proofs.DescriptiveComplexity.SecondOrderOrdered`, and the resulting definition of the levels
+`Σₖᵖ`/`Πₖᵖ` for `k ≥ 1` in `Lax117614Proofs.DescriptiveComplexity.Hierarchy`.
+-/
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Second-order quantifier blocks -/
+
+attribute [instance] Lax904597.SecondOrder.SOBlock.ιFinite
+
+variable {L : Language.{0, 0}}
+
+/-! ### Isomorphism-invariance -/
+
+section Iso
+
+end Iso
+
+/-! ### Duality: `Πₖ` is co-`Σₖ` -/
+
+section Duality
+
+end Duality
+
+/-! ### Atoms in the relation variables of a block
+
+The clausal fragments of existential second-order logic – SO-Horn
+(`Lax117614Proofs.DescriptiveComplexity.SecondOrderHorn`) and SO-Krom
+(`Lax117614Proofs.DescriptiveComplexity.SecondOrderKrom`) – represent their first-order kernel as
+data: a list of clauses built from *atoms* in the quantified relation
+variables, over a shared list of universally quantified first-order variables.
+The atom type and its semantics are common to both fragments, so they live
+here. -/
+
+section Atoms
+
+variable {B : Lax904597.SecondOrder.SOBlock} {k : ℕ}
+
+end Atoms
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax117614Proofs.DescriptiveComplexity.SecondOrder
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Functoriality of block expansion, and padding with trivial blocks
+
+Infrastructure for the second-order definability layer of
+`Lax117614Proofs.DescriptiveComplexity.SecondOrder`:
+
+* *Functoriality*: a language morphism `Φ : L →ᴸ L'` lifts through the
+  expansion by a list of blocks (`Lax117614Proofs.DescriptiveComplexity.soLangLift`), and alternating
+  second-order satisfaction is invariant when the base structure is expanded
+  along `Φ` (`Lax117614Proofs.DescriptiveComplexity.sorealize_soLangLift`).
+* *Embedded first-order sentences*: a sentence of the base language, embedded
+  into the block expansion (`Lax117614Proofs.DescriptiveComplexity.soLangEmbed`), can be pulled out of
+  the second-order quantification when it appears as a conjunct or as the
+  premise of an implication (`Lax117614Proofs.DescriptiveComplexity.sorealize_inf_embed`,
+  `Lax117614Proofs.DescriptiveComplexity.sorealize_imp_embed`). This is how the auxiliary order of an
+  ordered reduction is eliminated: the order becomes a second-order variable
+  of the first block, guarded by the first-order sentence “it is a linear
+  order”.
+* *Padding*: appending or prepending the trivial (empty) block
+  (`Lax117614Proofs.DescriptiveComplexity.SOBlock.trivial`) does not change alternating second-order
+  satisfaction (`Lax117614Proofs.DescriptiveComplexity.sorealize_append_trivial`), so `Σₖ`- and
+  `Πₖ`-definability satisfy the level inclusions of the polynomial hierarchy:
+  `Σₖ ⊆ Σₖ₊₁ ∩ Πₖ₊₁` and dually (`Lax117614Proofs.DescriptiveComplexity.SigmaSODefinable.succ`,
+  `Lax117614Proofs.DescriptiveComplexity.SigmaSODefinable.piSucc`, `Lax117614Proofs.DescriptiveComplexity.PiSODefinable.succ`,
+  `Lax117614Proofs.DescriptiveComplexity.PiSODefinable.sigmaSucc`).
+
+Languages vary through all the inductions, so the recursive definitions and
+statements take them as explicit arguments.
+-/
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Assignments always exist -/
+
+instance SOBlock.instNonemptyAssignment (B : Lax904597.SecondOrder.SOBlock) (A : Type) :
+    Nonempty (B.Assignment A) :=
+  ⟨fun _ _ => True⟩
+
+end Lax117614Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+
+export Lax117614Proofs.DescriptiveComplexity.SOBlock (instNonemptyAssignment)
+
+end Lax904597.SecondOrder.SOBlock
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Functoriality of block expansion -/
+
+/-! ### Embedding the base language into a block expansion -/
+
+/-! ### The trivial block, and padding -/
+
+/-! ### Level inclusions at the definability level -/
+
+variable {L : Language.{0, 0}} [L.IsRelational] {k : ℕ} {P : Lax904597.Problems.DecisionProblem L}
+
+end Lax117614Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Mathlib.ModelTheory.Syntax
+import Mathlib.ModelTheory.Semantics
+import Lax117614.CrawlInstances
+import Lax117614.GraphCrawlingProblem
+import Lax117614.WebsiteGraphs
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Declaring a vocabulary
+
+A relational vocabulary is always declared the same way: an inductive of
+relation symbols indexed by arity, a `Language` whose function symbols are
+`Empty`, its `IsRelational` instance, one abbreviation naming each symbol at
+its arity, and one predicate reading each symbol off a structure. Only the
+names and the arities differ.
+
+`fo_language` takes those and writes the rest:
+
+```
+/-- The relational language of pattern-and-host graphs. -/
+fo_language twoGraphs with tg where
+  /-- `patV a`: `a` is a vertex of the pattern graph. -/
+  patV : 1
+  /-- `hostV a`: `a` is a vertex of the host graph. -/
+  hostV : 1
+```
+
+declares `twoGraphsRel` (with `DecidableEq`), `Language.twoGraphs` with its
+`IsRelational` instance, and the symbols `tgPatV` and `tgHostV`. The prefix is
+the one the library's convention asks for, `tg` naming the symbols of
+`Language.twoGraphs`. The docstring of the command becomes the docstring of the
+language, and each symbol's becomes that of its constructor and its
+abbreviation.
+
+A vocabulary lives in `namespace FirstOrder.Language`, next to Mathlib's, while
+the predicates reading it off a structure live with the problem, in
+`namespace Lax117614Proofs.DescriptiveComplexity`. So they are two commands, and
+`fo_predicates Language.twoGraphs tg` writes the second half:
+
+```
+def TGPatV {A : Type} [Language.twoGraphs.Structure A] (a₀ : A) : Prop :=
+  RelMap tgPatV ![a₀]
+```
+
+one predicate per symbol, named by the prefix in upper case, as the catalog
+names them throughout. It reads the symbols out of the environment, so it takes
+no list; the vocabulary must have been declared by `fo_language`, or by hand
+following the same convention.
+
+The generated declarations are the hand-written ones, so a vocabulary
+converted to these commands changes nothing that reads it.
+-/
+
+namespace Lax117614Proofs.DescriptiveComplexity
+
+open Lean Elab Command
+
+/-- One symbol of a vocabulary: `patV : 1`. -/
+syntax foSymDecl := (docComment)? ident " : " num
+
+/-- Declare a relational language and its symbols; see the module docstring. -/
+syntax (name := foLanguage) (docComment)?
+  "fo_language " ident " with " ident " where" manyIndent(ppLine foSymDecl) : command
+
+/-- Declare the predicates reading a vocabulary's symbols off a structure; see
+the module docstring. -/
+syntax (name := foPredicates) "fo_predicates " ident ident : command
+
+namespace FOVocabulary
+
+end FOVocabulary
+
+end Lax117614Proofs.DescriptiveComplexity
+
+

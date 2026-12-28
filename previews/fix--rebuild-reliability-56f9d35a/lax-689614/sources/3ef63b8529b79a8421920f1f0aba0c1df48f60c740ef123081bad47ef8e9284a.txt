@@ -1,0 +1,398 @@
+import Lax689614Proofs.VariableFoldLayout
+
+set_option backward.isDefEq.respectTransparency false
+
+namespace Lax689614Proofs.CircuitStreaming
+
+open Lax429075Proofs.CircuitBuilder Lax429075Proofs.Streaming
+open Lax434930.PolynomialTime
+
+theorem flatMap_replicate_sum {α : Type} (xs : List α) (f : α → ℕ) :
+    (xs.flatMap (fun x => List.replicate (f x) true)) = List.replicate ((xs.map f).sum) true := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.flatMap_cons, List.map_cons, List.sum_cons, ih, List.replicate_add]
+
+def sumNumber {I : Type} (count : Number I) (term : Number (Option I)) : Number I where
+  value a := ((List.range (count.value a)).map (fun i => term.value (extend a (List.replicate i true)))).sum
+  code := Code.loop count term.code
+  correct a := by
+    rw [Code.eval_loop]
+    simp only [Number.correct, flatMap_replicate_sum]
+
+def termCost {I : Type} (count : Number I) (term : Expression (Option I)) : Number I :=
+  sumNumber count term.cost
+
+theorem termCost_value {I : Type} (count : Number I) (term : Expression (Option I)) (a : I → Word) :
+    (termCost count term).value a =
+      prefixCost (fun i => term.value (extend a (List.replicate i true))) (count.value a) := by
+  simp only [termCost, sumNumber, Expression.cost_correct, prefixCost]
+
+def indexedOutput {I : Type} (i start : Number I) (term : Expression (Option I)) : Number I :=
+  i.bind (term.outputAt (start.rename some))
+
+theorem indexedOutput_value {I : Type} (i start : Number I) (term : Expression (Option I)) (a : I → Word) :
+    (indexedOutput i start term).value a =
+      (compile (start.value a) (term.value (extend a (List.replicate (i.value a) true)))).output := by
+  simp only [indexedOutput, Number.bind, Expression.outputAt_value, Number.rename, extend_some]
+
+def variableFoldCode {I : Type} (conjunction : Bool) (start count : Number I)
+    (term : Expression (Option I)) : Code I :=
+  let i : Number (Option I) := .length none
+  let s := start.rename some
+  let c := count.rename some
+  let lifted := term.rename (Option.map some)
+  let terms := Code.loop count (term.run (s.add (termCost i lifted)))
+  let total := termCost count term
+  let initial := (GateCode.constant (.constant conjunction)).code (start.add total)
+  let rev := (c.sub (.constant 1)).sub i
+  let left := indexedOutput rev (s.add (termCost rev lifted)) lifted
+  let current := ((start.add total).rename some).add i
+  let gate := if conjunction then GateCode.conj left current else GateCode.disj left current
+  .append terms (.append initial (Code.loop count (gate.code (current.add (.constant 1)))))
+
+theorem variableFoldCode_correct {I : Type} (conjunction : Bool) (start count : Number I)
+    (term : Expression (Option I)) (a : I → Word) :
+    (variableFoldCode conjunction start count term).eval a =
+      gatesWord (start.value a) (compile (start.value a)
+        (foldExpr conjunction ((List.range (count.value a)).map
+          (fun i => term.value (extend a (List.replicate i true)))))).gates := by
+  rw [compile_fold_variable_word]
+  cases conjunction <;>
+    simp only [variableFoldCode, Bool.false_eq_true, Bool.true_eq, ite_false, ite_true,
+      code_append_eval, Code.eval_loop, Expression.eval_run, GateCode.correct, GateCode.value,
+      termCost_value, indexedOutput_value, Expression.rename, Number.add, Number.sub,
+      Number.constant, Number.length, Number.rename, Test.constant, extend_some, extend_skip,
+      extend, Option.elim_none, List.length_replicate, foldGate]
+
+def variableFold {I : Type} (conjunction : Bool) (count : Number I) (term : Expression (Option I)) :
+    Expression I where
+  value a := foldExpr conjunction ((List.range (count.value a)).map
+    (fun i => term.value (extend a (List.replicate i true))))
+  cost := ((termCost count term).add count).add (.constant 1)
+  output := ((Number.length none).add ((termCost count term).rename some)).add (count.rename some)
+  code := variableFoldCode conjunction (.length none) (count.rename some) (term.rename (Option.map some))
+  cost_correct a := by
+    simp only [Number.add, Number.constant, termCost_value, foldExpr_cost, List.length_map,
+      List.length_range, List.map_map, Function.comp_def, prefixCost]
+  output_correct a start := by
+    rw [compile_fold_output]
+    simp only [Number.add, Number.length, Number.rename, termCost_value, extend_some,
+      extend, Option.elim_none, Option.elim_some, List.length_replicate, List.map_map, Function.comp_def,
+      List.length_map, List.length_range, prefixCost]
+  correct a start := by
+    rw [variableFoldCode_correct]
+    simp only [Number.length, Number.rename, Expression.rename, extend_some, extend_skip,
+      extend, Option.elim_none, List.length_replicate]
+
+end Lax689614Proofs.CircuitStreaming
+import Lax429075Proofs.ExpressionFold
+
+set_option backward.isDefEq.respectTransparency false
+
+namespace Lax689614Proofs.CircuitStreaming
+
+open Lax429075Proofs Lax429075Proofs.CircuitBuilder Lax429075Proofs.Streaming
+open Lax429075.Circuits Lax429075.Tseitin
+
+def prefixCost (f : ℕ → Expr) (n : ℕ) : ℕ := ((List.range n).map (fun i => (f i).cost)).sum
+
+theorem prefixCost_zero (f : ℕ → Expr) : prefixCost f 0 = 0 := rfl
+
+theorem prefixCost_succ (f : ℕ → Expr) (n : ℕ) : prefixCost f (n + 1) = prefixCost f n + (f n).cost := by
+  simp [prefixCost, List.range_succ]
+
+theorem compileMany_variable_range' (start offset n : ℕ) (f : ℕ → Expr) :
+    gatesWord (start + prefixCost f offset)
+      (compileMany (start + prefixCost f offset) ((List.range' offset n).map f)).gates =
+      (List.range' offset n).flatMap (fun i => gatesWord (start + prefixCost f i)
+        (compile (start + prefixCost f i) (f i)).gates) := by
+  induction n generalizing offset with
+  | zero => simp [compileMany, gatesWord_nil]
+  | succ n ih =>
+    simp only [List.range'_succ, List.map_cons, List.flatMap_cons, compileMany, gatesWord_append,
+      compile_length]
+    have he : start + prefixCost f offset + (f offset).cost = start + prefixCost f (offset + 1) := by
+      rw [prefixCost_succ]; omega
+    rw [he, ih]
+
+theorem compileMany_variable_range (start n : ℕ) (f : ℕ → Expr) :
+    gatesWord start (compileMany start ((List.range n).map f)).gates =
+      (List.range n).flatMap (fun i => gatesWord (start + prefixCost f i)
+        (compile (start + prefixCost f i) (f i)).gates) := by
+  simpa [← List.range_eq_range', prefixCost_zero] using compileMany_variable_range' start 0 n f
+
+theorem compileMany_variable_outputs' (start offset n : ℕ) (f : ℕ → Expr) :
+    (compileMany (start + prefixCost f offset) ((List.range' offset n).map f)).outputs =
+      (List.range' offset n).map (fun i => (compile (start + prefixCost f i) (f i)).output) := by
+  induction n generalizing offset with
+  | zero => rfl
+  | succ n ih =>
+    simp only [List.range'_succ, List.map_cons, compileMany, compile_length]
+    have he : start + prefixCost f offset + (f offset).cost = start + prefixCost f (offset + 1) := by
+      rw [prefixCost_succ]; omega
+    rw [he, ih]
+
+theorem compileMany_variable_outputs (start n : ℕ) (f : ℕ → Expr) :
+    (compileMany start ((List.range n).map f)).outputs =
+      (List.range n).map (fun i => (compile (start + prefixCost f i) (f i)).output) := by
+  simpa [← List.range_eq_range', prefixCost_zero] using compileMany_variable_outputs' start 0 n f
+
+theorem reverse_range_map {α : Type} (n : ℕ) (f : ℕ → α) :
+    ((List.range n).map f).reverse = (List.range n).map (fun i => f (n - 1 - i)) := by
+  rw [← List.map_reverse]
+  have hr : (List.range n).reverse = (List.range n).map (n - 1 - ·) := by
+    simpa [← List.range_eq_range'] using (List.reverse_range' (s := 0) (n := n))
+  rw [hr, List.map_map]
+  rfl
+
+theorem compile_fold_variable_word (conjunction : Bool) (start n : ℕ) (f : ℕ → Expr) :
+    gatesWord start (compile start (foldExpr conjunction ((List.range n).map f))).gates =
+      (List.range n).flatMap (fun i => gatesWord (start + prefixCost f i)
+        (compile (start + prefixCost f i) (f i)).gates) ++
+      (CNFOutput.segment (gateClauses (start + prefixCost f n) (.constant conjunction)) ++
+        (List.range n).flatMap (fun i => CNFOutput.segment
+          (gateClauses (start + prefixCost f n + i + 1)
+            (foldGate conjunction
+              (compile (start + prefixCost f (n - 1 - i)) (f (n - 1 - i))).output
+              (start + prefixCost f n + i))))) := by
+  rw [compile_fold_gates, gatesWord_append, gatesWord_cons, compileMany_variable_range,
+    compileMany_length, compileMany_variable_outputs, reverse_range_map]
+  simp only [List.map_map, Function.comp_def]
+  change _ = _
+  rw [combineGates_range_word]
+  rfl
+
+end Lax689614Proofs.CircuitStreaming
+import Lax689614.RegularPlay
+import Lax689614Proofs.Grundy
+import Mathlib.Tactic.DeriveFintype
+
+namespace Lax689614Proofs
+
+open Lax689614 PositiveCNF
+
+inductive Vertex (φ : Formula)
+  | s | t
+  | a : Fin φ.clauses.length → Vertex φ
+  | b : Fin φ.clauses.length → Vertex φ
+  | v : Fin (Construction.R φ) → Vertex φ
+  | vt : Fin (Construction.R φ) → Vertex φ
+  | f : Fin φ.nvars → Vertex φ
+  | y : Fin (Construction.K φ) → Vertex φ
+  | z : Fin (Construction.K φ) → Vertex φ
+  deriving DecidableEq, Fintype
+
+def label {φ : Formula} : Vertex φ → ℕ
+  | .s => Construction.s
+  | .t => Construction.t
+  | .a j => Construction.a φ j
+  | .b j => Construction.b φ j
+  | .v i => Construction.v φ i
+  | .vt i => Construction.vt φ i
+  | .f i => Construction.f φ i
+  | .y i => Construction.y φ i
+  | .z i => Construction.z φ i
+
+theorem label_injective (φ : Formula) : Function.Injective (@label φ) := by
+  intro x y he
+  cases x <;> cases y <;>
+    simp only [label, Construction.s, Construction.t, Construction.a, Construction.b,
+      Construction.v, Construction.vt, Construction.f, Construction.y, Construction.z,
+      Construction.R, Construction.K] at he
+  all_goals first | rfl | omega | (congr 1; apply Fin.ext; omega)
+
+@[simp] theorem label_inj {φ : Formula} (x y : Vertex φ) : label x = label y ↔ x = y :=
+  (label_injective φ).eq_iff
+
+theorem label_mem_board {φ : Formula} (x : Vertex φ) : label x ∈ Construction.board φ := by
+  cases x <;>
+    simp only [label, Construction.board, Finset.mem_range, Construction.size,
+      Construction.s, Construction.t, Construction.a, Construction.b, Construction.v,
+      Construction.vt, Construction.f, Construction.y, Construction.z,
+      Construction.R, Construction.K]
+  all_goals omega
+
+def vertexEdge (φ : Formula) (x w : Vertex φ) : Prop :=
+  (x = .s ∧ w = .t) ∨
+  (∃ j, x = .s ∧ w = .a j) ∨
+  (∃ j, x = .a j ∧ w = .b j) ∨
+  (∃ j i, x = .b j ∧ w = .v i) ∨
+  (∃ i, x = .v i ∧ w = .vt i) ∨
+  (∃ i : Fin φ.nvars, ∃ h : i.val < Construction.R φ,
+    x = .v ⟨i.val, h⟩ ∧ w = .f i) ∨
+  (∃ j : Fin φ.clauses.length, ∃ i ∈ φ.clauses[j], x = .b j ∧ w = .f i) ∨
+  (∃ i, x = .s ∧ w = .y i) ∨
+  (∃ i, x = .y i ∧ w = .z i)
+
+def vertexGraph (φ : Formula) : SimpleGraph (Vertex φ) := SimpleGraph.fromRel (vertexEdge φ)
+
+theorem label_edge {φ : Formula} (x w : Vertex φ) :
+    Construction.Edge φ (label x) (label w) ↔ vertexEdge φ x w := by
+  have inj := label_injective φ
+  constructor
+  · rintro (hst | hsa | hab | hbv | hvt | hvf | hbf | hsy | hyz)
+    · exact Or.inl ⟨inj hst.1, inj hst.2⟩
+    · obtain ⟨j, hj, hx, hw⟩ := hsa
+      exact Or.inr (Or.inl ⟨⟨j, hj⟩, inj hx, inj hw⟩)
+    · obtain ⟨j, hj, hx, hw⟩ := hab
+      exact Or.inr (Or.inr (Or.inl ⟨⟨j, hj⟩, inj hx, inj hw⟩))
+    · obtain ⟨j, hj, i, hi, hx, hw⟩ := hbv
+      exact Or.inr (Or.inr (Or.inr (Or.inl ⟨⟨j, hj⟩, ⟨i, hi⟩, inj hx, inj hw⟩)))
+    · obtain ⟨i, hi, hx, hw⟩ := hvt
+      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨⟨i, hi⟩, inj hx, inj hw⟩))))
+    · obtain ⟨i, hi, hx, hw⟩ := hvf
+      have hir : i < Construction.R φ := by unfold Construction.R; omega
+      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨⟨i, hi⟩, hir, inj hx, inj hw⟩)))))
+    · obtain ⟨j, i, hi, hx, hw⟩ := hbf
+      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨j, i, hi, inj hx, inj hw⟩))))))
+    · obtain ⟨i, hi, hx, hw⟩ := hsy
+      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨⟨i, hi⟩, inj hx, inj hw⟩)))))))
+    · obtain ⟨i, hi, hx, hw⟩ := hyz
+      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨⟨i, hi⟩, inj hx, inj hw⟩)))))))
+  · rintro (hst | hsa | hab | hbv | hvt | hvf | hbf | hsy | hyz)
+    · exact Or.inl ⟨congrArg label hst.1, congrArg label hst.2⟩
+    · obtain ⟨j, hx, hw⟩ := hsa
+      exact Or.inr (Or.inl ⟨j.val, j.isLt, congrArg label hx, congrArg label hw⟩)
+    · obtain ⟨j, hx, hw⟩ := hab
+      exact Or.inr (Or.inr (Or.inl ⟨j.val, j.isLt, congrArg label hx, congrArg label hw⟩))
+    · obtain ⟨j, i, hx, hw⟩ := hbv
+      exact Or.inr (Or.inr (Or.inr (Or.inl ⟨j.val, j.isLt, i.val, i.isLt, congrArg label hx, congrArg label hw⟩)))
+    · obtain ⟨i, hx, hw⟩ := hvt
+      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨i.val, i.isLt, congrArg label hx, congrArg label hw⟩))))
+    · obtain ⟨i, _, hx, hw⟩ := hvf
+      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨i.val, i.isLt, congrArg label hx, congrArg label hw⟩)))))
+    · obtain ⟨j, i, hi, hx, hw⟩ := hbf
+      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨j, i, hi, congrArg label hx, congrArg label hw⟩))))))
+    · obtain ⟨i, hx, hw⟩ := hsy
+      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨i.val, i.isLt, congrArg label hx, congrArg label hw⟩)))))))
+    · obtain ⟨i, hx, hw⟩ := hyz
+      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨i.val, i.isLt, congrArg label hx, congrArg label hw⟩)))))))
+
+theorem label_adj {φ : Formula} (x w : Vertex φ) :
+    (Construction.graph φ).Adj (label x) (label w) ↔ (vertexGraph φ).Adj x w := by
+  simp only [Construction.graph, vertexGraph, SimpleGraph.fromRel_adj, ne_eq, label_inj, label_edge]
+
+theorem board_eq_image (φ : Formula) :
+    Construction.board φ = Finset.univ.image (@label φ) := by
+  ext x
+  constructor
+  · intro hx
+    simp only [Construction.board, Finset.mem_range, Construction.size] at hx
+    apply Finset.mem_image.mpr
+    by_cases hs : x = 0
+    · exact ⟨.s, Finset.mem_univ _, hs.symm⟩
+    by_cases ht : x = 1
+    · exact ⟨.t, Finset.mem_univ _, ht.symm⟩
+    by_cases ha : x < 2 + φ.clauses.length
+    · refine ⟨.a ⟨x - 2, by omega⟩, Finset.mem_univ _, ?_⟩
+      dsimp [label, Construction.a]; omega
+    by_cases hb : x < 2 + 2 * φ.clauses.length
+    · refine ⟨.b ⟨x - (2 + φ.clauses.length), by omega⟩, Finset.mem_univ _, ?_⟩
+      dsimp [label, Construction.b]; omega
+    by_cases hv : x < 2 + 2 * φ.clauses.length + Construction.R φ
+    · refine ⟨.v ⟨x - (2 + 2 * φ.clauses.length), by omega⟩, Finset.mem_univ _, ?_⟩
+      dsimp [label, Construction.v]; omega
+    by_cases hvt : x < 2 + 2 * φ.clauses.length + 2 * Construction.R φ
+    · refine ⟨.vt ⟨x - (2 + 2 * φ.clauses.length + Construction.R φ), by omega⟩,
+        Finset.mem_univ _, ?_⟩
+      dsimp [label, Construction.vt]; omega
+    by_cases hf : x < 2 + 2 * φ.clauses.length + 2 * Construction.R φ + φ.nvars
+    · refine ⟨.f ⟨x - (2 + 2 * φ.clauses.length + 2 * Construction.R φ), by omega⟩,
+        Finset.mem_univ _, ?_⟩
+      dsimp [label, Construction.f]; omega
+    by_cases hy : x < 2 + 2 * φ.clauses.length + 2 * Construction.R φ + φ.nvars + Construction.K φ
+    · refine ⟨.y ⟨x - (2 + 2 * φ.clauses.length + 2 * Construction.R φ + φ.nvars), by omega⟩,
+        Finset.mem_univ _, ?_⟩
+      dsimp [label, Construction.y]; omega
+    · refine ⟨.z ⟨x - (2 + 2 * φ.clauses.length + 2 * Construction.R φ + φ.nvars + Construction.K φ),
+        by omega⟩, Finset.mem_univ _, ?_⟩
+      dsimp [label, Construction.z]; omega
+  · rintro hx
+    obtain ⟨v, _, rfl⟩ := Finset.mem_image.mp hx
+    exact label_mem_board v
+
+end Lax689614Proofs
+import Lax689614Proofs.GraphEncoding
+import Lax689614Proofs.Sizes
+
+namespace Lax689614Proofs
+
+open Lax689614 PositiveCNF ArcKayles Encoding
+
+def noGraph : Graph := ⟨0, ⊥⟩
+def yesGraph : Graph := ⟨2, ⊤⟩
+
+theorem winning_empty {V : Type} [DecidableEq V] (G : SimpleGraph V) : ¬ Winning G ∅ := by
+  rw [winning_iff_move]; simp
+
+theorem noGraph_losing : ¬ Winning noGraph.graph Finset.univ := by
+  have he : (Finset.univ : Finset (Fin 0)) = ∅ := by ext i; exact Fin.elim0 i
+  change ¬ Winning (⊥ : SimpleGraph (Fin 0)) Finset.univ
+  rw [he]; exact winning_empty _
+
+theorem yesGraph_winning : Winning yesGraph.graph Finset.univ := by
+  change Winning (⊤ : SimpleGraph (Fin 2)) Finset.univ
+  apply (winning_iff_move _ _).mpr
+  refine ⟨0, Finset.mem_univ _, 1, Finset.mem_univ _, by decide, ?_⟩
+  have he : remove (Finset.univ : Finset (Fin 2)) 0 1 = ∅ := by decide
+  rw [he]; exact winning_empty _
+
+noncomputable def reduceWord (w : List Bool) : List Bool :=
+  match parseFormula w with
+  | none => graphWord noGraph
+  | some φ => if φ.clauses = [] then graphWord yesGraph
+      else graphWord (Construction.labeledGraph (oddify φ))
+
+theorem formulaWord_mem (φ : Formula) : formulaWord φ ∈ positiveCNF ↔ FirstWins φ := by
+  constructor
+  · rintro ⟨ψ, he, hw⟩
+    exact formulaWord_injective he ▸ hw
+  · intro hw; exact ⟨φ, rfl, hw⟩
+
+theorem empty_conjunction_wins (φ : Formula) (h : φ.clauses = []) : FirstWins φ := by
+  apply cnf_of_satisfied
+  intro C hC
+  simp [h] at hC
+
+theorem reduceWord_correct (w : List Bool) :
+    w ∈ positiveCNF ↔ reduceWord w ∈ arcKayles := by
+  classical
+  cases hp : parseFormula w with
+  | none =>
+    have hn : w ∉ positiveCNF := by
+      rintro ⟨φ, rfl, _⟩
+      rw [parseFormula_word] at hp
+      contradiction
+    simp [reduceWord, hp, graphWord_mem, noGraph_losing, hn]
+  | some φ =>
+    have hw := parseFormula_sound hp
+    have hmem : w ∈ positiveCNF ↔ FirstWins φ := hw ▸ formulaWord_mem φ
+    rw [hmem]
+    by_cases hc : φ.clauses = []
+    · simp [reduceWord, hp, hc, graphWord_mem, yesGraph_winning, empty_conjunction_wins φ hc]
+    · simp only [reduceWord, hp, hc, ↓reduceIte, graphWord_mem]
+      exact ((labeled_graph_correct (oddify φ)).trans (reduction_correct_nonempty φ hc)).symm
+
+theorem reduceWord_length_bound (w : List Bool) :
+    (reduceWord w).length ≤ (17 * w.length + 22) ^ 2 + (17 * w.length + 22) + 1 := by
+  classical
+  cases hp : parseFormula w with
+  | none => simp [reduceWord, hp, Sizes.graph_length, noGraph]
+  | some φ =>
+    have hw := parseFormula_sound hp
+    have hlen := Sizes.formula_length φ
+    rw [hw] at hlen
+    by_cases hc : φ.clauses = []
+    · simp [reduceWord, hp, hc, Sizes.graph_length, yesGraph]
+      nlinarith [sq_nonneg (17 * (w.length : ℤ) + 22)]
+    · simp only [reduceWord, hp, hc, ↓reduceIte, Sizes.graph_length, Construction.labeledGraph]
+      have hcsize := Sizes.construction_size (oddify φ)
+      have hodd := oddify_size φ
+      change Construction.size (oddify φ) =
+        13 * φ.nvars + 4 * (oddify φ).clauses.length + 18 at hcsize
+      have hs : Construction.size (oddify φ) ≤ 17 * w.length + 22 := by omega
+      nlinarith [Nat.mul_self_le_mul_self hs]
+
+end Lax689614Proofs

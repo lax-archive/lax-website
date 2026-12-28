@@ -1,0 +1,54 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Combinatorics.SimpleGraph.Walk.Basic
+import Mathlib.Data.Fin.Tuple.Basic
+import Mathlib.Data.Finset.Image
+import Mathlib.Data.Set.Card
+import Mathlib.Order.Minimal
+
+-- Lax3.ColoredGraphs
+section
+namespace Lax3.ColoredGraphs
+end Lax3.ColoredGraphs
+end
+
+-- Lax3.DistFO
+section
+namespace Lax3.DistFO
+end Lax3.DistFO
+end
+
+-- Lax3.ScatterSentences
+section
+namespace Lax3.ScatterSentences
+end Lax3.ScatterSentences
+end
+
+-- Lax3.Locality
+section
+namespace Lax3.Locality
+
+open Lax3.ColoredGraphs Lax3.DistFO Lax3.ScatterSentences
+
+universe u
+
+/-- Boolean combinations of atoms drawn from `α`. Disjunction and
+implication are the usual abbreviations; the empty combination is
+`tru`. -/
+inductive BC (α : Type u) : Type u
+  /-- An atom. -/
+  | atom (a : α) : BC α
+  /-- The empty combination, always true. -/
+  | tru : BC α
+  /-- Negation. -/
+  | not (b : BC α) : BC α
+  /-- Conjunction. -/
+  | and (b c : BC α) : BC α
+
+variable {L : ℕ}
+
+end Lax3.Locality
+end

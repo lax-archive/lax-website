@@ -1,0 +1,154 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+import Mathlib.Algebra.Order.Field.Rat
+import Mathlib.Algebra.Order.Ring.Rat
+import Mathlib.Data.ENat.Basic
+import Mathlib.Data.Finset.Card
+import Mathlib.Data.Finset.Image
+import Mathlib.Data.Finset.Lattice.Basic
+import Mathlib.Data.Finset.Lattice.Fold
+import Mathlib.Data.Fintype.Basic
+import Mathlib.Data.Fintype.BigOperators
+import Mathlib.Data.Fintype.Card
+import Mathlib.Data.NNRat.BigOperators
+import Mathlib.Data.NNRat.Defs
+import Mathlib.Logic.Relation
+
+-- Lax434175.Kernels
+section
+namespace Lax434175
+end Lax434175
+
+namespace Lax434175.Kernels
+end Lax434175.Kernels
+end
+
+-- Lax434175.Modules
+section
+namespace Lax434175.Modules
+end Lax434175.Modules
+end
+
+-- Lax434175.ParallelMachines
+section
+namespace Lax434175.ParallelMachines
+
+open Lax434175.Kernels Lax434175.Modules
+
+structure Inst where
+  jobs : ℕ
+  machines : ℕ
+  /-- The processing time of a job on a machine. -/
+  p : Fin jobs → Fin machines → ℕ
+  /-- The release date of a job. -/
+  r : Fin jobs → ℕ
+
+end Lax434175.ParallelMachines
+end
+
+-- Lax434175.MachineSets
+section
+namespace Lax434175.MachineSets
+
+open Lax434175.Kernels Lax434175.Modules Lax434175.ParallelMachines
+
+inductive Value
+  | none
+  | sets
+  | fix
+  | sizeOneOrAll
+  | size
+  | general
+
+/-- The data of a value. -/
+def Data : Value → Inst → Type
+  | .none, _ => Unit
+  | .sets, x => Fin x.jobs → Fin x.machines → Prop
+  | .fix, x => Fin x.jobs → Finset (Fin x.machines)
+  | .sizeOneOrAll, x => Fin x.jobs → Bool
+  | .size, x => Fin x.jobs → ℕ
+  | .general, x => Fin x.jobs → Finset (Fin x.machines) → Prop
+
+end Lax434175.MachineSets
+end
+
+-- Lax434175.Problems
+section
+namespace Lax434175
+end Lax434175
+end
+
+-- Lax434175.Shops
+section
+namespace Lax434175.Shops
+
+open Lax434175.Kernels Lax434175.Modules
+
+structure Inst where
+  jobs : ℕ
+  machines : ℕ
+  /-- The number of operations of a job. -/
+  ops : Fin jobs → ℕ
+  /-- The processing time of an operation. -/
+  p : (j : Fin jobs) → Fin (ops j) → ℕ
+  /-- The release date of a job. -/
+  r : Fin jobs → ℕ
+
+inductive Machines
+  | byPosition
+  | dedicated
+  | recirculation
+  | stages
+  | sets
+  | fix
+  | general
+
+/-- The data of a value of the machine field. -/
+def Machines.Data : Machines → Inst → Type
+  | .byPosition, _ | .stages, _ => Unit
+  | .dedicated, x | .recirculation, x => (j : Fin x.jobs) → Fin (x.ops j) → ℕ
+  | .sets, x => (j : Fin x.jobs) → Fin (x.ops j) → Fin x.machines → Prop
+  | .fix, x => (j : Fin x.jobs) → Fin (x.ops j) → Finset (Fin x.machines)
+  | .general, x => (j : Fin x.jobs) → Fin (x.ops j) → Finset (Fin x.machines) → Prop
+
+end Lax434175.Shops
+end
+
+-- Lax434175.Operations
+section
+namespace Lax434175.Operations
+
+open Lax434175.Kernels Lax434175.Modules Lax434175
+
+structure Inst where
+  jobs : ℕ
+  machines : ℕ
+  /-- The number of operations of a job. -/
+  ops : Fin jobs → ℕ
+  /-- The time an operation needs on a machine. -/
+  p : (j : Fin jobs) → Fin (ops j) → Fin machines → ℕ
+  /-- The release date of a job. -/
+  r : Fin jobs → ℕ
+
+/-- The shop instance with the jobs, machines and operations of an instance. -/
+abbrev Inst.toShop (x : Inst) : Shops.Inst := ⟨x.jobs, x.machines, x.ops, fun _ _ => 0, x.r⟩
+
+/-- The parallel-machine instance with the jobs and machines of an instance. -/
+abbrev Inst.toPar (x : Inst) : ParallelMachines.Inst := ⟨x.jobs, x.machines, fun _ _ => 0, x.r⟩
+
+/-- A value of the machine field: a machine-set value of parallel machines,
+which restricts every operation of a job alike, or a machine value of shops. -/
+inductive Machines
+  | par (v : MachineSets.Value)
+  | shop (v : Shops.Machines)
+
+/-- The data of a value. -/
+def Machines.Data : Machines → Inst → Type
+  | .par v, x => MachineSets.Data v x.toPar
+  | .shop v, x => Shops.Machines.Data v x.toShop
+
+end Lax434175.Operations
+end

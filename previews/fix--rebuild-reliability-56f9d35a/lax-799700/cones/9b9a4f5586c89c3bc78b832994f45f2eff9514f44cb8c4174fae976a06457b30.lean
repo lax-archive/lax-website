@@ -1,0 +1,105 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.BigOperators.Finprod
+import Mathlib.Data.Finite.Sigma
+import Mathlib.Data.Fintype.EquivFin
+import Mathlib.Data.Fintype.Lattice
+import Mathlib.Data.Prod.Lex
+import Mathlib.Data.Set.Card
+import Mathlib.Data.Set.Finite.Lemmas
+import Mathlib.Logic.Equiv.Fin.Basic
+import Mathlib.Logic.Equiv.Prod
+import Mathlib.ModelTheory.Complexity
+import Mathlib.ModelTheory.Order
+import Mathlib.ModelTheory.Semantics
+import Mathlib.ModelTheory.Syntax
+import Mathlib.Order.PiLex
+import Mathlib.SetTheory.Cardinal.Finite
+import Mathlib.Tactic.FinCases
+
+-- Lax904597.Problems
+section
+namespace Lax904597.Problems
+end Lax904597.Problems
+end
+
+-- Lax904597.SecondOrder
+section
+namespace Lax904597.SecondOrder
+
+open FirstOrder FirstOrder.Language Lax904597.Problems
+
+/-- A second-order quantifier block: finitely many relation variables, with
+given arities. The index type is arbitrary rather than an initial segment of
+`ℕ`, so that constructions on blocks can build their natural index types. -/
+structure SOBlock : Type 1 where
+  /-- The index type of the relation variables of the block. -/
+  ι : Type
+  /-- A block has finitely many relation variables. -/
+  [ιFinite : Finite ι]
+  /-- The arity of each relation variable. -/
+  arity : ι → ℕ
+
+attribute [instance] SOBlock.ιFinite
+
+variable {L : Language.{0, 0}}
+
+end Lax904597.SecondOrder
+end
+
+-- Lax904597.Sat
+section
+namespace Lax904597.Sat
+
+open FirstOrder FirstOrder.Language FirstOrder.Language.Structure Lax904597.Problems
+
+/-- The relation symbols of CNF instances. -/
+inductive satRel : ℕ → Type where
+  /-- `isClause c`: the element `c` is a clause. -/
+  | isClause : satRel 1
+  /-- `posIn c x`: the variable `x` occurs positively in the clause `c`. -/
+  | posIn : satRel 2
+  /-- `negIn c x`: the variable `x` occurs negatively in the clause `c`. -/
+  | negIn : satRel 2
+  deriving DecidableEq
+
+/-- The relational language of CNF instances: a unary predicate singling out
+clauses, and two binary predicates for positive and negative occurrences of a
+variable in a clause. -/
+def sat : Language :=
+  ⟨fun _ => Empty, satRel⟩
+
+end Lax904597.Sat
+end
+
+-- Lax799700.Common
+section
+namespace Lax799700.Common
+
+open Lax904597.Sat
+
+section Decode
+
+variable {A : Type}
+
+/-- The rank of a position: the number of positions strictly below it. This is
+the place value's exponent. -/
+noncomputable def bitRank (Le : A → A → Prop) (Posn : A → Prop) (p : A) : ℕ :=
+  ({q | Posn q ∧ Le q p ∧ q ≠ p} : Set A).ncard
+
+end Decode
+
+open FirstOrder
+
+namespace SatOcc
+
+open Language Structure
+
+variable {A : Type} [sat.Structure A]
+
+end SatOcc
+
+end Lax799700.Common
+end

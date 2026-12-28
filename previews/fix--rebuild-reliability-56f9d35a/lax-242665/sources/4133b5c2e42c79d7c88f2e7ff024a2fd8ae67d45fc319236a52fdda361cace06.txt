@@ -1,0 +1,130 @@
+import Lax242665.Primes
+
+/-!
+---
+title: There are infinitely many primes
+type: theorem
+---
+For every natural number $n$ there is a prime number $p > n$.
+-/
+
+namespace Lax242665.InfinitelyManyPrimes
+
+/-- Beyond every natural number `n` lies a prime `p`. -/
+axiom exists_prime_gt : ∀ n : ℕ, ∃ p : ℕ, Primes.Prime p ∧ n < p
+
+end Lax242665.InfinitelyManyPrimes
+import Lax242665.Primes
+
+/-!
+---
+title: Every number greater than 1 has a prime divisor
+type: lemma
+---
+Every natural number greater than $1$ has a prime divisor.
+-/
+
+namespace Lax242665.PrimeDivisor
+
+/-- Every natural number `n > 1` has a prime divisor. -/
+axiom exists_prime_dvd : ∀ n : ℕ, 1 < n → ∃ p : ℕ, Primes.Prime p ∧ p ∣ n
+
+end Lax242665.PrimeDivisor
+import Mathlib.Data.Nat.Notation
+
+/-!
+---
+title: Prime numbers
+type: definition
+---
+A natural number greater than 1 is *prime* if it is divisible only by 1 and
+by itself.
+-/
+
+namespace Lax242665.Primes
+
+/-- `n` is prime: it is greater than 1, and every divisor `d` of `n` is
+`1` or `n` itself. -/
+def Prime (n : ℕ) : Prop :=
+  1 < n ∧ ∀ d : ℕ, d ∣ n → d = 1 ∨ d = n
+
+end Lax242665.Primes
+import Lax242665.Primes
+
+/-!
+---
+title: The twin prime conjecture
+type: conjecture
+---
+For every natural number $n$ there is a prime number $p > n$ such that
+$p + 2$ is prime as well.
+-/
+
+namespace Lax242665.TwinPrimes
+
+/-- Beyond every natural number `n` lies a prime `p` with `p + 2` prime as
+well. -/
+axiom exists_twin_prime_gt :
+    ∀ n : ℕ, ∃ p : ℕ, Primes.Prime p ∧ Primes.Prime (p + 2) ∧ n < p
+
+end Lax242665.TwinPrimes
+import Mathlib.Data.Nat.Factorial.Basic
+import Lax242665.InfinitelyManyPrimes
+import Lax242665.PrimeDivisor
+
+/-!
+Euclid's proof that there are infinitely many primes.
+-/
+
+namespace Lax242665Proofs.InfinitelyManyPrimes
+
+/--
+---
+conclusion: Lax242665.InfinitelyManyPrimes.exists_prime_gt
+assumptions:
+  - Lax242665.PrimeDivisor.exists_prime_dvd
+---
+Euclid's argument: a prime divisor `p` of `n! + 1` cannot be at most `n`,
+because then `p` would divide `n!` and hence divide `1`.
+-/
+theorem exists_prime_gt : ∀ n : ℕ, ∃ p : ℕ, Lax242665.Primes.Prime p ∧ n < p := by
+  intro n
+  have hpos := Nat.factorial_pos n
+  obtain ⟨p, hp, hdvd⟩ :=
+    Lax242665.PrimeDivisor.exists_prime_dvd (n.factorial + 1) (by omega)
+  refine ⟨p, hp, ?_⟩
+  have h1 : 1 < p := hp.1
+  by_contra hle
+  rw [Nat.not_lt] at hle
+  have hdvd_fact : p ∣ n.factorial := Nat.dvd_factorial (by omega) hle
+  have hdvd_one : p ∣ 1 := (Nat.dvd_add_right hdvd_fact).mp hdvd
+  have := Nat.le_of_dvd Nat.one_pos hdvd_one
+  omega
+
+end Lax242665Proofs.InfinitelyManyPrimes
+import Mathlib.Data.Nat.Prime.Basic
+import Lax242665.PrimeDivisor
+
+/-!
+The least divisor greater than 1 is prime, for the submission's own notion of
+primality.
+-/
+
+namespace Lax242665Proofs.PrimeDivisor
+
+/-- A prime in mathlib's sense is a prime in the sense of `Lax242665.Primes`. -/
+theorem prime_of_natPrime {p : ℕ} (hp : Nat.Prime p) : Lax242665.Primes.Prime p :=
+  ⟨hp.one_lt, fun d hd => hp.eq_one_or_self_of_dvd d hd⟩
+
+/--
+---
+conclusion: Lax242665.PrimeDivisor.exists_prime_dvd
+---
+The least divisor of `n` greater than `1` is prime and divides `n`.
+-/
+theorem exists_prime_dvd :
+    ∀ n : ℕ, 1 < n → ∃ p : ℕ, Lax242665.Primes.Prime p ∧ p ∣ n := by
+  intro n hn
+  exact ⟨Nat.minFac n, prime_of_natPrime (Nat.minFac_prime (by omega)), Nat.minFac_dvd n⟩
+
+end Lax242665Proofs.PrimeDivisor

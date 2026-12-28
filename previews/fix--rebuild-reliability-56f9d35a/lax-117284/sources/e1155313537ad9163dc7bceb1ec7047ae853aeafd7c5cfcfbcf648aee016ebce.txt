@@ -1,0 +1,1098 @@
+import Lax117284Proofs.Theorem10_Decide
+import Lax117284Proofs.Theorem2Decide
+import Lax117284Proofs.Bridge
+
+/-!
+Theorem 2, tractability, mathematics: with unit processing times, the fair schedules of an
+instance are the full matchings of an explicit bipartite graph, given as a flat table of zeros
+and ones in the input format of the matching decider of `Machine/MatchGuard`.
+
+The left vertices are the jobs `(i, j)` (day `i`, client `j`), row `r = i * n + j`.
+The right vertices are, first, the `m * n` cells `(i, j')`, column `i * n + j'`: the cell
+`(i, j')` stands for "the due date of client `j'` on day `i`", and only the first client `j'`
+of a day with a given due date has edges (`repN`), so every due date of a day is one vertex;
+then, client after client, `m - k` rejection vertices of the client.
+-/
+
+namespace Lax117284Proofs.UnitPGraph
+
+open Lax117284.Scheduling
+
+/-- The bipartite graph a table word carries: `n = x[0]` left vertices, `m = x[1]` right
+vertices, and row `i` of the table (from position `2`) has a nonzero entry in column `j`
+exactly when `i` and `j` are adjacent. Cells beyond the word read as `0`. -/
+def decodeAdj (x : List ℕ) : Fin (x.getD 0 0) → Fin (x.getD 1 0) → Prop :=
+  fun i j => x.getD (2 + i.val * x.getD 1 0 + j.val) 0 ≠ 0
+
+/-- **The bipartite graph has a matching saturating every left vertex**: an injection of the
+left vertices into the right ones along the edges. -/
+def HasFullMatching {L R : Type*} (adj : L → R → Prop) : Prop :=
+  ∃ f : L → R, Function.Injective f ∧ ∀ l, adj l (f l)
+
+/-- The word carries a graph with a matching saturating its left side. -/
+def Yes (x : List ℕ) : Prop := HasFullMatching (decodeAdj x)
+
+/-- The first client of day `i` whose due date equals the due date of client `j`. `d` lists
+the due dates day by day, `n` clients per day. -/
+def repN (n : ℕ) (d : ℕ → ℕ) (i j : ℕ) : ℕ :=
+  ((List.range n).find? (fun j' => decide (d (i * n + j') = d (i * n + j)))).getD j
+
+/-- The entry of the table in row `r` and column `c`. -/
+def entry (n m k : ℕ) (d : ℕ → ℕ) (r c : ℕ) : ℕ :=
+  if c < m * n then (if c = (r / n) * n + repN n d (r / n) (r % n) then 1 else 0)
+  else if (r % n) * (m - k) ≤ c - m * n ∧ c - m * n < (r % n + 1) * (m - k) then 1 else 0
+
+/-- The number of columns. -/
+def cols (n m k : ℕ) : ℕ := m * n + n * (m - k)
+
+/-- The word of the graph, as a list of numbers: the numbers of rows and columns, then the
+table row by row. A parameter above the number of days is answered by a graph with a full
+matching if there is no client, and by one without if there is one. -/
+def graphNums (n m k : ℕ) (d : ℕ → ℕ) : List ℕ :=
+  if k ≤ m then
+    [m * n, cols n m k] ++
+      (List.range (m * n)).flatMap fun r => (List.range (cols n m k)).map (entry n m k d r)
+  else if n = 0 then [0, 0] else [1, 0]
+
+/-! ### Arithmetic of `i * n + j` -/
+
+theorem pair_lt {i j m n : ℕ} (hi : i < m) (hj : j < n) : i * n + j < m * n := by
+  have h := Nat.mul_le_mul_right n (Nat.succ_le_of_lt hi)
+  rw [Nat.succ_mul] at h
+  omega
+
+theorem block_lt {j n w ℓ : ℕ} (hj : j < n) (hℓ : ℓ < w) : j * w + ℓ < n * w := by
+  have h := Nat.mul_le_mul_right w (Nat.succ_le_of_lt hj)
+  rw [Nat.succ_mul] at h
+  omega
+
+theorem div_pair {i j n : ℕ} (hj : j < n) : (i * n + j) / n = i := by
+  rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by omega : 0 < n), Nat.div_eq_of_lt hj,
+    Nat.zero_add]
+
+theorem mod_pair {i j n : ℕ} (hj : j < n) : (i * n + j) % n = j := by
+  rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hj]
+
+theorem mul_add_inj {i i' j j' n : ℕ} (hj : j < n) (hj' : j' < n)
+    (h : i * n + j = i' * n + j') : i = i' ∧ j = j' := by
+  have hi : i = i' := by rw [← div_pair (i := i) hj, ← div_pair (i := i') hj', h]
+  subst hi
+  exact ⟨rfl, by omega⟩
+
+/-! ### The word of the graph: header and table -/
+
+private theorem flat_length (R C : ℕ) (g : ℕ → ℕ → ℕ) :
+    ((List.range R).flatMap fun r => (List.range C).map (g r)).length = R * C := by
+  induction R with
+  | zero => simp
+  | succ R ih => simp [List.range_succ, List.flatMap_append, ih, Nat.succ_mul]
+
+private theorem flat_getD (R C : ℕ) (g : ℕ → ℕ → ℕ) (r c : ℕ) (hr : r < R) (hc : c < C) :
+    ((List.range R).flatMap fun r => (List.range C).map (g r)).getD (r * C + c) 0 = g r c := by
+  induction R with
+  | zero => omega
+  | succ R ih =>
+    rw [List.range_succ, List.flatMap_append, List.getD_eq_getElem?_getD]
+    by_cases h : r < R
+    · rw [List.getElem?_append_left (by rw [flat_length]; exact pair_lt h hc),
+        ← List.getD_eq_getElem?_getD]
+      exact ih h
+    · have hrR : r = R := by omega
+      subst hrR
+      rw [List.getElem?_append_right (by rw [flat_length]; omega), flat_length]
+      simp [hc]
+
+theorem getD_zero {n m k : ℕ} {d : ℕ → ℕ} (hk : k ≤ m) :
+    (graphNums n m k d).getD 0 0 = m * n := by
+  simp [graphNums, hk]
+
+theorem getD_one {n m k : ℕ} {d : ℕ → ℕ} (hk : k ≤ m) :
+    (graphNums n m k d).getD 1 0 = cols n m k := by
+  simp [graphNums, hk]
+
+theorem getD_tab {n m k : ℕ} {d : ℕ → ℕ} (hk : k ≤ m) {r c : ℕ} (hr : r < m * n)
+    (hc : c < cols n m k) :
+    (graphNums n m k d).getD (2 + r * cols n m k + c) 0 = entry n m k d r c := by
+  have h := flat_getD (m * n) (cols n m k) (entry n m k d) r c hr hc
+  rw [Nat.add_assoc]
+  simp only [graphNums, hk, if_true]
+  rw [List.getD_eq_getElem?_getD, List.getElem?_append_right (by simp)]
+  simpa [List.getD_eq_getElem?_getD] using h
+
+/-! ### Reading a matching off the word -/
+
+theorem yes_iff_nat (x : List ℕ) :
+    Yes x ↔ ∃ f : ℕ → ℕ,
+      (∀ r < x.getD 0 0, f r < x.getD 1 0 ∧ x.getD (2 + r * x.getD 1 0 + f r) 0 ≠ 0) ∧
+      ∀ r < x.getD 0 0, ∀ r' < x.getD 0 0, f r = f r' → r = r' := by
+  constructor
+  · rintro ⟨f, hinj, hadj⟩
+    refine ⟨fun r => if h : r < x.getD 0 0 then (f ⟨r, h⟩).val else 0, ?_, ?_⟩
+    · intro r hr
+      have := hadj ⟨r, hr⟩
+      simp only [dif_pos hr]
+      exact ⟨(f ⟨r, hr⟩).isLt, this⟩
+    · intro r hr r' hr' h
+      simp only [dif_pos hr, dif_pos hr'] at h
+      exact congrArg Fin.val (hinj (Fin.ext h))
+  · rintro ⟨f, hf, hinj⟩
+    refine ⟨fun r => ⟨f r.val, (hf r.val r.isLt).1⟩, ?_, ?_⟩
+    · intro a b h
+      exact Fin.ext (hinj a.val a.isLt b.val b.isLt (congrArg Fin.val h))
+    · intro r
+      exact (hf r.val r.isLt).2
+
+/-! ### The client of a due date -/
+
+theorem repN_spec {n : ℕ} {d : ℕ → ℕ} {i j : ℕ} (hj : j < n) :
+    repN n d i j < n ∧ d (i * n + repN n d i j) = d (i * n + j) := by
+  have hne : (List.range n).find? (fun j' => decide (d (i * n + j') = d (i * n + j))) ≠ none := by
+    rw [Ne, List.find?_eq_none]
+    intro h
+    exact h j (List.mem_range.2 hj) (by simp)
+  obtain ⟨a, ha⟩ := Option.ne_none_iff_exists'.1 hne
+  have h1 := List.find?_some ha
+  have h2 := List.mem_of_find?_eq_some ha
+  simp only [repN, ha, Option.getD_some]
+  exact ⟨List.mem_range.1 h2, by simpa using h1⟩
+
+theorem repN_congr {n : ℕ} {d : ℕ → ℕ} {i j j' : ℕ} (hj' : j' < n)
+    (h : d (i * n + j) = d (i * n + j')) : repN n d i j = repN n d i j' := by
+  have hne : (List.range n).find? (fun x => decide (d (i * n + x) = d (i * n + j'))) ≠ none := by
+    rw [Ne, List.find?_eq_none]
+    intro h'
+    exact h' j' (List.mem_range.2 hj') (by simp)
+  obtain ⟨a, ha⟩ := Option.ne_none_iff_exists'.1 hne
+  simp only [repN, h, ha, Option.getD_some]
+
+/-! ### The graph on numbers -/
+
+/-- The neighbours of the job `(i, j)`, as columns. -/
+def Adj (n m k : ℕ) (d : ℕ → ℕ) (i j c : ℕ) : Prop :=
+  c = i * n + repN n d i j ∨
+    (m * n ≤ c ∧ j * (m - k) ≤ c - m * n ∧ c - m * n < (j + 1) * (m - k))
+
+theorem entry_ne_zero_iff {n m k : ℕ} {d : ℕ → ℕ} {r i j c : ℕ} (hi : i < m) (hj : j < n)
+    (hr : r / n = i) (hr' : r % n = j) :
+    entry n m k d r c ≠ 0 ↔ Adj n m k d i j c := by
+  have h1 := pair_lt hi (repN_spec (n := n) (d := d) (i := i) hj).1
+  unfold entry Adj
+  rw [hr, hr']
+  split_ifs <;> omega
+
+/-- A matching, as a function on the pairs of numbers. -/
+def PairMatch (n m k : ℕ) (d : ℕ → ℕ) (f : ℕ → ℕ → ℕ) : Prop :=
+  (∀ i < m, ∀ j < n, f i j < cols n m k ∧ Adj n m k d i j (f i j)) ∧
+  ∀ i < m, ∀ j < n, ∀ i' < m, ∀ j' < n, f i j = f i' j' → i = i' ∧ j = j'
+
+theorem yes_iff_pair {n m k : ℕ} {d : ℕ → ℕ} (hk : k ≤ m) :
+    Yes (graphNums n m k d) ↔ ∃ f, PairMatch n m k d f := by
+  rw [yes_iff_nat, getD_zero hk, getD_one hk]
+  constructor
+  · rintro ⟨f, hf, hinj⟩
+    refine ⟨fun i j => f (i * n + j), fun i hi j hj => ?_, fun i hi j hj i' hi' j' hj' h => ?_⟩
+    · have hr := pair_lt hi hj
+      obtain ⟨h1, h2⟩ := hf _ hr
+      rw [getD_tab hk hr h1] at h2
+      exact ⟨h1, (entry_ne_zero_iff hi hj (div_pair hj) (mod_pair hj)).1 h2⟩
+    · exact mul_add_inj hj hj' (hinj _ (pair_lt hi hj) _ (pair_lt hi' hj') h)
+  · rintro ⟨g, hg, hinj⟩
+    refine ⟨fun r => g (r / n) (r % n), fun r hr => ?_, fun r hr r' hr' h => ?_⟩
+    · have hn : 0 < n := Nat.pos_of_ne_zero (by rintro rfl; simp at hr)
+      have hi : r / n < m := (Nat.div_lt_iff_lt_mul hn).2 hr
+      have hj : r % n < n := Nat.mod_lt _ hn
+      obtain ⟨h1, h2⟩ := hg _ hi _ hj
+      refine ⟨h1, ?_⟩
+      rw [getD_tab hk hr h1]
+      exact (entry_ne_zero_iff hi hj rfl rfl).2 h2
+    · have hn : 0 < n := Nat.pos_of_ne_zero (by rintro rfl; simp at hr)
+      have hm : ∀ q, q < m * n → q / n < m ∧ q % n < n := fun q hq =>
+        ⟨(Nat.div_lt_iff_lt_mul hn).2 hq, Nat.mod_lt _ hn⟩
+      obtain ⟨e1, e2⟩ := hinj _ (hm r hr).1 _ (hm r hr).2 _ (hm r' hr').1 _ (hm r' hr').2 h
+      rw [← Nat.div_add_mod' r n, ← Nat.div_add_mod' r' n, e1, e2]
+
+/-! ### The paper's graph -/
+
+theorem blk_adj {W j w ℓ : ℕ} (hℓ : ℓ < w) :
+    W ≤ W + j * w + ℓ ∧ j * w ≤ W + j * w + ℓ - W ∧ W + j * w + ℓ - W < (j + 1) * w := by
+  have h3 : (j + 1) * w = j * w + w := by rw [Nat.add_mul, Nat.one_mul]
+  omega
+
+/-- The column a target of the paper's graph stands for, seen from the job `(i, j)`. -/
+def colOf (I : Instance) (k : ℕ) (d : ℕ → ℕ) (i j : ℕ)
+    (t : Lax117284Proofs.Model.Instance.MatchTarget (Bridge.model I)) : ℕ :=
+  Sum.elim (α := Fin I.days × ℕ) (β := ℕ × Fin I.clients)
+    (fun _ => i * I.clients + repN I.clients d i j)
+    (fun p => I.days * I.clients + j * (I.days - k) + p.1) t
+
+theorem colOf_spec (I : Instance) (k : ℕ) (d : ℕ → ℕ) {i j : ℕ} (hi : i < I.days)
+    (hj : j < I.clients) (t : Lax117284Proofs.Model.Instance.MatchTarget (Bridge.model I))
+    (ht : Lax117284Proofs.Model.Instance.Matchable (I := Bridge.model I) k
+      ((⟨i, hi⟩ : Fin I.days), (⟨j, hj⟩ : Fin I.clients)) t) :
+    colOf I k d i j t < cols I.clients I.days k ∧
+      Adj I.clients I.days k d i j (colOf I k d i j t) := by
+  have h1 := pair_lt hi (repN_spec (n := I.clients) (d := d) (i := i) hj).1
+  rcases ht with h | ⟨ℓ, hℓ, h⟩
+  · subst h
+    change i * I.clients + repN I.clients d i j < _ ∧ Adj _ _ _ _ _ _ (i * I.clients + _)
+    exact ⟨by unfold cols; omega, Or.inl rfl⟩
+  · subst h
+    have hℓ' : ℓ < I.days - k := by simpa using hℓ
+    have h2 := block_lt hj hℓ'
+    change I.days * I.clients + j * (I.days - k) + ℓ < _ ∧
+      Adj _ _ _ _ _ _ (I.days * I.clients + j * (I.days - k) + ℓ)
+    refine ⟨by unfold cols; omega, Or.inr ?_⟩
+    exact blk_adj hℓ'
+
+theorem colOf_inj (I : Instance) (k : ℕ) (d : ℕ → ℕ)
+    (hd : ∀ (i : Fin I.days) (j : Fin I.clients), d (i * I.clients + j) = I.d i j)
+    {i j i' j' : ℕ} (hi : i < I.days) (hj : j < I.clients) (hi' : i' < I.days)
+    (hj' : j' < I.clients) (t t' : Lax117284Proofs.Model.Instance.MatchTarget (Bridge.model I))
+    (ht : Lax117284Proofs.Model.Instance.Matchable (I := Bridge.model I) k
+      ((⟨i, hi⟩ : Fin I.days), (⟨j, hj⟩ : Fin I.clients)) t)
+    (ht' : Lax117284Proofs.Model.Instance.Matchable (I := Bridge.model I) k
+      ((⟨i', hi'⟩ : Fin I.days), (⟨j', hj'⟩ : Fin I.clients)) t')
+    (h : colOf I k d i j t = colOf I k d i' j' t') : t = t' := by
+  have h1 := pair_lt hi (repN_spec (n := I.clients) (d := d) (i := i) hj).1
+  have h1' := pair_lt hi' (repN_spec (n := I.clients) (d := d) (i := i') hj').1
+  rcases ht with rfl | ⟨ℓ, hℓ, rfl⟩ <;> rcases ht' with rfl | ⟨ℓ', hℓ', rfl⟩
+  · change i * I.clients + repN I.clients d i j = i' * I.clients + repN I.clients d i' j' at h
+    obtain ⟨rfl, h2⟩ := mul_add_inj (repN_spec (d := d) (i := i) hj).1 (repN_spec (d := d) (i := i') hj').1 h
+    have h3 := (repN_spec (d := d) (i := i) hj).2
+    have h4 := (repN_spec (d := d) (i := i) hj').2
+    rw [h2, h4] at h3
+    have := hd ⟨i, hi⟩ ⟨j, hj⟩
+    have := hd ⟨i, hi⟩ ⟨j', hj'⟩
+    have h5 : I.d ⟨i, hi⟩ ⟨j, hj⟩ = I.d ⟨i, hi⟩ ⟨j', hj'⟩ := by simp_all
+    exact congrArg Sum.inl (Prod.ext rfl h5)
+  · change i * I.clients + repN I.clients d i j =
+      I.days * I.clients + j' * (I.days - k) + ℓ' at h
+    omega
+  · change I.days * I.clients + j * (I.days - k) + ℓ =
+      i' * I.clients + repN I.clients d i' j' at h
+    omega
+  · have hℓ2 : ℓ < I.days - k := by simpa using hℓ
+    have hℓ2' : ℓ' < I.days - k := by simpa using hℓ'
+    change I.days * I.clients + j * (I.days - k) + ℓ =
+      I.days * I.clients + j' * (I.days - k) + ℓ' at h
+    obtain ⟨rfl, rfl⟩ := mul_add_inj (i := j) (i' := j') hℓ2 hℓ2' (by omega)
+    rfl
+
+theorem paper_to_pair (I : Instance) (k : ℕ) (d : ℕ → ℕ)
+    (hd : ∀ (i : Fin I.days) (j : Fin I.clients), d (i * I.clients + j) = I.d i j)
+    (h : Lax117284Proofs.Model.Instance.HasFullMatching (Bridge.model I) k) :
+    ∃ f, PairMatch I.clients I.days k d f := by
+  obtain ⟨g, hg, hm⟩ := h
+  refine ⟨fun i j => if h : i < I.days ∧ j < I.clients then
+      colOf I k d i j (g ((⟨i, h.1⟩ : Fin I.days), (⟨j, h.2⟩ : Fin I.clients))) else 0,
+    fun i hi j hj => ?_, fun i hi j hj i' hi' j' hj' h => ?_⟩
+  · simp only [dif_pos (And.intro hi hj)]
+    exact colOf_spec I k d hi hj _ (hm _)
+  · simp only [dif_pos (And.intro hi hj), dif_pos (And.intro hi' hj')] at h
+    have := hg (colOf_inj I k d hd hi hj hi' hj' _ _ (hm _) (hm _) h)
+    exact ⟨congrArg Fin.val (congrArg Prod.fst this), congrArg Fin.val (congrArg Prod.snd this)⟩
+
+/-- The target a column of the table stands for. -/
+def toTarget (I : Instance) (k : ℕ) (f : ℕ → ℕ → ℕ) (v : Fin I.days × Fin I.clients) :
+    Lax117284Proofs.Model.Instance.MatchTarget (Bridge.model I) :=
+  if f v.1 v.2 < I.days * I.clients then Sum.inl (v.1, I.d v.1 v.2)
+  else Sum.inr (f v.1 v.2 - I.days * I.clients - v.2 * (I.days - k), v.2)
+
+theorem toTarget_matchable (I : Instance) (k : ℕ) (d : ℕ → ℕ) (f : ℕ → ℕ → ℕ)
+    (hf : PairMatch I.clients I.days k d f) (v : Fin I.days × Fin I.clients) :
+    Lax117284Proofs.Model.Instance.Matchable (I := Bridge.model I) k v (toTarget I k f v) := by
+  obtain ⟨h1, h2⟩ := hf.1 v.1 v.1.isLt v.2 v.2.isLt
+  have h0 := pair_lt v.1.isLt (repN_spec (n := I.clients) (d := d) (i := v.1) v.2.isLt).1
+  by_cases hc : f v.1 v.2 < I.days * I.clients
+  · have e : toTarget I k f v = Sum.inl (v.1, I.d v.1 v.2) := if_pos hc
+    rw [e]
+    exact Or.inl rfl
+  · have e : toTarget I k f v =
+        Sum.inr (f v.1 v.2 - I.days * I.clients - v.2 * (I.days - k), v.2) := if_neg hc
+    rw [e]
+    refine Or.inr ⟨f v.1 v.2 - I.days * I.clients - v.2 * (I.days - k), ?_, rfl⟩
+    have h3 : ((v.2 : ℕ) + 1) * (I.days - k) = v.2 * (I.days - k) + (I.days - k) := by
+      rw [Nat.add_mul, Nat.one_mul]
+    rw [Bridge.model_numDays]
+    rcases h2 with h2 | h2
+    · omega
+    · omega
+
+theorem toTarget_injective (I : Instance) (k : ℕ) (d : ℕ → ℕ)
+    (hd : ∀ (i : Fin I.days) (j : Fin I.clients), d (i * I.clients + j) = I.d i j)
+    (f : ℕ → ℕ → ℕ) (hf : PairMatch I.clients I.days k d f) :
+    Function.Injective (toTarget I k f) := by
+  rintro ⟨i, j⟩ ⟨i', j'⟩ h
+  obtain ⟨a1, a2⟩ := hf.1 i i.isLt j j.isLt
+  obtain ⟨b1, b2⟩ := hf.1 i' i'.isLt j' j'.isLt
+  have key : f i j = f i' j' → (i, j) = (i', j') := fun e => by
+    obtain ⟨e1, e2⟩ := hf.2 i i.isLt j j.isLt i' i'.isLt j' j'.isLt e
+    exact Prod.ext (Fin.ext e1) (Fin.ext e2)
+  apply key
+  have h0 := pair_lt i.isLt (repN_spec (n := I.clients) (d := d) (i := i) j.isLt).1
+  have h0' := pair_lt i'.isLt (repN_spec (n := I.clients) (d := d) (i := i') j'.isLt).1
+  by_cases hc : f i j < I.days * I.clients <;> by_cases hc' : f i' j' < I.days * I.clients
+  · have e : toTarget I k f (i, j) = Sum.inl (i, I.d i j) := if_pos hc
+    have e' : toTarget I k f (i', j') = Sum.inl (i', I.d i' j') := if_pos hc'
+    rw [e, e'] at h
+    have hh := Sum.inl.inj h
+    obtain rfl : i = i' := congrArg Prod.fst hh
+    have hdd : I.d i j = I.d i j' := congrArg Prod.snd hh
+    have hdd' : d (i * I.clients + j) = d (i * I.clients + j') := by
+      rw [hd i j, hd i j', hdd]
+    rcases a2 with a2 | a2 <;> rcases b2 with b2 | b2
+    · rw [a2, b2, repN_congr j'.isLt hdd']
+    all_goals omega
+  · have e : toTarget I k f (i, j) = Sum.inl (i, I.d i j) := if_pos hc
+    have e' : toTarget I k f (i', j') =
+        Sum.inr (f i' j' - I.days * I.clients - j' * (I.days - k), j') := if_neg hc'
+    rw [e, e'] at h
+    cases h
+  · have e : toTarget I k f (i, j) =
+        Sum.inr (f i j - I.days * I.clients - j * (I.days - k), j) := if_neg hc
+    have e' : toTarget I k f (i', j') = Sum.inl (i', I.d i' j') := if_pos hc'
+    rw [e, e'] at h
+    cases h
+  · have e : toTarget I k f (i, j) =
+        Sum.inr (f i j - I.days * I.clients - j * (I.days - k), j) := if_neg hc
+    have e' : toTarget I k f (i', j') =
+        Sum.inr (f i' j' - I.days * I.clients - j' * (I.days - k), j') := if_neg hc'
+    rw [e, e'] at h
+    have hh := Sum.inr.inj h
+    obtain rfl : j = j' := congrArg Prod.snd hh
+    have hn : f i j - I.days * I.clients - j * (I.days - k) =
+        f i' j - I.days * I.clients - j * (I.days - k) := congrArg Prod.fst hh
+    rcases a2 with a2 | a2 <;> rcases b2 with b2 | b2 <;> omega
+
+theorem pair_to_paper (I : Instance) (k : ℕ) (d : ℕ → ℕ)
+    (hd : ∀ (i : Fin I.days) (j : Fin I.clients), d (i * I.clients + j) = I.d i j)
+    (f : ℕ → ℕ → ℕ) (hf : PairMatch I.clients I.days k d f) :
+    Lax117284Proofs.Model.Instance.HasFullMatching (Bridge.model I) k :=
+  ⟨toTarget I k f, toTarget_injective I k d hd f hf, toTarget_matchable I k d f hf⟩
+
+/-! ### The word answered when the parameter exceeds the number of days -/
+
+theorem yes_zero : Yes [0, 0] :=
+  (yes_iff_nat _).2 ⟨fun r => r, by simp, by simp⟩
+
+/-- The word answered to every word that is not an accepted instance has no full matching. -/
+theorem not_yes_reject : ¬ Yes [1, 0] := by
+  rw [yes_iff_nat]
+  rintro ⟨f, hf, -⟩
+  have := (hf 0 (by simp)).1
+  simp at this
+
+/-- **The graph has a full matching exactly when a fair schedule exists.** -/
+theorem yes_graphNums (I : Instance) (hu : I.UnitP) (k : ℕ) (d : ℕ → ℕ)
+    (hd : ∀ (i : Fin I.days) (j : Fin I.clients), d (i * I.clients + j) = I.d i j) :
+    Yes (graphNums I.clients I.days k d) ↔ I.HasKFairSchedule k := by
+  rw [Bridge.hasKFairSchedule_iff]
+  by_cases hk : k ≤ I.days
+  · rw [Lax117284Proofs.Model.Instance.hasKFairSchedule_iff_hasFullMatching
+      ((Bridge.unitP_iff I).1 hu) (by rw [Bridge.model_numDays]; exact hk), yes_iff_pair hk]
+    exact ⟨fun ⟨f, hf⟩ => pair_to_paper I k d hd f hf, paper_to_pair I k d hd⟩
+  · have hlt : (Bridge.model I).numDays < k := by rw [Bridge.model_numDays]; omega
+    rw [Lax117284Proofs.Model.Instance.hasKFairSchedule_iff_isEmpty_client_of_lt hlt]
+    have e : IsEmpty (Bridge.model I).Client ↔ I.clients = 0 :=
+      (Theorem2Decide.clients_eq_zero_iff I).symm
+    rw [e]
+    simp only [graphNums, hk, if_false]
+    by_cases hn : I.clients = 0
+    · simp only [hn, if_true, iff_true]
+      exact yes_zero
+    · simp only [hn, if_false, iff_false]
+      exact not_yes_reject
+
+end Lax117284Proofs.UnitPGraph
+import Lax117284Proofs.Injectivity
+import Lax117284Proofs.SourceInjectivity
+import Lax117284.Lemma14
+import Lax117284.Lemma15
+import Lax117284.Theorem7
+import Lax117284.Theorem9
+import Lax117284.Theorem11
+import Lax117284.Corollary8
+import Lax117284Proofs.Corollary8
+
+/-!
+The reductions, as maps on words, are correct: a word is a yes-instance of the source exactly
+when its image is one of the target. Every reduction is a case split on whether the word
+encodes an instance of the source — the maps are written with a choice among the instances a
+word encodes, and the code is prefix-free, so there is only one — after which correctness of
+the construction is the statement about instances.
+-/
+
+namespace Lax117284Proofs.WordCorrect
+
+open Lax117284.Scheduling Lax117284.Problems
+open Lax434930.PolynomialTime
+
+/-- An instance without clients has a fair schedule for every parameter: the empty one. -/
+theorem hasKFair_of_clients_zero (I : Instance) (h : I.clients = 0) (k : ℕ) :
+    I.HasKFairSchedule k :=
+  ⟨fun _ => ∅, fun _ => by simp [Set.pairwise_empty], fun j => absurd j.isLt (by omega)⟩
+
+theorem hasFair_of_clients_zero (I : Instance) (h : I.clients = 0) (k : Fin I.clients → ℕ) :
+    I.HasFairSchedule k :=
+  ⟨fun _ => ∅, fun _ => by simp [Set.pairwise_empty], fun j => absurd j.isLt (by omega)⟩
+
+theorem dayIndepP_of_clients_zero (I : Instance) (h : I.clients = 0) : I.DayIndepP :=
+  fun _ _ j => absurd j.isLt (by omega)
+
+/-! ### Membership of a code -/
+
+theorem uniform_mem_encode {C : Instance → ℕ → Prop} {I : Instance} {k : ℕ} :
+    encodeUniform I k ∈ Uniform C ↔ C I k ∧ I.HasKFairSchedule k := by
+  constructor
+  · rintro ⟨I', k', h, hC, hF⟩
+    obtain ⟨rfl, rfl⟩ := Injectivity.encodeUniform_inj h
+    exact ⟨hC, hF⟩
+  · rintro ⟨hC, hF⟩
+    exact ⟨I, k, rfl, hC, hF⟩
+
+theorem perClient_mem_encode {C : (I : Instance) → (Fin I.clients → ℕ) → Prop}
+    {I : Instance} {k : Fin I.clients → ℕ} :
+    encodePerClient I k ∈ PerClient C ↔ C I k ∧ I.HasFairSchedule k := by
+  constructor
+  · rintro ⟨I', k', h, hC, hF⟩
+    obtain ⟨rfl, hk⟩ := Injectivity.encodePerClient_inj h
+    obtain rfl := eq_of_heq hk
+    exact ⟨hC, hF⟩
+  · rintro ⟨hC, hF⟩
+    exact ⟨I, k, rfl, hC, hF⟩
+
+/-! ### Lemma 14 -/
+
+open Lax117284.MulticolouredIndepSet in
+/--
+---
+conclusion: Lax117284.Lemma14.reduce_correct
+---
+A word encoding an instance in normal form is sent to the code of the constructed instance, and the code determines the instance, so the question about the word is the question about the instance; every other word goes to the rejected word, which is in no language, and is not in the language of the normal form.
+-/
+theorem lemma14_reduce_correct (w : Word) :
+    w ∈ NormalMulticolouredIndepSet ↔
+      Lax117284.Lemma14.reduce w ∈ PerClient
+        fun I k => Lax117284.ConflictGraph.treewidth I ≤ 4 ∧ ∀ j, k j ≤ I.days := by
+  classical
+  by_cases h : ∃ G : Lax117284.MulticolouredIndepSet.Instance,
+      encodeInstance G = w ∧ G.Normal
+  · unfold Lax117284.Lemma14.reduce
+    rw [dif_pos h]
+    obtain ⟨hG, hN⟩ := h.choose_spec
+    rw [perClient_mem_encode]
+    have hc := Lax117284.Lemma14.correct h.choose hN
+    constructor
+    · rintro ⟨G', hG', hN', hI⟩
+      have hGG : G' = h.choose := SourceInjectivity.mis_encode_inj (hG'.trans hG.symm)
+      subst hGG
+      exact ⟨⟨Lax117284.Lemma14.treewidth_le _, fun j => Lax117284.Lemma14.kvec_le_days _ j⟩,
+        hc.1 hI⟩
+    · rintro ⟨-, hF⟩
+      exact ⟨h.choose, hG, hN, hc.2 hF⟩
+  · unfold Lax117284.Lemma14.reduce
+    rw [dif_neg h]
+    constructor
+    · rintro ⟨G, hG, hN, -⟩
+      exact absurd ⟨G, hG, hN⟩ h
+    · intro hmem
+      exact absurd hmem (Injectivity.rejectedPerClient_notMem _)
+
+/-! ### Lemma 15 -/
+
+/--
+---
+conclusion: Lax117284.Lemma15.reduce_correct
+---
+A word whose parameters do not exceed its number of days is sent to the code of the constructed instance with the parameter `m`, and the construction preserves the answer; every other word goes to the rejected word, which is in no language, and is in no per-client language of parameters below the days either.
+-/
+theorem lemma15_reduce_correct (w : Word) :
+    w ∈ PerClient (fun I k => ∀ j, k j ≤ I.days) ↔
+      Lax117284.Lemma15.reduce w ∈ Uniform any := by
+  classical
+  by_cases h : ∃ (I : Instance) (k : Fin I.clients → ℕ),
+      encodePerClient I k = w ∧ ∀ j, k j ≤ I.days
+  · unfold Lax117284.Lemma15.reduce
+    rw [dif_pos h]
+    obtain ⟨hw, hk⟩ := h.choose_spec.choose_spec
+    have e : w ∈ PerClient (fun I k => ∀ j, k j ≤ I.days) ↔
+        encodePerClient h.choose h.choose_spec.choose ∈ PerClient (fun I k => ∀ j, k j ≤ I.days) := by
+      rw [hw]
+    by_cases hc0 : h.choose.clients = 0
+    · rw [if_pos hc0, uniform_mem_encode, e, perClient_mem_encode]
+      exact ⟨fun _ => ⟨trivial, hasKFair_of_clients_zero (Lax117284.Corollary8.noClients 0) rfl 0⟩,
+        fun _ => ⟨hk, hasFair_of_clients_zero h.choose hc0 _⟩⟩
+    rw [if_neg hc0, uniform_mem_encode, e, perClient_mem_encode]
+    have hc := Lax117284.Lemma15.correct h.choose h.choose_spec.choose hk
+    constructor
+    · rintro ⟨-, hF⟩
+      exact ⟨trivial, hc.1 hF⟩
+    · rintro ⟨-, hF⟩
+      exact ⟨hk, hc.2 hF⟩
+  · unfold Lax117284.Lemma15.reduce
+    rw [dif_neg h]
+    constructor
+    · rintro ⟨I, k, hw, hk, -⟩
+      exact absurd ⟨I, k, hw, hk⟩ h
+    · intro hmem
+      exact absurd hmem (Injectivity.rejected_notMem _)
+
+/-! ### Theorem 7 -/
+
+/--
+---
+conclusion: Lax117284.Theorem7.reduce_correct
+---
+A word encoding a formula is sent to the code of the constructed instance, which has three days and equal processing times, and the code determines the instance; every other word goes to the rejected word.
+-/
+theorem theorem7_reduce_correct (w : Word) :
+    w ∈ Lax117284.BoundedSat.BoundedSat ↔
+      Lax117284.Theorem7.reduce w ∈
+        Uniform fun I k => I.days = 3 ∧ k = 1 ∧ I.DayIndepP := by
+  classical
+  by_cases h : ∃ φ : Lax117284.BoundedSat.Formula,
+      Lax117284.BoundedSat.encodeFormula φ = w ∧ φ.vars ≤ Lax117284.BoundedSat.slots φ
+  · unfold Lax117284.Theorem7.reduce
+    rw [dif_pos h]
+    rw [uniform_mem_encode]
+    have hc := Lax117284.Theorem7.correct h.choose
+    have hd := Lax117284.Theorem7.inst_days h.choose
+    have hp : (Lax117284.Theorem7.inst h.choose).DayIndepP := fun i i' j =>
+      Lax117284.Theorem7.inst_p_eq h.choose i i' j j
+    constructor
+    · rintro ⟨φ, hφ, -, hS⟩
+      have : φ = h.choose :=
+        SourceInjectivity.boundedSat_encode_inj (hφ.trans h.choose_spec.1.symm)
+      subst this
+      exact ⟨⟨hd, rfl, hp⟩, hc.1 hS⟩
+    · rintro ⟨-, hF⟩
+      exact ⟨h.choose, h.choose_spec.1, h.choose_spec.2, hc.2 hF⟩
+  · unfold Lax117284.Theorem7.reduce
+    rw [dif_neg h]
+    constructor
+    · rintro ⟨φ, hφ, hle, -⟩
+      exact absurd ⟨φ, hφ, hle⟩ h
+    · intro hmem
+      exact absurd hmem (Injectivity.rejected_notMem _)
+
+/-! ### Theorem 9 -/
+
+/--
+---
+conclusion: Lax117284.Theorem9.reduce_correct
+---
+A word encoding an instance one parameter below its number of days is sent to the code of its formula; every other word goes to the code of an unsatisfiable formula, and the code determines the formula.
+-/
+theorem theorem9_reduce_correct (w : Word) :
+    w ∈ Uniform (fun I k => k + 1 = I.days) ↔
+      Lax117284.Theorem9.reduce w ∈ Lax117284.TwoSatisfiability.TwoSat := by
+  classical
+  by_cases h : ∃ (I : Instance) (k : ℕ), encodeUniform I k = w ∧ k + 1 = I.days
+  · unfold Lax117284.Theorem9.reduce
+    rw [dif_pos h]
+    obtain ⟨hw, hk⟩ := h.choose_spec.choose_spec
+    have hc := Lax117284.Theorem9.correct h.choose h.choose_spec.choose hk
+    have e : w ∈ Uniform (fun I k => k + 1 = I.days) ↔
+        encodeUniform h.choose h.choose_spec.choose ∈ Uniform (fun I k => k + 1 = I.days) := by
+      rw [hw]
+    rw [e, uniform_mem_encode]
+    constructor
+    · rintro ⟨-, hF⟩
+      exact ⟨_, rfl, hc.1 hF⟩
+    · rintro ⟨φ, hφ, hS⟩
+      have := SourceInjectivity.twoSat_encode_inj hφ
+      subst this
+      exact ⟨hk, hc.2 hS⟩
+  · unfold Lax117284.Theorem9.reduce
+    rw [dif_neg h]
+    constructor
+    · rintro ⟨I, k, hw, hk, -⟩
+      exact absurd ⟨I, k, hw, hk⟩ h
+    · rintro ⟨φ, hφ, hS⟩
+      have := SourceInjectivity.twoSat_encode_inj hφ
+      subst this
+      exact absurd hS Injectivity.not_satisfiable_unsatisfiable
+
+/-! ### Theorem 11 -/
+
+/--
+---
+conclusion: Lax117284.Theorem11.reduce_correct
+---
+A word encoding an instance of `R || ∑ Z` is sent to the code of the constructed instance, which has day-independent due dates; every other word goes to the rejected word.
+-/
+theorem theorem11_reduce_correct (w : Word) :
+    w ∈ Lax117284.JustInTime.AllJIT ↔
+      Lax117284.Theorem11.reduce w ∈ Uniform fun I _ => I.DayIndepD := by
+  classical
+  by_cases h : ∃ R : Lax117284.JustInTime.Instance, Lax117284.JustInTime.encodeInstance R = w
+  · unfold Lax117284.Theorem11.reduce
+    rw [dif_pos h]
+    rw [uniform_mem_encode]
+    have hc := Lax117284.Theorem11.correct h.choose
+    have hd := Lax117284.Theorem11.inst_dayIndepD h.choose
+    constructor
+    · rintro ⟨R, hR, hJ⟩
+      have : R = h.choose := SourceInjectivity.jit_encode_inj (hR.trans h.choose_spec.symm)
+      subst this
+      exact ⟨hd, hc.1 hJ⟩
+    · rintro ⟨-, hF⟩
+      exact ⟨h.choose, h.choose_spec, hc.2 hF⟩
+  · unfold Lax117284.Theorem11.reduce
+    rw [dif_neg h]
+    constructor
+    · rintro ⟨R, hR, -⟩
+      exact absurd ⟨R, hR⟩ h
+    · intro hmem
+      exact absurd hmem (Injectivity.rejected_notMem _)
+
+/-! ### Corollary 8 -/
+
+theorem dayIndepP_of_addFreeDay {J : Instance}
+    (h : (Lax117284.Corollary8.addFreeDay J).DayIndepP) : J.DayIndepP := fun i i' j => by
+  have := h i.castSucc i'.castSucc j
+  rwa [Lax117284Proofs.Corollary8.free_p_castSucc, Lax117284Proofs.Corollary8.free_p_castSucc]
+    at this
+
+theorem dayIndepP_of_addBlockingDay {J : Instance}
+    (h : (Lax117284.Corollary8.addBlockingDay J).DayIndepP) : J.DayIndepP := fun i i' j => by
+  have := h i.castSucc i'.castSucc j.castSucc
+  rwa [Lax117284Proofs.Corollary8.block_p_castSucc_castSucc,
+    Lax117284Proofs.Corollary8.block_p_castSucc_castSucc] at this
+
+/--
+---
+conclusion: Lax117284.Corollary8.reduceFreeDay_correct
+---
+The image of a word encoding an instance with `m` days and parameter `k` is the code of the instance with a day added and the parameter `k + 1`; conversely the days, the parameter and the day-independence of the image give those of the word.
+-/
+theorem corollary8_free_correct (m k : ℕ) (hm : 0 < m) (w : Word) :
+    w ∈ Uniform (fun I k' => I.days = m ∧ k' = k ∧ I.DayIndepP) ↔
+      Lax117284.Corollary8.reduceFreeDay w ∈
+        Uniform fun I k' => I.days = m + 1 ∧ k' = k + 1 ∧ I.DayIndepP := by
+  classical
+  by_cases h : ∃ (I : Instance) (k : ℕ), encodeUniform I k = w ∧ 0 < I.days
+  · unfold Lax117284.Corollary8.reduceFreeDay
+    rw [dif_pos h]
+    obtain ⟨hw, hpos⟩ := h.choose_spec.choose_spec
+    have e : w ∈ Uniform (fun I k' => I.days = m ∧ k' = k ∧ I.DayIndepP) ↔
+        encodeUniform h.choose h.choose_spec.choose ∈
+          Uniform (fun I k' => I.days = m ∧ k' = k ∧ I.DayIndepP) := by rw [hw]
+    rw [e, uniform_mem_encode, uniform_mem_encode]
+    have hc := Lax117284.Corollary8.addFreeDay_correct h.choose hpos h.choose_spec.choose
+    have hd : (Lax117284.Corollary8.addFreeDay h.choose).days = h.choose.days + 1 := rfl
+    constructor
+    · rintro ⟨⟨h1, h2, h3⟩, hF⟩
+      exact ⟨⟨by omega, by omega, Lax117284.Corollary8.addFreeDay_dayIndepP h3⟩, hc.1 hF⟩
+    · rintro ⟨⟨h1, h2, h3⟩, hF⟩
+      exact ⟨⟨by omega, by omega, dayIndepP_of_addFreeDay h3⟩, hc.2 hF⟩
+  · unfold Lax117284.Corollary8.reduceFreeDay
+    rw [dif_neg h]
+    constructor
+    · rintro ⟨I, k', hw, hC, -⟩
+      exact absurd ⟨I, k', hw, by omega⟩ h
+    · intro hmem
+      exact absurd hmem (Injectivity.rejected_notMem _)
+
+/--
+---
+conclusion: Lax117284.Corollary8.reduceBlockingDay_correct
+---
+The image of a word encoding an instance with `m` days and parameter `1` is the code of the instance with a blocking client and a blocking day added; a word with another parameter is rejected, so the parameter of the word is `1` whenever its image is a yes-instance.
+-/
+theorem corollary8_blocking_correct (m : ℕ) (hm : 0 < m) (w : Word) :
+    w ∈ Uniform (fun I k' => I.days = m ∧ k' = 1 ∧ I.DayIndepP) ↔
+      Lax117284.Corollary8.reduceBlockingDay w ∈
+        Uniform fun I k' => I.days = m + 1 ∧ k' = 1 ∧ I.DayIndepP := by
+  classical
+  by_cases h : ∃ (I : Instance) (k : ℕ), encodeUniform I k = w ∧ 0 < I.days ∧ k = 1
+  · unfold Lax117284.Corollary8.reduceBlockingDay
+    rw [dif_pos h]
+    obtain ⟨hw, hpos, hk1⟩ := h.choose_spec.choose_spec
+    have e : w ∈ Uniform (fun I k' => I.days = m ∧ k' = 1 ∧ I.DayIndepP) ↔
+        encodeUniform h.choose h.choose_spec.choose ∈
+          Uniform (fun I k' => I.days = m ∧ k' = 1 ∧ I.DayIndepP) := by rw [hw]
+    by_cases hc0 : h.choose.clients = 0
+    · rw [if_pos hc0, e, uniform_mem_encode, uniform_mem_encode]
+      have hd : (Lax117284.Corollary8.noClients (h.choose.days + 1)).days = h.choose.days + 1 := rfl
+      have hF := hasKFair_of_clients_zero h.choose hc0 1
+      have hF' := hasKFair_of_clients_zero (Lax117284.Corollary8.noClients (h.choose.days + 1))
+        rfl 1
+      have hdi := dayIndepP_of_clients_zero h.choose hc0
+      have hdi' := dayIndepP_of_clients_zero (Lax117284.Corollary8.noClients (h.choose.days + 1))
+        rfl
+      rw [hk1]
+      constructor
+      · rintro ⟨⟨h1, h2, h3⟩, -⟩
+        exact ⟨⟨by omega, rfl, hdi'⟩, hF'⟩
+      · rintro ⟨⟨h1, h2, h3⟩, -⟩
+        exact ⟨⟨by omega, rfl, hdi⟩, hF⟩
+    rw [if_neg hc0, e, uniform_mem_encode, uniform_mem_encode]
+    have hc := Lax117284.Corollary8.addBlockingDay_correct h.choose hpos
+    have hd : (Lax117284.Corollary8.addBlockingDay h.choose).days = h.choose.days + 1 := rfl
+    rw [hk1]
+    constructor
+    · rintro ⟨⟨h1, h2, h3⟩, hF⟩
+      exact ⟨⟨by omega, rfl, Lax117284.Corollary8.addBlockingDay_dayIndepP h3⟩, hc.1 hF⟩
+    · rintro ⟨⟨h1, h2, h3⟩, hF⟩
+      exact ⟨⟨by omega, rfl, dayIndepP_of_addBlockingDay h3⟩, hc.2 hF⟩
+  · unfold Lax117284.Corollary8.reduceBlockingDay
+    rw [dif_neg h]
+    constructor
+    · rintro ⟨I, k', hw, ⟨h1, h2, -⟩, -⟩
+      exact absurd ⟨I, k', hw, by omega, h2⟩ h
+    · intro hmem
+      exact absurd hmem (Injectivity.rejected_notMem _)
+
+end Lax117284Proofs.WordCorrect
+import Lax117284Proofs.Theorem9
+import Lax117284Proofs.ExtremeFairness
+import Lax117284Proofs.WordCorrect
+import Lax117284Proofs.Injectivity
+import Lax117284Proofs.SourceInjectivity
+import Lax117284.Theorem9
+import Lax117284.Theorem1
+
+/-!
+The three tractable values of the fairness parameter, as one reduction to 2-satisfiability: a word
+encoding an instance with the parameter one below its number of days goes to the formula of
+Theorem 9; one whose parameter is its number of days goes to a formula that forbids every
+conflict and asks for every variable; and one whose parameter is zero goes to a satisfiable
+formula.
+-/
+
+namespace Lax117284Proofs.X1Word
+
+open Lax117284.Scheduling Lax117284.Problems Lax434930.PolynomialTime Lax117284.TwoSatisfiability
+open Lax117284.Theorem9 (varIdx clauseLit)
+open Lax117284Proofs.WordCorrect (uniform_mem_encode)
+open Lax117284Proofs.Theorem9 (conflictSlot conflictSlot_lt conflictSlot_div conflictSlot_mod
+  clauseLit_conflict clauseLit_conflict_taut)
+
+/-- The parameters of the tractable cases. -/
+def extremeC : Instance → ℕ → Prop := fun I k => k = 0 ∨ k + 1 = I.days ∨ k = I.days
+
+/-- **The formula for the parameter equal to the number of days**: the conflict clauses of
+Theorem 9, then one clause for every variable asking for it to be true. -/
+def formulaU (I : Instance) : Formula where
+  vars := I.days * I.clients + 1
+  clauses := I.days * I.clients * I.clients + I.days * I.clients
+  lit c α :=
+    if hc : (c : ℕ) < I.days * I.clients * I.clients then clauseLit I c α
+    else (⟨(c : ℕ) - I.days * I.clients * I.clients, by have := c.isLt; omega⟩, true)
+
+/-- **A satisfiable formula**: one variable and no clause. -/
+def satF : Formula where
+  vars := 1
+  clauses := 0
+  lit c _ := c.elim0
+
+theorem satF_satisfiable : satF.Satisfiable := ⟨fun _ => true, fun c => c.elim0⟩
+
+lemma twoSat_mem_encode {φ : Formula} : encodeFormula φ ∈ TwoSat ↔ φ.Satisfiable := by
+  constructor
+  · rintro ⟨φ', h, hS⟩
+    have := SourceInjectivity.twoSat_encode_inj h
+    subst this
+    exact hS
+  · intro hS
+    exact ⟨φ, rfl, hS⟩
+
+lemma cell_lt' {m n i j : ℕ} (hi : i < m) (hj : j < n) : i * n + j < m * n := by
+  have h1 : (i + 1) * n ≤ m * n := Nat.mul_le_mul_right _ hi
+  have h2 : (i + 1) * n = i * n + n := by ring
+  omega
+
+set_option maxHeartbeats 800000 in
+/-- **The formula asks for every variable and forbids every conflict**, so it is satisfiable
+exactly when the instance is free of conflicts. -/
+theorem formulaU_satisfiable_iff (I : Instance) : (formulaU I).Satisfiable ↔ I.ConflictFree := by
+  classical
+  constructor
+  · rintro ⟨a, ha⟩ i j j' hne hconf
+    have hall : ∀ (i : Fin I.days) (j : Fin I.clients), a (varIdx I i j) = true := by
+      intro i j
+      have hcell := cell_lt' i.isLt j.isLt
+      have hlt : I.days * I.clients * I.clients + ((i : ℕ) * I.clients + j) <
+          (formulaU I).clauses := by
+        show _ < I.days * I.clients * I.clients + I.days * I.clients
+        omega
+      obtain ⟨α, hα⟩ := ha ⟨_, hlt⟩
+      have hnot : ¬ (I.days * I.clients * I.clients + ((i : ℕ) * I.clients + j) <
+          I.days * I.clients * I.clients) := by omega
+      have hv : (⟨I.days * I.clients * I.clients + ((i : ℕ) * I.clients + j) -
+          I.days * I.clients * I.clients, by omega⟩ : Fin (I.days * I.clients + 1)) =
+          varIdx I i j := by
+        apply Fin.ext
+        rw [Lax117284Proofs.Theorem9.varIdx_val i.isLt j.isLt]
+        simp
+      simp only [formulaU, dif_neg hnot] at hα
+      rw [hv] at hα
+      exact hα
+    have hclt : conflictSlot I i j j' < I.days * I.clients * I.clients :=
+      conflictSlot_lt i.isLt j.isLt j'.isLt
+    have hdiv := conflictSlot_div (I := I) i.isLt j.isLt j'.isLt
+    obtain ⟨hm1, hm2⟩ := conflictSlot_mod (I := I) i.isLt j.isLt j'.isLt
+    have hadm : conflictSlot I i j j' % (I.clients * I.clients) / I.clients ≠
+        conflictSlot I i j j' % (I.clients * I.clients) % I.clients ∧
+        I.ConflictAt (conflictSlot I i j j' / (I.clients * I.clients))
+          (conflictSlot I i j j' % (I.clients * I.clients) / I.clients)
+          (conflictSlot I i j j' % (I.clients * I.clients) % I.clients) := by
+      rw [hdiv, hm1, hm2]
+      exact ⟨fun h => hne (Fin.ext h), (Instance.conflictAt_iff (I := I) i j j').2 hconf⟩
+    obtain ⟨hl0, hl1⟩ := clauseLit_conflict (I := I) hclt hadm
+    obtain ⟨α, hα⟩ := ha ⟨conflictSlot I i j j', by
+      show _ < I.days * I.clients * I.clients + I.days * I.clients
+      omega⟩
+    have hlit : ∀ β : Fin 2, (formulaU I).lit ⟨conflictSlot I i j j', by
+        show _ < I.days * I.clients * I.clients + I.days * I.clients
+        omega⟩ β = clauseLit I (conflictSlot I i j j') β := fun β => dif_pos hclt
+    rw [hlit] at hα
+    rcases (by omega : (α : ℕ) = 0 ∨ (α : ℕ) = 1) with h | h
+    · have hα0 : α = 0 := Fin.ext (by simpa using h)
+      rw [hα0, hl0, hdiv, hm1] at hα
+      rw [hall i j] at hα
+      exact Bool.noConfusion hα
+    · have hα1 : α = 1 := Fin.ext (by simpa using h)
+      rw [hα1, hl1, hdiv, hm2] at hα
+      rw [hall i j'] at hα
+      exact Bool.noConfusion hα
+  · intro hcf
+    refine ⟨fun _ => true, fun c => ?_⟩
+    by_cases hc : (c : ℕ) < I.days * I.clients * I.clients
+    · have hlit : ∀ β : Fin 2, (formulaU I).lit c β = clauseLit I c β := fun β => dif_pos hc
+      have hcpos : 0 < I.clients := by
+        rcases Nat.eq_zero_or_pos I.clients with h | h
+        · rw [h] at hc; simp at hc
+        · exact h
+      have hcomm : I.clients * I.clients * I.days = I.days * I.clients * I.clients := by ring
+      have hr : (c : ℕ) % (I.clients * I.clients) < I.clients * I.clients :=
+        Nat.mod_lt _ (Nat.mul_pos hcpos hcpos)
+      have hi : (c : ℕ) / (I.clients * I.clients) < I.days :=
+        Nat.div_lt_of_lt_mul (by omega)
+      have hj1 : (c : ℕ) % (I.clients * I.clients) / I.clients < I.clients :=
+        Nat.div_lt_of_lt_mul hr
+      have hj2 : (c : ℕ) % (I.clients * I.clients) % I.clients < I.clients :=
+        Nat.mod_lt _ hcpos
+      have hadm : ¬ ((c : ℕ) % (I.clients * I.clients) / I.clients ≠
+          (c : ℕ) % (I.clients * I.clients) % I.clients ∧
+          I.ConflictAt ((c : ℕ) / (I.clients * I.clients))
+            ((c : ℕ) % (I.clients * I.clients) / I.clients)
+            ((c : ℕ) % (I.clients * I.clients) % I.clients)) := by
+        rintro ⟨hne, hca⟩
+        exact hcf ⟨_, hi⟩ ⟨_, hj1⟩ ⟨_, hj2⟩ (fun h => hne (by simpa using congrArg Fin.val h))
+          ((Instance.conflictAt_iff (I := I) ⟨_, hi⟩ ⟨_, hj1⟩ ⟨_, hj2⟩).1 hca)
+      obtain ⟨hl0, -⟩ := clauseLit_conflict_taut (I := I) hc hadm
+      exact ⟨0, by rw [hlit, hl0]⟩
+    · exact ⟨0, by simp only [formulaU, dif_neg hc]⟩
+
+/-- The formula of a tractable case. -/
+def caseFormula (I : Instance) (k : ℕ) : Word :=
+  if k + 1 = I.days then encodeFormula (Lax117284.Theorem9.formula I)
+  else if k = I.days then encodeFormula (formulaU I) else encodeFormula satF
+
+open Classical in
+/-- **The reduction**, as a map on words: a word encoding an instance with one of the three
+tractable parameters goes to the code of the formula of its case, every other word to the code
+of an unsatisfiable formula. -/
+noncomputable def reduceX (w : Word) : Word :=
+  if h : ∃ (I : Instance) (k : ℕ), encodeUniform I k = w ∧ extremeC I k then
+    caseFormula h.choose h.choose_spec.choose
+  else encodeFormula unsatisfiable
+
+theorem reduceX_code (I : Instance) (k : ℕ) (hk : extremeC I k) :
+    reduceX (encodeUniform I k) = caseFormula I k := by
+  classical
+  have hg : ∃ (I' : Instance) (k' : ℕ), encodeUniform I' k' = encodeUniform I k ∧ extremeC I' k' :=
+    ⟨I, k, rfl, hk⟩
+  unfold reduceX
+  rw [dif_pos hg]
+  obtain ⟨e1, e2⟩ := Injectivity.encodeUniform_inj hg.choose_spec.choose_spec.1
+  congr 1
+
+/-- **The reduction is correct.** -/
+theorem reduceX_correct (w : Word) :
+    w ∈ Uniform extremeC ↔ reduceX w ∈ TwoSat := by
+  classical
+  by_cases h : ∃ (I : Instance) (k : ℕ), encodeUniform I k = w ∧ extremeC I k
+  · obtain ⟨I, k, hw, hk⟩ := h
+    subst hw
+    rw [reduceX_code I k hk, uniform_mem_encode]
+    unfold caseFormula
+    by_cases h1 : k + 1 = I.days
+    · rw [if_pos h1, twoSat_mem_encode]
+      exact ⟨(fun h => (Lax117284.Theorem9.correct I k h1).1 h.2),
+        (fun hS => ⟨hk, (Lax117284.Theorem9.correct I k h1).2 hS⟩)⟩
+    · by_cases h2 : k = I.days
+      · rw [if_neg h1, if_pos h2, twoSat_mem_encode, formulaU_satisfiable_iff]
+        subst h2
+        exact ⟨(fun h => (ExtremeFairness.hasKFairSchedule_days_iff I).1 h.2),
+          (fun hS => ⟨hk, (ExtremeFairness.hasKFairSchedule_days_iff I).2 hS⟩)⟩
+      · have h0 : k = 0 := by rcases hk with h | h | h <;> first | exact h | exact absurd h ‹_›
+        rw [if_neg h1, if_neg h2, twoSat_mem_encode]
+        subst h0
+        exact ⟨(fun _ => satF_satisfiable), (fun _ => ⟨hk, ExtremeFairness.hasKFairSchedule_zero I⟩)⟩
+  · unfold reduceX
+    rw [dif_neg h]
+    constructor
+    · rintro ⟨I, k, hw, hk, -⟩
+      exact absurd ⟨I, k, hw, hk⟩ h
+    · rintro ⟨φ, hφ, hS⟩
+      have := SourceInjectivity.twoSat_encode_inj hφ
+      subst this
+      exact absurd hS Injectivity.not_satisfiable_unsatisfiable
+
+end Lax117284Proofs.X1Word
+import Lax117284Proofs.ExtremeFairness
+import Lax117284Proofs.Tractable
+import Lax117284Proofs.WordCorrect
+import Lax117284Proofs.Injectivity
+import Lax117284Proofs.SourceInjectivity
+import Lax117284.Theorem3
+import Lax117284.Theorem13
+import Lax117284.TwoSatisfiability
+
+/-!
+Day-independent due dates and processing times, as a count: the clique number of a day's conflict
+graph is the largest number of jobs that run at the instant one of them starts.
+-/
+
+namespace Lax117284Proofs.X3Word
+
+open Lax117284.Scheduling Lax117284.ConflictGraph
+
+/-- The instant a job starts. -/
+def startAt (I : Instance) (i j : ℕ) : ℕ := I.dAt i j - I.pAt i j
+
+/-- The job of client `j'` is running at the instant the job of client `j` starts. -/
+def RunsAt (I : Instance) (i j j' : ℕ) : Prop :=
+  startAt I i j' ≤ startAt I i j ∧ startAt I i j < I.dAt i j'
+
+instance (I : Instance) (i j j' : ℕ) : Decidable (RunsAt I i j j') := by
+  unfold RunsAt; infer_instance
+
+/-- The number of jobs that run at the instant the job of client `j` starts. -/
+def depthAt (I : Instance) (i j : ℕ) : ℕ :=
+  (List.range I.clients).countP fun j' => decide (RunsAt I i j j')
+
+/-- The largest depth. -/
+def omegaT (I : Instance) (i : ℕ) : ℕ :=
+  (List.range I.clients).foldl (fun a j => max a (depthAt I i j)) 0
+
+lemma foldl_max_ge {f : ℕ → ℕ} : ∀ (l : List ℕ) (a : ℕ), a ≤ l.foldl (fun a j => max a (f j)) a
+  | [], a => le_rfl
+  | x :: l, a => le_trans (le_max_left _ _) (foldl_max_ge l _)
+
+lemma le_foldl_max {f : ℕ → ℕ} : ∀ (l : List ℕ) (a x : ℕ), x ∈ l →
+    f x ≤ l.foldl (fun a j => max a (f j)) a
+  | [], a, x, h => absurd h (by simp)
+  | y :: l, a, x, h => by
+    rcases List.mem_cons.mp h with rfl | h
+    · exact le_trans (le_max_right _ _) (foldl_max_ge l _)
+    · exact le_foldl_max l _ x h
+
+lemma foldl_max_le {f : ℕ → ℕ} {c : ℕ} : ∀ (l : List ℕ) (a : ℕ), a ≤ c → (∀ x ∈ l, f x ≤ c) →
+    l.foldl (fun a j => max a (f j)) a ≤ c
+  | [], a, ha, _ => ha
+  | x :: l, a, ha, h => foldl_max_le l _ (max_le ha (h x (by simp))) (fun y hy => h y (by simp [hy]))
+
+lemma countP_range_eq_sum (p : ℕ → Prop) [DecidablePred p] (n : ℕ) :
+    (List.range n).countP (fun x => decide (p x)) = ∑ i ∈ Finset.range n, if p i then 1 else 0 := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [List.range_succ, List.countP_append, ih, Finset.sum_range_succ]
+    simp
+
+lemma countP_range_eq_card (p : ℕ → Prop) [DecidablePred p] (n : ℕ) :
+    (List.range n).countP (fun x => decide (p x)) =
+      (Finset.univ.filter (fun x : Fin n => p x)).card := by
+  rw [countP_range_eq_sum, Finset.card_filter, ← Fin.sum_univ_eq_sum_range (fun i => if p i then 1 else 0)]
+
+lemma startAt_lt_dAt (I : Instance) (i j : ℕ) : startAt I i j < I.dAt i j := by
+  have h1 := I.pAt_pos i j
+  have h2 := I.pAt_le_dAt i j
+  unfold startAt; omega
+
+/-- The clients whose jobs run at the instant the job of client `j` starts. -/
+def runners (I : Instance) (i : ℕ) (j : ℕ) : Finset (Fin I.clients) :=
+  Finset.univ.filter fun j' => RunsAt I i j j'
+
+lemma depthAt_eq_card (I : Instance) (i j : ℕ) : depthAt I i j = (runners I i j).card :=
+  countP_range_eq_card (fun j' => RunsAt I i j j') I.clients
+
+lemma conflictAt_iff_start (I : Instance) (i : ℕ) (a b : ℕ) :
+    I.ConflictAt i a b ↔ startAt I i a < I.dAt i b ∧ startAt I i b < I.dAt i a := Iff.rfl
+
+lemma runners_isClique (I : Instance) (i : Fin I.days) (j : Fin I.clients) :
+    (dayGraph I i).IsClique (↑(runners I i j) : Set (Fin I.clients)) := by
+  intro a ha b hb hab
+  simp only [runners, Finset.coe_filter, Finset.mem_univ, true_and, Set.mem_setOf_eq] at ha hb
+  refine ⟨hab, (Instance.conflictAt_iff (I := I) i a b).1 ?_⟩
+  rw [conflictAt_iff_start]
+  exact ⟨lt_of_le_of_lt ha.1 hb.2, lt_of_le_of_lt hb.1 ha.2⟩
+
+theorem cliqueNum_eq (I : Instance) (i : Fin I.days) :
+    (dayGraph I i).cliqueNum = omegaT I i := by
+  classical
+  apply le_antisymm
+  · obtain ⟨K, hK⟩ := (dayGraph I i).exists_isNClique_cliqueNum
+    rcases K.eq_empty_or_nonempty with hne | hne
+    · rw [← hK.card_eq, hne]; simp
+    · obtain ⟨j, hjK, hmax⟩ := Finset.exists_max_image K (fun j : Fin I.clients => startAt I i j) hne
+      have hsub : K ⊆ runners I i j := by
+        intro j' hj'
+        simp only [runners, Finset.mem_filter, Finset.mem_univ, true_and]
+        refine ⟨hmax j' hj', ?_⟩
+        by_cases he : j' = j
+        · subst he; exact startAt_lt_dAt I i j'
+        · have hadj := hK.isClique hjK hj' (Ne.symm he)
+          have := (Instance.conflictAt_iff (I := I) i j j').2 hadj.2
+          rw [conflictAt_iff_start] at this
+          exact this.1
+      calc (dayGraph I i).cliqueNum = K.card := hK.card_eq.symm
+        _ ≤ (runners I i j).card := Finset.card_le_card hsub
+        _ = depthAt I i j := (depthAt_eq_card I i j).symm
+        _ ≤ omegaT I i := le_foldl_max (f := fun j => depthAt I i j) (List.range I.clients) 0 j
+            (List.mem_range.2 j.isLt)
+  · unfold omegaT
+    refine foldl_max_le (f := fun j => depthAt I i j) _ 0 (Nat.zero_le _) fun j hj => ?_
+    have hj' := List.mem_range.1 hj
+    rw [depthAt_eq_card]
+    have := (runners_isClique I i ⟨j, hj'⟩).card_le_cliqueNum
+    simpa [runners] using this
+
+/-- The number the fairness parameter is multiplied by: the largest depth, and the number of
+clients when there is no day. -/
+def omegaD (I : Instance) : ℕ := if I.days = 0 then I.clients else omegaT I 0
+
+/-- **With day-independent data, a fair schedule exists exactly when `k` times the largest depth
+is at most the number of days.** -/
+theorem hasKFair_iff_omegaD {I : Instance} (hd : I.DayIndepD) (hp : I.DayIndepP) (k : ℕ) :
+    I.HasKFairSchedule k ↔ k * omegaD I ≤ I.days := by
+  by_cases h0 : I.days = 0
+  · unfold omegaD
+    rw [if_pos h0, h0]
+    constructor
+    · intro hk
+      by_contra hne
+      have hk0 : 0 < k := by
+        rcases Nat.eq_zero_or_pos k with h | h
+        · subst h; simp at hne
+        · exact h
+      have hc : 0 < I.clients := by
+        rcases Nat.eq_zero_or_pos I.clients with h | h
+        · rw [h] at hne; simp at hne
+        · exact h
+      exact ExtremeFairness.not_hasKFairSchedule_of_days_lt (by omega) hc hk
+    · intro h
+      rcases Nat.mul_eq_zero.1 (Nat.le_zero.1 h) with h | h
+      · subst h; exact ExtremeFairness.hasKFairSchedule_zero I
+      · exact WordCorrect.hasKFair_of_clients_zero I h k
+  · unfold omegaD
+    rw [if_neg h0]
+    have hpos : 0 < I.days := Nat.pos_of_ne_zero h0
+    rw [Tractable.hasKFairSchedule_iff_mul_cliqueNum_le hd hp ⟨0, hpos⟩ k]
+    rw [cliqueNum_eq I ⟨0, hpos⟩]
+
+end Lax117284Proofs.X3Word

@@ -1,0 +1,41 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Combinatorics.SimpleGraph.Hamiltonian
+import Mathlib.Data.Real.Basic
+
+-- Lax983985.Transfer
+section
+open Finset
+
+open scoped Classical
+
+noncomputable section
+
+namespace Lax983985.Transfer
+
+variable {X Y V : Type} [Fintype X] [Fintype Y] [Fintype V]
+
+def boundary (H : SimpleGraph V) (R : Finset V) : ℝ :=
+  ∑ v ∈ Rᶜ, ((H.neighborSet v ∩ (R : Set V)).ncard : ℝ)
+
+def load (p : X → V → ℝ) (v : V) := ∑ x, p x v
+
+structure Conditions (H : SimpleGraph V) (p : X → V → ℝ) (q : Y → V → ℝ)
+    (j t : ℝ) : Prop where
+  positive : 0 < j
+  scale : 0 ≤ t ∧ t ≤ 1
+  degree : ∀ v, ((H.neighborSet v).ncard : ℝ) ≤ j
+  pn : ∀ x v, 0 ≤ p x v
+  qn : ∀ y v, 0 ≤ q y v
+  pt : ∀ x, ∑ v, p x v = 1
+  qt : ∀ y, ∑ v, q y v = 1
+  capacity : ∀ v, load p v + t * load q v ≤ 1/2
+  cut : ∀ R : Finset V, (∑ v ∈ R, load p v) - (∑ v ∈ R, t * load q v) ≤
+    boundary H R / (2*j)
+
+end Lax983985.Transfer
+
+end
+end

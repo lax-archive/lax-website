@@ -1,0 +1,79 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Data.Fintype.Basic
+import Mathlib.ModelTheory.Semantics
+
+-- Lax146103.MSOSyntax
+section
+namespace Lax146103.MSOSyntax
+end Lax146103.MSOSyntax
+end
+
+-- Lax842588.RankedTree
+section
+namespace Lax842588.RankedTree
+
+universe u
+
+/-- A finite alphabet whose symbols have prescribed arities. -/
+structure RankedAlphabet where
+  Symbol : Type u
+  [symbolsFintype : Fintype Symbol]
+  [symbolsDecidableEq : DecidableEq Symbol]
+  rank : Symbol → Nat
+
+attribute [instance] RankedAlphabet.symbolsFintype
+
+attribute [instance] RankedAlphabet.symbolsDecidableEq
+
+namespace ChildIndex
+
+end ChildIndex
+
+namespace Node
+
+end Node
+
+end Lax842588.RankedTree
+end
+
+-- Lax842588.TreeAutomaton
+section
+namespace Lax842588.TreeAutomaton
+end Lax842588.TreeAutomaton
+end
+
+-- Lax842588.TreeStructure
+section
+namespace Lax842588.TreeStructure
+end Lax842588.TreeStructure
+end
+
+-- Lax842588.ValueTranslations
+section
+namespace Lax842588.ValueTranslations
+
+open Lax146103.MSOSyntax
+
+open Lax842588.RankedTree
+
+open Lax842588.TreeStructure
+
+open Lax842588.TreeAutomaton
+
+/-- A finite sequence of natural-number words. This is a carrier type, not a
+serialization contract. -/
+abbrev CodeString := List Nat
+
+namespace RankedAlphabetCode
+
+end RankedAlphabetCode
+
+namespace AutomatonCode
+
+end AutomatonCode
+
+end Lax842588.ValueTranslations
+end

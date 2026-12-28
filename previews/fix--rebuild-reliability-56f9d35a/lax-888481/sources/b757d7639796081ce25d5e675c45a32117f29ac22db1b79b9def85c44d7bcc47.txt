@@ -1,0 +1,3991 @@
+import Lax888481Proofs.SweepPre
+
+/-!
+The order pass: walking the blocks and writing the jobs out in the order the sweep wants
+them.
+
+The pass has three nested loops. The outer one runs over the jobs and opens a block at
+the job that closes its first deadline; the middle one walks the block's deadlines; the
+inner one writes out the jobs of one deadline. What the three of them leave behind is
+the `Order` contract of `SweepLoop`.
+-/
+
+namespace Lax888481Proofs.SweepOrder
+
+open Lax808846Proofs.Imp Lax808846Proofs.Compile Lax808846Proofs.Reasoning
+open Lax888481.Scheduling Lax888481.Scheduling.Instance
+open Lax888481.InstanceEncoding
+open Lax888481Proofs.BlockWalk
+open Lax888481Proofs.SweepProg Lax888481Proofs.SweepTable Lax888481Proofs.SweepBody
+open Lax888481Proofs.SweepPre
+
+variable {B : ℕ} {x : List ℕ} {n P M Lo : ℕ} {occ : ℕ → Bool}
+
+/-! ### The List of Jobs at One Deadline -/
+
+lemma jlist_tail {f : ℕ → ℕ} {d : ℕ} : ∀ N a l, jlist f d N = a :: l → l = jlist f d a := by
+  intro N
+  induction N with
+  | zero => intro a l h; simp [jlist] at h
+  | succ N ih =>
+      intro a l h
+      rw [jlist] at h
+      split at h
+      · rw [List.cons.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        rfl
+      · exact ih a l h
+
+lemma hd1_eq_zero_iff {l : List ℕ} : hd1 l = 0 ↔ l = [] := by
+  cases l <;> simp [hd1]
+
+lemma jlist_head {f : ℕ → ℕ} {d N : ℕ} (h : hd1 (jlist f d N) ≠ 0) :
+    jlist f d N = (hd1 (jlist f d N) - 1) :: jlist f d (hd1 (jlist f d N) - 1) := by
+  rcases hl : jlist f d N with _ | ⟨a, l⟩
+  · rw [hl] at h; simp [hd1] at h
+  · have hjt := jlist_tail N a l hl
+    simp only [hd1, Nat.add_sub_cancel]
+    rw [← hjt]
+
+/-! ### Which Block a Position Belongs to -/
+
+/-- How many block starts there are up to and including `k`. -/
+def blkA (σ : Env) (k : ℕ) : ℕ := ∑ t ∈ Finset.range (k + 1), (σ.arrs "nc").getD t 0
+
+lemma blkA_succ (σ : Env) (k : ℕ) :
+    blkA σ (k + 1) = blkA σ k + (σ.arrs "nc").getD (k + 1) 0 := by
+  simp [blkA, Finset.sum_range_succ]
+
+lemma blkA_mono (σ : Env) {a b : ℕ} (h : a ≤ b) : blkA σ a ≤ blkA σ b := by
+  simp only [blkA]
+  exact Finset.sum_le_sum_of_subset (by
+    intro y hy; simp only [Finset.mem_range] at hy ⊢; omega)
+
+lemma blkA_pred (σ : Env) (kk : ℕ) :
+    ∑ t ∈ Finset.range kk, (σ.arrs "nc").getD t 0
+      = if kk = 0 then 0 else blkA σ (kk - 1) := by
+  cases kk with
+  | zero => simp
+  | succ k => simp [blkA]
+
+lemma blkA_congr {σ σ' : Env} {k : ℕ}
+    (h : ∀ t, t ≤ k → (σ'.arrs "nc").getD t 0 = (σ.arrs "nc").getD t 0) :
+    blkA σ' k = blkA σ k := by
+  simp only [blkA]
+  refine Finset.sum_congr rfl fun t ht => h t ?_
+  have := Finset.mem_range.mp ht
+  omega
+
+/-! ### What the Pass Reads and What It Has Built -/
+
+/-- The arrays the four earlier passes left behind. -/
+structure Src (x : List ℕ) (n P Lo : ℕ) (σ : Env) : Prop where
+  arrA : σ.arrs "a" = x
+  varn : σ.vars "n" = n
+  fjv : ∀ d, (σ.arrs "fj").getD d 0 = hd1 (jlist (due x) d n)
+  njv : ∀ j, j < n → (σ.arrs "nj").getD j 0 = hd1 (jlist (due x) (due x j) j)
+  stv : ∀ d, occB x n d = true →
+    (σ.arrs "st").getD d 0 = (if isStart P (occB x n) d then 1 else 0)
+  nx2v : ∀ d, occB x n d = true → (σ.arrs "nx2").getD d 0 = nxt P (occB x n) d
+  lord : n ≤ (σ.arrs "ord").length
+  ldl : n ≤ (σ.arrs "dl").length
+  lnc : n ≤ (σ.arrs "nc").length
+  lnj : n ≤ (σ.arrs "nj").length
+  lfj : Lo ≤ (σ.arrs "fj").length
+  lst : Lo ≤ (σ.arrs "st").length
+  lnx2 : Lo ≤ (σ.arrs "nx2").length
+
+/-- The order the pass has written out so far, with `Em` the jobs it has written. -/
+structure OInv (x : List ℕ) (P n : ℕ) (Em : ℕ → Prop) (σ : Env) : Prop where
+  kkn : σ.vars "kk" ≤ n
+  lt : ∀ k, k < σ.vars "kk" → (σ.arrs "ord").getD k 0 < n
+  dle : ∀ k, k < σ.vars "kk" → (σ.arrs "dl").getD k 0 = due x ((σ.arrs "ord").getD k 0)
+  nc01 : ∀ k, k < σ.vars "kk" → (σ.arrs "nc").getD k 0 ≤ 1
+  cov : ∀ j, j < n → ((∃ k, k < σ.vars "kk" ∧ (σ.arrs "ord").getD k 0 = j) ↔ Em j)
+  inj : ∀ a b, a < σ.vars "kk" → b < σ.vars "kk" →
+    (σ.arrs "ord").getD a 0 = (σ.arrs "ord").getD b 0 → a = b
+  cut0 : 0 < σ.vars "kk" → (σ.arrs "nc").getD 0 0 = 1
+  mono : ∀ k, 0 < k → k < σ.vars "kk" → (σ.arrs "nc").getD k 0 = 0 →
+    (σ.arrs "dl").getD (k - 1) 0 ≤ (σ.arrs "dl").getD k 0
+  sep : ∀ a b, a < σ.vars "kk" → b < σ.vars "kk" → blkA σ a ≠ blkA σ b →
+    (σ.arrs "dl").getD a 0 + P ≤ (σ.arrs "dl").getD b 0 ∨
+      (σ.arrs "dl").getD b 0 + P ≤ (σ.arrs "dl").getD a 0
+
+/-- The index of the block the next job written out will belong to. -/
+def nb (σ : Env) : ℕ :=
+  (if σ.vars "kk" = 0 then 0 else blkA σ (σ.vars "kk" - 1)) + σ.vars "nc0"
+
+/-- The pass, inside a block whose first deadline is `s`. -/
+structure BInvO (x : List ℕ) (P n M s : ℕ) (σ : Env) : Prop where
+  nc0le : σ.vars "nc0" ≤ 1
+  first : σ.vars "kk" = 0 → σ.vars "nc0" = 1
+  curIn : σ.vars "cur" ∈ chain P (occB x n) M s
+  prevle : 0 < σ.vars "kk" → σ.vars "nc0" = 0 →
+    (σ.arrs "dl").getD (σ.vars "kk" - 1) 0 ≤ σ.vars "cur"
+  sepcur : ∀ a, a < σ.vars "kk" → blkA σ a ≠ nb σ →
+    ∀ d, d ∈ chain P (occB x n) M s →
+      (σ.arrs "dl").getD a 0 + P ≤ d ∨ d + P ≤ (σ.arrs "dl").getD a 0
+
+/-- The jobs written out: those of finished deadlines, and those of the deadline in hand
+from `r` up. -/
+def EmAt (x : List ℕ) (Dn : ℕ → Prop) (cur r : ℕ) : ℕ → Prop :=
+  fun j => Dn (due x j) ∨ (due x j = cur ∧ r ≤ j)
+
+/-! ### Writing Out One Job -/
+
+variable {Dn : ℕ → Prop} {s r : ℕ}
+
+/-- Room is left: a job that has not been written out yet bounds `kk` away from `n`. -/
+lemma kk_lt_of_fresh {Em : ℕ → Prop} {σ : Env} (h : OInv x P n Em σ) {a : ℕ}
+    (han : a < n) (hfresh : ¬ Em a) : σ.vars "kk" < n := by
+  classical
+  have hinj : ∀ k₁ ∈ Finset.range (σ.vars "kk"), ∀ k₂ ∈ Finset.range (σ.vars "kk"),
+      (σ.arrs "ord").getD k₁ 0 = (σ.arrs "ord").getD k₂ 0 → k₁ = k₂ := by
+    intro k₁ h1 k₂ h2 he
+    exact h.inj k₁ k₂ (Finset.mem_range.mp h1) (Finset.mem_range.mp h2) he
+  have hmaps : ∀ k ∈ Finset.range (σ.vars "kk"),
+      (σ.arrs "ord").getD k 0 ∈ (Finset.range n).erase a := by
+    intro k hk
+    have hklt := Finset.mem_range.mp hk
+    refine Finset.mem_erase.mpr ⟨?_, Finset.mem_range.mpr (h.lt k hklt)⟩
+    intro hc
+    exact hfresh ((h.cov a han).mp ⟨k, hklt, hc⟩)
+  have hcard := Finset.card_le_card_of_injOn _ hmaps hinj
+  rw [Finset.card_range, Finset.card_erase_of_mem (Finset.mem_range.mpr han),
+    Finset.card_range] at hcard
+  omega
+
+theorem emitStep_spec (M : ℕ) (hn : n + 2 < B) (cur : ℕ)
+    (hcB : cur + 2 < B) (hrn : r ≤ n) (hDn : ¬ Dn cur) :
+    Spec B (fun σ => Src x n P Lo σ ∧ BInvO x P n M s σ ∧
+        OInv x P n (EmAt x Dn cur r) σ ∧ σ.vars "cur" = cur ∧
+        σ.vars "jp" = hd1 (jlist (due x) cur r) ∧ 0 < σ.vars "jp") emitStep
+      (fun σ σ' => Src x n P Lo σ' ∧ BInvO x P n M s σ' ∧
+        OInv x P n (EmAt x Dn cur (σ.vars "jp" - 1)) σ' ∧ σ'.vars "cur" = cur ∧
+        σ'.vars "jp" = hd1 (jlist (due x) cur (σ.vars "jp" - 1)) ∧
+        σ'.vars "kk" = σ.vars "kk" + 1) 22 := by
+  intro σ ⟨hsrc, hbin, hoin, hcur, hjp, hjp0⟩
+  set kk := σ.vars "kk" with hkkdef
+  set a := σ.vars "jp" - 1 with hadef
+  have hlist : jlist (due x) cur r = a :: jlist (due x) cur a := by
+    rw [hadef, hjp]; exact jlist_head (by omega)
+  have hmem : a ∈ jlist (due x) cur r := by rw [hlist]; exact List.mem_cons_self
+  obtain ⟨har, hdua⟩ := (jlist_mem (due x) cur r a).mp hmem
+  have han : a < n := by omega
+  have hfresh : ¬ EmAt x Dn cur r a := by
+    simp only [EmAt, hdua, not_or]
+    exact ⟨hDn, fun hc => by omega⟩
+  have hkk : kk < n := kk_lt_of_fresh hoin han hfresh
+  have hnj : (σ.arrs "nj").getD a 0 = hd1 (jlist (due x) cur a) := by
+    rw [hsrc.njv a han, hdua]
+  have hnjle : (σ.arrs "nj").getD a 0 ≤ a := by rw [hnj]; exact hd1_le _ _ _
+  have hnc0 : σ.vars "nc0" ≤ 1 := hbin.nc0le
+  have hordL : n ≤ (σ.arrs "ord").length := hsrc.lord
+  have hdlL : n ≤ (σ.arrs "dl").length := hsrc.ldl
+  have hncL : n ≤ (σ.arrs "nc").length := hsrc.lnc
+  have hnjL : n ≤ (σ.arrs "nj").length := hsrc.lnj
+  -- the six steps
+  have e1 : (sub (V "jp") (lit 1)).evalB B σ = some a :=
+    SweepBody.evalB_sub (SweepBody.evalB_var (by omega)) (SweepBody.evalB_lit (by omega))
+      (by omega)
+  refine ⟨((((σ.setArr "ord" kk a).setArr "dl" kk cur).setArr "nc" kk
+      (σ.vars "nc0")).setVar "nc0" 0).setVar "jp" (hd1 (jlist (due x) cur a))
+      |>.setVar "kk" (kk + 1), ?_, ?_⟩
+  · refine ((Run.store (SweepBody.evalB_var (B := B) (by omega)) e1 (by omega)).seq
+      ((Run.store (SweepBody.evalB_var (B := B) (by simp [Env.setArr]; omega))
+          (by rw [← hcur]; exact SweepBody.evalB_var (by simp [Env.setArr]; omega))
+          (by simp [Env.setArr]; omega)).seq
+        ((Run.store (SweepBody.evalB_var (B := B) (by simp [Env.setArr]; omega))
+            (SweepBody.evalB_var (by simp [Env.setArr]; omega))
+            (by simp [Env.setArr]; omega)).seq
+          ((Run.assign (SweepBody.evalB_lit (B := B) (by omega))).seq
+            ((Run.assign (SweepBody.evalB_getE (B := B)
+                (e := sub (V "jp") (lit 1)) (by simpa [Env.setVar, Env.setArr] using e1)
+                (show hd1 (jlist (due x) cur a) < B by
+                  have := hd1_le (due x) cur a; omega)
+                (by simp [Env.setVar, Env.setArr]; omega)
+                (by simpa [Env.setVar, Env.setArr] using hnj))).seq
+              (Run.assign (SweepBody.evalB_add (SweepBody.evalB_var (by
+                  simp [Env.setVar, Env.setArr]; omega))
+                (SweepBody.evalB_lit (by omega))
+                (by simp [Env.setVar, Env.setArr]; omega)))))))).mono ?_
+    norm_num [Expr.size]
+  · set τ := (((((σ.setArr "ord" kk a).setArr "dl" kk cur).setArr "nc" kk
+        (σ.vars "nc0")).setVar "nc0" 0).setVar "jp"
+        (hd1 (jlist (due x) cur a))).setVar "kk" (kk + 1) with hτ
+    have tkk : τ.vars "kk" = kk + 1 := by simp [hτ, Env.setVar]
+    have tjp : τ.vars "jp" = hd1 (jlist (due x) cur a) := by simp [hτ, Env.setVar]
+    have tnc0 : τ.vars "nc0" = 0 := by simp [hτ, Env.setVar]
+    have tcur : τ.vars "cur" = cur := by simp [hτ, Env.setVar, Env.setArr, hcur]
+    have tn : τ.vars "n" = σ.vars "n" := by simp [hτ, Env.setVar, Env.setArr]
+    have tord : τ.arrs "ord" = (σ.arrs "ord").set kk a := by
+      simp [hτ, Env.setVar, Env.setArr]
+    have tdl : τ.arrs "dl" = (σ.arrs "dl").set kk cur := by simp [hτ, Env.setVar, Env.setArr]
+    have tnc : τ.arrs "nc" = (σ.arrs "nc").set kk (σ.vars "nc0") := by
+      simp [hτ, Env.setVar, Env.setArr]
+    have tA : τ.arrs "a" = σ.arrs "a" := by simp [hτ, Env.setVar, Env.setArr]
+    have tfj : τ.arrs "fj" = σ.arrs "fj" := by simp [hτ, Env.setVar, Env.setArr]
+    have tnj : τ.arrs "nj" = σ.arrs "nj" := by simp [hτ, Env.setVar, Env.setArr]
+    have tst : τ.arrs "st" = σ.arrs "st" := by simp [hτ, Env.setVar, Env.setArr]
+    have tnx2 : τ.arrs "nx2" = σ.arrs "nx2" := by simp [hτ, Env.setVar, Env.setArr]
+    have tordk : ∀ k, k < kk → (τ.arrs "ord").getD k 0 = (σ.arrs "ord").getD k 0 := by
+      intro k hk; rw [tord, getD_set_other (by omega)]
+    have tdlk : ∀ k, k < kk → (τ.arrs "dl").getD k 0 = (σ.arrs "dl").getD k 0 := by
+      intro k hk; rw [tdl, getD_set_other (by omega)]
+    have tnck : ∀ k, k < kk → (τ.arrs "nc").getD k 0 = (σ.arrs "nc").getD k 0 := by
+      intro k hk; rw [tnc, getD_set_other (by omega)]
+    have tordkk : (τ.arrs "ord").getD kk 0 = a := by
+      rw [tord, getD_set_self (by omega)]
+    have tdlkk : (τ.arrs "dl").getD kk 0 = cur := by rw [tdl, getD_set_self (by omega)]
+    have tnckk : (τ.arrs "nc").getD kk 0 = σ.vars "nc0" := by
+      rw [tnc, getD_set_self (by omega)]
+    have tblk : ∀ k, k < kk → blkA τ k = blkA σ k := fun k hk =>
+      blkA_congr fun t ht => tnck t (by omega)
+    have tblkkk : blkA τ kk = nb σ := by
+      have h1 : ∑ t ∈ Finset.range kk, (τ.arrs "nc").getD t 0
+          = ∑ t ∈ Finset.range kk, (σ.arrs "nc").getD t 0 :=
+        Finset.sum_congr rfl fun t ht => tnck t (Finset.mem_range.mp ht)
+      rw [blkA, Finset.sum_range_succ, h1, blkA_pred, nb, tnckk]
+    have tnb : nb τ = nb σ := by
+      rw [nb, tkk, tnc0, if_neg (by omega)]
+      simpa using tblkkk
+    refine ⟨⟨by rw [tA]; exact hsrc.arrA, by rw [tn]; exact hsrc.varn,
+      by rw [tfj]; exact hsrc.fjv, by rw [tnj]; exact hsrc.njv,
+      by rw [tst]; exact hsrc.stv, by rw [tnx2]; exact hsrc.nx2v,
+      by rw [tord, List.length_set]; exact hsrc.lord,
+      by rw [tdl, List.length_set]; exact hsrc.ldl,
+      by rw [tnc, List.length_set]; exact hsrc.lnc,
+      by rw [tnj]; exact hsrc.lnj, by rw [tfj]; exact hsrc.lfj,
+      by rw [tst]; exact hsrc.lst, by rw [tnx2]; exact hsrc.lnx2⟩,
+      ⟨by rw [tnc0]; omega, by rw [tkk]; omega, by rw [tcur, ← hcur]; exact hbin.curIn,
+        ?_, ?_⟩, ⟨by rw [tkk]; omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩,
+      tcur, tjp, tkk⟩
+    · intro _ _; rw [tkk, tcur, Nat.add_sub_cancel, tdlkk]
+    · intro a' ha' hne d hd
+      rw [tkk] at ha'
+      rcases Nat.lt_or_ge a' kk with hlt | hge
+      · rw [tdlk a' hlt]
+        exact hbin.sepcur a' hlt (by rw [← tblk a' hlt, ← tnb]; exact hne) d hd
+      · exfalso
+        have : a' = kk := by omega
+        subst this
+        exact hne (by rw [tblkkk, tnb])
+    · intro k hk
+      rw [tkk] at hk
+      rcases Nat.lt_or_ge k kk with hlt | hge
+      · rw [tordk k hlt]; exact hoin.lt k hlt
+      · rw [show k = kk from by omega, tordkk]; exact han
+    · intro k hk
+      rw [tkk] at hk
+      rcases Nat.lt_or_ge k kk with hlt | hge
+      · rw [tordk k hlt, tdlk k hlt]; exact hoin.dle k hlt
+      · rw [show k = kk from by omega, tordkk, tdlkk, hdua]
+    · intro k hk
+      rw [tkk] at hk
+      rcases Nat.lt_or_ge k kk with hlt | hge
+      · rw [tnck k hlt]; exact hoin.nc01 k hlt
+      · rw [show k = kk from by omega, tnckk]; exact hnc0
+    · intro j hjn
+      rw [tkk]
+      constructor
+      · rintro ⟨k, hk, hkj⟩
+        rcases Nat.lt_or_ge k kk with hlt | hge
+        · rw [tordk k hlt] at hkj
+          have := (hoin.cov j hjn).mp ⟨k, hlt, hkj⟩
+          simp only [EmAt] at this ⊢
+          rcases this with h | ⟨h1, h2⟩
+          · exact Or.inl h
+          · exact Or.inr ⟨h1, by omega⟩
+        · rw [show k = kk from by omega, tordkk] at hkj
+          subst hkj
+          exact Or.inr ⟨hdua, le_refl a⟩
+      · intro hj
+        simp only [EmAt] at hj
+        by_cases hja : j = a
+        · exact ⟨kk, by omega, by rw [tordkk, hja]⟩
+        · have hEm : EmAt x Dn cur r j := by
+            simp only [EmAt]
+            rcases hj with h | ⟨h1, h2⟩
+            · exact Or.inl h
+            · refine Or.inr ⟨h1, ?_⟩
+              by_contra hc
+              have hjmem : j ∈ jlist (due x) cur r :=
+                (jlist_mem (due x) cur r j).mpr ⟨by omega, h1⟩
+              rw [hlist, List.mem_cons] at hjmem
+              rcases hjmem with rfl | hm
+              · exact hja rfl
+              · have := (jlist_mem (due x) cur a j).mp hm
+                omega
+          obtain ⟨k, hk, hkj⟩ := (hoin.cov j hjn).mpr hEm
+          exact ⟨k, by omega, by rw [tordk k hk]; exact hkj⟩
+    · intro a' b' ha' hb' he
+      rw [tkk] at ha' hb'
+      rcases Nat.lt_or_ge a' kk with hla | hga <;> rcases Nat.lt_or_ge b' kk with hlb | hgb
+      · rw [tordk a' hla, tordk b' hlb] at he; exact hoin.inj a' b' hla hlb he
+      · exfalso
+        rw [tordk a' hla, show b' = kk from by omega, tordkk] at he
+        exact hfresh ((hoin.cov a han).mp ⟨a', hla, he⟩)
+      · exfalso
+        rw [tordk b' hlb, show a' = kk from by omega, tordkk] at he
+        exact hfresh ((hoin.cov a han).mp ⟨b', hlb, he.symm⟩)
+      · omega
+    · intro _
+      rcases Nat.eq_zero_or_pos kk with h0 | hpos
+      · rw [tnc, h0, getD_set_self (by omega)]
+        exact hbin.first h0
+      · rw [tnck 0 hpos]; exact hoin.cut0 hpos
+    · intro k hk0 hk hnc
+      rw [tkk] at hk
+      rcases Nat.lt_or_ge k kk with hlt | hge
+      · rw [tdlk (k - 1) (by omega), tdlk k hlt]
+        exact hoin.mono k hk0 hlt (by rw [← tnck k hlt]; exact hnc)
+      · have hkeq : k = kk := by omega
+        rw [hkeq] at hnc ⊢
+        rw [tnckk] at hnc
+        rw [tdlk (kk - 1) (by omega), tdlkk, ← hcur]
+        exact hbin.prevle (by omega) hnc
+    · intro a' b' ha' hb' hne
+      rw [tkk] at ha' hb'
+      rcases Nat.lt_or_ge a' kk with hla | hga <;> rcases Nat.lt_or_ge b' kk with hlb | hgb
+      · rw [tdlk a' hla, tdlk b' hlb]
+        exact hoin.sep a' b' hla hlb (by rw [← tblk a' hla, ← tblk b' hlb]; exact hne)
+      · have hbeq : b' = kk := by omega
+        subst hbeq
+        rw [tdlk a' hla, tdlkk]
+        refine hbin.sepcur a' hla ?_ cur ?_
+        · rw [← tblk a' hla, ← tblkkk]; exact hne
+        · rw [← hcur]; exact hbin.curIn
+      · have haeq : a' = kk := by omega
+        subst haeq
+        rw [tdlk b' hlb, tdlkk]
+        rcases hbin.sepcur b' hlb (by rw [← tblk b' hlb, ← tblkkk]; exact hne.symm) cur
+          (by rw [← hcur]; exact hbin.curIn) with h | h
+        · exact Or.inr h
+        · exact Or.inl h
+      · exact absurd (show a' = b' from by omega) (by rintro rfl; exact hne rfl)
+
+/-! ### Writing Out Every Job of One Deadline -/
+
+lemma evalB_lt0 {σ : Env} {y : String} (h0 : 0 < B) (h : σ.vars y < B) :
+    (Cond.lt (lit 0) (V y)).evalB B σ = some (decide (0 < σ.vars y)) := by
+  simp [Cond.evalB, Expr.evalB, fit_self h0, fit_self h]
+
+/-- The potential the order pass runs on: the jobs still to be written out. -/
+def Psi (n : ℕ) (σ : Env) : ℕ := 26 * (n - σ.vars "kk")
+
+/-- The state of the innermost loop. -/
+def EInvO (x : List ℕ) (P n Lo M s : ℕ) (Dn : ℕ → Prop) (cur kk0 : ℕ) (σ : Env) : Prop :=
+  Src x n P Lo σ ∧ BInvO x P n M s σ ∧ σ.vars "cur" = cur ∧
+    ∃ r, r ≤ n ∧ σ.vars "jp" = hd1 (jlist (due x) cur r) ∧
+      OInv x P n (EmAt x Dn cur r) σ ∧
+      σ.vars "kk" + (jlist (due x) cur r).length = kk0 + (jlist (due x) cur n).length
+
+lemma OInv.congrEm {Em Em' : ℕ → Prop} {σ : Env} (h : OInv x P n Em σ)
+    (he : ∀ j, j < n → (Em j ↔ Em' j)) : OInv x P n Em' σ :=
+  { h with cov := fun j hj => (h.cov j hj).trans (he j hj) }
+
+lemma Src.setV {σ : Env} (h : Src x n P Lo σ) {y : String} (hy : y ≠ "n") (v : ℕ) :
+    Src x n P Lo (σ.setVar y v) :=
+  { h with varn := by simp only [Env.setVar, if_neg hy.symm]; exact h.varn }
+
+lemma BInvO.setV {σ : Env} {s : ℕ} (h : BInvO x P n M s σ) {y : String}
+    (h1 : y ≠ "nc0") (h2 : y ≠ "kk") (h3 : y ≠ "cur") (v : ℕ) :
+    BInvO x P n M s (σ.setVar y v) := by
+  have e0 : (σ.setVar y v).vars "nc0" = σ.vars "nc0" := by
+    simp only [Env.setVar, if_neg h1.symm]
+  have e1 : (σ.setVar y v).vars "kk" = σ.vars "kk" := by
+    simp only [Env.setVar, if_neg h2.symm]
+  have e2 : (σ.setVar y v).vars "cur" = σ.vars "cur" := by
+    simp only [Env.setVar, if_neg h3.symm]
+  have e3 : ∀ k, blkA (σ.setVar y v) k = blkA σ k := fun k => blkA_congr fun t _ => rfl
+  have e4 : nb (σ.setVar y v) = nb σ := by rw [nb, nb, e0, e1, e3]
+  exact { nc0le := by rw [e0]; exact h.nc0le
+          first := by rw [e0, e1]; exact h.first
+          curIn := by rw [e2]; exact h.curIn
+          prevle := by rw [e0, e1, e2]; exact h.prevle
+          sepcur := by rw [e1, e4]; simpa [e3] using h.sepcur }
+
+lemma OInv.setV {Em : ℕ → Prop} {σ : Env} (h : OInv x P n Em σ) {y : String}
+    (h2 : y ≠ "kk") (v : ℕ) : OInv x P n Em (σ.setVar y v) := by
+  have e1 : (σ.setVar y v).vars "kk" = σ.vars "kk" := by
+    simp only [Env.setVar, if_neg h2.symm]
+  have e3 : ∀ k, blkA (σ.setVar y v) k = blkA σ k := fun k => blkA_congr fun t _ => rfl
+  exact { kkn := by rw [e1]; exact h.kkn
+          lt := by rw [e1]; exact h.lt
+          dle := by rw [e1]; exact h.dle
+          nc01 := by rw [e1]; exact h.nc01
+          cov := by rw [e1]; exact h.cov
+          inj := by rw [e1]; exact h.inj
+          cut0 := by rw [e1]; exact h.cut0
+          mono := by rw [e1]; exact h.mono
+          sep := by rw [e1]; simpa [e3] using h.sep }
+
+theorem emitLoop_run (M : ℕ) (hn : n + 2 < B) (cur : ℕ) (hcB : cur + 2 < B)
+    (hDn : ¬ Dn cur) (hocc : occB x n cur = true)
+    (hdLo : ∀ d, occB x n d = true → d < Lo) (σ : Env)
+    (hsrc : Src x n P Lo σ) (hbin : BInvO x P n M s σ)
+    (hoin : OInv x P n (fun j => Dn (due x j)) σ) (hcur : σ.vars "cur" = cur) :
+    ∃ σ' K, Run B emitLoop σ σ' K ∧ Src x n P Lo σ' ∧ BInvO x P n M s σ' ∧
+      OInv x P n (fun j => Dn (due x j) ∨ due x j = cur) σ' ∧ σ'.vars "cur" = cur ∧
+      σ.vars "kk" < σ'.vars "kk" ∧ σ'.vars "ib" = σ.vars "ib" ∧
+      σ'.vars "hp" = σ.vars "hp" ∧ K + Psi n σ' ≤ Psi n σ + 7 := by
+  classical
+  have hne : jlist (due x) cur n ≠ [] := by
+    simp only [occB, Bool.not_eq_false] at hocc
+    intro hc; rw [hc] at hocc; simp at hocc
+  have hjlB : hd1 (jlist (due x) cur n) ≤ n := hd1_le _ _ _
+  set σ1 := σ.setVar "jp" (hd1 (jlist (due x) cur n)) with hσ1
+  have hrun1 : Run B (.assign "jp" (.get "fj" (V "cur"))) σ σ1 3 :=
+    (Run.assign (SweepBody.evalB_getE (SweepBody.evalB_var (by rw [hcur]; omega))
+      (by omega) (by rw [hcur]; have := hsrc.lfj; have := hdLo cur hocc; omega)
+      (by rw [hcur]; exact hsrc.fjv cur))).mono (by norm_num [Expr.size])
+  have hI1 : EInvO x P n Lo M s Dn cur (σ.vars "kk") σ1 := by
+    refine ⟨hsrc.setV (by decide) _, hbin.setV (by decide) (by decide) (by decide) _,
+      by simpa [hσ1, Env.setVar] using hcur, n, le_refl n, by simp [hσ1, Env.setVar],
+      (hoin.congrEm ?_).setV (by decide) _, by simp [hσ1, Env.setVar]⟩
+    intro j hj
+    simp only [EmAt]
+    constructor
+    · exact Or.inl
+    · rintro (h | ⟨-, h2⟩)
+      · exact h
+      · omega
+  have hdef : ∀ τ, EInvO x P n Lo M s Dn cur (σ.vars "kk") τ →
+      ∃ v, (Cond.lt (lit 0) (V "jp")).evalB B τ = some v := by
+    rintro τ ⟨-, -, -, r, hrn, hjp, -, -⟩
+    exact ⟨_, evalB_lt0 (by omega) (by rw [hjp]; have := hd1_le (due x) cur r; omega)⟩
+  have hstep : ∀ τ, EInvO x P n Lo M s Dn cur (σ.vars "kk") τ →
+      (Cond.lt (lit 0) (V "jp")).evalB B τ = some true →
+      ∃ τ' K, Run B emitStep τ τ' K ∧ EInvO x P n Lo M s Dn cur (σ.vars "kk") τ' ∧
+        1 + (Cond.lt (lit 0) (V "jp")).size + K + Psi n τ' ≤ Psi n τ := by
+    rintro τ ⟨hs, hb, hc, r, hrn, hjp, ho, hlen⟩ hcond
+    have hjp0 : 0 < τ.vars "jp" := by
+      rw [evalB_lt0 (by omega) (by rw [hjp]; have := hd1_le (due x) cur r; omega)] at hcond
+      simpa using hcond
+    obtain ⟨τ', hrun', hs', hb', ho', hc', hjp', hkk'⟩ :=
+      emitStep_spec (B := B) (x := x) (P := P) (n := n) (Lo := Lo) (Dn := Dn) (s := s)
+        (r := r) M hn cur hcB hrn hDn τ ⟨hs, hb, ho, hc, hjp, hjp0⟩
+    have hlist : jlist (due x) cur r = (τ.vars "jp" - 1) :: jlist (due x) cur (τ.vars "jp" - 1) := by
+      rw [hjp]; exact jlist_head (by omega)
+    have hmem : (τ.vars "jp" - 1) ∈ jlist (due x) cur r := by rw [hlist]; exact List.mem_cons_self
+    obtain ⟨har, -⟩ := (jlist_mem (due x) cur r _).mp hmem
+    have hlen' : τ'.vars "kk" + (jlist (due x) cur (τ.vars "jp" - 1)).length
+        = σ.vars "kk" + (jlist (due x) cur n).length := by
+      rw [hkk', ← hlen, hlist]
+      simp
+      omega
+    refine ⟨τ', 22, hrun', ⟨hs', hb', hc', τ.vars "jp" - 1, by omega, hjp', ho', hlen'⟩, ?_⟩
+    have hkn : τ'.vars "kk" ≤ n := ho'.kkn
+    simp only [Psi, Cond.size, Expr.size]
+    omega
+  obtain ⟨σ2, K0, hrun2, hI2, hfalse, hpay⟩ :=
+    Run.while_potential (B := B) (b := .lt (lit 0) (V "jp")) (c := emitStep)
+      (EInvO x P n Lo M s Dn cur (σ.vars "kk")) (Psi n) hdef hstep hI1
+  obtain ⟨hs2, hb2, hc2, r2, hr2n, hjp2, ho2, hlen2⟩ := hI2
+  have hjp2z : σ2.vars "jp" = 0 := by
+    rw [evalB_lt0 (by omega) (by rw [hjp2]; have := hd1_le (due x) cur r2; omega)] at hfalse
+    simpa using hfalse
+  have hnil : jlist (due x) cur r2 = [] := by
+    rw [← hd1_eq_zero_iff, ← hjp2, hjp2z]
+  have hkk2 : σ2.vars "kk" = σ.vars "kk" + (jlist (due x) cur n).length := by
+    rw [← hlen2, hnil]; simp
+  have hpos : 0 < (jlist (due x) cur n).length := by
+    cases hl : jlist (due x) cur n with
+    | nil => exact absurd hl hne
+    | cons _ _ => simp
+  have hfr : Run B emitLoop σ σ2 (3 + K0) := Run.seq hrun1 hrun2
+  refine ⟨σ2, 3 + K0, hfr, hs2, hb2, ho2.congrEm ?_, hc2, by omega,
+    hfr.frame_var "ib" (by simp [emitLoop, emitStep, Com.wvars]),
+    hfr.frame_var "hp" (by simp [emitLoop, emitStep, Com.wvars]), ?_⟩
+  · intro j hj
+    simp only [EmAt]
+    constructor
+    · rintro (h | ⟨h1, -⟩)
+      · exact Or.inl h
+      · exact Or.inr h1
+    · rintro (h | h1)
+      · exact Or.inl h
+      · refine Or.inr ⟨h1, ?_⟩
+        by_contra hcc
+        have : j ∈ jlist (due x) cur r2 := (jlist_mem (due x) cur r2 j).mpr ⟨by omega, h1⟩
+        rw [hnil] at this
+        simp at this
+  · have h1 : Psi n σ1 = Psi n σ := by simp [Psi, hσ1, Env.setVar]
+    simp only [Cond.size, Expr.size] at hpay
+    omega
+
+/-! ### Walking One Block -/
+
+lemma chain_nodup {P M : ℕ} {occ : ℕ → Bool} (d : ℕ) : (chain P occ M d).Nodup :=
+  (chain_sorted (P := P) (occ := occ) (M := M) d).imp (fun h => Nat.ne_of_lt h)
+
+/-- The potential the middle loop runs on. -/
+def Psi2 (n : ℕ) (σ : Env) : ℕ := 45 * (n - σ.vars "kk")
+
+lemma evalB_eqlit {σ : Env} {y : String} {c : ℕ} (h : σ.vars y < B) (hc : c < B) :
+    (Cond.eq (V y) (lit c)).evalB B σ = some (σ.vars y == c) := by
+  simp [Cond.evalB, Expr.evalB, fit_self h, fit_self hc]
+
+lemma BInvO.setCur {σ : Env} {s c : ℕ} (h : BInvO x P n M s σ)
+    (hc : c ∈ chain P (occB x n) M s) (hle : σ.vars "cur" ≤ c) :
+    BInvO x P n M s (σ.setVar "cur" c) := by
+  have e0 : (σ.setVar "cur" c).vars "nc0" = σ.vars "nc0" := by simp [Env.setVar]
+  have e1 : (σ.setVar "cur" c).vars "kk" = σ.vars "kk" := by simp [Env.setVar]
+  have e2 : (σ.setVar "cur" c).vars "cur" = c := by simp [Env.setVar]
+  have e3 : ∀ k, blkA (σ.setVar "cur" c) k = blkA σ k := fun k => blkA_congr fun t _ => rfl
+  have e4 : nb (σ.setVar "cur" c) = nb σ := by rw [nb, nb, e0, e1, e3]
+  exact { nc0le := by rw [e0]; exact h.nc0le
+          first := by rw [e0, e1]; exact h.first
+          curIn := by rw [e2]; exact hc
+          prevle := by
+            rw [e0, e1, e2]
+            intro h1 h2
+            exact le_trans (h.prevle h1 h2) hle
+          sepcur := by rw [e1, e4]; simpa [e3] using h.sepcur }
+
+/-- The state of the middle loop. -/
+def WInv (x : List ℕ) (P n Lo M s : ℕ) (Dn0 : ℕ → Prop) (kk0 : ℕ) (σ : Env) : Prop :=
+  Src x n P Lo σ ∧ kk0 ≤ σ.vars "kk" ∧
+  ∃ pre : List ℕ,
+    OInv x P n (fun j => Dn0 (due x j) ∨ due x j ∈ pre) σ ∧
+    (pre ≠ [] → kk0 < σ.vars "kk") ∧
+    ((σ.vars "ib" = 1 ∧ BInvO x P n M s σ ∧
+        chain P (occB x n) M s = pre ++ chain P (occB x n) M (σ.vars "cur")) ∨
+     (σ.vars "ib" = 0 ∧ chain P (occB x n) M s = pre))
+
+theorem blockLoop_run (hM : ∀ e, occB x n e = true → e ≤ M) (hn : n + 2 < B)
+    (hdB : ∀ d, occB x n d = true → d + 2 < B)
+    (hdLo : ∀ d, occB x n d = true → d < Lo)
+    (hDn0 : ∀ d, d ∈ chain P (occB x n) M s → ¬ Dn d)
+    (hsocc : occB x n s = true)
+    (σ : Env) (hsrc : Src x n P Lo σ) (hbin : BInvO x P n M s σ)
+    (hoin : OInv x P n (fun j => Dn (due x j)) σ) (hcurs : σ.vars "cur" = s) :
+    ∃ σ' K, Run B blockLoop σ σ' K ∧ Src x n P Lo σ' ∧
+      OInv x P n (fun j => Dn (due x j) ∨ due x j ∈ chain P (occB x n) M s) σ' ∧
+      σ.vars "kk" < σ'.vars "kk" ∧ K + Psi2 n σ' ≤ Psi2 n σ + 6 := by
+  classical
+  have hB1 : 1 < B := by omega
+  set σ1 := σ.setVar "ib" 1 with hσ1
+  have hrun1 : Run B (set "ib" (lit 1)) σ σ1 2 :=
+    (Run.assign (SweepBody.evalB_lit (show (1 : ℕ) < B by omega))).mono
+      (by norm_num [Expr.size])
+  have hI1 : WInv x P n Lo M s Dn (σ.vars "kk") σ1 := by
+    refine ⟨hsrc.setV (by decide) _, by simp [hσ1, Env.setVar], [], ?_, by simp, ?_⟩
+    · exact (hoin.congrEm (fun j _ => by simp)).setV (by decide) _
+    · exact Or.inl ⟨by simp [hσ1, Env.setVar],
+        hbin.setV (by decide) (by decide) (by decide) _,
+        by simp [hσ1, Env.setVar, hcurs]⟩
+  have hib01 : ∀ τ : Env, WInv x P n Lo M s Dn (σ.vars "kk") τ → τ.vars "ib" ≤ 1 := by
+    rintro τ ⟨-, -, pre, -, -, hd⟩
+    rcases hd with ⟨h, -, -⟩ | ⟨h, -⟩ <;> omega
+  have hdef : ∀ τ, WInv x P n Lo M s Dn (σ.vars "kk") τ →
+      ∃ v, (Cond.eq (V "ib") (lit 1)).evalB B τ = some v :=
+    fun τ hτ => ⟨_, evalB_eqlit (by have := hib01 τ hτ; omega) hB1⟩
+  have hstep : ∀ τ, WInv x P n Lo M s Dn (σ.vars "kk") τ →
+      (Cond.eq (V "ib") (lit 1)).evalB B τ = some true →
+      ∃ τ' K, Run B walkBody τ τ' K ∧ WInv x P n Lo M s Dn (σ.vars "kk") τ' ∧
+        1 + (Cond.eq (V "ib") (lit 1)).size + K + Psi2 n τ' ≤ Psi2 n τ := by
+    rintro τ ⟨hs, hk0, pre, ho, hgrow, hd⟩ hcond
+    have hib : τ.vars "ib" = 1 := by
+      rw [evalB_eqlit (by have := hib01 τ ⟨hs, hk0, pre, ho, hgrow, hd⟩; omega) hB1] at hcond
+      simpa using hcond
+    obtain ⟨-, hb, hchain⟩ : τ.vars "ib" = 1 ∧ BInvO x P n M s τ ∧
+        chain P (occB x n) M s = pre ++ chain P (occB x n) M (τ.vars "cur") := by
+      rcases hd with h | ⟨h, -⟩
+      · exact h
+      · omega
+    set cur := τ.vars "cur" with hcurdef
+    have hcurmem : cur ∈ chain P (occB x n) M s := hb.curIn
+    have hcurocc : occB x n cur = true := chain_occ s hsocc cur hcurmem
+    have hcurpre : cur ∉ pre := by
+      have hnd : (pre ++ chain P (occB x n) M cur).Nodup := by
+        rw [← hchain]; exact chain_nodup s
+      exact fun hc => (List.nodup_append.mp hnd).2.2 cur hc cur (mem_chain_self cur) rfl
+    have hfresh : ¬ (Dn cur ∨ cur ∈ pre) := by
+      rintro (h | h)
+      · exact hDn0 cur hcurmem h
+      · exact hcurpre h
+    obtain ⟨τ1, K1, hrun1', hs1, hb1, ho1, hc1, hkk1, hib1, hhp1, hpay1⟩ :=
+      emitLoop_run (B := B) (x := x) (P := P) (n := n) (Lo := Lo)
+        (Dn := fun d => Dn d ∨ d ∈ pre) (s := s) M hn cur (by have := hdB cur hcurocc; omega)
+        hfresh hcurocc hdLo τ hs hb ho rfl
+    -- the test on `nx2`
+    have hnx2 : (τ1.arrs "nx2").getD cur 0 = nxt P (occB x n) cur := by
+      rw [hs1.nx2v cur hcurocc]
+    have hnxB : nxt P (occB x n) cur < B := by
+      by_cases h0 : nxt P (occB x n) cur = 0
+      · omega
+      · have := hdB _ (nxt_pos (P := P) (occ := occB x n) (d := cur) h0).1; omega
+    have hcurB : cur < B := by have := hdB cur hcurocc; omega
+    have hidx : cur < (τ1.arrs "nx2").length := by
+      have := hs1.lnx2; have := hdLo cur hcurocc; omega
+    have hcurle : cur ≤ M := hM cur hcurocc
+    have hcEq : chain P (occB x n) M cur =
+        if nxt P (occB x n) cur = 0 then [cur]
+        else cur :: chain P (occB x n) M (nxt P (occB x n) cur) := chain_eq_of hM hcurle
+    have hoNew : OInv x P n (fun j => Dn (due x j) ∨ due x j ∈ pre ++ [cur]) τ1 :=
+      ho1.congrEm fun j _ => by simp [or_assoc]
+    have hkkn : τ1.vars "kk" ≤ n := hoNew.kkn
+    by_cases h0 : nxt P (occB x n) cur = 0
+    · -- the block ends here
+      refine ⟨τ1.setVar "ib" 0, K1 + 8, ?_, ?_, ?_⟩
+      · refine (Run.seq hrun1' (Run.ite_true (K := 3) ?_ ?_)).mono
+          (by norm_num [Cond.size, Expr.size])
+        · have hev : (Expr.get "nx2" (V "cur")).evalB B τ1 = some (nxt P (occB x n) cur) :=
+            SweepBody.evalB_getE (SweepBody.evalB_var (by rw [hc1]; omega)) hnxB
+              (by rw [hc1]; exact hidx) (by rw [hc1]; exact hnx2)
+          have hz : (lit 0).evalB B τ1 = some 0 :=
+            SweepBody.evalB_lit (show (0 : ℕ) < B by omega)
+          simp [Cond.evalB, hev, hz, h0]
+        · exact (Run.assign (SweepBody.evalB_lit (show (0 : ℕ) < B by omega))).mono
+            (by norm_num [Expr.size])
+      · refine ⟨hs1.setV (by decide) _, ?_, pre ++ [cur], hoNew.setV (by decide) _, ?_,
+          Or.inr ⟨by simp [Env.setVar], ?_⟩⟩
+        · simp only [Env.setVar, String.reduceEq, ↓reduceIte]; omega
+        · intro _; simp only [Env.setVar, String.reduceEq, ↓reduceIte]; omega
+        · rw [hchain, hcEq, if_pos h0]
+      · simp only [Psi2, Env.setVar, String.reduceEq, ↓reduceIte, Cond.size, Expr.size]
+        simp only [Psi] at hpay1
+        omega
+    · -- step to the next deadline of the block
+      refine ⟨τ1.setVar "cur" (nxt P (occB x n) cur), K1 + 8, ?_, ?_, ?_⟩
+      · refine (Run.seq hrun1' (Run.ite_false (K := 3) ?_ ?_)).mono
+          (by norm_num [Cond.size, Expr.size])
+        · have hev : (Expr.get "nx2" (V "cur")).evalB B τ1 = some (nxt P (occB x n) cur) :=
+            SweepBody.evalB_getE (SweepBody.evalB_var (by rw [hc1]; omega)) hnxB
+              (by rw [hc1]; exact hidx) (by rw [hc1]; exact hnx2)
+          have hz : (lit 0).evalB B τ1 = some 0 :=
+            SweepBody.evalB_lit (show (0 : ℕ) < B by omega)
+          simp [Cond.evalB, hev, hz, h0]
+        · exact (Run.assign (SweepBody.evalB_getE
+            (SweepBody.evalB_var (by rw [hc1]; omega)) hnxB
+            (by rw [hc1]; exact hidx) (by rw [hc1]; exact hnx2))).mono
+            (by norm_num [Expr.size])
+      · have hchain' : chain P (occB x n) M s
+            = (pre ++ [cur]) ++ chain P (occB x n) M (nxt P (occB x n) cur) := by
+          rw [hchain, hcEq, if_neg h0]; simp
+        have hmemn : nxt P (occB x n) cur ∈ chain P (occB x n) M s := by
+          rw [hchain']
+          exact List.mem_append_right _ (mem_chain_self _)
+        refine ⟨hs1.setV (by decide) _, ?_, pre ++ [cur], hoNew.setV (by decide) _, ?_,
+          Or.inl ⟨by simp [Env.setVar, hib1, hib], ?_, ?_⟩⟩
+        · simp only [Env.setVar, String.reduceEq, ↓reduceIte]; omega
+        · intro _; simp only [Env.setVar, String.reduceEq, ↓reduceIte]; omega
+        · refine hb1.setCur hmemn ?_
+          rw [hc1]
+          exact le_of_lt (nxt_pos h0).2.1
+        · rw [hchain']
+          simp [Env.setVar]
+      · simp only [Psi2, Env.setVar, String.reduceEq, ↓reduceIte, Cond.size, Expr.size]
+        simp only [Psi] at hpay1
+        omega
+  obtain ⟨σ2, K0, hrun2, hI2, hfalse, hpay⟩ :=
+    Run.while_potential (B := B) (b := .eq (V "ib") (lit 1)) (c := walkBody)
+      (WInv x P n Lo M s Dn (σ.vars "kk")) (Psi2 n) hdef hstep hI1
+  obtain ⟨hs2, hk2, pre2, ho2, hgrow2, hd2⟩ := hI2
+  have hib2 : σ2.vars "ib" = 0 := by
+    rw [evalB_eqlit (by have := hib01 σ2 ⟨hs2, hk2, pre2, ho2, hgrow2, hd2⟩; omega) hB1] at hfalse
+    have : ¬ (σ2.vars "ib" = 1) := by simpa using hfalse
+    have := hib01 σ2 ⟨hs2, hk2, pre2, ho2, hgrow2, hd2⟩
+    omega
+  have hpre2 : chain P (occB x n) M s = pre2 := by
+    rcases hd2 with ⟨h, -, -⟩ | ⟨-, h⟩
+    · omega
+    · exact h
+  have hne2 : pre2 ≠ [] := by
+    rw [← hpre2]
+    obtain ⟨t, ht⟩ := chain_head (P := P) (occ := occB x n) (M := M) s
+    rw [ht]; simp
+  refine ⟨σ2, 2 + K0, Run.seq hrun1 hrun2, hs2, ?_, hgrow2 hne2, ?_⟩
+  · rw [hpre2]; exact ho2
+  · have h1 : Psi2 n σ1 = Psi2 n σ := by simp [Psi2, hσ1, Env.setVar]
+    simp only [Cond.size, Expr.size] at hpay
+    omega
+
+/-! ### Opening the Blocks -/
+
+lemma hd1_eq_succ {f : ℕ → ℕ} {d N h : ℕ} (he : hd1 (jlist f d N) = h + 1) :
+    f h = d ∧ h < N := by
+  rcases hl : jlist f d N with _ | ⟨b, l⟩
+  · rw [hl] at he; simp [hd1] at he
+  · rw [hl] at he
+    simp only [hd1] at he
+    have hb : b = h := by omega
+    subst hb
+    exact ⟨((jlist_mem f d N b).mp (by rw [hl]; exact List.mem_cons_self)).2,
+      ((jlist_mem f d N b).mp (by rw [hl]; exact List.mem_cons_self)).1⟩
+
+/-- A block start whose closing job has already been passed. -/
+def OpenedAt (x : List ℕ) (P n hp t : ℕ) : Prop :=
+  isStart P (occB x n) t = true ∧ 0 < hd1 (jlist (due x) t n) ∧
+    hd1 (jlist (due x) t n) ≤ hp
+
+/-- The deadlines already written out. -/
+def DnAt (x : List ℕ) (P n M hp d : ℕ) : Prop :=
+  ∃ t, OpenedAt x P n hp t ∧ d ∈ chain P (occB x n) M t
+
+lemma DnAt_succ (hp : ℕ) (d : ℕ) :
+    DnAt x P n M (hp + 1) d ↔
+      (DnAt x P n M hp d ∨
+        (isStart P (occB x n) (due x hp) = true ∧
+          hd1 (jlist (due x) (due x hp) n) = hp + 1 ∧
+          d ∈ chain P (occB x n) M (due x hp))) := by
+  constructor
+  · rintro ⟨t, ⟨h1, h2, h3⟩, h4⟩
+    rcases Nat.lt_or_ge (hd1 (jlist (due x) t n)) (hp + 1) with hlt | hge
+    · exact Or.inl ⟨t, ⟨h1, h2, by omega⟩, h4⟩
+    · have he : hd1 (jlist (due x) t n) = hp + 1 := by omega
+      obtain ⟨hdt, -⟩ := hd1_eq_succ he
+      subst hdt
+      exact Or.inr ⟨h1, he, h4⟩
+  · rintro (⟨t, ⟨h1, h2, h3⟩, h4⟩ | ⟨h1, h2, h3⟩)
+    · exact ⟨t, ⟨h1, h2, by omega⟩, h4⟩
+    · exact ⟨due x hp, ⟨h1, by omega, by omega⟩, h3⟩
+
+/-- The state of the outer loop. -/
+def OuterInv (x : List ℕ) (P n Lo M : ℕ) (σ : Env) : Prop :=
+  Src x n P Lo σ ∧ σ.vars "hp" ≤ n ∧
+    OInv x P n (fun j => DnAt x P n M (σ.vars "hp") (due x j)) σ
+
+lemma isStart_occ {P : ℕ} {occ : ℕ → Bool} {d : ℕ} (h : isStart P occ d = true) :
+    occ d = true := (Bool.and_eq_true _ _ |>.mp h).1
+
+lemma DnAt_occ {hp d : ℕ} (h : DnAt x P n M hp d) : occB x n d = true := by
+  obtain ⟨t, ⟨h1, -, -⟩, h4⟩ := h
+  exact chain_occ t (isStart_occ h1) d h4
+
+lemma sep_new_block (hM : ∀ e, occB x n e = true → e ≤ M) (hocc0 : occB x n 0 = false)
+    {hp dd : ℕ} (hst : isStart P (occB x n) dd = true)
+    (hnew : ¬ OpenedAt x P n hp dd) {d e : ℕ} (hd : d ∈ chain P (occB x n) M dd)
+    (he : DnAt x P n M hp e) : e + P ≤ d ∨ d + P ≤ e := by
+  obtain ⟨t, hop, hmem⟩ := he
+  have hene : e ∉ chain P (occB x n) M dd := by
+    intro hc
+    exact hnew (by rw [start_unique hocc0 hop.1 hst hmem hc] at hop; exact hop)
+  rcases chain_sep hM hocc0 hst hd (DnAt_occ ⟨t, hop, hmem⟩) hene with h | h
+  · exact Or.inr h
+  · exact Or.inl h
+
+theorem openStep_run (hM : ∀ e, occB x n e = true → e ≤ M)
+    (hocc0 : occB x n 0 = false) (hn : n + 2 < B)
+    (hdB : ∀ d, occB x n d = true → d + 2 < B)
+    (hdLo : ∀ d, occB x n d = true → d < Lo)
+    (hjc : jobCount x = n) (hxlen : 2 + n + n ≤ x.length) (hxB : x.length + 2 < B)
+    (hP : 0 < P) (σ : Env) (hsrc : Src x n P Lo σ)
+    (hoin : OInv x P n (fun j => DnAt x P n M (σ.vars "hp") (due x j)) σ)
+    (hhp : σ.vars "hp" < n) :
+    ∃ σ' K, Run B openStep σ σ' K ∧ Src x n P Lo σ' ∧
+      σ'.vars "hp" = σ.vars "hp" ∧
+      OInv x P n (fun j => DnAt x P n M (σ.vars "hp" + 1) (due x j)) σ' ∧
+      K + Psi2 n σ' ≤ Psi2 n σ + 29 := by
+  classical
+  set hp := σ.vars "hp" with hpdef
+  set dd := due x hp with hdddef
+  have hnv : σ.vars "n" = n := hsrc.varn
+  have haL : (σ.arrs "a").length = x.length := by rw [hsrc.arrA]
+  have hddocc : occB x n dd = true := by
+    have hm : hp ∈ jlist (due x) dd n := (jlist_mem (due x) dd n hp).mpr ⟨hhp, rfl⟩
+    have hne : jlist (due x) dd n ≠ [] := by intro hc; rw [hc] at hm; simp at hm
+    simp [occB, List.isEmpty_iff, hne]
+  have hddB : dd + 2 < B := hdB dd hddocc
+  have hddLo : dd < Lo := hdLo dd hddocc
+  have hread : (σ.arrs "a").getD (2 + σ.vars "n" + hp) 0 = dd := by
+    rw [hsrc.arrA, hsrc.varn, hdddef, due, hjc]
+  have hevdd : (Expr.get "a" (add (add (lit 2) (V "n")) (V "hp"))).evalB B σ = some dd := by
+    refine SweepBody.evalB_getE (SweepBody.evalB_add (SweepBody.evalB_add
+      (SweepBody.evalB_lit (by omega)) (SweepBody.evalB_var (by rw [hnv]; omega))
+      (by rw [hnv]; omega)) (SweepBody.evalB_var (by omega))
+      (by rw [hnv]; omega)) (by omega) (by rw [hnv, haL]; omega) hread
+  set σ1 := σ.setVar "dd" dd with hσ1
+  have hrun1 : Run B (.assign "dd" (.get "a" (add (add (lit 2) (V "n")) (V "hp")))) σ σ1 7 :=
+    (Run.assign hevdd).mono (by norm_num [Expr.size])
+  have hsrc1 : Src x n P Lo σ1 := hsrc.setV (by decide) _
+  have hoin1 : OInv x P n (fun j => DnAt x P n M hp (due x j)) σ1 :=
+    hoin.setV (by decide) _
+  have hdd1 : σ1.vars "dd" = dd := by simp [hσ1, Env.setVar]
+  have hhp1 : σ1.vars "hp" = hp := by simp [hσ1, Env.setVar, hpdef]
+  have hkk1 : σ1.vars "kk" = σ.vars "kk" := by simp [hσ1, Env.setVar]
+  -- the two tests
+  have hstv : (σ1.arrs "st").getD dd 0 = (if isStart P (occB x n) dd then 1 else 0) :=
+    hsrc1.stv dd hddocc
+  have hfjv : (σ1.arrs "fj").getD dd 0 = hd1 (jlist (due x) dd n) := hsrc1.fjv dd
+  have hevst : (Expr.get "st" (V "dd")).evalB B σ1
+      = some (if isStart P (occB x n) dd then 1 else 0) :=
+    SweepBody.evalB_getE (SweepBody.evalB_var (by rw [hdd1]; omega))
+      (by split <;> omega) (by rw [hdd1]; have := hsrc1.lst; omega) (by rw [hdd1]; exact hstv)
+  have hevfj : (Expr.get "fj" (V "dd")).evalB B σ1 = some (hd1 (jlist (due x) dd n)) :=
+    SweepBody.evalB_getE (SweepBody.evalB_var (by rw [hdd1]; omega))
+      (by have := hd1_le (due x) dd n; omega)
+      (by rw [hdd1]; have := hsrc1.lfj; omega) (by rw [hdd1]; exact hfjv)
+  have hevhp1 : (add (V "hp") (lit 1)).evalB B σ1 = some (hp + 1) := by
+    have := SweepBody.evalB_add (B := B) (σ := σ1)
+      (SweepBody.evalB_var (y := "hp") (by rw [hhp1]; omega))
+      (SweepBody.evalB_lit (show (1 : ℕ) < B by omega)) (by rw [hhp1]; omega)
+    rwa [hhp1] at this
+  have hnoop : OInv x P n (fun j => DnAt x P n M hp (due x j)) σ1 →
+      ¬ (isStart P (occB x n) dd = true ∧ hd1 (jlist (due x) dd n) = hp + 1) →
+      OInv x P n (fun j => DnAt x P n M (hp + 1) (due x j)) σ1 := by
+    intro h hcon
+    refine h.congrEm fun j hj => ?_
+    rw [DnAt_succ]
+    constructor
+    · exact Or.inl
+    · rintro (h1 | ⟨h1, h2, h3⟩)
+      · exact h1
+      · exact absurd ⟨h1, h2⟩ hcon
+  by_cases hcase : isStart P (occB x n) dd = true ∧ hd1 (jlist (due x) dd n) = hp + 1
+  · obtain ⟨hst, hfj⟩ := hcase
+    -- open the block at dd
+    set σ2 := (σ1.setVar "cur" dd).setVar "nc0" 1 with hσ2
+    have hrunA : Run B (.assign "cur" (V "dd")) σ1 (σ1.setVar "cur" dd) 2 :=
+      (Run.assign (by rw [← hdd1]; exact SweepBody.evalB_var (by rw [hdd1]; omega))).mono
+        (by norm_num [Expr.size])
+    have hrunB : Run B (set "nc0" (lit 1)) (σ1.setVar "cur" dd) σ2 2 :=
+      (Run.assign (SweepBody.evalB_lit (show (1 : ℕ) < B by omega))).mono
+        (by norm_num [Expr.size])
+    have hnew : ¬ OpenedAt x P n hp dd := by
+      rintro ⟨-, -, h3⟩; omega
+    have hsep : ∀ e, DnAt x P n M hp e → ∀ d, d ∈ chain P (occB x n) M dd →
+        e + P ≤ d ∨ d + P ≤ e := fun e he d hd => sep_new_block hM hocc0 hst hnew hd he
+    have hsrc2 : Src x n P Lo σ2 := (hsrc1.setV (by decide) _).setV (by decide) _
+    have hoin2 : OInv x P n (fun j => DnAt x P n M hp (due x j)) σ2 :=
+      (hoin1.setV (by decide) _).setV (by decide) _
+    have hkk2 : σ2.vars "kk" = σ.vars "kk" := by simp [hσ2, hσ1, Env.setVar]
+    have hcur2 : σ2.vars "cur" = dd := by simp [hσ2, Env.setVar]
+    have hnc02 : σ2.vars "nc0" = 1 := by simp [hσ2, Env.setVar]
+    have hbin2 : BInvO x P n M dd σ2 := by
+      refine ⟨by rw [hnc02], by rw [hnc02]; intro _; rfl, by rw [hcur2]; exact mem_chain_self dd,
+        by intro _ h; rw [hnc02] at h; omega, ?_⟩
+      intro a ha _ d hd
+      have hDd : DnAt x P n M hp ((σ2.arrs "dl").getD a 0) := by
+        have hj := (hoin2.cov ((σ2.arrs "ord").getD a 0) (hoin2.lt a ha)).mp ⟨a, ha, rfl⟩
+        rwa [← hoin2.dle a ha] at hj
+      exact hsep _ hDd d hd
+    obtain ⟨σ3, Kb, hrun3, hsrc3, hoin3, hkk3, hpay3⟩ :=
+      blockLoop_run (B := B) (x := x) (P := P) (n := n) (Lo := Lo)
+        (Dn := DnAt x P n M hp) (s := dd) hM hn hdB hdLo
+        (fun d hd hDd => by rcases hsep d hDd d hd with h | h <;> omega)
+        hddocc σ2 hsrc2 hbin2 hoin2 hcur2
+    refine ⟨σ3, 7 + (1 + 4 + (1 + 6 + (2 + (2 + Kb)))), ?_, hsrc3, ?_, ?_, ?_⟩
+    · refine Run.seq hrun1 (Run.ite_true ?_ (Run.ite_true ?_
+        (Run.seq hrunA (Run.seq hrunB hrun3))))
+      · rw [Cond.evalB, hevst, hst]
+        simp [SweepBody.evalB_lit (show (1 : ℕ) < B by omega)]
+      · rw [Cond.evalB, hevfj, hevhp1, hfj]
+        simp
+    · rw [← hhp1]
+      exact (hrun3.frame_var "hp" (by simp [blockLoop, walkBody, emitLoop, emitStep, Com.wvars])).trans
+        (by simp [hσ2, hσ1, Env.setVar])
+    · refine hoin3.congrEm fun j hj => ?_
+      rw [DnAt_succ]
+      constructor
+      · rintro (h | h)
+        · exact Or.inl h
+        · exact Or.inr ⟨hst, hfj, h⟩
+      · rintro (h | ⟨-, -, h3⟩)
+        · exact Or.inl h
+        · exact Or.inr h3
+    · simp only [Psi2] at hpay3 ⊢
+      rw [hkk2] at hpay3
+      omega
+  · -- nothing opens here
+    by_cases hst : isStart P (occB x n) dd = true
+    · refine ⟨σ1, 7 + (1 + 4 + (1 + 6 + 1)), ?_, hsrc1, hhp1, hnoop hoin1 hcase, ?_⟩
+      · refine Run.seq hrun1 (Run.ite_true ?_ (Run.ite_false ?_ Run.skip))
+        · rw [Cond.evalB, hevst, hst]
+          simp [SweepBody.evalB_lit (show (1 : ℕ) < B by omega)]
+        · rw [Cond.evalB, hevfj, hevhp1]
+          have : hd1 (jlist (due x) dd n) ≠ hp + 1 := fun hc => hcase ⟨hst, hc⟩
+          simp [this]
+      · simp only [Psi2, hσ1, Env.setVar, String.reduceEq, ↓reduceIte]
+        omega
+    · refine ⟨σ1, 7 + (1 + 4 + 1), ?_, hsrc1, hhp1, hnoop hoin1 hcase, ?_⟩
+      · refine Run.seq hrun1 (Run.ite_false ?_ Run.skip)
+        rw [Cond.evalB, hevst, if_neg hst]
+        simp [SweepBody.evalB_lit (show (1 : ℕ) < B by omega)]
+      · simp only [Psi2, hσ1, Env.setVar, String.reduceEq, ↓reduceIte]
+        omega
+
+/-! ### The Pass -/
+
+/-- The potential the outer loop runs on. -/
+def PhiO (n : ℕ) (σ : Env) : ℕ := Psi2 n σ + 37 * (n - σ.vars "hp")
+
+theorem orderLoop_run (hM : ∀ e, occB x n e = true → e ≤ M)
+    (hocc0 : occB x n 0 = false) (hn : n + 2 < B)
+    (hdB : ∀ d, occB x n d = true → d + 2 < B)
+    (hdLo : ∀ d, occB x n d = true → d < Lo)
+    (hjc : jobCount x = n) (hxlen : 2 + n + n ≤ x.length) (hxB : x.length + 2 < B)
+    (hP : 0 < P) (σ : Env) (hsrc : Src x n P Lo σ) :
+    ∃ σ' K, Run B orderLoop σ σ' K ∧ Src x n P Lo σ' ∧ σ'.vars "hp" = n ∧
+      OInv x P n (fun j => DnAt x P n M n (due x j)) σ' ∧ K ≤ 82 * n + 8 := by
+  classical
+  set σ1 := (σ.setVar "kk" 0).setVar "hp" 0 with hσ1
+  have hrunA : Run B (set "kk" (lit 0)) σ (σ.setVar "kk" 0) 2 :=
+    (Run.assign (SweepBody.evalB_lit (show (0 : ℕ) < B by omega))).mono
+      (by norm_num [Expr.size])
+  have hrunB : Run B (set "hp" (lit 0)) (σ.setVar "kk" 0) σ1 2 :=
+    (Run.assign (SweepBody.evalB_lit (show (0 : ℕ) < B by omega))).mono
+      (by norm_num [Expr.size])
+  have hkk1 : σ1.vars "kk" = 0 := by simp [hσ1, Env.setVar]
+  have hhp1 : σ1.vars "hp" = 0 := by simp [hσ1, Env.setVar]
+  have hsrc1 : Src x n P Lo σ1 := (hsrc.setV (by decide) _).setV (by decide) _
+  have hI1 : OuterInv x P n Lo M σ1 := by
+    refine ⟨hsrc1, by rw [hhp1]; omega, ?_⟩
+    refine ⟨by rw [hkk1]; omega, by rw [hkk1]; intro k hk; omega,
+      by rw [hkk1]; intro k hk; omega, by rw [hkk1]; intro k hk; omega, ?_,
+      by rw [hkk1]; intro a b ha; omega, by rw [hkk1]; intro h; omega,
+      by rw [hkk1]; intro k _ hk; omega, by rw [hkk1]; intro a b ha; omega⟩
+    intro j hj
+    rw [hkk1, hhp1]
+    constructor
+    · rintro ⟨k, hk, -⟩; omega
+    · rintro ⟨t, ⟨-, h2, h3⟩, -⟩; omega
+  have hdef : ∀ τ, OuterInv x P n Lo M τ →
+      ∃ v, (Cond.lt (V "hp") (V "n")).evalB B τ = some v := by
+    rintro τ ⟨hs, hhp, -⟩
+    exact evalB_condLt_vars (show τ.vars "hp" < B by omega)
+      (show τ.vars "n" < B by rw [hs.varn]; omega)
+  have hstep : ∀ τ, OuterInv x P n Lo M τ →
+      (Cond.lt (V "hp") (V "n")).evalB B τ = some true →
+      ∃ τ' K, Run B orderBody τ τ' K ∧ OuterInv x P n Lo M τ' ∧
+        1 + (Cond.lt (V "hp") (V "n")).size + K + PhiO n τ' ≤ PhiO n τ := by
+    rintro τ ⟨hs, hhple, ho⟩ hcond
+    have hhplt : τ.vars "hp" < n := by
+      have := lt_of_condLt_true hcond
+      rw [hs.varn] at this
+      exact this
+    obtain ⟨τ1, K1, hrunb, hs1, hhpb, ho1, hpay1⟩ :=
+      openStep_run (B := B) (x := x) (P := P) (n := n) (Lo := Lo) (M := M)
+        hM hocc0 hn hdB hdLo hjc hxlen hxB hP τ hs ho hhplt
+    have hevb : (add (V "hp") (lit 1)).evalB B τ1 = some (τ.vars "hp" + 1) := by
+      have h := SweepBody.evalB_add (B := B) (σ := τ1)
+        (SweepBody.evalB_var (y := "hp") (by rw [hhpb]; omega))
+        (SweepBody.evalB_lit (show (1 : ℕ) < B by omega)) (by rw [hhpb]; omega)
+      rwa [hhpb] at h
+    have hhpS : (τ1.setVar "hp" (τ.vars "hp" + 1)).vars "hp" = τ.vars "hp" + 1 := by
+      simp [Env.setVar]
+    refine ⟨τ1.setVar "hp" (τ.vars "hp" + 1), K1 + 4,
+      Run.seq hrunb ((Run.assign hevb).mono (by norm_num [Expr.size])), ?_, ?_⟩
+    · refine ⟨hs1.setV (by decide) _, by rw [hhpS]; omega, ?_⟩
+      rw [hhpS]
+      exact ho1.setV (by decide) _
+    · have hkke : (τ1.setVar "hp" (τ.vars "hp" + 1)).vars "kk" = τ1.vars "kk" := by
+        simp [Env.setVar]
+      simp only [PhiO, Psi2, Cond.size, Expr.size, Env.setVar, String.reduceEq, ↓reduceIte]
+      simp only [Psi2] at hpay1
+      omega
+  obtain ⟨σ2, K0, hrun2, hI2, hfalse, hpay⟩ :=
+    Run.while_potential (B := B) (b := .lt (V "hp") (V "n")) (c := orderBody)
+      (OuterInv x P n Lo M) (PhiO n) hdef hstep hI1
+  obtain ⟨hs2, hhp2, ho2⟩ := hI2
+  have hhpn : σ2.vars "hp" = n := by
+    have h1 := le_of_condLt_false hfalse
+    rw [hs2.varn] at h1
+    omega
+  rw [hhpn] at ho2
+  refine ⟨σ2, 2 + (2 + K0), Run.seq hrunA (Run.seq hrunB hrun2), hs2, hhpn, ho2, ?_⟩
+  have hPhi1 : PhiO n σ1 = 82 * n := by
+    simp only [PhiO, Psi2, hkk1, hhp1]
+    omega
+  simp only [Cond.size, Expr.size] at hpay
+  omega
+
+/-! ### The Contract the Sweep Asks for -/
+
+lemma nc_conv {v : ℕ} (h : v ≤ 1) : v = if decide (v = 1) then 1 else 0 := by
+  interval_cases v <;> simp
+
+open Lax888481Proofs.SweepLoop in
+theorem order_final {I : Instance} {σ : Env}
+    (hjobs : n = I.jobs) (hnpos : 0 < n)
+    (hdue : ∀ j : Fin I.jobs, due x j.val = I.d j)
+    (hpP : ∀ j : Fin I.jobs, I.p j ≤ P)
+    (hM : ∀ e, occB x n e = true → e ≤ M) (hocc0 : occB x n 0 = false)
+    (hoin : OInv x P n (fun j => DnAt x P n M n (due x j)) σ) :
+    σ.vars "kk" = n ∧
+    ∃ (ordF : ℕ → Fin I.jobs) (dlF : ℕ → ℕ) (ncF : ℕ → Bool),
+      Order I P n ordF dlF ncF ∧
+      (∀ k, k < n → (σ.arrs "ord").getD k 0 = (ordF k).val) ∧
+      (∀ k, k < n → (σ.arrs "dl").getD k 0 = dlF k) ∧
+      (∀ k, k < n → (σ.arrs "nc").getD k 0 = if ncF k then 1 else 0) := by
+  classical
+  have hjpos : 0 < I.jobs := by omega
+  -- every job's deadline lies on an opened walk
+  have hcover : ∀ j, j < n → DnAt x P n M n (due x j) := by
+    intro j hj
+    have hocc : occB x n (due x j) = true := by
+      have hm : j ∈ jlist (due x) (due x j) n := (jlist_mem (due x) (due x j) n j).mpr ⟨hj, rfl⟩
+      have hne : jlist (due x) (due x j) n ≠ [] := by intro hc; rw [hc] at hm; simp at hm
+      simp [occB, List.isEmpty_iff, hne]
+    obtain ⟨s, hs, hmem⟩ := exists_start (P := P) (M := M) hM hocc0 (due x j) hocc
+    have hsocc : occB x n s = true := isStart_occ hs
+    have hsne : jlist (due x) s n ≠ [] := by
+      simp only [occB, List.isEmpty_iff] at hsocc
+      simpa using hsocc
+    have hpos : 0 < hd1 (jlist (due x) s n) := by
+      rcases hl : jlist (due x) s n with _ | ⟨b, l⟩
+      · exact absurd hl hsne
+      · simp [hd1]
+    exact ⟨s, ⟨hs, hpos, hd1_le _ _ _⟩, hmem⟩
+  -- the pass wrote out every job
+  have hsurj : ∀ j, j < n → ∃ k, k < σ.vars "kk" ∧ (σ.arrs "ord").getD k 0 = j :=
+    fun j hj => (hoin.cov j hj).mpr (hcover j hj)
+  have hkkn : σ.vars "kk" = n := by
+    refine le_antisymm hoin.kkn ?_
+    have hsub : Finset.range n ⊆ (Finset.range (σ.vars "kk")).image
+        (fun k => (σ.arrs "ord").getD k 0) := by
+      intro j hj
+      obtain ⟨k, hk, hkj⟩ := hsurj j (Finset.mem_range.mp hj)
+      exact Finset.mem_image.mpr ⟨k, Finset.mem_range.mpr hk, hkj⟩
+    have := Finset.card_le_card hsub
+    rw [Finset.card_range] at this
+    exact le_trans this (le_trans (Finset.card_image_le) (by rw [Finset.card_range]))
+  refine ⟨hkkn, fun k => if h : (σ.arrs "ord").getD k 0 < I.jobs then ⟨_, h⟩ else ⟨0, hjpos⟩,
+    fun k => (σ.arrs "dl").getD k 0, fun k => decide ((σ.arrs "nc").getD k 0 = 1), ?_, ?_, ?_, ?_⟩
+  · refine ⟨fun j => hpP j, hjobs, ?_, ?_, ?_, ?_, ?_⟩
+    · intro a b ha hb hab
+      have ha' : (σ.arrs "ord").getD a 0 < I.jobs := by
+        have := hoin.lt a (by omega); omega
+      have hb' : (σ.arrs "ord").getD b 0 < I.jobs := by
+        have := hoin.lt b (by omega); omega
+      rw [dif_pos ha', dif_pos hb'] at hab
+      exact hoin.inj a b (by omega) (by omega) (congrArg Fin.val hab)
+    · intro k hk
+      have hk' : (σ.arrs "ord").getD k 0 < I.jobs := by have := hoin.lt k (by omega); omega
+      rw [dif_pos hk', ← hdue ⟨_, hk'⟩]
+      exact hoin.dle k (by omega)
+    · intro k hk hnc hk0
+      have h01 := hoin.nc01 k (by omega)
+      have hne1 : (σ.arrs "nc").getD k 0 ≠ 1 := by simpa using hnc
+      exact hoin.mono k hk0 (by omega) (by omega)
+    · exact decide_eq_true (hoin.cut0 (by omega))
+    · intro k hk hnc a hak b hkb hbn
+      -- the blocks are P apart
+      have hka : blkA σ a < blkA σ k := by
+        have h1 : blkA σ a ≤ blkA σ (k - 1) := blkA_mono σ (by omega)
+        have h2 : blkA σ (k - 1 + 1) = blkA σ (k - 1) + (σ.arrs "nc").getD (k - 1 + 1) 0 :=
+          blkA_succ σ (k - 1)
+        rw [show k - 1 + 1 = k from by omega] at h2
+        have h3 : (σ.arrs "nc").getD k 0 = 1 := by simpa using hnc
+        omega
+      have hkb' : blkA σ k ≤ blkA σ b := blkA_mono σ hkb
+      have hsep := hoin.sep a b (by omega) (by omega) (by omega)
+      have hda : (σ.arrs "dl").getD a 0 = I.d (if h : (σ.arrs "ord").getD a 0 < I.jobs then
+          ⟨_, h⟩ else ⟨0, hjpos⟩) := by
+        have ha' : (σ.arrs "ord").getD a 0 < I.jobs := by
+          have := hoin.lt a (by omega); omega
+        rw [dif_pos ha', ← hdue ⟨_, ha'⟩]
+        exact hoin.dle a (by omega)
+      have hdb : (σ.arrs "dl").getD b 0 = I.d (if h : (σ.arrs "ord").getD b 0 < I.jobs then
+          ⟨_, h⟩ else ⟨0, hjpos⟩) := by
+        have hb' : (σ.arrs "ord").getD b 0 < I.jobs := by
+          have := hoin.lt b (by omega); omega
+        rw [dif_pos hb', ← hdue ⟨_, hb'⟩]
+        exact hoin.dle b (by omega)
+      rintro ⟨h1, h2⟩
+      simp only [Instance.start] at h1 h2
+      rw [hda, hdb] at hsep
+      have hpa := hpP (if h : (σ.arrs "ord").getD a 0 < I.jobs then ⟨_, h⟩ else ⟨0, hjpos⟩)
+      have hpb := hpP (if h : (σ.arrs "ord").getD b 0 < I.jobs then ⟨_, h⟩ else ⟨0, hjpos⟩)
+      omega
+  · intro k hk
+    have hk' : (σ.arrs "ord").getD k 0 < I.jobs := by have := hoin.lt k (by omega); omega
+    simp only [dif_pos hk']
+  · intro k hk; rfl
+  · intro k hk
+    have h01 := hoin.nc01 k (by omega)
+    exact nc_conv h01
+
+end Lax888481Proofs.SweepOrder
+import Lax888481Proofs.SweepBody
+import Lax888481.SchedulingProblems
+
+/-!
+The sweep's pre-passes: the largest processing time, the powers that index the table,
+the jobs of each deadline, and the block starts.
+-/
+
+namespace Lax888481Proofs.SweepPre
+
+open Lax808846Proofs.Imp Lax808846Proofs.Compile Lax808846Proofs.Reasoning
+open Lax888481.Scheduling Lax888481.Scheduling.Instance
+open Lax888481.InstanceEncoding Lax888481.SchedulingProblems
+open Lax888481Proofs.SweepProg Lax888481Proofs.SweepTable Lax888481Proofs.SweepBody
+
+variable {B : ℕ} {x : List ℕ} {n : ℕ}
+
+/-! ### The Largest Processing Time -/
+
+/-- The largest of the first `N` processing times. -/
+def pmaxAux (x : List ℕ) (N : ℕ) : ℕ := ((List.range N).map (proc x)).foldr max 0
+
+lemma foldr_max_append (l1 l2 : List ℕ) :
+    (l1 ++ l2).foldr max 0 = max (l1.foldr max 0) (l2.foldr max 0) := by
+  induction l1 with
+  | nil => simp
+  | cons a l ih => simp [ih, max_assoc]
+
+lemma pmaxAux_succ (x : List ℕ) (N : ℕ) :
+    pmaxAux x (N + 1) = max (pmaxAux x N) (proc x N) := by
+  unfold pmaxAux
+  rw [List.range_succ, List.map_append, foldr_max_append]
+  simp
+
+lemma pmaxAux_ge (x : List ℕ) : ∀ N, ∀ j < N, proc x j ≤ pmaxAux x N := by
+  intro N
+  induction N with
+  | zero => intro j hj; omega
+  | succ N ih =>
+      intro j hj
+      rw [pmaxAux_succ]
+      rcases Nat.lt_or_ge j N with h | h
+      · exact le_trans (ih j h) (le_max_left _ _)
+      · rw [show j = N from by omega]; exact le_max_right _ _
+
+lemma pmaxAux_lt {B : ℕ} (hxg : ∀ i, x.getD i 0 + 2 < B) (hB : 2 < B) :
+    ∀ N, pmaxAux x N + 2 < B := by
+  intro N
+  induction N with
+  | zero => simpa [pmaxAux] using hB
+  | succ N ih =>
+      rw [pmaxAux_succ]
+      have := hxg (2 + N)
+      simp only [proc]
+      omega
+
+lemma pmaxAux_jobCount (x : List ℕ) : pmaxAux x (jobCount x) = pmaxOf x := rfl
+
+/-- The state of the largest-processing-time pass. -/
+def PInv (x : List ℕ) (n : ℕ) (σ : Env) : Prop :=
+  σ.arrs "a" = x ∧ σ.vars "n" = n ∧ σ.vars "j" ≤ n ∧ σ.vars "P" = pmaxAux x (σ.vars "j")
+
+theorem pmaxBody_spec (hxg : ∀ i, x.getD i 0 + 2 < B) (hB : 2 < B)
+    (hnB : n + 2 < B) (hlen : 2 + n ≤ x.length) :
+    Spec B (fun σ => PInv x n σ ∧ σ.vars "j" < n) pmaxBody
+      (fun σ σ' => PInv x n σ' ∧ σ'.vars "j" = σ.vars "j" + 1) 15 := by
+  run_vcg
+  all_goals obtain ⟨ha, hn, hj, hP⟩ := ‹PInv x n σ›
+  all_goals have hjlt : σ.vars "j" < n := ‹σ.vars "j" < n›
+  all_goals have haL : (σ.arrs "a").length = x.length := (by rw [ha])
+  all_goals have hval : (σ.arrs "a").getD (2 + σ.vars "j") 0 = proc x (σ.vars "j") :=
+    (by rw [ha]; rfl)
+  all_goals have hvB : proc x (σ.vars "j") + 2 < B := hxg _
+  all_goals have hPB : σ.vars "P" + 2 < B := (by rw [hP]; exact pmaxAux_lt hxg hB _)
+  all_goals simp only [PInv, Env.setVar, String.reduceEq, ↓reduceIte, if_pos rfl, hval] at *
+  all_goals try omega
+  refine ⟨⟨ha, hn, by omega, ?_⟩, by omega⟩
+  rw [pmaxAux_succ, hP, nat_mx]
+
+theorem pmaxLoop_spec (hxg : ∀ i, x.getD i 0 + 2 < B) (hB : 2 < B)
+    (hnB : n + 2 < B) (hlen : 2 + n ≤ x.length) (hjc : jobCount x = n) :
+    Spec B (fun σ => σ.arrs "a" = x ∧ σ.vars "n" = n) pmaxLoop
+      (fun _ σ' => σ'.arrs "a" = x ∧ σ'.vars "n" = n ∧ σ'.vars "P" = pmaxOf x ∧
+        σ'.vars "j" = n) (19 * n + 8) := by
+  intro σ ⟨ha, hn⟩
+  obtain ⟨σ', hrun, ⟨ha', hn', -, hP'⟩, hj'⟩ :=
+    (Spec.forRangeZero (B := B) "j" "n" (PInv x n) n 15 (by omega)
+      (fun _ h => h.2.2.1) (fun _ h => h.2.1)
+      (pmaxBody_spec hxg hB hnB hlen)) (σ.setVar "P" 0)
+      ⟨by simp [Env.setVar, ha], by simp [Env.setVar, hn], by simp [Env.setVar],
+        by simp [Env.setVar, pmaxAux]⟩
+  refine ⟨σ', (Run.seq (Run.assign (v := 0) (SweepBody.evalB_lit (by omega))) hrun).mono
+    (by norm_num [Expr.size]; omega), ha', hn', ?_, hj'⟩
+  rw [hP', hj', ← hjc]
+  exact pmaxAux_jobCount x
+
+/-! ### The Powers That Index the Table -/
+
+/-- The state of the powers pass. -/
+def QInv (m P : ℕ) (σ : Env) : Prop :=
+  σ.vars "m" = m ∧ σ.vars "P" = P ∧ σ.vars "i" ≤ m ∧
+    σ.vars "S" = (P + 1) ^ (σ.vars "i") ∧ m ≤ (σ.arrs "pw").length ∧
+    ∀ i, i < σ.vars "i" → (σ.arrs "pw").getD i 0 = (P + 1) ^ i
+
+variable {m P : ℕ}
+
+lemma pow_le_pow_of_le {P a b : ℕ} (h : a ≤ b) : (P + 1) ^ a ≤ (P + 1) ^ b :=
+  Nat.pow_le_pow_right (by omega) h
+
+theorem powBody_spec (hSB : (P + 1) ^ m + 2 < B) (hmB : m + 2 < B) (hPB : P + 2 < B) :
+    Spec B (fun σ => QInv m P σ ∧ σ.vars "i" < m) powBody
+      (fun σ σ' => QInv m P σ' ∧ σ'.vars "i" = σ.vars "i" + 1) 13 := by
+  run_vcg
+  all_goals obtain ⟨hm, hP, hi, hS, hlen, hcell⟩ := ‹QInv m P σ›
+  all_goals have hilt : σ.vars "i" < m := ‹σ.vars "i" < m›
+  all_goals have hSle : σ.vars "S" ≤ (P + 1) ^ m :=
+    (by rw [hS]; exact pow_le_pow_of_le (by omega))
+  all_goals have hSnext : σ.vars "S" * (σ.vars "P" + 1) ≤ (P + 1) ^ m :=
+    (by rw [hS, hP, ← pow_succ]; exact pow_le_pow_of_le (by omega))
+  all_goals try simp only [QInv, Env.setVar, Env.setArr, String.reduceEq, ↓reduceIte,
+    if_pos rfl, List.length_set]
+  all_goals try omega
+  all_goals try (rw [hP]; omega)
+  refine ⟨⟨hm, hP, by omega, ?_, hlen, ?_⟩, trivial⟩
+  · rw [hS, hP, ← pow_succ]
+  · intro i hilt2
+    by_cases hii : i = σ.vars "i"
+    · subst hii; rw [getD_set_self (by omega), hS]
+    · rw [getD_set_other hii]; exact hcell i (by omega)
+
+theorem powLoop_spec (hSB : (P + 1) ^ m + 2 < B) (hmB : m + 2 < B) (hPB : P + 2 < B) :
+    Spec B (fun σ => σ.vars "m" = m ∧ σ.vars "P" = P ∧ m ≤ (σ.arrs "pw").length) powLoop
+      (fun _ σ' => σ'.vars "m" = m ∧ σ'.vars "P" = P ∧ σ'.vars "S" = (P + 1) ^ m ∧
+        Pw m P σ' ∧ σ'.vars "i" = m) (17 * m + 8) := by
+  intro σ ⟨hm, hP, hlen⟩
+  obtain ⟨σ', hrun, ⟨hm', hP', -, hS', hlen', hcell'⟩, hi'⟩ :=
+    (Spec.forRangeZero (B := B) "i" "m" (QInv m P) m 13 (by omega)
+      (fun _ h => h.2.2.1) (fun _ h => h.1)
+      (powBody_spec hSB hmB hPB)) (σ.setVar "S" 1)
+      ⟨by simp [Env.setVar, hm], by simp [Env.setVar, hP], by simp [Env.setVar],
+        by simp [Env.setVar], by simp [Env.setVar, hlen], by simp [Env.setVar]⟩
+  refine ⟨σ', (Run.seq (Run.assign (v := 1) (SweepBody.evalB_lit (by omega))) hrun).mono
+    (by norm_num [Expr.size]; omega), hm', hP', by rw [hS', hi'], ⟨hlen', ?_⟩, hi'⟩
+  intro i hi
+  exact hcell' i (by omega)
+
+/-! ### The Jobs of Each Deadline -/
+
+/-- The jobs among the first `N` whose deadline is `d`, the most recent first. -/
+def jlist (f : ℕ → ℕ) (d : ℕ) : ℕ → List ℕ
+  | 0 => []
+  | N + 1 => if f N = d then N :: jlist f d N else jlist f d N
+
+/-- One more than the head of a list, or zero. -/
+def hd1 : List ℕ → ℕ
+  | [] => 0
+  | a :: _ => a + 1
+
+lemma jlist_succ_pos {f : ℕ → ℕ} {d N : ℕ} (h : f N = d) :
+    jlist f d (N + 1) = N :: jlist f d N := by rw [jlist, if_pos h]
+
+lemma jlist_succ_neg {f : ℕ → ℕ} {d N : ℕ} (h : f N ≠ d) :
+    jlist f d (N + 1) = jlist f d N := by rw [jlist, if_neg h]
+
+lemma jlist_lt (f : ℕ → ℕ) (d : ℕ) : ∀ N, ∀ j ∈ jlist f d N, j < N := by
+  intro N
+  induction N with
+  | zero => intro j hj; simp [jlist] at hj
+  | succ N ih =>
+      intro j hj
+      rw [jlist] at hj
+      split at hj
+      · rcases List.mem_cons.mp hj with rfl | hj'
+        · omega
+        · have := ih j hj'; omega
+      · have := ih j hj; omega
+
+lemma hd1_le (f : ℕ → ℕ) (d N : ℕ) : hd1 (jlist f d N) ≤ N := by
+  rcases hl : jlist f d N with _ | ⟨a, l⟩
+  · simp [hd1]
+  · have := jlist_lt f d N a (by rw [hl]; exact List.mem_cons_self)
+    simp only [hd1]; omega
+
+lemma jlist_mem (f : ℕ → ℕ) (d : ℕ) : ∀ N, ∀ j, j ∈ jlist f d N ↔ j < N ∧ f j = d := by
+  intro N
+  induction N with
+  | zero => intro j; simp [jlist]
+  | succ N ih =>
+      intro j
+      rw [jlist]
+      split
+      · rename_i h
+        simp only [List.mem_cons, ih]
+        constructor
+        · rintro (rfl | ⟨h1, h2⟩)
+          · exact ⟨by omega, h⟩
+          · exact ⟨by omega, h2⟩
+        · rintro ⟨h1, h2⟩
+          rcases Nat.lt_or_ge j N with hlt | hge
+          · exact Or.inr ⟨hlt, h2⟩
+          · exact Or.inl (by omega)
+      · rename_i h
+        rw [ih]
+        constructor
+        · rintro ⟨h1, h2⟩; exact ⟨by omega, h2⟩
+        · rintro ⟨h1, h2⟩
+          refine ⟨?_, h2⟩
+          rcases Nat.lt_or_ge j N with hlt | hge
+          · exact hlt
+          · exact absurd (by rw [show j = N from by omega] at h2; exact h2) h
+
+/-- The state of the bucketing pass. -/
+def BkInv (x : List ℕ) (n Lo : ℕ) (σ : Env) : Prop :=
+  σ.arrs "a" = x ∧ σ.vars "n" = n ∧ σ.vars "j" ≤ n ∧
+    Lo ≤ (σ.arrs "occ").length ∧ Lo ≤ (σ.arrs "fj").length ∧ n ≤ (σ.arrs "nj").length ∧
+    (∀ d, (σ.arrs "fj").getD d 0 = hd1 (jlist (due x) d (σ.vars "j"))) ∧
+    (∀ d, (σ.arrs "occ").getD d 0 = if jlist (due x) d (σ.vars "j") = [] then 0 else 1) ∧
+    (∀ j, j < σ.vars "j" → (σ.arrs "nj").getD j 0 = hd1 (jlist (due x) (due x j) j))
+
+theorem bucketBody_spec (Lo : ℕ) (hxg : ∀ i, x.getD i 0 + 2 < B) (hB : 2 < B)
+    (hnB : n + 2 < B) (hxB : x.length + 2 < B) (hlen : 2 + n + n ≤ x.length)
+    (hjc : jobCount x = n)
+    (hdue : ∀ j, j < n → due x j < Lo) :
+    Spec B (fun σ => BkInv x n Lo σ ∧ σ.vars "j" < n) bucketBody
+      (fun σ σ' => BkInv x n Lo σ' ∧ σ'.vars "j" = σ.vars "j" + 1) 23 := by
+  run_vcg
+  all_goals obtain ⟨ha, hn, hj, hoL, hfL, hnL, hfj, hocc, hnj⟩ := ‹BkInv x n Lo σ›
+  all_goals have hjlt : σ.vars "j" < n := ‹σ.vars "j" < n›
+  all_goals have haL : (σ.arrs "a").length = x.length := (by rw [ha])
+  all_goals have hval : (σ.arrs "a").getD (2 + σ.vars "n" + σ.vars "j") 0 = due x (σ.vars "j") := (by rw [ha, hn, due, hjc])
+  all_goals have hvB : due x (σ.vars "j") + 2 < B := hxg _
+  all_goals have hdlt : due x (σ.vars "j") < Lo := hdue _ hjlt
+  all_goals have hfjB : (σ.arrs "fj").getD (due x (σ.vars "j")) 0 ≤ n := (by rw [hfj]; exact le_trans (hd1_le _ _ _) hj)
+  all_goals try simp only [BkInv, Env.setVar, Env.setArr, String.reduceEq, ↓reduceIte,
+    if_pos rfl, List.length_set, hval]
+  all_goals try omega
+  refine ⟨⟨ha, hn, by omega, by omega, by omega, by omega, ?_, ?_, ?_⟩, trivial⟩
+  · intro d
+    by_cases hd : d = due x (σ.vars "j")
+    · subst hd
+      rw [getD_set_self (by omega), jlist_succ_pos rfl]
+      rfl
+    · rw [getD_set_other hd, hfj, jlist_succ_neg (by exact fun hc => hd hc.symm)]
+  · intro d
+    by_cases hd : d = due x (σ.vars "j")
+    · subst hd
+      rw [getD_set_self (by omega), jlist_succ_pos rfl]
+      simp
+    · rw [getD_set_other hd, hocc, jlist_succ_neg (by exact fun hc => hd hc.symm)]
+  · intro j hjj
+    by_cases hjeq : j = σ.vars "j"
+    · subst hjeq
+      rw [getD_set_self (by omega), hfj]
+    · rw [getD_set_other hjeq]
+      exact hnj j (by omega)
+
+/-- Whether some job has deadline `d`. -/
+def occB (x : List ℕ) (n : ℕ) (d : ℕ) : Bool := !(jlist (due x) d n).isEmpty
+
+theorem bucketLoop_spec (Lo : ℕ) (hxg : ∀ i, x.getD i 0 + 2 < B) (hB : 2 < B)
+    (hnB : n + 2 < B) (hxB : x.length + 2 < B) (hlen : 2 + n + n ≤ x.length)
+    (hjc : jobCount x = n) (hdue : ∀ j, j < n → due x j < Lo) :
+    Spec B (fun σ => σ.arrs "a" = x ∧ σ.vars "n" = n ∧ Lo ≤ (σ.arrs "occ").length ∧
+        Lo ≤ (σ.arrs "fj").length ∧ n ≤ (σ.arrs "nj").length ∧
+        (∀ d, (σ.arrs "fj").getD d 0 = 0) ∧ (∀ d, (σ.arrs "occ").getD d 0 = 0)) bucketLoop
+      (fun _ σ' => σ'.arrs "a" = x ∧ σ'.vars "n" = n ∧
+        (∀ d, (σ'.arrs "fj").getD d 0 = hd1 (jlist (due x) d n)) ∧
+        (∀ d, (σ'.arrs "occ").getD d 0 = if occB x n d then 1 else 0) ∧
+        (∀ j, j < n → (σ'.arrs "nj").getD j 0 = hd1 (jlist (due x) (due x j) j)) ∧
+        n ≤ (σ'.arrs "nj").length) (27 * n + 6) := by
+  intro σ ⟨ha, hn, hoL, hfL, hnL, hfj0, hocc0⟩
+  obtain ⟨σ', hrun, ⟨ha', hn', -, -, -, hnL', hfj', hocc', hnj'⟩, hj'⟩ :=
+    (Spec.forRangeZero (B := B) "j" "n" (BkInv x n Lo) n 23 (by omega)
+      (fun _ h => h.2.2.1) (fun _ h => h.2.1)
+      (bucketBody_spec Lo hxg hB hnB hxB hlen hjc hdue)) σ
+      ⟨by simp [Env.setVar, ha], by simp [Env.setVar, hn], by simp [Env.setVar],
+        by simp [Env.setVar, hoL], by simp [Env.setVar, hfL], by simp [Env.setVar, hnL],
+        by simpa [Env.setVar, jlist, hd1] using hfj0,
+        by simpa [Env.setVar, jlist] using hocc0, by simp [Env.setVar]⟩
+  rw [hj'] at hfj' hocc' hnj'
+  refine ⟨σ', hrun.mono (by omega), ha', hn', hfj', fun d => ?_, hnj', hnL'⟩
+  rw [hocc' d]
+  simp only [occB]
+  by_cases hl : jlist (due x) d n = [] <;> simp [hl, List.isEmpty_iff]
+
+/-! ### Block Starts, and the Next Deadline Inside a Block -/
+
+open Lax888481Proofs.BlockWalk
+
+/-- Nothing occupied within `e` below `d`. -/
+def okAux (occ : ℕ → Bool) (d e : ℕ) : Bool := (List.range e).all fun t => !occ (d - 1 - t)
+
+lemma okAux_succ (occ : ℕ → Bool) (d e : ℕ) :
+    okAux occ d (e + 1) = (okAux occ d e && !occ (d - 1 - e)) := by
+  simp [okAux, List.range_succ]
+
+lemma nxtAux_le (occ : ℕ → Bool) (d k : ℕ) : nxtAux occ d k ≤ d + k := by
+  rcases nxtAux_spec (occ := occ) d k with ⟨h0, -⟩ | ⟨-, -, h2, -⟩
+  · rw [h0]; omega
+  · exact h2
+
+variable {occ : ℕ → Bool}
+
+/-- The state of the scan around one deadline. -/
+def ScInv (occ : ℕ → Bool) (Lo Pm dd : ℕ) (σ : Env) : Prop :=
+  σ.vars "dd" = dd ∧ σ.vars "Pm" = Pm ∧ σ.vars "e" ≤ Pm ∧
+    (∀ d, (σ.arrs "occ").getD d 0 = if occ d then 1 else 0) ∧
+    Lo ≤ (σ.arrs "occ").length ∧
+    σ.vars "ok" = (if okAux occ dd (σ.vars "e") then 1 else 0) ∧
+    σ.vars "nx" = nxtAux occ (dd + Pm - σ.vars "e") (σ.vars "e")
+
+theorem scanBody_spec (Lo Pm dd : ℕ) (hddB : dd + Pm + 2 < B) (hddL : dd + Pm + 1 ≤ Lo) :
+    Spec B (fun σ => ScInv occ Lo Pm dd σ ∧ σ.vars "e" < Pm) scanBody
+      (fun σ σ' => ScInv occ Lo Pm dd σ' ∧ σ'.vars "e" = σ.vars "e" + 1) 39 := by
+  run_vcg
+  all_goals obtain ⟨hdd, hPm, hele, hoc, hoL, hok, hnx⟩ := ‹ScInv occ Lo Pm dd σ›
+  all_goals have helt : σ.vars "e" < Pm := ‹σ.vars "e" < Pm›
+  all_goals have hlo : (σ.arrs "occ").getD (dd - 1 - σ.vars "e") 0 = if occ (dd - 1 - σ.vars "e") then 1 else 0 := hoc _
+  all_goals have hhi : (σ.arrs "occ").getD (dd + Pm - σ.vars "e") 0 = if occ (dd + Pm - σ.vars "e") then 1 else 0 := hoc _
+  all_goals have hnxle : σ.vars "nx" ≤ dd + Pm := (by rw [hnx]; have := nxtAux_le occ (dd + Pm - σ.vars "e") (σ.vars "e"); omega)
+  all_goals have hokle : σ.vars "ok" ≤ 1 := (by rw [hok]; split <;> omega)
+  all_goals try simp only [ScInv, Env.setVar, String.reduceEq, ↓reduceIte, if_pos rfl,
+    hdd, hPm, hlo, hhi]
+  all_goals try (split <;> omega)
+  all_goals try omega
+  refine ⟨⟨trivial, trivial, by omega, hoc, hoL, ?_, ?_⟩, trivial⟩
+  · rw [okAux_succ]
+    cases hc : okAux occ dd (σ.vars "e") <;> cases hc2 : occ (dd - 1 - σ.vars "e") <;>
+      simp [hc, hc2, hok]
+  · have hq : dd + Pm - (σ.vars "e" + 1) + 1 = dd + Pm - σ.vars "e" := by omega
+    rw [nxtAux, hq, hnx]
+    cases hc : occ (dd + Pm - σ.vars "e") <;> simp [hc]
+
+/-- The scan, with the deadline read off the state. -/
+theorem scanLoop_specG (Lo Pm : ℕ) :
+    Spec B (fun σ => σ.vars "Pm" = Pm ∧ σ.vars "ok" = 1 ∧ σ.vars "nx" = 0 ∧
+        (∀ d, (σ.arrs "occ").getD d 0 = if occ d then 1 else 0) ∧
+        Lo ≤ (σ.arrs "occ").length ∧ σ.vars "dd" + Pm + 2 < B ∧ σ.vars "dd" + Pm + 1 ≤ Lo)
+      scanLoop
+      (fun σ σ' => σ'.vars "dd" = σ.vars "dd" ∧ σ'.vars "Pm" = Pm ∧
+        σ'.vars "ok" = (if okAux occ (σ.vars "dd") Pm then 1 else 0) ∧
+        σ'.vars "nx" = nxtAux occ (σ.vars "dd") Pm) (43 * Pm + 6) := by
+  intro σ ⟨hPm, hok, hnx, hoc, hoL, hddB, hddL⟩
+  obtain ⟨σ', hrun, ⟨hdd', hPm', -, -, -, hok', hnx'⟩, he'⟩ :=
+    (Spec.forRangeZero (B := B) "e" "Pm" (ScInv occ Lo Pm (σ.vars "dd")) Pm 39 (by omega)
+      (fun _ h => h.2.2.1) (fun _ h => h.2.1)
+      (scanBody_spec (occ := occ) Lo Pm (σ.vars "dd") hddB hddL)) σ
+      ⟨by simp [Env.setVar], by simp [Env.setVar, hPm], by simp [Env.setVar],
+        by simp only [Env.setVar]; exact hoc, by simp [Env.setVar, hoL],
+        by simpa [Env.setVar, okAux] using hok, by simpa [Env.setVar, nxtAux] using hnx⟩
+  rw [he'] at hok' hnx'
+  refine ⟨σ', hrun.mono (by omega), hdd', hPm', hok', ?_⟩
+  rw [hnx', show σ.vars "dd" + Pm - Pm = σ.vars "dd" from by omega]
+
+/-- The state of the block-start pass. -/
+def StInv (x : List ℕ) (occ : ℕ → Bool) (n Lo Pm : ℕ) (σ : Env) : Prop :=
+  σ.arrs "a" = x ∧ σ.vars "n" = n ∧ σ.vars "Pm" = Pm ∧ σ.vars "j" ≤ n ∧
+    (∀ d, (σ.arrs "occ").getD d 0 = if occ d then 1 else 0) ∧
+    Lo ≤ (σ.arrs "occ").length ∧ Lo ≤ (σ.arrs "st").length ∧ Lo ≤ (σ.arrs "nx2").length ∧
+    (∀ j, j < σ.vars "j" →
+      (σ.arrs "st").getD (due x j) 0 = (if okAux occ (due x j) Pm then 1 else 0)) ∧
+    (∀ j, j < σ.vars "j" → (σ.arrs "nx2").getD (due x j) 0 = nxtAux occ (due x j) Pm)
+
+theorem startBody_spec (Lo Pm : ℕ) (hxg : ∀ i, x.getD i 0 + 2 < B) (hB : 2 < B)
+    (hnB : n + 2 < B) (hxB : x.length + 2 < B) (hlen : 2 + n + n ≤ x.length)
+    (hjc : jobCount x = n) (hdueB : ∀ j, j < n → due x j + Pm + 2 < B)
+    (hdueL : ∀ j, j < n → due x j + Pm + 1 ≤ Lo) :
+    Spec B (fun σ => StInv x occ n Lo Pm σ ∧ σ.vars "j" < n) startBody
+      (fun σ σ' => StInv x occ n Lo Pm σ' ∧ σ'.vars "j" = σ.vars "j" + 1) (43 * Pm + 27) := by
+  run_vcg [(scanLoop_specG (B := B) (occ := occ) Lo Pm).frame]
+  all_goals obtain ⟨ha, hn, hPm, hj, hoc, hoL, hsL, hxL, hst, hnx2⟩ := ‹StInv x occ n Lo Pm σ›
+  all_goals have hjlt : σ.vars "j" < n := ‹σ.vars "j" < n›
+  all_goals have haL : (σ.arrs "a").length = x.length := (by rw [ha])
+  all_goals have hval : (σ.arrs "a").getD (2 + σ.vars "n" + σ.vars "j") 0 = due x (σ.vars "j") := (by rw [ha, hn, due, hjc])
+  all_goals have hvB : due x (σ.vars "j") + Pm + 2 < B := hdueB _ hjlt
+  all_goals have hvL : due x (σ.vars "j") + Pm + 1 ≤ Lo := hdueL _ hjlt
+  all_goals try
+    (refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+      simp only [Env.setVar, String.reduceEq, ↓reduceIte, hval] <;>
+      first
+        | exact hPm
+        | rfl
+        | exact hoc
+        | exact hoL
+        | exact hvB
+        | exact hvL)
+  all_goals try
+    (obtain ⟨⟨hdd1, hPm1, hok1, hnx1⟩, hfv, hfa, -, -⟩ := ‹(_ ∧ _ ∧ _ ∧ _) ∧ (∀ y ∉ scanLoop.wvars, _) ∧ _›
+     have hfn := hfv "n" (by simp [scanLoop, scanBody, Com.wvars])
+     have hfj := hfv "j" (by simp [scanLoop, scanBody, Com.wvars])
+     have hfa' := hfa "a" (by simp [scanLoop, scanBody, Com.warrs])
+     have hfocc := hfa "occ" (by simp [scanLoop, scanBody, Com.warrs])
+     have hfst := hfa "st" (by simp [scanLoop, scanBody, Com.warrs])
+     have hfnx2 := hfa "nx2" (by simp [scanLoop, scanBody, Com.warrs])
+     simp only [Env.setVar, String.reduceEq, ↓reduceIte, hval] at hdd1 hPm1 hok1 hnx1 hfn hfj
+     simp only [Env.setVar] at hfa' hfocc hfst hfnx2)
+  all_goals try simp only [StInv, Env.setVar, Env.setArr, String.reduceEq, ↓reduceIte,
+    if_pos rfl, List.length_set, hval, hdd1, hfn, hfj, hfa', hfocc, hfst, hfnx2, hok1, hnx1]
+  all_goals try omega
+  all_goals try (split <;> omega)
+  all_goals try (have hnl := nxtAux_le occ (due x (σ.vars "j")) Pm; omega)
+  refine ⟨⟨ha, hn, ?_, by omega, hoc, hoL, by omega, by omega, ?_, ?_⟩, trivial⟩
+  · rw [hfv "Pm" (by simp [scanLoop, scanBody, Com.wvars])]
+    simpa [Env.setVar] using hPm
+  · intro j hjj
+    by_cases hd : due x j = due x (σ.vars "j")
+    · rw [hd, getD_set_self (show due x (σ.vars "j") < (σ.arrs "st").length from by omega)]
+    · rw [getD_set_other (by exact fun hc => hd hc)]
+      have hjne : j ≠ σ.vars "j" := fun hc => hd (by rw [hc])
+      exact hst j (by omega)
+  · intro j hjj
+    by_cases hd : due x j = due x (σ.vars "j")
+    · rw [hd, getD_set_self (show due x (σ.vars "j") < (σ.arrs "nx2").length from by omega)]
+    · rw [getD_set_other (by exact fun hc => hd hc)]
+      have hjne : j ≠ σ.vars "j" := fun hc => hd (by rw [hc])
+      exact hnx2 j (by omega)
+
+theorem startLoop_spec (Lo P : ℕ) (hxg : ∀ i, x.getD i 0 + 2 < B) (hB : 2 < B)
+    (hnB : n + 2 < B) (hxB : x.length + 2 < B) (hPB : P + 2 < B)
+    (hlen : 2 + n + n ≤ x.length) (hjc : jobCount x = n)
+    (hdueB : ∀ j, j < n → due x j + P + 2 < B)
+    (hdueL : ∀ j, j < n → due x j + P + 1 ≤ Lo)
+    (hoccd : ∀ j, j < n → occ (due x j) = true) :
+    Spec B (fun σ => σ.arrs "a" = x ∧ σ.vars "n" = n ∧ σ.vars "P" = P ∧
+        (∀ d, (σ.arrs "occ").getD d 0 = if occ d then 1 else 0) ∧
+        Lo ≤ (σ.arrs "occ").length ∧ Lo ≤ (σ.arrs "st").length ∧
+        Lo ≤ (σ.arrs "nx2").length) startLoop
+      (fun _ σ' => σ'.arrs "a" = x ∧ σ'.vars "n" = n ∧
+        (∀ j, j < n → (σ'.arrs "st").getD (due x j) 0 =
+          (if isStart P occ (due x j) then 1 else 0)) ∧
+        (∀ j, j < n → (σ'.arrs "nx2").getD (due x j) 0 = nxt P occ (due x j)))
+      ((43 * (P - 1) + 31) * n + 10) := by
+  intro σ ⟨ha, hn, hP, hoc, hoL, hsL, hxL⟩
+  have heval : (sub (V "P") (lit 1)).evalB B σ = some (P - 1) := by
+    have h := SweepBody.evalB_sub (B := B) (σ := σ) (SweepBody.evalB_var (by rw [hP]; omega))
+      (SweepBody.evalB_lit (show (1 : ℕ) < B by omega)) (by rw [hP]; omega)
+    rwa [hP] at h
+  obtain ⟨σ', hrun, ⟨ha', hn', -, -, -, -, -, -, hst', hnx2'⟩, hj'⟩ :=
+    (Spec.forRangeZero (B := B) "j" "n" (StInv x occ n Lo (P - 1)) n (43 * (P - 1) + 27)
+      (by omega) (fun _ h => h.2.2.2.1) (fun _ h => h.2.1)
+      (startBody_spec (occ := occ) Lo (P - 1) hxg hB hnB hxB hlen hjc
+        (fun j hj => by have := hdueB j hj; omega)
+        (fun j hj => by have := hdueL j hj; omega))) (σ.setVar "Pm" (P - 1))
+      ⟨by simp [Env.setVar, ha], by simp [Env.setVar, hn], by simp [Env.setVar],
+        by simp [Env.setVar], by simp only [Env.setVar]; exact hoc,
+        by simp [Env.setVar, hoL], by simp [Env.setVar, hsL], by simp [Env.setVar, hxL],
+        by simp [Env.setVar], by simp [Env.setVar]⟩
+  rw [hj'] at hst' hnx2'
+  refine ⟨σ', (Run.seq (Run.assign heval) hrun).mono (le_of_eq (by simp only [Expr.size]; ring)),
+    ha', hn', fun j hj => ?_, fun j hj => ?_⟩
+  · rw [hst' j hj]
+    congr 1
+    simp only [isStart, okAux, hoccd j hj, Bool.true_and]
+  · rw [hnx2' j hj]
+    rfl
+
+end Lax888481Proofs.SweepPre
+import Lax888481Proofs.ReadHdr
+import Lax888481Proofs.Radix
+import Lax888481Proofs.BlockWalk
+import Lax888481Proofs.FreeDP
+
+/-!
+The sweep, as a word RAM program: the commands.
+
+Eight passes. Read the word; read off its header; find the largest processing time; build
+the powers of `p_max + 1` that index the table; bucket the jobs by deadline; find, for
+every deadline, whether it starts a block and which deadline follows it inside its block;
+walk the blocks, writing out the jobs in the order the sweep wants them; and sweep.
+-/
+
+namespace Lax888481Proofs.SweepProg
+
+open Lax808846Proofs.Imp Lax808846Proofs.Compile Lax808846Proofs.Reasoning
+
+abbrev V (s : String) : Expr := .var s
+abbrev lit (n : ℕ) : Expr := .lit n
+abbrev add (e f : Expr) : Expr := .bin .add e f
+abbrev sub (e f : Expr) : Expr := .bin .sub e f
+abbrev mul (e f : Expr) : Expr := .bin .mul e f
+abbrev dv (e f : Expr) : Expr := .bin .div e f
+/-- Remainder, built from division: there is no remainder operation. -/
+abbrev md (e f : Expr) : Expr := sub e (mul (dv e f) f)
+abbrev bump (s : String) : Com := .assign s (add (V s) (lit 1))
+abbrev set (s : String) (e : Expr) : Com := .assign s e
+
+/-! ### The Header -/
+
+def header : Com :=
+  .seq (set "n" (.get "a" (lit 0)))
+    (.seq (set "m" (.get "a" (lit 1)))
+      (.seq (set "W" (.get "a" (sub (V "L") (lit 1))))
+        (.seq (set "cap" (V "W"))
+          (.seq (set "O0" (add (lit 2) (mul (lit 3) (V "n"))))
+            (set "T0" (add (lit 3) (mul (lit 4) (V "n"))))))))
+
+/-! ### The Largest Processing Time -/
+
+/-- The larger of two values, with truncated subtraction. -/
+abbrev mx (e f : Expr) : Expr := add e (sub f e)
+
+/-- Capping, with truncated subtraction: `a - (a - b)` is the smaller of the two. -/
+abbrev cap (e f : Expr) : Expr := sub e (sub e f)
+
+def pmaxBody : Com :=
+  .seq (.assign "v" (.get "a" (add (lit 2) (V "j"))))
+    (.seq (set "P" (mx (V "P") (V "v"))) (bump "j"))
+
+def pmaxLoop : Com :=
+  .seq (set "P" (lit 0)) (.seq (set "j" (lit 0)) (.while (.lt (V "j") (V "n")) pmaxBody))
+
+/-! ### The Powers That Index the Table -/
+
+def powBody : Com :=
+  .seq (.store "pw" (V "i") (V "S")) (.seq (set "S" (mul (V "S") (add (V "P") (lit 1)))) (bump "i"))
+
+def powLoop : Com :=
+  .seq (set "S" (lit 1)) (.seq (set "i" (lit 0)) (.while (.lt (V "i") (V "m")) powBody))
+
+/-! ### The Jobs of Each Deadline -/
+
+def bucketBody : Com :=
+  .seq (.assign "dd" (.get "a" (add (add (lit 2) (V "n")) (V "j"))))
+    (.seq (.store "occ" (V "dd") (lit 1))
+      (.seq (.store "nj" (V "j") (.get "fj" (V "dd")))
+        (.seq (.store "fj" (V "dd") (add (V "j") (lit 1))) (bump "j"))))
+
+def bucketLoop : Com :=
+  .seq (set "j" (lit 0)) (.while (.lt (V "j") (V "n")) bucketBody)
+
+/-! ### Block Starts, and the Next Deadline Inside a Block -/
+
+/-- The cell `occ` is read below `dd` — a violation of the block start — and above it,
+counting down, so that the last write wins and `nx` ends at the nearest occupied point.
+Both updates are written with arithmetic rather than a test. -/
+def scanBody : Com :=
+  .seq (set "ok" (mul (V "ok") (sub (lit 1) (.get "occ" (sub (sub (V "dd") (lit 1)) (V "e"))))))
+    (.seq (set "nx"
+        (add (mul (.get "occ" (sub (add (V "dd") (V "Pm")) (V "e")))
+                  (sub (add (V "dd") (V "Pm")) (V "e")))
+             (mul (sub (lit 1) (.get "occ" (sub (add (V "dd") (V "Pm")) (V "e")))) (V "nx"))))
+      (bump "e"))
+
+def scanLoop : Com :=
+  .seq (set "e" (lit 0)) (.while (.lt (V "e") (V "Pm")) scanBody)
+
+def startBody : Com :=
+  .seq (.assign "dd" (.get "a" (add (add (lit 2) (V "n")) (V "j"))))
+    (.seq (set "ok" (lit 1)) (.seq (set "nx" (lit 0))
+      (.seq scanLoop
+        (.seq (.store "st" (V "dd") (V "ok"))
+          (.seq (.store "nx2" (V "dd") (V "nx")) (bump "j"))))))
+
+def startLoop : Com :=
+  .seq (set "Pm" (sub (V "P") (lit 1)))
+    (.seq (set "j" (lit 0)) (.while (.lt (V "j") (V "n")) startBody))
+
+/-! ### Walking the Blocks -/
+
+/-- Write out one job of the deadline in hand. -/
+def emitStep : Com :=
+  .seq (.store "ord" (V "kk") (sub (V "jp") (lit 1)))
+    (.seq (.store "dl" (V "kk") (V "cur"))
+      (.seq (.store "nc" (V "kk") (V "nc0"))
+        (.seq (set "nc0" (lit 0))
+          (.seq (.assign "jp" (.get "nj" (sub (V "jp") (lit 1)))) (bump "kk")))))
+
+/-- Write out every job of the deadline in hand. -/
+def emitLoop : Com :=
+  .seq (.assign "jp" (.get "fj" (V "cur")))
+    (.while (.lt (lit 0) (V "jp")) emitStep)
+
+/-- One turn of the walk along a block. -/
+def walkBody : Com :=
+  .seq emitLoop
+    (.ite (.eq (.get "nx2" (V "cur")) (lit 0)) (set "ib" (lit 0))
+      (.assign "cur" (.get "nx2" (V "cur"))))
+
+/-- Walk the block whose first deadline is in `cur`. -/
+def blockLoop : Com :=
+  .seq (set "ib" (lit 1)) (.while (.eq (V "ib") (lit 1)) walkBody)
+
+/-- If the job at `hp` is the last one of a deadline that starts a block, walk that
+block. -/
+def openStep : Com :=
+  .seq (.assign "dd" (.get "a" (add (add (lit 2) (V "n")) (V "hp"))))
+    (.ite (.eq (.get "st" (V "dd")) (lit 1))
+      (.ite (.eq (.get "fj" (V "dd")) (add (V "hp") (lit 1)))
+        (.seq (.assign "cur" (V "dd")) (.seq (set "nc0" (lit 1)) blockLoop))
+        .skip)
+      .skip)
+
+def orderBody : Com := .seq openStep (bump "hp")
+
+def orderLoop : Com :=
+  .seq (set "kk" (lit 0)) (.seq (set "hp" (lit 0))
+    (.while (.lt (V "hp") (V "n")) orderBody))
+
+/-! ### The sweep
+
+The table is `V`; `V2` is the table being built for the job in hand, and `Vt` the table
+being built as time advances. An entry is `0` where the configuration is unreachable and
+`1 + v` where `v` is the best weight reaching it, capped. -/
+
+def bestBody : Com :=
+  .seq (.ite (.lt (V "bst") (.get "V" (V "c"))) (set "bst" (.get "V" (V "c"))) .skip) (bump "c")
+
+/-- The best entry of `V`, into `bst`. -/
+def bestLoop : Com :=
+  .seq (set "bst" (lit 0)) (.seq (set "c" (lit 0)) (.while (.lt (V "c") (V "S")) bestBody))
+
+/-- Zero one cell of the table `nm`. -/
+def zeroBodyOf (nm : String) : Com := .seq (.store nm (V "c") (lit 0)) (bump "c")
+
+/-- Zero the table `nm`. -/
+def zeroLoopOf (nm : String) : Com :=
+  .seq (set "c" (lit 0)) (.while (.lt (V "c") (V "S")) (zeroBodyOf nm))
+
+/-- Reset the table to the empty configuration at time zero. -/
+def clearLoop : Com :=
+  .seq (zeroLoopOf "V") (.seq (.store "V" (lit 0) (lit 1)) (set "tp" (lit 0)))
+
+def zeroLoop : Com := zeroLoopOf "Vt"
+
+/-- One digit of the advance: `u := min (dig c i + del) P`, accumulated into `c2`. -/
+def advBody : Com :=
+  .seq (.assign "u" (md (dv (V "c") (.get "pw" (V "i"))) (add (V "P") (lit 1))))
+    (.seq (set "u" (cap (add (V "u") (V "del")) (V "P")))
+      (.seq (set "c2" (add (V "c2") (mul (V "u") (.get "pw" (V "i"))))) (bump "i")))
+
+def advLoop : Com :=
+  .seq (set "c2" (lit 0)) (.seq (set "i" (lit 0)) (.while (.lt (V "i") (V "m")) advBody))
+
+def shiftBody : Com :=
+  .seq advLoop
+    (.seq (.store "Vt" (V "c2") (mx (.get "Vt" (V "c2")) (.get "V" (V "c")))) (bump "c"))
+
+def shiftLoop : Com :=
+  .seq zeroLoop (.seq (set "c" (lit 0)) (.while (.lt (V "c") (V "S")) shiftBody))
+
+def commitBody : Com :=
+  .seq (.store "V" (V "c") (.get "Vt" (V "c"))) (.seq (.store "V2" (V "c") (.get "Vt" (V "c"))) (bump "c"))
+
+/-- Time has advanced: install the new table as both the current one and the one being
+built for the job in hand. -/
+def commitLoop : Com :=
+  .seq shiftLoop (.seq (set "c" (lit 0)) (.while (.lt (V "c") (V "S")) commitBody))
+
+def relaxBody : Com :=
+  .seq (.ite (.lt (lit 0) (.get "V" (V "c")))
+      (.seq (.assign "u" (md (dv (V "c") (.get "pw" (V "mi"))) (add (V "P") (lit 1))))
+        (.ite (.lt (V "u") (V "pj")) .skip
+          (.seq (.assign "c2" (sub (V "c") (mul (V "u") (.get "pw" (V "mi")))))
+            (.seq (.assign "v" (cap (add (.get "V" (V "c")) (V "wj")) (add (V "cap") (lit 1))))
+              (.store "V2" (V "c2") (mx (.get "V2" (V "c2")) (V "v")))))))
+      .skip)
+    (bump "c")
+
+/-- Place the job in hand on machine `mi`, everywhere it fits. -/
+def relaxLoop : Com :=
+  .seq (set "c" (lit 0)) (.while (.lt (V "c") (V "S")) relaxBody)
+
+def takeBody : Com := .seq (.store "V" (V "c") (.get "V2" (V "c"))) (bump "c")
+
+/-- The job in hand is done with. -/
+def takeLoop : Com :=
+  .seq (set "c" (lit 0)) (.while (.lt (V "c") (V "S")) takeBody)
+
+/-- Close a block: add its best to the running total, capped. -/
+def closeBlock : Com :=
+  .seq bestLoop
+    (.seq (set "acc" (add (V "acc") (sub (V "bst") (lit 1))))
+      (.ite (.lt (V "cap") (V "acc")) (set "acc" (V "cap")) .skip))
+
+/-- Set the table up for the job in hand: close the block if it starts one, then let
+time run to its deadline. -/
+def startJob : Com :=
+  .seq (.assign "jb" (.get "ord" (V "k")))
+    (.seq (.assign "t" (.get "dl" (V "k")))
+      (.seq (.ite (.eq (.get "nc" (V "k")) (lit 1)) (.seq closeBlock clearLoop) .skip)
+        (.seq (.assign "del" (sub (V "t") (V "tp")))
+          (.seq commitLoop (.assign "tp" (V "t"))))))
+
+/-- Read off the job in hand: its eligibility block, its processing time, its weight. -/
+def jobData : Com :=
+  .seq (.assign "o1" (.get "a" (add (V "O0") (V "jb"))))
+    (.seq (.assign "o2" (.get "a" (add (add (V "O0") (V "jb")) (lit 1))))
+      (.seq (.assign "elen" (sub (V "o2") (V "o1")))
+        (.seq (.assign "pj" (.get "a" (add (lit 2) (V "jb"))))
+          (.assign "wj" (.get "a" (add (add (lit 2) (mul (lit 2) (V "n"))) (V "jb")))))))
+
+def entryBody : Com :=
+  .seq (.assign "mi" (.get "a" (add (V "T0") (add (V "o1") (V "e")))))
+    (.seq relaxLoop (bump "e"))
+
+/-- Try the job in hand on each machine it is eligible on. -/
+def entryLoop : Com :=
+  .seq (set "e" (lit 0)) (.while (.lt (V "e") (V "elen")) entryBody)
+
+def sweepBody : Com :=
+  .seq startJob (.seq jobData (.seq entryLoop (.seq takeLoop (bump "k"))))
+
+def sweepLoop : Com :=
+  .seq (set "acc" (lit 0)) (.seq (set "k" (lit 0)) (.seq clearLoop
+    (.while (.lt (V "k") (V "n")) sweepBody)))
+
+/-- The main work, once there is a machine. -/
+def mainWork : Com :=
+  .seq pmaxLoop (.seq powLoop (.seq bucketLoop (.seq startLoop (.seq orderLoop
+    (.seq sweepLoop (.seq closeBlock
+      (.ite (.lt (V "acc") (V "cap")) (.write (lit 0)) (.write (lit 1)))))))))
+
+/-- The whole program: read, look at the header, and either answer at once or sweep. -/
+def com : Com :=
+  .seq ReadHdr.readWord (.seq header
+    (.ite (.eq (V "m") (lit 0))
+      (.ite (.eq (V "W") (lit 0)) (.write (lit 1)) (.write (lit 0)))
+      (.ite (.eq (V "n") (lit 0))
+        (.ite (.eq (V "W") (lit 0)) (.write (lit 1)) (.write (lit 0)))
+        mainWork)))
+
+/-! ### The Layout -/
+
+def layout : Layout :=
+  ⟨["L", "rt", "rv", "n", "m", "W", "cap", "O0", "T0", "v", "j", "P", "S", "i", "dd",
+    "ok", "nx", "Pm", "e", "kk", "hp", "ib", "jp", "cur", "nc0", "N3", "s", "c", "bst",
+    "tp", "u", "del", "c2", "mi", "pj", "wj", "jb", "t", "k", "acc", "o1", "o2", "elen"],
+   ["a", "pw", "occ", "fj", "nj", "st", "nx2", "ord", "dl", "nc", "V", "V2", "Vt"], 8⟩
+
+theorem com_ok : Com.Ok layout com := by
+  simp [com, mainWork, ReadHdr.readWord, ReadHdr.readUpTo, ReadAll.readBody, header,
+    pmaxLoop, pmaxBody, powLoop, powBody, bucketLoop, bucketBody, startLoop, startBody,
+    scanLoop, scanBody, orderLoop, orderBody, emitStep, emitLoop, walkBody, blockLoop,
+    openStep, sweepLoop,
+    sweepBody, startJob, jobData, entryBody, entryLoop, closeBlock, bestLoop, bestBody, clearLoop,
+    commitLoop, shiftLoop, shiftBody, zeroLoop, zeroLoopOf, zeroBodyOf, advLoop, advBody, commitBody,
+    relaxLoop, relaxBody, takeLoop, takeBody, layout, Com.Ok, Cond.Ok, condExpr, Expr.Ok]
+
+theorem const_eq : layout.const = 10 := by simp [Layout.const]
+
+end Lax888481Proofs.SweepProg
+import Lax888481Proofs.SweepProg
+
+/-!
+The table loops of the sweep.
+
+Each pass over the table is one loop of `S` turns, and each is specified by what it does
+to the table as a function.
+-/
+
+namespace Lax888481Proofs.SweepTable
+
+open Lax808846Proofs.Imp Lax808846Proofs.Compile Lax808846Proofs.Reasoning
+open Lax888481Proofs.SweepProg
+
+variable {B : ℕ}
+
+/-- The array `nm` holds the table `f`, of size `S`. -/
+def Tbl (nm : String) (S : ℕ) (f : ℕ → ℕ) (σ : Env) : Prop :=
+  (σ.arrs nm).length = S ∧ ∀ c, c < S → (σ.arrs nm).getD c 0 = f c
+
+lemma getD_set_other {A : List ℕ} {i j v : ℕ} (h : j ≠ i) :
+    (A.set i v).getD j 0 = A.getD j 0 := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_set, Ne.symm h]
+
+lemma getD_set_self {A : List ℕ} {i v : ℕ} (h : i < A.length) : (A.set i v).getD i 0 = v := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_set, h]
+
+/-! ### Copying -/
+
+def CInv (src dst : String) (S : ℕ) (f g : ℕ → ℕ) (σ : Env) : Prop :=
+  σ.vars "S" = S ∧ Tbl src S f σ ∧ (σ.arrs dst).length = S ∧ σ.vars "c" ≤ S ∧
+    ∀ c, c < S → (σ.arrs dst).getD c 0 = if c < σ.vars "c" then f c else g c
+
+theorem takeBody_spec (S : ℕ) (f g : ℕ → ℕ) (hS : S + 2 < B) (hf : ∀ c, c < S → f c < B) :
+    Spec B (fun σ => CInv "V2" "V" S f g σ ∧ σ.vars "c" < S) takeBody
+      (fun σ σ' => CInv "V2" "V" S f g σ' ∧ σ'.vars "c" = σ.vars "c" + 1) 20 := by
+  run_vcg
+  all_goals obtain ⟨hSv, ⟨hlen2, hval2⟩, hlen, hle, hcell⟩ := ‹CInv "V2" "V" S f g σ›
+  all_goals have hclt := ‹σ.vars "c" < S›
+  all_goals have hv := hval2 _ hclt
+  all_goals try omega
+  all_goals try (rw [hSv]; omega)
+  all_goals try (rw [hlen2]; omega)
+  all_goals try (rw [hv]; exact hf _ hclt)
+  refine ⟨⟨by simpa [Env.setVar] using hSv, ⟨by simpa [Env.setArr] using hlen2, ?_⟩,
+    by simpa [Env.setArr, Env.setVar, List.length_set] using hlen, by simp [Env.setVar]; omega,
+    ?_⟩, by simp [Env.setVar]⟩
+  · intro c hc
+    simp only [Env.setVar, Env.setArr, if_neg (by decide : ¬ ("V2" = "V"))]
+    exact hval2 c hc
+  · intro c hc
+    simp only [Env.setVar, Env.setArr, if_pos rfl, if_true]
+    by_cases hce : c = σ.vars "c"
+    · subst hce
+      rw [getD_set_self (by omega), if_pos (by omega), hv]
+    · rw [getD_set_other hce, hcell c hc]
+      by_cases h1 : c < σ.vars "c"
+      · rw [if_pos h1, if_pos (by omega)]
+      · rw [if_neg h1, if_neg (by omega)]
+
+theorem takeLoop_spec (S : ℕ) (f : ℕ → ℕ) (hS : S + 2 < B) (hf : ∀ c, c < S → f c < B) :
+    Spec B (fun σ => σ.vars "S" = S ∧ Tbl "V2" S f σ ∧ (σ.arrs "V").length = S) takeLoop
+      (fun _ σ' => Tbl "V" S f σ' ∧ Tbl "V2" S f σ' ∧ σ'.vars "S" = S) (24 * S + 6) := by
+  intro σ ⟨hSv, hT2, hlen⟩
+  obtain ⟨σ', hrun, hI, hc⟩ :=
+    Spec.forRangeZero (B := B) "c" "S"
+      (CInv "V2" "V" S f (fun c => (σ.arrs "V").getD c 0)) S 20 (by omega)
+      (fun _ h => h.2.2.2.1) (fun _ h => h.1) (takeBody_spec S f _ hS hf) σ
+      ⟨by simpa [Env.setVar] using hSv, hT2, by simpa [Env.setVar] using hlen,
+        by simp [Env.setVar], fun c hcc => by simp [Env.setVar]⟩
+  refine ⟨σ', hrun.mono (by omega), ⟨hI.2.2.1, fun c hcc => ?_⟩, hI.2.1, hI.1⟩
+  rw [hI.2.2.2.2 c hcc, if_pos (by omega)]
+
+/-! ### Zeroing -/
+
+def ZInv (nm : String) (S : ℕ) (σ : Env) : Prop :=
+  σ.vars "S" = S ∧ (σ.arrs nm).length = S ∧ σ.vars "c" ≤ S ∧
+    ∀ c, c < σ.vars "c" → (σ.arrs nm).getD c 0 = 0
+
+theorem zeroBody_spec (nm : String) (S : ℕ) (hS : S + 2 < B) :
+    Spec B (fun σ => ZInv nm S σ ∧ σ.vars "c" < S) (zeroBodyOf nm)
+      (fun σ σ' => ZInv nm S σ' ∧ σ'.vars "c" = σ.vars "c" + 1) 12 := by
+  run_vcg
+  all_goals obtain ⟨hSv, hlen, hle, hcell⟩ := ‹ZInv nm S σ›
+  all_goals have hclt := ‹σ.vars "c" < S›
+  all_goals try omega
+  all_goals try (rw [hSv]; omega)
+  all_goals try (rw [hlen]; omega)
+  refine ⟨⟨by simpa [Env.setVar] using hSv,
+    by simpa [Env.setVar, Env.setArr, List.length_set] using hlen,
+    by simp [Env.setVar]; omega, fun c hc => ?_⟩, by simp [Env.setVar]⟩
+  simp only [Env.setVar, Env.setArr, if_pos rfl, if_true] at hc ⊢
+  by_cases hce : c = σ.vars "c"
+  · subst hce; exact getD_set_self (by omega)
+  · rw [getD_set_other hce]; exact hcell c (by simp at hc; omega)
+
+theorem zeroLoop_spec (nm : String) (S : ℕ) (hS : S + 2 < B) :
+    Spec B (fun σ => σ.vars "S" = S ∧ (σ.arrs nm).length = S) (zeroLoopOf nm)
+      (fun _ σ' => Tbl nm S (fun _ => 0) σ' ∧ σ'.vars "S" = S) (16 * S + 6) := by
+  intro σ ⟨hSv, hlen⟩
+  obtain ⟨σ', hrun, hI, hc⟩ :=
+    Spec.forRangeZero (B := B) "c" "S" (ZInv nm S) S 12 (by omega)
+      (fun _ h => h.2.2.1) (fun _ h => h.1) (zeroBody_spec nm S hS) σ
+      ⟨by simpa [Env.setVar] using hSv, by simpa [Env.setVar] using hlen,
+        by simp [Env.setVar], fun c hc => by simp [Env.setVar] at hc⟩
+  exact ⟨σ', hrun.mono (by omega), ⟨hI.2.1, fun c hcc => hI.2.2.2 c (by omega)⟩, hI.1⟩
+
+/-! ### The Best Entry -/
+
+def BInv (S : ℕ) (f : ℕ → ℕ) (σ : Env) : Prop :=
+  σ.vars "S" = S ∧ Tbl "V" S f σ ∧ σ.vars "c" ≤ S ∧
+    (∀ c, c < σ.vars "c" → f c ≤ σ.vars "bst") ∧
+    (σ.vars "bst" = 0 ∨ ∃ c, c < σ.vars "c" ∧ f c = σ.vars "bst")
+
+theorem bestBody_spec (S : ℕ) (f : ℕ → ℕ) (hS : S + 2 < B) (hf : ∀ c, c < S → f c < B) :
+    Spec B (fun σ => BInv S f σ ∧ σ.vars "c" < S) bestBody
+      (fun σ σ' => BInv S f σ' ∧ σ'.vars "c" = σ.vars "c" + 1) 16 := by
+  run_vcg
+  all_goals obtain ⟨hSv, ⟨hlen, hval⟩, hle, hub, hattn⟩ := ‹BInv S f σ›
+  all_goals have hclt := ‹σ.vars "c" < S›
+  all_goals have hv := hval _ hclt
+  all_goals simp only [BInv, Tbl, Env.setVar, String.reduceEq, ↓reduceIte] at *
+  all_goals have hbstB : σ.vars "bst" < B := (by
+    rcases hattn with h | ⟨c, hc, hfc⟩
+    · omega
+    · have := hf c (by omega); omega)
+  all_goals try omega
+  all_goals try (rw [hlen]; omega)
+  all_goals try (rw [hv]; exact hf _ hclt)
+  · refine ⟨⟨hSv, ⟨hlen, hval⟩, by omega, fun c hc => ?_,
+      Or.inr ⟨σ.vars "c", by omega, ?_⟩⟩, trivial⟩
+    · have hlt := ‹σ.vars "bst" < (σ.arrs "V").getD (σ.vars "c") 0›
+      rw [hv] at hlt
+      by_cases hce : c = σ.vars "c"
+      · subst hce; omega
+      · have := hub c (by omega); omega
+    · exact hv.symm
+  · refine ⟨⟨hSv, ⟨hlen, hval⟩, by omega, fun c hc => ?_, ?_⟩, trivial⟩
+    · have hge := ‹¬ σ.vars "bst" < (σ.arrs "V").getD (σ.vars "c") 0›
+      rw [hv] at hge
+      by_cases hce : c = σ.vars "c"
+      · subst hce; omega
+      · exact hub c (by omega)
+    · rcases hattn with h | ⟨c, hc, hfc⟩
+      · exact Or.inl h
+      · exact Or.inr ⟨c, by omega, hfc⟩
+
+theorem bestLoop_spec (S : ℕ) (f : ℕ → ℕ) (hS : S + 2 < B) (hf : ∀ c, c < S → f c < B) :
+    Spec B (fun σ => σ.vars "S" = S ∧ Tbl "V" S f σ) bestLoop
+      (fun _ σ' => Tbl "V" S f σ' ∧ σ'.vars "S" = S ∧ (∀ c, c < S → f c ≤ σ'.vars "bst") ∧
+        (σ'.vars "bst" = 0 ∨ ∃ c, c < S ∧ f c = σ'.vars "bst")) (20 * S + 8) := by
+  intro σ ⟨hSv, hT⟩
+  obtain ⟨σ', hrun, hI, hc⟩ :=
+    Spec.forRangeZero (B := B) "c" "S" (BInv S f) S 16 (by omega)
+      (fun _ h => h.2.2.1) (fun _ h => h.1) (bestBody_spec S f hS hf)
+      (σ.setVar "bst" 0)
+      ⟨by simpa [Env.setVar] using hSv, hT, by simp [Env.setVar],
+        fun c hcc => by simp [Env.setVar] at hcc, Or.inl (by simp [Env.setVar])⟩
+  refine ⟨σ', (Run.seq (Run.assign (v := 0) (by simp; omega)) hrun).mono (by simp; omega), hI.2.1,
+    hI.1, fun c hcc => hI.2.2.2.1 c (by omega), ?_⟩
+  rcases hI.2.2.2.2 with h | ⟨c, hcc, hfc⟩
+  · exact Or.inl h
+  · exact Or.inr ⟨c, by omega, hfc⟩
+
+theorem clearLoop_spec (S : ℕ) (hS : S + 2 < B) (h1 : 1 ≤ S) (h2 : 1 < B) :
+    Spec B (fun σ => σ.vars "S" = S ∧ (σ.arrs "V").length = S) clearLoop
+      (fun _ σ' => Tbl "V" S (fun c => if c = 0 then 1 else 0) σ' ∧ σ'.vars "S" = S ∧
+        σ'.vars "tp" = 0) (16 * S + 12) := by
+  intro σ hσ
+  obtain ⟨σ₁, hrun1, ⟨hlen1, hval1⟩, hS1⟩ := zeroLoop_spec (B := B) "V" S hS σ hσ
+  refine ⟨((σ₁.setArr "V" 0 1).setVar "tp" 0), ?_, ⟨?_, fun c hc => ?_⟩, ?_, ?_⟩
+  · refine (Run.seq hrun1 (Run.seq (Run.store (by simp; omega) (by simp; omega)
+      (by rw [hlen1]; omega)) (Run.assign (v := 0) (by simp; omega)))).mono ?_
+    simp <;> omega
+  · simpa [Env.setVar, Env.setArr, List.length_set] using hlen1
+  · simp only [Env.setVar, Env.setArr, if_pos rfl, if_true]
+    by_cases hc0 : c = 0
+    · subst hc0; rw [getD_set_self (by omega), if_pos rfl]
+    · rw [getD_set_other hc0, if_neg hc0, hval1 c hc]
+  · simpa [Env.setVar, Env.setArr] using hS1
+  · simp [Env.setVar]
+
+lemma dd_le (a b c : ℕ) : a / b / c ≤ a := le_trans (Nat.div_le_self _ _) (Nat.div_le_self _ _)
+
+lemma ddm_le (a b c : ℕ) : a / b / c * c ≤ a :=
+  le_trans (Nat.div_mul_le_self _ _) (Nat.div_le_self _ _)
+
+/-- Capping by truncated subtraction. -/
+lemma nat_cap (a b : ℕ) : a - (a - b) = min a b := by omega
+
+/-- The larger of two, by truncated subtraction. -/
+lemma nat_mx (a b : ℕ) : a + (b - a) = max a b := by omega
+
+/-! ### Advancing One Configuration -/
+
+/-- The array `pw` holds the powers of `P + 1`. -/
+def Pw (m P : ℕ) (σ : Env) : Prop :=
+  m ≤ (σ.arrs "pw").length ∧ ∀ i, i < m → (σ.arrs "pw").getD i 0 = (P + 1) ^ i
+
+def AInv (m P δ code : ℕ) (σ : Env) : Prop :=
+  σ.vars "m" = m ∧ σ.vars "P" = P ∧ σ.vars "del" = δ ∧ σ.vars "c" = code ∧ Pw m P σ ∧
+    σ.vars "i" ≤ m ∧
+    σ.vars "c2" = Radix.enc P (σ.vars "i") fun i => min (Radix.dig P code i + δ) P
+
+theorem advBody_spec (m P δ code S : ℕ) (hS : (P + 1) ^ m ≤ S) (hcS : code < S)
+    (hmB : m + 2 < B) (hB : S + P + δ + 2 < B) :
+    Spec B (fun σ => AInv m P δ code σ ∧ σ.vars "i" < m) advBody
+      (fun σ σ' => AInv m P δ code σ' ∧ σ'.vars "i" = σ.vars "i" + 1) 40 := by
+  have hpow : ∀ k, k ≤ m → (P + 1) ^ k ≤ S := fun k hk =>
+    le_trans (Nat.pow_le_pow_right (by omega) hk) hS
+  have hencl : ∀ k, k ≤ m →
+      Radix.enc P k (fun i => min (Radix.dig P code i + δ) P) < (P + 1) ^ k :=
+    fun k hk => Radix.enc_lt fun i _ => by omega
+  run_vcg
+  all_goals simp only [AInv, Pw, Env.setVar, String.reduceEq, ↓reduceIte] at *
+  all_goals obtain ⟨hm, hP, hdel, hcode, ⟨hpl, hpv⟩, hile, hc2⟩ := ‹σ.vars "m" = m ∧ _›
+  all_goals have hilt : σ.vars "i" < m := ‹σ.vars "i" < m›
+  all_goals have hpwi := hpv _ hilt
+  all_goals have hpwb : (σ.arrs "pw").getD (σ.vars "i") 0 ≤ S := (by
+    rw [hpwi]; exact hpow _ hilt.le)
+  all_goals have hdig : σ.vars "c" / (σ.arrs "pw").getD (σ.vars "i") 0 -
+      σ.vars "c" / (σ.arrs "pw").getD (σ.vars "i") 0 / (σ.vars "P" + 1) * (σ.vars "P" + 1)
+      = Radix.dig P code (σ.vars "i") := (by
+    rw [hpwi, hP, hcode, Radix.dig]
+    have h1 := Nat.mod_add_div (code / (P + 1) ^ (σ.vars "i")) (P + 1)
+    have h2 : (P + 1) * (code / (P + 1) ^ (σ.vars "i") / (P + 1))
+        = code / (P + 1) ^ (σ.vars "i") / (P + 1) * (P + 1) := Nat.mul_comm _ _
+    omega)
+  all_goals have hdle : Radix.dig P code (σ.vars "i") ≤ P := Radix.dig_le _ _
+  all_goals have hc2b : σ.vars "c2" < (P + 1) ^ (σ.vars "i") := (by
+    rw [hc2]; exact hencl _ hile)
+  all_goals have hc2S : σ.vars "c2" < S := lt_of_lt_of_le hc2b (hpow _ hile)
+  all_goals try simp only [nat_cap]
+  all_goals rw [hpwi, hP] at hdig
+  all_goals try rw [hpwi]
+  all_goals try rw [hP]
+  all_goals try rw [hdig]
+  all_goals try rw [hdel]
+  · refine ⟨⟨hm, rfl, rfl, hcode, ⟨hpl, hpv⟩, by omega, ?_⟩, trivial⟩
+    have key : Radix.enc P (σ.vars "i" + 1) (fun k => min (Radix.dig P code k + δ) P)
+        = σ.vars "c2" + min (Radix.dig P code (σ.vars "i") + δ) P * (P + 1) ^ (σ.vars "i") := by
+      rw [Radix.enc_succ, hc2]
+    rw [key]
+  all_goals first
+    | omega
+    | (refine lt_of_le_of_lt (Nat.div_le_self _ _) ?_; omega)
+    | (have hnext := lt_of_lt_of_le (hencl (σ.vars "i" + 1) hilt) (hpow (σ.vars "i" + 1) hilt)
+       rw [Radix.enc_succ] at hnext
+       rw [← hc2] at hnext
+       omega)
+    | (exact lt_of_le_of_lt (dd_le _ _ _) (by omega))
+    | (exact lt_of_le_of_lt (ddm_le _ _ _) (by omega))
+    | (rw [hdig] at *; omega)
+
+/-- **Advancing a configuration**: `c2` becomes the number of the configuration `c`
+stands for, every machine having been free `del` longer. -/
+theorem advLoop_spec (m P δ code S : ℕ) (hS : (P + 1) ^ m ≤ S) (hcS : code < S)
+    (hmB : m + 2 < B) (hB : S + P + δ + 2 < B) :
+    Spec B (fun σ => σ.vars "m" = m ∧ σ.vars "P" = P ∧ σ.vars "del" = δ ∧ σ.vars "c" = code ∧
+        Pw m P σ) advLoop
+      (fun _ σ' => σ'.vars "c2" = Radix.enc P m (fun i => min (Radix.dig P code i + δ) P) ∧
+        σ'.vars "m" = m ∧ σ'.vars "P" = P ∧ σ'.vars "del" = δ ∧ σ'.vars "c" = code ∧
+        Pw m P σ') (44 * m + 8) := by
+  intro σ ⟨hm, hP, hdel, hcode, hpw⟩
+  obtain ⟨σ', hrun, hI, hi⟩ :=
+    Spec.forRangeZero (B := B) "i" "m" (AInv m P δ code) m 40 (by omega)
+      (fun _ h => h.2.2.2.2.2.1) (fun _ h => h.1)
+      (advBody_spec m P δ code S hS hcS hmB hB) (σ.setVar "c2" 0)
+      ⟨by simpa [Env.setVar] using hm, by simpa [Env.setVar] using hP,
+        by simpa [Env.setVar] using hdel, by simpa [Env.setVar] using hcode,
+        hpw, by simp [Env.setVar], by simp [Env.setVar, Radix.enc]⟩
+  refine ⟨σ', (Run.seq (Run.assign (v := 0) (by simp; omega)) hrun).mono (by simp <;> omega), ?_,
+    hI.1, hI.2.1, hI.2.2.1, hI.2.2.2.1, hI.2.2.2.2.1⟩
+  rw [hI.2.2.2.2.2.2, hi]
+
+/-! ### The Shift -/
+
+/-- The configuration `c` stands for, once every machine has been free `del` longer. -/
+def advOf (P m δ c : ℕ) : ℕ := Radix.enc P m fun i => min (Radix.dig P c i + δ) P
+
+lemma advOf_lt {P m δ c S : ℕ} (hS : (P + 1) ^ m ≤ S) : advOf P m δ c < S :=
+  lt_of_lt_of_le (Radix.enc_lt fun i _ => Nat.min_le_right _ _) hS
+
+/-- What the shift leaves in `Vt`: the best value pushed into each configuration by the
+configurations below `b`. -/
+def pushed (P m δ : ℕ) (f : ℕ → ℕ) : ℕ → ℕ → ℕ
+  | 0, _ => 0
+  | b + 1, c' =>
+      if advOf P m δ b = c' then max (pushed P m δ f b c') (f b) else pushed P m δ f b c'
+
+@[simp] def pushed_zero (P m δ : ℕ) (f : ℕ → ℕ) (c' : ℕ) : pushed P m δ f 0 c' = 0 := rfl
+
+lemma pushed_succ (P m δ : ℕ) (f : ℕ → ℕ) (b c' : ℕ) :
+    pushed P m δ f (b + 1) c' =
+      if advOf P m δ b = c' then max (pushed P m δ f b c') (f b)
+      else pushed P m δ f b c' := rfl
+
+lemma pushed_le (P m δ : ℕ) (f : ℕ → ℕ) (b c' K : ℕ) (hf : ∀ c, c < b → f c ≤ K) :
+    pushed P m δ f b c' ≤ K := by
+  induction b with
+  | zero => simp
+  | succ b ih =>
+      rw [pushed_succ]
+      split
+      · exact max_le (ih fun c hc => hf c (by omega)) (hf b (by omega))
+      · exact ih fun c hc => hf c (by omega)
+
+/-- The advance, with the configuration read off the state. -/
+theorem advLoop_spec' (m P δ S : ℕ) (hS : (P + 1) ^ m ≤ S) (hmB : m + 2 < B)
+    (hB : S + P + δ + 2 < B) :
+    Spec B (fun σ => σ.vars "m" = m ∧ σ.vars "P" = P ∧ σ.vars "del" = δ ∧ σ.vars "c" < S ∧
+        Pw m P σ) advLoop
+      (fun σ σ' => σ'.vars "c2" = advOf P m δ (σ.vars "c") ∧ σ'.vars "c" = σ.vars "c")
+      (44 * m + 8) := by
+  intro σ ⟨hm, hP, hdel, hcS, hpw⟩
+  obtain ⟨σ', hrun, h1, -, -, -, h5, -⟩ :=
+    advLoop_spec (B := B) m P δ (σ.vars "c") S hS hcS hmB hB σ ⟨hm, hP, hdel, rfl, hpw⟩
+  exact ⟨σ', hrun, h1, h5⟩
+
+lemma wvars_advLoop : advLoop.wvars = ["c2", "i", "u", "u", "c2", "i"] := by
+  simp [advLoop, advBody, Com.wvars]
+
+lemma warrs_advLoop : advLoop.warrs = [] := by simp [advLoop, advBody, Com.warrs]
+
+/-- The state during the shift. -/
+def SInv (m P δ S : ℕ) (f : ℕ → ℕ) (σ : Env) : Prop :=
+  σ.vars "S" = S ∧ σ.vars "m" = m ∧ σ.vars "P" = P ∧ σ.vars "del" = δ ∧ Pw m P σ ∧
+    Tbl "V" S f σ ∧ (σ.arrs "Vt").length = S ∧ σ.vars "c" ≤ S ∧
+    ∀ c', c' < S → (σ.arrs "Vt").getD c' 0 = pushed P m δ f (σ.vars "c") c'
+
+theorem shiftBody_spec (m P δ S K : ℕ) (f : ℕ → ℕ) (hS : (P + 1) ^ m ≤ S)
+    (hmB : m + 2 < B) (hB : S + P + δ + 2 < B) (hfK : ∀ c, f c ≤ K) (hKB : K < B) :
+    Spec B (fun σ => SInv m P δ S f σ ∧ σ.vars "c" < S) shiftBody
+      (fun σ σ' => SInv m P δ S f σ' ∧ σ'.vars "c" = σ.vars "c" + 1) (44 * m + 40) := by
+  run_vcg [(advLoop_spec' (B := B) m P δ S hS hmB hB).frame]
+  all_goals obtain ⟨hSv, hm, hP, hdel, hpw, ⟨hlenV, hvalV⟩, hlenVt, hcle, hVt⟩ :=
+    ‹SInv m P δ S f σ›
+  all_goals have hclt : σ.vars "c" < S := ‹σ.vars "c" < S›
+  all_goals have hvc := hvalV _ hclt
+  all_goals have hfKc := hfK (σ.vars "c")
+  all_goals have hadvS : advOf P m δ (σ.vars "c") < S := advOf_lt hS
+  all_goals have hpushK : ∀ b c', pushed P m δ f b c' ≤ K :=
+    fun b c' => pushed_le P m δ f b c' K fun c _ => hfK c
+  all_goals try
+    (obtain ⟨⟨hc2, hcsame⟩, hfv, hfa, -, -⟩ := ‹(_ ∧ _) ∧ (∀ y ∉ advLoop.wvars, _) ∧ _›
+     have hSw := hfv "S" (by simp [wvars_advLoop])
+     have hcw := hfv "c" (by simp [wvars_advLoop])
+     have hmw := hfv "m" (by simp [wvars_advLoop])
+     have hPw' := hfv "P" (by simp [wvars_advLoop])
+     have hdw := hfv "del" (by simp [wvars_advLoop])
+     have hVw := hfa "V" (by simp [warrs_advLoop])
+     have hVtw := hfa "Vt" (by simp [warrs_advLoop])
+     have hpww := hfa "pw" (by simp [warrs_advLoop]))
+  all_goals try simp only [SInv, Tbl, Pw, Env.setVar, Env.setArr, String.reduceEq, ↓reduceIte,
+    if_pos rfl, if_true, List.length_set, hc2, hcw, hVtw, hVw, hSw, hmw, hPw', hdw, hpww]
+  · refine ⟨⟨hSv, hm, hP, hdel, hpw, ⟨hlenV, hvalV⟩, hlenVt, by omega, fun c' hc' => ?_⟩,
+      trivial⟩
+    rw [pushed_succ, hvc]
+    by_cases hce : c' = advOf P m δ (σ.vars "c")
+    · subst hce
+      rw [getD_set_self (by omega), if_pos rfl, hVt _ hc']
+      omega
+    · rw [getD_set_other hce, hVt c' hc', if_neg (by intro h; exact hce h.symm)]
+  all_goals first
+    | omega
+    | exact ⟨hm, hP, hdel, hclt, hpw⟩
+    | (rw [hvc]; omega)
+    | (rw [hlenV]; omega)
+    | (rw [hVt _ hadvS]; exact lt_of_le_of_lt (hpushK _ _) hKB)
+    | (rw [hVt _ hadvS, hvc]
+       have := hpushK (σ.vars "c") (advOf P m δ (σ.vars "c"))
+       omega)
+
+/-- **The shift**: `Vt` receives, for every configuration, the best value of a
+configuration that advances to it. -/
+theorem shiftLoop_spec (m P δ S K : ℕ) (f : ℕ → ℕ) (hS : (P + 1) ^ m ≤ S)
+    (hmB : m + 2 < B) (hB : S + P + δ + 2 < B) (hfK : ∀ c, f c ≤ K) (hKB : K < B) :
+    Spec B (fun σ => σ.vars "S" = S ∧ σ.vars "m" = m ∧ σ.vars "P" = P ∧ σ.vars "del" = δ ∧
+        Pw m P σ ∧ Tbl "V" S f σ ∧ (σ.arrs "Vt").length = S) shiftLoop
+      (fun _ σ' => SInv m P δ S f σ' ∧ Tbl "Vt" S (pushed P m δ f S) σ')
+      ((16 * S + 6) + (44 * m + 44) * S + 6) := by
+  intro σ ⟨hSv, hm, hP, hdel, hpw, hT, hlenVt⟩
+  obtain ⟨σ₁, hrun1, ⟨⟨hlen1, hval1⟩, hS1⟩, hfv, hfa, -, -⟩ :=
+    (zeroLoop_spec (B := B) "Vt" S (by omega)).frame σ ⟨hSv, hlenVt⟩
+  have hzw : ∀ y, y ≠ "c" → σ₁.vars y = σ.vars y := fun y hy =>
+    hfv y (by simp [zeroLoopOf, zeroBodyOf, Com.wvars, hy])
+  have hza : ∀ a, a ≠ "Vt" → σ₁.arrs a = σ.arrs a := fun a ha =>
+    hfa a (by simp [zeroLoopOf, zeroBodyOf, Com.warrs, ha])
+  obtain ⟨σ₂, hrun2, hI, hc⟩ :=
+    Spec.forRangeZero (B := B) "c" "S" (SInv m P δ S f) S (44 * m + 40) (by omega)
+      (fun _ h => h.2.2.2.2.2.2.2.1) (fun _ h => h.1)
+      (shiftBody_spec m P δ S K f hS hmB hB hfK hKB) σ₁
+      ⟨by simpa [Env.setVar] using hS1, by simp [Env.setVar, hzw "m" (by decide)]; exact hm,
+        by simp [Env.setVar, hzw "P" (by decide)]; exact hP,
+        by simp [Env.setVar, hzw "del" (by decide)]; exact hdel,
+        by simpa [Env.setVar, Pw, hza "pw" (by decide)] using hpw,
+        by simpa [Env.setVar, Tbl, hza "V" (by decide)] using hT, hlen1,
+        by simp [Env.setVar], fun c' hc' => by simp [Env.setVar]; exact hval1 c' hc'⟩
+  refine ⟨σ₂, (Run.seq hrun1 hrun2).mono (le_of_eq (by ring)), hI, hI.2.2.2.2.2.2.1,
+    fun c' hc' => ?_⟩
+  rw [hI.2.2.2.2.2.2.2.2 c' hc', hc]
+
+lemma wvars_shiftLoop : ∀ x ∈ shiftLoop.wvars, x ∈ ["c", "c2", "i", "u"] := by
+  intro x hx
+  simp only [shiftLoop, zeroLoop, zeroLoopOf, zeroBodyOf, shiftBody, advLoop, advBody,
+    Com.wvars, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hx ⊢
+  tauto
+
+lemma warrs_shiftLoop : ∀ x ∈ shiftLoop.warrs, x ∈ ["Vt"] := by
+  intro x hx
+  simp only [shiftLoop, zeroLoop, zeroLoopOf, zeroBodyOf, shiftBody, advLoop, advBody,
+    Com.warrs, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hx ⊢
+  tauto
+
+/-! ### Installing the Shifted Table -/
+
+def MInv (S : ℕ) (g : ℕ → ℕ) (σ : Env) : Prop :=
+  σ.vars "S" = S ∧ Tbl "Vt" S g σ ∧ (σ.arrs "V").length = S ∧ (σ.arrs "V2").length = S ∧
+    σ.vars "c" ≤ S ∧ (∀ c, c < σ.vars "c" → (σ.arrs "V").getD c 0 = g c) ∧
+    (∀ c, c < σ.vars "c" → (σ.arrs "V2").getD c 0 = g c)
+
+theorem commitBody_spec (S K : ℕ) (g : ℕ → ℕ) (hS : S + 2 < B) (hg : ∀ c, g c ≤ K)
+    (hKB : K < B) :
+    Spec B (fun σ => MInv S g σ ∧ σ.vars "c" < S) commitBody
+      (fun σ σ' => MInv S g σ' ∧ σ'.vars "c" = σ.vars "c" + 1) 24 := by
+  run_vcg
+  all_goals obtain ⟨hSv, ⟨hlenT, hvalT⟩, hlenV, hlenV2, hcle, hV, hV2⟩ := ‹MInv S g σ›
+  all_goals have hclt : σ.vars "c" < S := ‹σ.vars "c" < S›
+  all_goals have hvt := hvalT _ hclt
+  all_goals have hgK := hg (σ.vars "c")
+  all_goals try simp only [MInv, Tbl, Env.setVar, Env.setArr, String.reduceEq, ↓reduceIte,
+    if_pos rfl, if_true, List.length_set]
+  · refine ⟨⟨hSv, ⟨hlenT, hvalT⟩, hlenV, hlenV2, by omega, fun c hc => ?_, fun c hc => ?_⟩,
+      trivial⟩
+    · by_cases hce : c = σ.vars "c"
+      · subst hce; rw [getD_set_self (by omega), hvt]
+      · rw [getD_set_other hce]; exact hV c (by omega)
+    · by_cases hce : c = σ.vars "c"
+      · subst hce; rw [getD_set_self (by omega), hvt]
+      · rw [getD_set_other hce]; exact hV2 c (by omega)
+  all_goals first
+    | omega
+    | (rw [hlenT]; omega)
+    | (rw [hvt]; omega)
+    | (rw [hlenV]; omega)
+    | (rw [hlenV2]; omega)
+
+/-- **Time advances**: both tables become the shifted table. -/
+theorem commitLoop_spec (m P δ S K : ℕ) (f : ℕ → ℕ) (hS : (P + 1) ^ m ≤ S)
+    (hmB : m + 2 < B) (hB : S + P + δ + 2 < B) (hfK : ∀ c, f c ≤ K) (hKB : K < B) :
+    Spec B (fun σ => σ.vars "S" = S ∧ σ.vars "m" = m ∧ σ.vars "P" = P ∧ σ.vars "del" = δ ∧
+        Pw m P σ ∧ Tbl "V" S f σ ∧ (σ.arrs "Vt").length = S ∧ (σ.arrs "V2").length = S)
+      commitLoop
+      (fun _ σ' => Tbl "V" S (pushed P m δ f S) σ' ∧ Tbl "V2" S (pushed P m δ f S) σ' ∧
+        σ'.vars "S" = S) ((44 * m + 88) * S + 18) := by
+  intro σ ⟨hSv, hm, hP, hdel, hpw, hT, hlenVt, hlenV2⟩
+  obtain ⟨σ₁, hrun1, ⟨hI1, hT1⟩, hfv, hfa, -, -⟩ :=
+    (shiftLoop_spec (B := B) m P δ S K f hS hmB hB hfK hKB).frame σ
+      ⟨hSv, hm, hP, hdel, hpw, hT, hlenVt⟩
+  have hsw : ∀ y, y ≠ "c" → y ≠ "c2" → y ≠ "i" → y ≠ "u" → σ₁.vars y = σ.vars y := by
+    intro y h1 h2 h3 h4
+    refine hfv y fun hmem => ?_
+    have := wvars_shiftLoop y hmem
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at this
+    rcases this with h | h | h | h <;> exact absurd h (by assumption)
+  have hsa : ∀ a, a ≠ "Vt" → σ₁.arrs a = σ.arrs a := by
+    intro a ha
+    refine hfa a fun hmem => ?_
+    have := warrs_shiftLoop a hmem
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at this
+    exact absurd this ha
+  obtain ⟨σ₂, hrun2, hI2, hc2⟩ :=
+    Spec.forRangeZero (B := B) "c" "S" (MInv S (pushed P m δ f S)) S 24 (by omega)
+      (fun _ h => h.2.2.2.2.1) (fun _ h => h.1)
+      (commitBody_spec S K (pushed P m δ f S) (by omega)
+        (fun c => pushed_le P m δ f S c K fun c' _ => hfK c') hKB) σ₁
+      ⟨by simpa [Env.setVar] using hI1.1, by simpa [Env.setVar, Tbl] using hT1,
+        by simpa [Env.setVar, Tbl] using hI1.2.2.2.2.2.1.1,
+        by simp [Env.setVar, hsa "V2" (by decide), hlenV2],
+        by simp [Env.setVar], fun c hc => by simp [Env.setVar] at hc,
+        fun c hc => by simp [Env.setVar] at hc⟩
+  obtain ⟨hs2, -, hlv, hlv2, -, hcv, hcv2⟩ := hI2
+  exact ⟨σ₂, (Run.seq hrun1 hrun2).mono (le_of_eq (by ring)),
+    ⟨hlv, fun c hc => hcv c (by omega)⟩, ⟨hlv2, fun c hc => hcv2 c (by omega)⟩, hs2⟩
+
+lemma pushed_ge {P m δ : ℕ} {f : ℕ → ℕ} {b c c' : ℕ} (hc : c < b)
+    (he : advOf P m δ c = c') : f c ≤ pushed P m δ f b c' := by
+  induction b with
+  | zero => omega
+  | succ b ih =>
+      rw [pushed_succ]
+      rcases Nat.lt_or_ge c b with h | h
+      · split
+        · exact le_trans (ih h) (le_max_left _ _)
+        · exact ih h
+      · have hcb : c = b := by omega
+        subst hcb
+        rw [if_pos he]
+        exact le_max_right _ _
+
+lemma pushed_cases (P m δ : ℕ) (f : ℕ → ℕ) (b c' : ℕ) :
+    pushed P m δ f b c' = 0 ∨
+      ∃ c, c < b ∧ advOf P m δ c = c' ∧ pushed P m δ f b c' = f c := by
+  induction b with
+  | zero => exact Or.inl rfl
+  | succ b ih =>
+      rw [pushed_succ]
+      by_cases h : advOf P m δ b = c'
+      · rw [if_pos h]
+        rcases Nat.le_total (pushed P m δ f b c') (f b) with hle | hle
+        · exact Or.inr ⟨b, by omega, h, by omega⟩
+        · rcases ih with h0 | ⟨c, hc, he, heq⟩
+          · exact Or.inr ⟨b, by omega, h, by omega⟩
+          · exact Or.inr ⟨c, by omega, he, by omega⟩
+      · rw [if_neg h]
+        rcases ih with h0 | ⟨c, hc, he, heq⟩
+        · exact Or.inl h0
+        · exact Or.inr ⟨c, by omega, he, heq⟩
+
+/-! ### Placing a Job -/
+
+/-- The configuration `c` with machine `i` freshly occupied. -/
+def zeroAt (P i c : ℕ) : ℕ := c - Radix.dig P c i * (P + 1) ^ i
+
+/-- What the relaxation leaves in `V2`, from the configurations below `b`. -/
+def relaxed (P mi pj wj C : ℕ) (f g : ℕ → ℕ) : ℕ → ℕ → ℕ
+  | 0, c' => g c'
+  | b + 1, c' =>
+      if f b ≠ 0 ∧ pj ≤ Radix.dig P b mi ∧ zeroAt P mi b = c'
+      then max (relaxed P mi pj wj C f g b c') (min (f b + wj) C)
+      else relaxed P mi pj wj C f g b c'
+
+lemma relaxed_succ (P mi pj wj C : ℕ) (f g : ℕ → ℕ) (b c' : ℕ) :
+    relaxed P mi pj wj C f g (b + 1) c' =
+      if f b ≠ 0 ∧ pj ≤ Radix.dig P b mi ∧ zeroAt P mi b = c'
+      then max (relaxed P mi pj wj C f g b c') (min (f b + wj) C)
+      else relaxed P mi pj wj C f g b c' := rfl
+
+lemma relaxed_congr_g {P mi pj wj C : ℕ} {f g g' : ℕ → ℕ} {b c' : ℕ} (h : g c' = g' c') :
+    relaxed P mi pj wj C f g b c' = relaxed P mi pj wj C f g' b c' := by
+  induction b with
+  | zero => exact h
+  | succ b ih => rw [relaxed_succ, relaxed_succ, ih]
+
+lemma relaxed_le (P mi pj wj C : ℕ) (f g : ℕ → ℕ) (b c' K : ℕ) (hg : ∀ c, g c ≤ K)
+    (hC : C ≤ K) : relaxed P mi pj wj C f g b c' ≤ K := by
+  induction b with
+  | zero => exact hg c'
+  | succ b ih =>
+      rw [relaxed_succ]
+      split
+      · exact max_le ih (le_trans (Nat.min_le_right _ _) hC)
+      · exact ih
+
+lemma zeroAt_le (P i c : ℕ) : zeroAt P i c ≤ c := Nat.sub_le _ _
+
+lemma dig_mul_le (P c i : ℕ) : Radix.dig P c i * (P + 1) ^ i ≤ c :=
+  le_trans (Nat.mul_le_mul_right _ (Nat.mod_le _ _)) (Nat.div_mul_le_self _ _)
+
+lemma relaxed_ge_base {P mi pj wj C : ℕ} {f g : ℕ → ℕ} (b c' : ℕ) :
+    g c' ≤ relaxed P mi pj wj C f g b c' := by
+  induction b with
+  | zero => exact le_refl _
+  | succ b ih =>
+      rw [relaxed_succ]
+      split
+      · exact le_trans ih (le_max_left _ _)
+      · exact ih
+
+lemma relaxed_ge {P mi pj wj C : ℕ} {f g : ℕ → ℕ} {b c c' : ℕ} (hc : c < b)
+    (hf : f c ≠ 0) (hp : pj ≤ Radix.dig P c mi) (hz : zeroAt P mi c = c') :
+    min (f c + wj) C ≤ relaxed P mi pj wj C f g b c' := by
+  induction b with
+  | zero => omega
+  | succ b ih =>
+      rw [relaxed_succ]
+      rcases Nat.lt_or_ge c b with h | h
+      · split
+        · exact le_trans (ih h) (le_max_left _ _)
+        · exact ih h
+      · have hcb : c = b := by omega
+        subst hcb
+        rw [if_pos ⟨hf, hp, hz⟩]
+        exact le_max_right _ _
+
+lemma relaxed_cases (P mi pj wj C : ℕ) (f g : ℕ → ℕ) (b c' : ℕ) :
+    relaxed P mi pj wj C f g b c' = g c' ∨
+      ∃ c, c < b ∧ f c ≠ 0 ∧ pj ≤ Radix.dig P c mi ∧ zeroAt P mi c = c' ∧
+        relaxed P mi pj wj C f g b c' = min (f c + wj) C := by
+  induction b with
+  | zero => exact Or.inl rfl
+  | succ b ih =>
+      rw [relaxed_succ]
+      by_cases h : f b ≠ 0 ∧ pj ≤ Radix.dig P b mi ∧ zeroAt P mi b = c'
+      · rw [if_pos h]
+        rcases Nat.le_total (relaxed P mi pj wj C f g b c') (min (f b + wj) C) with hle | hle
+        · exact Or.inr ⟨b, by omega, h.1, h.2.1, h.2.2, by omega⟩
+        · rcases ih with h0 | ⟨c, hc, h1, h2, h3, heq⟩
+          · exact Or.inl (by omega)
+          · exact Or.inr ⟨c, by omega, h1, h2, h3, by omega⟩
+      · rw [if_neg h]
+        rcases ih with h0 | ⟨c, hc, h1, h2, h3, heq⟩
+        · exact Or.inl h0
+        · exact Or.inr ⟨c, by omega, h1, h2, h3, heq⟩
+
+def RInv (m P S mi pj wj C : ℕ) (f g : ℕ → ℕ) (σ : Env) : Prop :=
+  σ.vars "S" = S ∧ σ.vars "P" = P ∧ σ.vars "mi" = mi ∧ σ.vars "pj" = pj ∧
+    σ.vars "wj" = wj ∧ σ.vars "cap" + 1 = C ∧ mi < m ∧ Pw m P σ ∧ Tbl "V" S f σ ∧
+    σ.vars "c" ≤ S ∧ Tbl "V2" S (relaxed P mi pj wj C f g (σ.vars "c")) σ
+
+theorem relaxBody_spec (m P S mi pj wj C K : ℕ) (f g : ℕ → ℕ) (hSB : S + 2 < B)
+    (hS : (P + 1) ^ m ≤ S) (hmB : m + 2 < B) (hPB : P + 2 < B) (hpjB : pj < B)
+    (hfK : ∀ c, f c ≤ K) (hgK : ∀ c, g c ≤ K) (hCK : C ≤ K) (hKB : K + wj + 2 < B) :
+    Spec B (fun σ => RInv m P S mi pj wj C f g σ ∧ σ.vars "c" < S) relaxBody
+      (fun σ σ' => RInv m P S mi pj wj C f g σ' ∧ σ'.vars "c" = σ.vars "c" + 1) 80 := by
+  run_vcg
+  all_goals obtain ⟨hSv, hP, hmi, hpj, hwj, hcap, hmim, ⟨hpl, hpv⟩, ⟨hlenV, hvalV⟩, hcle,
+    ⟨hlen2, hval2⟩⟩ := ‹RInv m P S mi pj wj C f g σ›
+  all_goals have hclt : σ.vars "c" < S := ‹σ.vars "c" < S›
+  all_goals have hvc := hvalV _ hclt
+  all_goals have hfKc := hfK (σ.vars "c")
+  all_goals have hpwi := hpv _ hmim
+  all_goals have hdig : σ.vars "c" / (σ.arrs "pw").getD (σ.vars "mi") 0 -
+      σ.vars "c" / (σ.arrs "pw").getD (σ.vars "mi") 0 / (σ.vars "P" + 1) * (σ.vars "P" + 1)
+      = Radix.dig P (σ.vars "c") mi := (by
+    rw [hmi, hpwi, hP, Radix.dig]
+    have h1 := Nat.mod_add_div (σ.vars "c" / (P + 1) ^ mi) (P + 1)
+    have h2 : (P + 1) * (σ.vars "c" / (P + 1) ^ mi / (P + 1))
+        = σ.vars "c" / (P + 1) ^ mi / (P + 1) * (P + 1) := Nat.mul_comm _ _
+    omega)
+  all_goals have hzero : σ.vars "c" - Radix.dig P (σ.vars "c") mi *
+      (σ.arrs "pw").getD (σ.vars "mi") 0 = zeroAt P mi (σ.vars "c") := (by
+    rw [hmi, hpwi, zeroAt])
+  all_goals have hzS : zeroAt P mi (σ.vars "c") < S :=
+    lt_of_le_of_lt (zeroAt_le _ _ _) hclt
+  all_goals have hrelK : ∀ b c', relaxed P mi pj wj C f g b c' ≤ K :=
+    fun b c' => relaxed_le P mi pj wj C f g b c' K hgK hCK
+  all_goals have hpwb : (σ.arrs "pw").getD (σ.vars "mi") 0 ≤ S := (by
+    rw [hmi, hpwi]; exact le_trans (Nat.pow_le_pow_right (by omega) hmim.le) hS)
+  all_goals try simp only [Env.setVar, String.reduceEq, ↓reduceIte] at *
+  all_goals try simp only [RInv, Tbl, Pw, Env.setVar, Env.setArr, String.reduceEq,
+    ↓reduceIte, if_pos rfl, if_true, List.length_set, hdig, hzero, nat_cap, nat_mx]
+  · refine ⟨⟨hSv, hP, hmi, hpj, hwj, hcap, hmim, ⟨hpl, hpv⟩, ⟨hlenV, hvalV⟩, by omega,
+      hlen2, fun c' hc' => ?_⟩, trivial⟩
+    have hlt : Radix.dig P (σ.vars "c") mi < pj := by
+      have h := ‹(_ : ℕ) < σ.vars "pj"›
+      rw [hdig, hpj] at h
+      exact h
+    rw [hval2 c' hc', relaxed_succ, if_neg (by rintro ⟨-, h, -⟩; omega)]
+  · refine ⟨⟨hSv, hP, hmi, hpj, hwj, hcap, hmim, ⟨hpl, hpv⟩, ⟨hlenV, hvalV⟩, by omega,
+      hlen2, fun c' hc' => ?_⟩, trivial⟩
+    have hge : pj ≤ Radix.dig P (σ.vars "c") mi := by
+      have h := ‹¬ (_ : ℕ) < σ.vars "pj"›
+      rw [hdig, hpj] at h
+      omega
+    have hpos : f (σ.vars "c") ≠ 0 := by
+      have h := ‹0 < (σ.arrs "V").getD (σ.vars "c") 0›
+      rw [hvc] at h
+      omega
+    by_cases hce : c' = zeroAt P mi (σ.vars "c")
+    · subst hce
+      rw [getD_set_self (by omega), relaxed_succ, if_pos ⟨hpos, hge, rfl⟩, hval2 _ hc',
+        hvc, hwj, hcap]
+    · rw [getD_set_other hce, hval2 c' hc', relaxed_succ,
+        if_neg (by rintro ⟨-, -, h⟩; exact hce h.symm)]
+  · refine ⟨⟨hSv, hP, hmi, hpj, hwj, hcap, hmim, ⟨hpl, hpv⟩, ⟨hlenV, hvalV⟩, by omega,
+      hlen2, fun c' hc' => ?_⟩, trivial⟩
+    have hz : f (σ.vars "c") = 0 := by
+      have h := ‹¬ 0 < (σ.arrs "V").getD (σ.vars "c") 0›
+      rw [hvc] at h
+      omega
+    rw [hval2 c' hc', relaxed_succ, if_neg (by rintro ⟨h, -, -⟩; exact h hz)]
+  all_goals first
+    | omega
+    | (rw [hlenV]; omega)
+    | (rw [hvc]; omega)
+    | (rw [hmi]; omega)
+    | (rw [hmi]; rw [hpl.le] at *; omega)
+    | (rw [hpwi]; omega)
+    | (exact lt_of_le_of_lt (Nat.div_le_self _ _) (by omega))
+    | (rw [hlen2]; omega)
+    | (rw [hval2 _ hzS]; exact lt_of_le_of_lt (hrelK _ _) (by omega))
+    | (rw [hP]; omega)
+    | (rw [hwj]; omega)
+    | (rw [hcap]; omega)
+    | (exact lt_of_le_of_lt (dd_le _ _ _) (by omega))
+    | (exact lt_of_le_of_lt (ddm_le _ _ _) (by omega))
+    | (exact lt_of_le_of_lt (Radix.dig_le _ _) (by omega))
+    | (rw [hpj]; omega)
+    | (exact lt_of_le_of_lt (le_trans (Nat.sub_le _ _) hclt.le) (by omega))
+    | (exact lt_of_le_of_lt (zeroAt_le _ _ _) (by omega))
+    | (rw [hmi, hpwi]; exact lt_of_le_of_lt (dig_mul_le _ _ _) (by omega))
+    | (rw [hval2 _ hzS, hvc, hwj, hcap]
+       exact max_lt (lt_of_le_of_lt (hrelK _ _) (by omega))
+         (lt_of_le_of_lt (Nat.min_le_left _ _) (by omega)))
+
+/-- **Placing a job**: `V2` receives the value of every configuration that can take the
+job on machine `mi`, capped. -/
+theorem relaxLoop_spec (m P S mi pj wj C K : ℕ) (f g : ℕ → ℕ) (hSB : S + 2 < B)
+    (hS : (P + 1) ^ m ≤ S) (hmB : m + 2 < B) (hPB : P + 2 < B) (hpjB : pj < B)
+    (hfK : ∀ c, f c ≤ K) (hgK : ∀ c, g c ≤ K) (hCK : C ≤ K) (hKB : K + wj + 2 < B) :
+    Spec B (fun σ => σ.vars "S" = S ∧ σ.vars "P" = P ∧ σ.vars "mi" = mi ∧
+        σ.vars "pj" = pj ∧ σ.vars "wj" = wj ∧ σ.vars "cap" + 1 = C ∧ mi < m ∧ Pw m P σ ∧
+        Tbl "V" S f σ ∧ Tbl "V2" S g σ) relaxLoop
+      (fun _ σ' => Tbl "V2" S (relaxed P mi pj wj C f g S) σ' ∧ Tbl "V" S f σ' ∧
+        σ'.vars "S" = S) (84 * S + 6) := by
+  intro σ ⟨hSv, hP, hmi, hpj, hwj, hcap, hmim, hpw, hT, hT2⟩
+  obtain ⟨σ', hrun, hI, hc⟩ :=
+    Spec.forRangeZero (B := B) "c" "S" (RInv m P S mi pj wj C f g) S 80 (by omega)
+      (fun _ h => h.2.2.2.2.2.2.2.2.2.1) (fun _ h => h.1)
+      (relaxBody_spec m P S mi pj wj C K f g hSB hS hmB hPB hpjB hfK hgK hCK hKB) σ
+      ⟨by simpa [Env.setVar] using hSv, by simpa [Env.setVar] using hP,
+        by simpa [Env.setVar] using hmi, by simpa [Env.setVar] using hpj,
+        by simpa [Env.setVar] using hwj, by simpa [Env.setVar] using hcap, hmim, hpw, hT,
+        by simp [Env.setVar], by simpa [Env.setVar, Tbl, relaxed] using hT2⟩
+  obtain ⟨hs, -, -, -, -, -, -, -, hTV, -, hTV2⟩ := hI
+  rw [hc] at hTV2
+  exact ⟨σ', hrun.mono (by omega), hTV2, hTV, hs⟩
+
+/-- The relaxation, with everything read off the state. -/
+theorem relaxLoop_specG (m P S C K : ℕ) (f : ℕ → ℕ) (hSB : S + 2 < B)
+    (hS : (P + 1) ^ m ≤ S) (hmB : m + 2 < B) (hPB : P + 2 < B)
+    (hfK : ∀ c, f c ≤ K) (hCK : C ≤ K) :
+    Spec B (fun σ => σ.vars "S" = S ∧ σ.vars "P" = P ∧ σ.vars "mi" < m ∧
+        σ.vars "cap" + 1 = C ∧ Pw m P σ ∧ Tbl "V" S f σ ∧ (σ.arrs "V2").length = S ∧
+        (∀ c, (σ.arrs "V2").getD c 0 ≤ K) ∧
+        σ.vars "pj" < B ∧ K + σ.vars "wj" + 2 < B) relaxLoop
+      (fun σ σ' => Tbl "V2" S
+          (relaxed P (σ.vars "mi") (σ.vars "pj") (σ.vars "wj") C f
+            (fun c => (σ.arrs "V2").getD c 0) S) σ' ∧
+        Tbl "V" S f σ' ∧ σ'.vars "S" = S) (84 * S + 6) := by
+  intro σ ⟨hSv, hP, hmi, hcap, hpw, hT, hlen2, hg, hpjB, hKB⟩
+  exact relaxLoop_spec (B := B) m P S (σ.vars "mi") (σ.vars "pj") (σ.vars "wj") C K f
+    (fun c => (σ.arrs "V2").getD c 0) hSB hS hmB hPB hpjB hfK hg hCK hKB σ
+    ⟨hSv, hP, rfl, rfl, rfl, hcap, hmi, hpw, hT, ⟨hlen2, fun c _ => rfl⟩⟩
+
+/-- **Closing a block**: the running total takes in the block's best, capped. -/
+theorem closeBlock_spec (S C : ℕ) (f : ℕ → ℕ) (hS : S + 2 < B)
+    (hf : ∀ c, c < S → f c ≤ C + 1) (hCB : 2 * C + 4 < B) :
+    Spec B (fun σ => σ.vars "S" = S ∧ Tbl "V" S f σ ∧ σ.vars "cap" = C ∧ σ.vars "acc" ≤ C)
+      closeBlock
+      (fun σ σ' => (∃ bst, (∀ c, c < S → f c ≤ bst) ∧ (bst = 0 ∨ ∃ c, c < S ∧ f c = bst) ∧
+          σ'.vars "acc" = min (σ.vars "acc" + (bst - 1)) C) ∧
+        Tbl "V" S f σ' ∧ σ'.vars "S" = S ∧ σ'.vars "cap" = C ∧ σ'.vars "acc" ≤ C)
+      (20 * S + 20) := by
+  run_vcg [(bestLoop_spec (B := B) S f hS (fun c hc => by have := hf c hc; omega)).frame]
+  all_goals have hSv : σ.vars "S" = S := ‹σ.vars "S" = S›
+  all_goals have hT : Tbl "V" S f σ := ‹Tbl "V" S f σ›
+  all_goals have hcap : σ.vars "cap" = C := ‹σ.vars "cap" = C›
+  all_goals have hacc : σ.vars "acc" ≤ C := ‹σ.vars "acc" ≤ C›
+  all_goals try
+    (obtain ⟨⟨hT1, hS1, hub, hat⟩, hfv, hfa, -, -⟩ :=
+      ‹_ ∧ (∀ y ∉ bestLoop.wvars, _) ∧ _›
+     have hfcap := hfv "cap" (by simp [bestLoop, bestBody, Com.wvars])
+     have hfacc := hfv "acc" (by simp [bestLoop, bestBody, Com.wvars])
+     have hbstB : ∀ c, c < S → f c ≤ _ := hub)
+  all_goals try simp only [Env.setVar, String.reduceEq, ↓reduceIte] at *
+  all_goals try omega
+  all_goals first
+    | (exact ⟨⟨_, hub, hat, by omega⟩, hT1, hS1, by omega, by omega⟩)
+    | (rcases hat with h0 | ⟨c, hc, hfc⟩
+       · omega
+       · have := hf c hc; omega)
+    | exact ⟨hSv, hT⟩
+    | (rcases hat with h0 | ⟨c, hc, hfc⟩
+       · omega
+       · have := hf c hc
+         omega)
+
+/-- Letting time run, with the table read off the state. -/
+theorem commitLoop_specG (m P S K : ℕ) (hS : (P + 1) ^ m ≤ S) (hmB : m + 2 < B)
+    (hKB : K < B) :
+    Spec B (fun σ => σ.vars "S" = S ∧ σ.vars "m" = m ∧ σ.vars "P" = P ∧
+        S + P + σ.vars "del" + 2 < B ∧ Pw m P σ ∧ (σ.arrs "V").length = S ∧
+        (∀ c, (σ.arrs "V").getD c 0 ≤ K) ∧ (σ.arrs "Vt").length = S ∧
+        (σ.arrs "V2").length = S) commitLoop
+      (fun σ σ' => Tbl "V" S
+          (pushed P m (σ.vars "del") (fun c => (σ.arrs "V").getD c 0) S) σ' ∧
+        Tbl "V2" S (pushed P m (σ.vars "del") (fun c => (σ.arrs "V").getD c 0) S) σ' ∧
+        σ'.vars "S" = S) ((44 * m + 88) * S + 18) := by
+  intro σ ⟨hSv, hm, hP, hdB, hpw, hlenV, hbnd, hlenVt, hlenV2⟩
+  exact commitLoop_spec (B := B) m P (σ.vars "del") S K
+    (fun c => (σ.arrs "V").getD c 0) hS hmB hdB (fun c => hbnd c) hKB σ
+    ⟨hSv, hm, hP, rfl, hpw, ⟨hlenV, fun c _ => rfl⟩, hlenVt, hlenV2⟩
+
+/-! ### What the Passes Write -/
+
+lemma wvars_relaxLoop : relaxLoop.wvars = ["c", "u", "c2", "v", "c"] := by
+  simp [relaxLoop, relaxBody, Com.wvars]
+
+lemma warrs_relaxLoop : relaxLoop.warrs = ["V2"] := by
+  simp [relaxLoop, relaxBody, Com.warrs]
+
+lemma wvars_takeLoop : takeLoop.wvars = ["c", "c"] := by simp [takeLoop, takeBody, Com.wvars]
+
+lemma warrs_takeLoop : takeLoop.warrs = ["V"] := by simp [takeLoop, takeBody, Com.warrs]
+
+lemma wvars_commitLoop : ∀ y ∈ commitLoop.wvars, y ∈ ["c", "c2", "i", "u"] := by
+  intro y hy
+  simp only [commitLoop, shiftLoop, zeroLoop, zeroLoopOf, zeroBodyOf, shiftBody, advLoop,
+    advBody, commitBody, Com.wvars, List.mem_append, List.mem_cons, List.not_mem_nil,
+    or_false] at hy ⊢
+  tauto
+
+lemma warrs_commitLoop : ∀ a ∈ commitLoop.warrs, a ∈ ["Vt", "V", "V2"] := by
+  intro a ha
+  simp only [commitLoop, shiftLoop, zeroLoop, zeroLoopOf, zeroBodyOf, shiftBody, advLoop,
+    advBody, commitBody, Com.warrs, List.mem_append, List.mem_cons, List.not_mem_nil,
+    or_false] at ha ⊢
+  tauto
+
+lemma wvars_closeBlock : ∀ y ∈ closeBlock.wvars, y ∈ ["bst", "c", "acc"] := by
+  intro y hy
+  simp only [closeBlock, bestLoop, bestBody, Com.wvars, List.mem_append, List.mem_cons,
+    List.not_mem_nil, or_false] at hy ⊢
+  tauto
+
+lemma warrs_closeBlock : closeBlock.warrs = [] := by
+  simp [closeBlock, bestLoop, bestBody, Com.warrs]
+
+lemma wvars_clearLoop : ∀ y ∈ clearLoop.wvars, y ∈ ["c", "tp"] := by
+  intro y hy
+  simp only [clearLoop, zeroLoopOf, zeroBodyOf, Com.wvars, List.mem_append, List.mem_cons,
+    List.not_mem_nil, or_false] at hy ⊢
+  tauto
+
+lemma warrs_clearLoop : ∀ a ∈ clearLoop.warrs, a ∈ ["V"] := by
+  intro a ha
+  simp only [clearLoop, zeroLoopOf, zeroBodyOf, Com.warrs, List.mem_append, List.mem_cons,
+    List.not_mem_nil, or_false] at ha ⊢
+  tauto
+
+end Lax888481Proofs.SweepTable
+import Lax888481Proofs.Theorem2Assembly
+import Lax888481Proofs.TMToNats
+import Lax888481Proofs.TMToBits
+import Lax888481Proofs.ParseRam
+import Lax888481Proofs.PrintRam
+import Lax888481.Theorem2
+
+/-!
+Theorem 2, from its four translations.
+-/
+
+namespace Lax888481Proofs.Theorem2
+
+open Lax888481.NPHardness Lax888481.Scheduling
+open Lax888481Proofs.Theorem2Assembly
+
+/-- The four translations: bits to a word of bits and back, as Turing machines; the
+parser and the printer, as word RAM programs. -/
+noncomputable def parts : Parts where
+  toNats := Lax888481Proofs.TMToNats.toNats
+  toBits := Lax888481Proofs.TMToBits.toBits
+  parse := Lax888481Proofs.ParseMain.parse
+  parse_time := Lax888481Proofs.ParseRam.ramPolytime_parse
+  parse_correct := fun w => by
+    rw [Lax888481Proofs.ParseMain.parse, bitsOf_natBits]
+    exact Lax888481Proofs.ParseSem.parseBits_correct w
+  print := Lax888481Proofs.PrintModel.print
+  print_time := Lax888481Proofs.PrintRam.ramPolytime_print
+  print_correct := Lax888481Proofs.PrintModel.print_correct
+
+/--
+---
+conclusion: Lax888481.Theorem2.npHardOn_allSchedulable_pmax_le
+---
+Tovey's theorem hands over a polynomial-time Turing reduction from any NP language to
+exact `(3,4)`-SAT on bit-encoded formulas. The reduction to scheduling is its composite
+with five machines: the bits become a word of zeros and ones; a word RAM program parses
+that word — a one-pass scan of the rigid encoding, then a quadratic pass that renames each
+variable to the position of its first occurrence and numbers its occurrences — into
+Construction 2's formula word; Construction 2's own program turns the formula word into an
+instance word; a second program prints the instance word in the binary instance encoding,
+as a word of zeros and ones; and the last machine turns that word back into bits. The two
+RAM programs are polynomial-time Turing computations by the archive's equivalence, and
+the composite is polynomial by the composition theorem, taken here with the middle
+alphabet general.
+
+The image lies on the slice because Construction 2's instances do, and the composite
+preserves and reflects yes-instances because the parser is correct against Tovey's
+language, Construction 2 is correct, and the printer writes exactly the encoding of the
+instance its word encodes.
+-/
+theorem npHardOn_allSchedulable_pmax_le :
+    NPHardOn Instance.AllSchedulable fun I => I.pmax ≤ 25 ∧ ∀ j, I.w j = 1 :=
+  npHardOn parts
+
+/--
+---
+conclusion: Lax888481.Theorem2.npHard_allSchedulable
+---
+The slice statement, forgetting the slice.
+-/
+theorem npHard_allSchedulable : NPHard Instance.AllSchedulable := npHard parts
+
+end Lax888481Proofs.Theorem2
+import Lax888481Proofs.Checker
+import Lax888481Proofs.TMCompose
+import Lax888481.Theorem2
+import Lax888481.SatVariant
+import Lax759944Proofs.TuringRamPolytimeEquivalence
+
+/-!
+Theorem 2, assembled from its parts.
+
+NP-hardness is a statement about Turing machines reading binary words, and Construction 2
+is a word RAM program reading numbers. Between the two stand four translations: a binary
+word has to become a list of numbers the word RAM can be handed, the bit-encoded formula
+has to become the nine-numbers-per-clause word Construction 2 reads, the instance word it
+writes has to become the binary encoding of the instance, and that list of bits has to
+become a binary word again. This file says exactly what each of the four has to satisfy
+and proves the theorem from them; the files that follow discharge them one at a time.
+-/
+
+namespace Lax888481Proofs.Theorem2Assembly
+
+open Turing Lax434930.PolynomialTime Lax434930.NondeterministicPolynomialTime
+open Lax759944.BinaryWordEncoding Lax759944.RamPolytime Lax759944.TuringPolytime
+open Lax888481.Scheduling Lax888481.InstanceEncoding Lax888481.BinaryEncoding
+open Lax888481.NPHardness Lax888481.SatVariant
+
+/-- A binary word as a list of zeros and ones. -/
+def natBits (w : Word) : List ℕ := w.map fun b => if b then 1 else 0
+
+/-- A list of numbers as a binary word: which entries are nonzero. -/
+def bitsOf (l : List ℕ) : Word := l.map fun n => decide (n ≠ 0)
+
+@[simp] lemma bitsOf_natBits (w : Word) : bitsOf (natBits w) = w := by
+  induction w with
+  | nil => rfl
+  | cons b t ih =>
+      simp only [natBits, bitsOf, List.map_cons, List.map_map] at ih ⊢
+      rw [ih]; cases b <;> simp
+
+set_option genInjectivity false in
+set_option genSizeOfSpec false in
+/-- **The four translations Theorem 2 needs.** -/
+structure Parts where
+  /-- A binary word, handed to a Turing machine, becomes the encoding of its bits. -/
+  toNats : Nonempty (TM2ComputableInPolyTime id encode natBits)
+  /-- And back. -/
+  toBits : Nonempty (TM2ComputableInPolyTime encode id bitsOf)
+  /-- The parser: from a bit-encoded formula to Construction 2's word. -/
+  parse : List ℕ → List ℕ
+  parse_time : RamPolytime parse
+  parse_correct : ∀ w : Word,
+    w ∈ SAT34 ↔ parse (natBits w) ∈ Lax888481.Exact34Encoding.Satisfiable
+  /-- The printer: from an instance word to the bits of the instance's binary encoding. -/
+  print : List ℕ → List ℕ
+  print_time : RamPolytime print
+  print_correct : ∀ (y : List ℕ) (I : Instance), EncodesInstance y I →
+    I.machines ≤ y.length → print y = natBits (encodeInstance I)
+
+/-- A polynomial-time word RAM computation is a polynomial-time Turing computation. -/
+lemma turing_of_ram {f : List ℕ → List ℕ} (h : RamPolytime f) :
+    Nonempty (TM2ComputableInPolyTime encode encode f) :=
+  (Lax759944Proofs.TuringRamPolytimeEquivalence.ramPolytime_iff_turingPolytime f).mp h
+
+variable (P : Parts)
+
+open Classical in
+/-- The instance a binary word is sent to. -/
+noncomputable def instOf (w : Word) : Instance :=
+  (Lax888481Proofs.Reduce.reduce_slice (P.parse (natBits w))).choose
+
+lemma instOf_spec (w : Word) :
+    EncodesInstance (Lax888481.Construction2.reduce (P.parse (natBits w))) (instOf P w) ∧
+      (instOf P w).pmax ≤ 25 ∧ ∀ j, (instOf P w).w j = 1 :=
+  (Lax888481Proofs.Reduce.reduce_slice (P.parse (natBits w))).choose_spec
+
+/-- The word is a satisfiable exact `(3,4)` formula exactly when its instance can schedule
+every job. -/
+lemma instOf_correct (w : Word) : w ∈ SAT34 ↔ (instOf P w).AllSchedulable := by
+  rw [P.parse_correct, Lax888481Proofs.Reduce.reduce_correct]
+  constructor
+  · rintro ⟨I, hI, hall⟩
+    exact Lax888481Proofs.EncodingTransfer.allSchedulable_imp hI (instOf_spec P w).1 hall
+  · exact fun h => ⟨_, (instOf_spec P w).1, h⟩
+
+/-- Construction 2 never declares more machines than its word is long. -/
+lemma machines_le_length (z : List ℕ) :
+    machineCount (Lax888481.Construction2.reduce z) ≤ (Lax888481.Construction2.reduce z).length := by
+  classical
+  unfold Lax888481.Construction2.reduce
+  split_ifs
+  · simp [machineCount, Lax888481.Construction2.emit, Lax888481.Construction2.procBlock,
+      Lax888481.Construction2.dueBlock, Lax888481.Construction2.wtBlock,
+      Lax888481.Construction2.offBlock, Lax888481.Construction2.nMach,
+      Lax888481.Construction2.nJobs]
+    omega
+  · simp [machineCount, Lax888481.Construction2.noWord]
+
+/-- The whole translation, as a function on binary words. -/
+lemma chain_eq (w : Word) :
+    bitsOf (P.print (Lax888481.Construction2.reduce (P.parse (natBits w))))
+      = encodeInstance (instOf P w) := by
+  have h := (instOf_spec P w).1
+  rw [P.print_correct _ _ h (by rw [← h.machineCount_eq]; exact machines_le_length _),
+    bitsOf_natBits]
+
+/-- **The translation is polynomial-time on a Turing machine.** -/
+theorem instOf_polytime : Nonempty (TM2ComputableInPolyTime id encodeInstance (instOf P)) := by
+  obtain ⟨t1⟩ := P.toNats
+  obtain ⟨t2⟩ := turing_of_ram P.parse_time
+  obtain ⟨t3⟩ := turing_of_ram Lax888481Proofs.Checker.reduce_ramPolytime
+  obtain ⟨t4⟩ := turing_of_ram P.print_time
+  obtain ⟨t5⟩ := P.toBits
+  obtain ⟨c12⟩ := Lax888481Proofs.TMCompose.comp t1 t2
+  obtain ⟨c123⟩ := Lax888481Proofs.TMCompose.comp c12 t3
+  obtain ⟨c1234⟩ := Lax888481Proofs.TMCompose.comp c123 t4
+  obtain ⟨c⟩ := Lax888481Proofs.TMCompose.comp c1234 t5
+  refine ⟨{ tm := c.tm, inputAlphabet := c.inputAlphabet, outputAlphabet := c.outputAlphabet,
+            time := c.time, outputsFun := fun w => ?_ }⟩
+  have h := c.outputsFun w
+  simp only [Function.comp_apply, chain_eq] at h
+  exact h
+
+/-- Both forms of the theorem at once. -/
+theorem npHardOn (P : Parts) :
+    NPHardOn Instance.AllSchedulable fun I => I.pmax ≤ 25 ∧ ∀ j, I.w j = 1 := by
+  intro A hA
+  obtain ⟨g, ⟨tg⟩, hg⟩ := sat34_npHard A hA
+  obtain ⟨t⟩ := instOf_polytime P
+  obtain ⟨c⟩ := Lax434930Proofs.PolynomialComposition.comp tg t
+  exact ⟨instOf P ∘ g, ⟨c⟩, fun x =>
+    ⟨(instOf_spec P (g x)).2, (hg x).trans (instOf_correct P (g x))⟩⟩
+
+theorem npHard (P : Parts) : NPHard Instance.AllSchedulable := fun A hA => by
+  obtain ⟨f, hf, h⟩ := npHardOn P A hA
+  exact ⟨f, hf, fun x => (h x).2⟩
+
+end Lax888481Proofs.Theorem2Assembly
+import Lax888481Proofs.SweepMain
+import Lax888481.Theorem3
+
+/-!
+Theorem 3: the sweep, assembled into a word RAM program with its running time.
+-/
+
+namespace Lax888481Proofs.Theorem3
+
+open Lax808846.Ram Lax808846.RamComputes
+open Lax888481.InstanceEncoding Lax888481.SchedulingProblems
+open Lax888481.ParameterizedComplexity
+open scoped Classical
+
+/--
+---
+conclusion: Lax888481.Theorem3.fptTime_byMachinesAndPmax
+---
+The program reads the word — whose own header says how long it is — and answers at once
+when there is no machine or no job. Otherwise it runs eight passes. Four are
+preprocessing: the largest processing time; the powers of `p_max + 1` that index the
+table; a bucketing of the jobs by deadline into a linked list per deadline; and, for each
+occupied deadline, whether it starts a block and which occupied deadline follows it
+within `p_max`. The fifth walks the blocks and writes the jobs out in the order the sweep
+wants them. This replaces a sort, which would cost `n log n`, more than a
+function of the parameter times the length. The sixth is the sweep itself: a table
+indexed by the machines' free durations, each capped at `p_max`, carried from one
+deadline to the next. The last two read the best entry off the table and compare the
+total with the threshold.
+
+Three ingredients make the bound linear in the length. The order pass and the sweep are
+amortized against a single potential — the jobs still to be written out — so the three
+nested loops of the walk cost what they emit rather than what they scan. The blocks are
+solved independently, which is sound because two occupied deadlines in different blocks
+are at least `p_max` apart and so their jobs never overlap. And the eligibility scan is
+charged to the total number of eligibility entries, which is one field of the word.
+
+The constant is `12001`: it is what the fitting conditions have to supply for the
+layout's thirteen arrays, and what the eight passes' costs add up to against
+`(m · p_max + 1) ^ (2m) · (m+1) · (|x|+1)`.
+-/
+theorem fptTime_byMachinesAndPmax :
+    ∃ (prog : Program) (c : ℕ), ∀ w : ℕ,
+      ComputesInTime w prog
+        {x | x ∈ DecisionInstances ∧ Fits c w x ∧
+          c * (machineCount x * pmaxOf x + 1) ^ (2 * machineCount x) ≤ 2 ^ w}
+        (fun x => if byMachinesAndPmax.Yes x then [1] else [0])
+        (fun x => c * (machineCount x * pmaxOf x + 1) ^ (2 * machineCount x) *
+          (machineCount x + 1) * (x.length + 1)) :=
+  Lax888481Proofs.SweepMain.fptTime
+
+end Lax888481Proofs.Theorem3
+import Lax888481Proofs.FptMain
+import Lax888481.Theorem3
+
+/-!
+Theorem 3, stated as fixed-parameter tractability: one program that decides on every word.
+-/
+
+namespace Lax888481Proofs.Theorem3Fpt
+
+open Lax888481.InstanceEncoding Lax888481.SchedulingProblems
+open Lax888481.ParameterizedComplexity
+
+/--
+---
+conclusion: Lax888481.Theorem3.fpt_byMachinesAndPmax
+---
+The explicit bound of the first form is stated for the words that leave room for the table.
+Fixed-parameter tractability is stated for every word whose entries fit, and there the table
+may not be addressable: a machine with `2 ^ w` cells cannot hold `(p_max + 1) ^ m` entries when
+that exceeds `2 ^ w`, although every entry of the word is a word.
+
+The program first computes `min ((p_max + 1) ^ m) (|x| + 1)` by repeated multiplication, testing
+each step by a division so that no intermediate value exceeds `|x| + 1`, and compares it with
+`|x|`.
+
+If the table has at most `|x|` entries, the sweep of the first form runs unchanged, within
+`1000 · (p_max+1)^m · (m+1) · (|x|+1)` instructions.
+
+Otherwise `|x| < (p_max + 1) ^ m ≤ (k + 1) ^ k`, where `k = m + p_max` is the parameter, so the
+word, and with it the number of jobs `n`, is bounded by a function of the parameter alone. The
+program then tries every schedule. An odometer of `n` digits in base `m + 1` runs through them,
+each digit naming a machine or rejecting the job. Each string is checked against the word:
+every job on an eligible machine, no two overlapping jobs on one machine, and the weight added
+up with a cap at the threshold. There are `(m + 1) ^ n` strings, each tested in time polynomial
+in the length, and `n ≤ |x|`.
+
+The function of the parameter is `g k = 4000 · (k+1) · (k+1)^k · (k+1)^((k+1)^k)`, much larger
+than the `(m · p_max)^{2m}` of the first form, which is the cost where the table fits.
+-/
+theorem fpt_byMachinesAndPmax : FPT byMachinesAndPmax :=
+  Lax888481Proofs.FptMain.fpt
+
+end Lax888481Proofs.Theorem3Fpt
+import Lax434930Proofs.PolynomialComposition
+
+set_option backward.isDefEq.respectTransparency false
+
+/-!
+Sequential composition of two polynomial-time Turing machines through an intermediate
+word over an arbitrary finite alphabet.
+
+The archive's composition theorem asks for a binary intermediate encoding, because that
+is what the complexity classes it was written for use. The equivalence between word RAMs
+and Turing machines speaks a three-letter alphabet — a separator and two digits — so a
+reduction computed on a word RAM cannot be composed with a binary one as it stands. This
+file is that theorem with the alphabet of the transfer stack made a parameter; the
+construction and its proof are otherwise the archive's.
+-/
+
+namespace Lax888481Proofs.TMCompose
+
+open Turing Lax434930Proofs Lax434930Proofs.TM2Bounds Polynomial
+
+attribute [local instance] FinTM2.kFin FinTM2.ΛFin FinTM2.σFin FinTM2.Γk₀Fin
+
+variable (M N : FinTM2) (Γm : Type) [Fintype Γm] [Inhabited Γm]
+
+abbrev Key := M.K ⊕ (N.K ⊕ Unit)
+abbrev Label := M.Λ ⊕ (Bool ⊕ N.Λ)
+abbrev State := M.σ × (N.σ × Option Γm)
+
+def Alphabet : Key M N → Type
+  | .inl k => M.Γ k
+  | .inr (.inl k) => N.Γ k
+  | .inr (.inr _) => Γm
+
+abbrev Cfg := TM2.Cfg (Alphabet M N Γm) (Label M N) (State M N Γm)
+abbrev Stmt := TM2.Stmt (Alphabet M N Γm) (Label M N) (State M N Γm)
+
+def joinedStacks (s : (k : M.K) → List (M.Γ k)) (t : (k : N.K) → List (N.Γ k))
+    (tmp : List Γm) : (k : Key M N) → List (Alphabet M N Γm k)
+  | .inl k => s k
+  | .inr (.inl k) => t k
+  | .inr (.inr _) => tmp
+
+theorem update_left (s : (k : M.K) → List (M.Γ k)) (t : (k : N.K) → List (N.Γ k))
+    (tmp : List Γm) (k : M.K) (xs : List (M.Γ k)) :
+    Function.update (joinedStacks M N Γm s t tmp) (.inl k) xs =
+      joinedStacks M N Γm (Function.update s k xs) t tmp := by
+  funext j
+  cases j with
+  | inl j => by_cases hj : j = k <;> simp_all [joinedStacks] <;> rfl
+  | inr j => cases j <;> simp [joinedStacks]
+
+theorem update_right (s : (k : M.K) → List (M.Γ k)) (t : (k : N.K) → List (N.Γ k))
+    (tmp : List Γm) (k : N.K) (xs : List (N.Γ k)) :
+    Function.update (joinedStacks M N Γm s t tmp) (.inr (.inl k)) xs =
+      joinedStacks M N Γm s (Function.update t k xs) tmp := by
+  funext j
+  cases j with
+  | inl j => simp [joinedStacks]
+  | inr j =>
+      cases j with
+      | inl j => by_cases hj : j = k <;> simp_all [joinedStacks] <;> rfl
+      | inr j => simp [joinedStacks]
+
+theorem update_tmp (s : (k : M.K) → List (M.Γ k)) (t : (k : N.K) → List (N.Γ k))
+    (tmp xs : List Γm) :
+    Function.update (joinedStacks M N Γm s t tmp) (.inr (.inr ())) xs = joinedStacks M N Γm s t xs := by
+  funext j
+  cases j with
+  | inl j => simp [joinedStacks]
+  | inr j => cases j <;> simp [joinedStacks]
+
+def leftStmt : M.Stmt → Stmt M N Γm
+  | .push k f q => .push (.inl k) (fun v => f v.1) (leftStmt q)
+  | .pop k f q => .pop (.inl k) (fun v b => (f v.1 b, v.2)) (leftStmt q)
+  | .peek k f q => .peek (.inl k) (fun v b => (f v.1 b, v.2)) (leftStmt q)
+  | .load f q => .load (fun v => (f v.1, v.2)) (leftStmt q)
+  | .branch f p q => .branch (fun v => f v.1) (leftStmt p) (leftStmt q)
+  | .goto f => .goto (fun v => .inl (f v.1))
+  | .halt => .goto (fun _ => .inr (.inl false))
+
+def rightStmt : N.Stmt → Stmt M N Γm
+  | .push k f q => .push (.inr (.inl k)) (fun v => f v.2.1) (rightStmt q)
+  | .pop k f q => .pop (.inr (.inl k)) (fun v b => (v.1, f v.2.1 b, v.2.2)) (rightStmt q)
+  | .peek k f q => .peek (.inr (.inl k)) (fun v b => (v.1, f v.2.1 b, v.2.2)) (rightStmt q)
+  | .load f q => .load (fun v => (v.1, f v.2.1, v.2.2)) (rightStmt q)
+  | .branch f p q => .branch (fun v => f v.2.1) (rightStmt p) (rightStmt q)
+  | .goto f => .goto (fun v => .inr (.inr (f v.2.1)))
+  | .halt => .halt
+
+def leftCfg (c : M.Cfg) : Cfg M N Γm where
+  l := some (c.l.elim (.inr (.inl false)) Sum.inl)
+  var := (c.var, N.initialState, none)
+  stk := joinedStacks M N Γm c.stk (fun _ => []) []
+
+def rightCfg (c : N.Cfg) : Cfg M N Γm where
+  l := c.l.map (fun l => .inr (.inr l))
+  var := (M.initialState, c.var, none)
+  stk := joinedStacks M N Γm (fun _ => []) c.stk []
+
+theorem left_stepAux (q : M.Stmt) (v : M.σ) (s : (k : M.K) → List (M.Γ k)) :
+    TM2.stepAux (leftStmt M N Γm q) (v, N.initialState, none)
+      (joinedStacks M N Γm s (fun _ => []) []) = leftCfg M N Γm (TM2.stepAux q v s) := by
+  induction q generalizing v s with
+  | push k f q ih => simpa only [leftStmt, TM2.stepAux, update_left] using! ih v _
+  | pop k f q ih =>
+      simpa only [leftStmt, TM2.stepAux, joinedStacks, update_left] using! ih (f v (s k).head?) _
+  | peek k f q ih => exact ih _ _
+  | load f q ih => exact ih _ _
+  | branch f p q ihp ihq => cases hf : f v <;> simp [leftStmt, TM2.stepAux, hf, ihp, ihq]
+  | goto f => rfl
+  | halt => rfl
+
+theorem right_stepAux (q : N.Stmt) (v : N.σ) (s : (k : N.K) → List (N.Γ k)) :
+    TM2.stepAux (rightStmt M N Γm q) (M.initialState, v, none)
+      (joinedStacks M N Γm (fun _ => []) s []) = rightCfg M N Γm (TM2.stepAux q v s) := by
+  induction q generalizing v s with
+  | push k f q ih => simpa only [rightStmt, TM2.stepAux, update_right] using! ih v _
+  | pop k f q ih =>
+      simpa only [rightStmt, TM2.stepAux, joinedStacks, update_right] using! ih (f v (s k).head?) _
+  | peek k f q ih => exact ih _ _
+  | load f q ih => exact ih _ _
+  | branch f p q ihp ihq => cases hf : f v <;> simp [rightStmt, TM2.stepAux, hf, ihp, ihq]
+  | goto f => rfl
+  | halt => rfl
+
+variable (out : M.Γ M.k₁ ≃ Γm) (inp : N.Γ N.k₀ ≃ Γm)
+
+def firstTransfer : Stmt M N Γm :=
+  .pop (.inl M.k₁) (fun v b => (v.1, v.2.1, b.map out))
+    (.branch (fun v => v.2.2.isSome)
+      (.push (.inr (.inr ())) (fun v => v.2.2.getD default)
+        (.load (fun v => (v.1, v.2.1, none)) (.goto (fun _ => .inr (.inl false)))))
+      (.goto (fun _ => .inr (.inl true))))
+
+def secondTransfer : Stmt M N Γm :=
+  .pop (.inr (.inr ())) (fun v b => (v.1, v.2.1, b))
+    (.branch (fun v => v.2.2.isSome)
+      (.push (.inr (.inl N.k₀)) (fun v => inp.symm (v.2.2.getD default))
+        (.load (fun v => (v.1, v.2.1, none)) (.goto (fun _ => .inr (.inl true)))))
+      (.goto (fun _ => .inr (.inr N.main))))
+
+def code : Label M N → Stmt M N Γm
+  | .inl l => leftStmt M N Γm (M.m l)
+  | .inr (.inl false) => firstTransfer M N Γm out
+  | .inr (.inl true) => secondTransfer M N Γm inp
+  | .inr (.inr l) => rightStmt M N Γm (N.m l)
+
+def machine : FinTM2 where
+  K := Key M N
+  k₀ := .inl M.k₀
+  k₁ := .inr (.inl N.k₁)
+  Γ := Alphabet M N Γm
+  Γk₀Fin := M.Γk₀Fin
+  Λ := Label M N
+  main := .inl M.main
+  σ := State M N Γm
+  initialState := (M.initialState, N.initialState, none)
+  m := code M N Γm out inp
+
+theorem left_step {c d : M.Cfg} (h : M.step c = some d) :
+    (machine M N Γm out inp).step (leftCfg M N Γm c) = some (leftCfg M N Γm d) := by
+  cases c with
+  | mk l v s =>
+      cases l with
+      | none => simp [FinTM2.step, TM2.step] at h
+      | some l =>
+          have hd : TM2.stepAux (M.m l) v s = d := Option.some.inj h
+          rw [← hd]
+          exact congrArg some (left_stepAux M N Γm (M.m l) v s)
+
+theorem right_step {c d : N.Cfg} (h : N.step c = some d) :
+    (machine M N Γm out inp).step (rightCfg M N Γm c) = some (rightCfg M N Γm d) := by
+  cases c with
+  | mk l v s =>
+      cases l with
+      | none => simp [FinTM2.step, TM2.step] at h
+      | some l =>
+          have hd : TM2.stepAux (N.m l) v s = d := Option.some.inj h
+          rw [← hd]
+          exact congrArg some (right_stepAux M N Γm (N.m l) v s)
+
+def single {K : Type} [DecidableEq K] (Γ : K → Type) (port : K) (xs : List (Γ port)) :
+    (k : K) → List (Γ k) := Function.update (fun _ => []) port xs
+
+def firstCfg (xs : List (M.Γ M.k₁)) (tmp : List Γm) : Cfg M N Γm where
+  l := some (.inr (.inl false))
+  var := (M.initialState, N.initialState, none)
+  stk := joinedStacks M N Γm (single M.Γ M.k₁ xs) (fun _ => []) tmp
+
+def secondCfg (tmp : List Γm) (ys : List (N.Γ N.k₀)) : Cfg M N Γm where
+  l := some (.inr (.inl true))
+  var := (M.initialState, N.initialState, none)
+  stk := joinedStacks M N Γm (fun _ => []) (single N.Γ N.k₀ ys) tmp
+
+theorem first_cons (x : M.Γ M.k₁) (xs : List (M.Γ M.k₁)) (tmp : List Γm) :
+    (machine M N Γm out inp).step (firstCfg M N Γm (x :: xs) tmp) =
+      some (firstCfg M N Γm xs (out x :: tmp)) := by
+  simp [FinTM2.step, machine, code, firstTransfer, firstCfg, TM2.step, TM2.stepAux,
+    update_left, update_tmp, joinedStacks, single, List.head?, List.tail]
+
+theorem first_nil (tmp : List Γm) :
+    (machine M N Γm out inp).step (firstCfg M N Γm [] tmp) = some (secondCfg M N Γm tmp []) := by
+  simp [FinTM2.step, machine, code, firstTransfer, firstCfg, secondCfg, TM2.step, TM2.stepAux,
+    update_left, joinedStacks, single, List.head?, List.tail]
+
+theorem second_cons (b : Γm) (tmp : List Γm) (ys : List (N.Γ N.k₀)) :
+    (machine M N Γm out inp).step (secondCfg M N Γm (b :: tmp) ys) =
+      some (secondCfg M N Γm tmp (inp.symm b :: ys)) := by
+  simp [FinTM2.step, machine, code, secondTransfer, secondCfg, TM2.step, TM2.stepAux,
+    update_right, update_tmp, joinedStacks, single, List.head?, List.tail]
+
+theorem second_nil (ys : List (N.Γ N.k₀)) :
+    (machine M N Γm out inp).step (secondCfg M N Γm [] ys) = some (rightCfg M N Γm (initList N ys)) := by
+  simp [FinTM2.step, machine, code, secondTransfer, secondCfg, rightCfg,
+    TM2.step, TM2.stepAux, update_tmp, joinedStacks, single, initList, Function.update,
+    List.head?, List.tail]
+  congr 2
+  funext k
+  by_cases hk : k = N.k₀
+  · subst k; simp
+  · simp [hk]
+
+theorem first_run (xs : List (M.Γ M.k₁)) (tmp : List Γm) :
+    (fun c : Option (Cfg M N Γm) => c.bind (machine M N Γm out inp).step)^[xs.length + 1]
+      (some (firstCfg M N Γm xs tmp)) =
+      some (secondCfg M N Γm ((xs.map out).reverse ++ tmp) []) := by
+  induction xs generalizing tmp with
+  | nil => simpa using first_nil M N Γm out inp tmp
+  | cons x xs ih =>
+      rw [List.length_cons, Nat.add_assoc, Function.iterate_succ_apply, Option.bind_some,
+        first_cons, ih]
+      simp
+
+theorem second_run (tmp : List Γm) (ys : List (N.Γ N.k₀)) :
+    (fun c : Option (Cfg M N Γm) => c.bind (machine M N Γm out inp).step)^[tmp.length + 1]
+      (some (secondCfg M N Γm tmp ys)) =
+      some (rightCfg M N Γm (initList N (tmp.reverse.map inp.symm ++ ys))) := by
+  induction tmp generalizing ys with
+  | nil => simpa using second_nil M N Γm out inp ys
+  | cons b tmp ih =>
+      rw [List.length_cons, Nat.add_assoc, Function.iterate_succ_apply, Option.bind_some,
+        second_cons, ih]
+      simp
+
+theorem left_halt (xs : List (M.Γ M.k₁)) : leftCfg M N Γm (haltList M xs) = firstCfg M N Γm xs [] := by
+  simp [leftCfg, haltList, firstCfg, single, Function.update]
+  congr 1
+  funext k
+  by_cases hk : k = M.k₁
+  · subst k; simp
+  · simp [hk]
+
+/-- Exactly two linear transfers, including their end-of-stack tests. -/
+theorem transfer_run (xs : List (M.Γ M.k₁)) :
+    (fun c : Option (Cfg M N Γm) => c.bind (machine M N Γm out inp).step)^[2 * xs.length + 2]
+      (some (leftCfg M N Γm (haltList M xs))) =
+      some (rightCfg M N Γm (initList N ((xs.map out).map inp.symm))) := by
+  have h₁ := first_run M N Γm out inp xs []
+  have h₂ := second_run M N Γm out inp (xs.map out).reverse []
+  simp only [List.append_nil] at h₁
+  simp only [List.length_reverse, List.length_map, List.reverse_reverse, List.append_nil] at h₂
+  have h := append_run (machine M N Γm out inp).step h₁ h₂
+  rw [left_halt]
+  simpa only [show xs.length + 1 + (xs.length + 1) = 2 * xs.length + 2 by omega] using! h
+
+theorem initial_eq (xs : List (M.Γ M.k₀)) :
+    initList (machine M N Γm out inp) xs = leftCfg M N Γm (initList M xs) := by
+  apply cfg_ext
+  · rfl
+  · rfl
+  funext k
+  cases k with
+  | inl k =>
+      by_cases hk : k = M.k₀
+      · subst k; simp [initList, machine, leftCfg, joinedStacks]
+      · simp [initList, machine, leftCfg, joinedStacks, hk]
+  | inr k => cases k <;> simp [initList, machine, leftCfg, joinedStacks]
+
+theorem terminal_eq (ys : List (N.Γ N.k₁)) :
+    rightCfg M N Γm (haltList N ys) = haltList (machine M N Γm out inp) ys := by
+  apply cfg_ext
+  · rfl
+  · rfl
+  funext k
+  cases k with
+  | inl k => simp [haltList, machine, rightCfg, joinedStacks]
+  | inr k =>
+      cases k with
+      | inl k =>
+          by_cases hk : k = N.k₁
+          · subst k; simp [haltList, machine, rightCfg, joinedStacks]
+          · simp [haltList, machine, rightCfg, joinedStacks, hk]
+      | inr k => simp [haltList, machine, rightCfg, joinedStacks]
+
+theorem eval_mono (p : Polynomial ℕ) {m n : ℕ} (h : m ≤ n) : p.eval m ≤ p.eval n := by
+  induction p using Polynomial.induction_on' with
+  | add p q hp hq => simpa only [eval_add] using Nat.add_le_add hp hq
+  | monomial k c =>
+      simp only [eval_monomial]
+      exact Nat.mul_le_mul_left c (Nat.pow_le_pow_left h k)
+
+/-- Composition of polynomial-time functions with a binary intermediate encoding. -/
+theorem comp {α β γ αΓ γΓ : Type} {eα : α → List αΓ} {Γm : Type} [Fintype Γm] [Inhabited Γm] {eβ : β → List Γm}
+    {eγ : γ → List γΓ} {f : α → β} {g : β → γ}
+    (h₁ : TM2ComputableInPolyTime eα eβ f) (h₂ : TM2ComputableInPolyTime eβ eγ g) :
+    Nonempty (TM2ComputableInPolyTime eα eγ (g ∘ f)) := by
+  classical
+  let q : Polynomial ℕ := X + C (factor h₁.tm) * h₁.time
+  let p : Polynomial ℕ := h₁.time + 2 * q + 2 + h₂.time.comp q
+  let T := machine h₁.tm h₂.tm Γm h₁.outputAlphabet h₂.inputAlphabet
+  refine ⟨{ tm := T
+            inputAlphabet := h₁.inputAlphabet
+            outputAlphabet := h₂.outputAlphabet
+            time := p
+            outputsFun := ?_ }⟩
+  intro a
+  let r₁ := h₁.outputsFun a
+  let r₂ := h₂.outputsFun (f a)
+  have hl : (eβ (f a)).length ≤ q.eval (eα a).length := by
+    have h := output_length h₁.tm r₁
+    simpa [q] using h
+  have ht₂ : h₂.time.eval (eβ (f a)).length ≤ h₂.time.eval (q.eval (eα a).length) :=
+    eval_mono h₂.time hl
+  have hfirst := lift_run h₁.tm.step T.step (leftCfg h₁.tm h₂.tm Γm)
+    (fun _ _ h => left_step h₁.tm h₂.tm Γm h₁.outputAlphabet h₂.inputAlphabet h)
+    r₁.steps r₁.evals_in_steps
+  have hcopy := transfer_run h₁.tm h₂.tm Γm h₁.outputAlphabet h₂.inputAlphabet
+    ((eβ (f a)).map h₁.outputAlphabet.invFun)
+  have hmiddle :
+      (((eβ (f a)).map h₁.outputAlphabet.invFun).map h₁.outputAlphabet).map
+        h₂.inputAlphabet.symm = (eβ (f a)).map h₂.inputAlphabet.invFun := by
+    simp [List.map_map, Function.comp_def]
+  rw [hmiddle] at hcopy
+  have hsecond := lift_run h₂.tm.step T.step (rightCfg h₁.tm h₂.tm Γm)
+    (fun _ _ h => right_step h₁.tm h₂.tm Γm h₁.outputAlphabet h₂.inputAlphabet h)
+    r₂.steps r₂.evals_in_steps
+  have hfull := append_run T.step (append_run T.step hfirst hcopy) hsecond
+  refine ⟨⟨r₁.steps + (2 * (eβ (f a)).length + 2) + r₂.steps, ?_⟩, ?_⟩
+  · simpa only [List.length_map, initial_eq,
+      terminal_eq h₁.tm h₂.tm Γm h₁.outputAlphabet h₂.inputAlphabet, Function.comp_apply, T,
+      Option.map_some] using! hfull
+  · have hb₁ := r₁.steps_le_m
+    have hb₂ := r₂.steps_le_m
+    change r₁.steps ≤ h₁.time.eval (eα a).length at hb₁
+    change r₂.steps ≤ h₂.time.eval (eβ (f a)).length at hb₂
+    dsimp only [p]
+    simp only [eval_add, eval_mul, eval_ofNat, eval_comp]
+    omega
+
+end Lax888481Proofs.TMCompose
+import Lax888481Proofs.Theorem2Assembly
+import Lax434930Proofs.InclusionAux.TimeCompiler.StackProgram
+
+set_option backward.isDefEq.respectTransparency false
+
+/-!
+From the encoding of a list of numbers to the binary word saying which are nonzero, on a
+Turing machine.
+
+A number is written as a separator followed by its binary digits, and zero has none; so a
+number is nonzero exactly when a digit follows its separator. The machine reads the
+symbols once, remembering for the number in progress whether a digit has been seen, and
+writes that bit to a work stack when the next separator or the end of the input arrives.
+A second loop moves the work stack to the output, restoring the order.
+-/
+
+namespace Lax888481Proofs.TMToBits
+
+open Turing Lax759944.BinaryWordEncoding Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeCompiler.StackProgram
+open Lax888481Proofs.Theorem2Assembly
+
+set_option genSizeOfSpec false in
+inductive Key | inp | tmp | out
+  deriving DecidableEq, Fintype
+
+def Γ : Key → Type
+  | .inp => Symbol
+  | .tmp => Bool
+  | .out => Bool
+
+instance : Fintype (Γ .inp) := inferInstanceAs (Fintype Symbol)
+
+/-- The symbol last read, the bit of the number in progress, and the bit last popped. -/
+abbrev Reg := Option Symbol × Option Bool × Option Bool
+
+abbrev Prog := Program Γ Reg
+abbrev St := Store Γ Reg
+
+def st (i : List Symbol) (t o : List Bool) (r : Reg) : St where
+  state := r
+  stk := fun k => match k with
+    | .inp => i
+    | .tmp => t
+    | .out => o
+
+lemma stk_ext {s t : St} (hs : s.state = t.state) (h : ∀ k, s.stk k = t.stk k) : s = t :=
+  Store.ext _ _ hs (funext h)
+
+abbrev rdI : Prog := .atom (.pop .inp (fun s b => (b, s.2.1, s.2.2)))
+abbrev rdT : Prog := .atom (.pop .tmp (fun s b => (s.1, s.2.1, b)))
+abbrev flush : Prog :=
+  .branch (fun s => s.2.1.isSome) (.atom (.push .tmp (fun s => s.2.1.getD false)))
+    (.atom (.load id))
+abbrev setP (b : Option Bool) : Prog := .atom (.load (fun s => (s.1, b, s.2.2)))
+
+abbrev body1 : Prog :=
+  .seq (.branch (fun s => s.1 == some Symbol.separator) (.seq flush (setP (some false)))
+      (setP (some true))) rdI
+
+abbrev loop1 : Prog := .loop (fun s => s.1.isSome) body1
+abbrev body2 : Prog := .seq (.atom (.push .out (fun s => s.2.2.getD false))) rdT
+abbrev loop2 : Prog := .loop (fun s => s.2.2.isSome) body2
+abbrev prog : Prog :=
+  .seq (.seq rdI loop1) (.seq (.seq flush (setP none)) (.seq rdT loop2))
+
+/-- The bits the first loop has pushed, in order, from pending bit `p` on symbols `l`. -/
+def emitted : Option Bool → List Symbol → List Bool
+  | _, [] => []
+  | p, .separator :: r => p.toList ++ emitted (some false) r
+  | _, _ :: r => emitted (some true) r
+
+/-- The pending bit when the symbols run out. -/
+def pendAfter : Option Bool → List Symbol → Option Bool
+  | p, [] => p
+  | _, .separator :: r => pendAfter (some false) r
+  | _, _ :: r => pendAfter (some true) r
+
+lemma rdI_exec (i : List Symbol) (t o : List Bool) (r : Reg) :
+    Executes rdI (st i t o r) (st i.tail t o (i.head?, r.2.1, r.2.2)) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg) (.pop .inp (fun s b => (b, s.2.1, s.2.2)))
+    (st i t o r)
+  have he : Op.apply (.pop .inp (fun (s : Reg) b => (b, s.2.1, s.2.2))) (st i t o r)
+      = st i.tail t o (i.head?, r.2.1, r.2.2) := by
+    refine stk_ext rfl fun k => ?_
+    cases k <;> simp [Op.apply, st]
+  rw [he] at h; exact h
+
+lemma rdT_exec (i : List Symbol) (t o : List Bool) (r : Reg) :
+    Executes rdT (st i t o r) (st i t.tail o (r.1, r.2.1, t.head?)) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg) (.pop .tmp (fun s b => (s.1, s.2.1, b)))
+    (st i t o r)
+  have he : Op.apply (.pop .tmp (fun (s : Reg) b => (s.1, s.2.1, b))) (st i t o r)
+      = st i t.tail o (r.1, r.2.1, t.head?) := by
+    refine stk_ext rfl fun k => ?_
+    cases k <;> simp [Op.apply, st]
+  rw [he] at h; exact h
+
+lemma setP_exec (i : List Symbol) (t o : List Bool) (r : Reg) (b : Option Bool) :
+    Executes (setP b) (st i t o r) (st i t o (r.1, b, r.2.2)) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg) (.load (fun s => (s.1, b, s.2.2))) (st i t o r)
+  exact h
+
+/-- Flushing pushes the pending bit, if there is one. -/
+lemma flush_exec (i : List Symbol) (t o : List Bool) (r : Reg) :
+    Executes flush (st i t o r) (st i (r.2.1.toList.reverse ++ t) o r) 2 := by
+  rcases hp : r.2.1 with _ | b
+  · have h := Executes.atom (Γ := Γ) (σ := Reg) (.load id) (st i t o r)
+    have he : Op.apply (.load id) (st i t o r) = st i t o r := rfl
+    rw [he] at h
+    have := Executes.branch_false (p := .atom (.push .tmp (fun s : Reg => s.2.1.getD false)))
+      (b := fun s : Reg => s.2.1.isSome) (by simp [st, hp]) h
+    simpa using this
+  · have h := Executes.atom (Γ := Γ) (σ := Reg) (.push .tmp (fun s : Reg => s.2.1.getD false))
+      (st i t o r)
+    have he : Op.apply (.push .tmp (fun s : Reg => s.2.1.getD false)) (st i t o r)
+        = st i (b :: t) o r := by
+      refine stk_ext rfl fun k => ?_
+      cases k <;> simp [Op.apply, st, hp]
+    rw [he] at h
+    have := Executes.branch_true (q := .atom (.load id))
+      (b := fun s : Reg => s.2.1.isSome) (by simp [st, hp]) h
+    simpa using this
+
+lemma pushO_exec (i : List Symbol) (t o : List Bool) (r : Reg) :
+    Executes (.atom (.push .out (fun s : Reg => s.2.2.getD false)))
+      (st i t o r) (st i t (r.2.2.getD false :: o) r) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg)
+    (.push .out (fun s : Reg => s.2.2.getD false)) (st i t o r)
+  have he : Op.apply (.push .out (fun s : Reg => s.2.2.getD false)) (st i t o r)
+      = st i t (r.2.2.getD false :: o) r := by
+    refine stk_ext rfl fun k => ?_
+    cases k <;> simp [Op.apply, st]
+  rw [he] at h; exact h
+
+lemma loop1_exec (l : List Symbol) (p : Option Bool) (t o : List Bool) (r3 : Option Bool) :
+    ∃ c ≤ 6 * l.length + 1,
+      Executes loop1 (st l.tail t o (l.head?, p, r3))
+        (st [] ((emitted p l).reverse ++ t) o (none, pendAfter p l, r3)) c := by
+  induction l generalizing p t with
+  | nil => exact ⟨1, by simp, by simpa [emitted, pendAfter] using Executes.loop_false rfl⟩
+  | cons a rest ih =>
+      cases a with
+      | separator =>
+          obtain ⟨c, hc, hrest⟩ := ih (p := some false) (t := p.toList.reverse ++ t)
+          have hf := flush_exec rest t o (some Symbol.separator, p, r3)
+          have hs := setP_exec rest (p.toList.reverse ++ t) o (some Symbol.separator, p, r3)
+            (some false)
+          have hrd := rdI_exec rest (p.toList.reverse ++ t) o
+            (some Symbol.separator, some false, r3)
+          have hbody : Executes body1 (st rest t o (some Symbol.separator, p, r3))
+              (st rest.tail (p.toList.reverse ++ t) o (rest.head?, some false, r3)) _ :=
+            .seq (.branch_true (by rfl) (.seq hf hs)) hrd
+          refine ⟨_, ?_, Executes.loop_true (b := fun s : Reg => s.1.isSome) rfl hbody
+            (by simpa [emitted, pendAfter] using hrest)⟩
+          simp only [List.length_cons]; omega
+      | zero =>
+          obtain ⟨c, hc, hrest⟩ := ih (p := some true) (t := t)
+          have hs := setP_exec rest t o (some Symbol.zero, p, r3) (some true)
+          have hrd := rdI_exec rest t o (some Symbol.zero, some true, r3)
+          have hbody : Executes body1 (st rest t o (some Symbol.zero, p, r3))
+              (st rest.tail t o (rest.head?, some true, r3)) _ :=
+            .seq (.branch_false (by rfl) hs) hrd
+          refine ⟨_, ?_, Executes.loop_true (b := fun s : Reg => s.1.isSome) rfl hbody
+            (by simpa [emitted, pendAfter] using hrest)⟩
+          simp only [List.length_cons]; omega
+      | one =>
+          obtain ⟨c, hc, hrest⟩ := ih (p := some true) (t := t)
+          have hs := setP_exec rest t o (some Symbol.one, p, r3) (some true)
+          have hrd := rdI_exec rest t o (some Symbol.one, some true, r3)
+          have hbody : Executes body1 (st rest t o (some Symbol.one, p, r3))
+              (st rest.tail t o (rest.head?, some true, r3)) _ :=
+            .seq (.branch_false (by rfl) hs) hrd
+          refine ⟨_, ?_, Executes.loop_true (b := fun s : Reg => s.1.isSome) rfl hbody
+            (by simpa [emitted, pendAfter] using hrest)⟩
+          simp only [List.length_cons]; omega
+
+lemma loop2_exec (ts o : List Bool) :
+    ∃ c ≤ 3 * ts.length + 1,
+      Executes loop2 (st [] ts.tail o (none, none, ts.head?))
+        (st [] [] (ts.reverse ++ o) (none, none, none)) c := by
+  induction ts generalizing o with
+  | nil => exact ⟨1, by simp, Executes.loop_false rfl⟩
+  | cons a rest ih =>
+      obtain ⟨c, hc, hrest⟩ := ih (o := a :: o)
+      have hp := pushO_exec [] rest o (none, none, some a)
+      have hrd := rdT_exec [] rest (a :: o) (none, none, some a)
+      refine ⟨_, ?_, Executes.loop_true (b := fun s : Reg => s.2.2.isSome) rfl (.seq hp hrd)
+        (by simpa using hrest)⟩
+      simp only [List.length_cons]; omega
+
+/-! ### What the Loop Computes -/
+
+/-- Everything the machine writes: the bits pushed, then the pending one. -/
+def total (p : Option Bool) (l : List Symbol) : List Bool :=
+  emitted p l ++ (pendAfter p l).toList
+
+lemma total_sep (p : Option Bool) (r : List Symbol) :
+    total p (Symbol.separator :: r) = p.toList ++ total (some false) r := by
+  simp [total, emitted, pendAfter]
+
+lemma total_digits (p : Option Bool) (ds r : List Symbol)
+    (hds : ∀ s ∈ ds, s ≠ Symbol.separator) :
+    total p (ds ++ r) = total (if ds = [] then p else some true) r := by
+  induction ds generalizing p with
+  | nil => simp
+  | cons a ds ih =>
+      have ha : a ≠ Symbol.separator := hds a (by simp)
+      have hstep : total p (a :: (ds ++ r)) = total (some true) (ds ++ r) := by
+        cases a <;> simp_all [total, emitted, pendAfter]
+      rw [List.cons_append, hstep, ih _ (fun s hs => hds s (by simp [hs]))]
+      by_cases h : ds = [] <;> simp [h]
+
+lemma bits_eq_nil_iff (n : ℕ) : n.bits = [] ↔ n = 0 := by
+  constructor
+  · intro h
+    by_contra hn
+    have h1 : n.bits.length = n.size := Nat.size_eq_bits_len n
+    have h2 : 0 < n.size := Nat.size_pos.mpr (Nat.pos_of_ne_zero hn)
+    rw [h] at h1; simp at h1; omega
+  · rintro rfl; simp
+
+lemma total_encodeNat (p : Option Bool) (n : ℕ) (r : List Symbol) :
+    total p (encodeNat n ++ r) = p.toList ++ total (some (decide (n ≠ 0))) r := by
+  rw [encodeNat, List.cons_append, total_sep, total_digits _ _ _ (by
+    intro s hs
+    obtain ⟨b, -, rfl⟩ := List.mem_map.mp hs
+    cases b <;> simp)]
+  congr 2
+  by_cases hn : n = 0
+  · subst hn; simp
+  · have : n.bits ≠ [] := fun h => hn ((bits_eq_nil_iff n).mp h)
+    simp [this, hn]
+
+lemma total_encode (p : Option Bool) (l : List ℕ) :
+    total p (encode l) = p.toList ++ bitsOf l := by
+  induction l generalizing p with
+  | nil => simp [total, encode, emitted, pendAfter, bitsOf]
+  | cons n l ih =>
+      rw [show encode (n :: l) = encodeNat n ++ encode l by simp [encode], total_encodeNat, ih]
+      simp [bitsOf]
+
+lemma ioStore_inp (w : List Symbol) :
+    ioStore (Γ := Γ) Key.inp ((none, none, none) : Reg) w = st w [] [] (none, none, none) := by
+  refine stk_ext rfl fun k => ?_
+  cases k <;> simp [ioStore, st]
+
+lemma ioStore_out (o : List Bool) :
+    ioStore (Γ := Γ) Key.out ((none, none, none) : Reg) o = st [] [] o (none, none, none) := by
+  refine stk_ext rfl fun k => ?_
+  cases k <;> simp [ioStore, st]
+
+lemma emitted_length (p : Option Bool) (l : List Symbol) :
+    (emitted p l).length + (pendAfter p l).toList.length ≤ l.length + 1 := by
+  induction l generalizing p with
+  | nil => cases p <;> simp [emitted, pendAfter]
+  | cons a r ih =>
+      cases a
+      · have := ih (some false)
+        cases p <;> simp [emitted, pendAfter] at this ⊢ <;> omega
+      · have := ih (some true); simp [emitted, pendAfter] at this ⊢; omega
+      · have := ih (some true); simp [emitted, pendAfter] at this ⊢; omega
+
+/-- **The encoding of a list of numbers becomes its word of nonzero flags in linear
+time.** -/
+theorem toBits : Nonempty (TM2ComputableInPolyTime encode id bitsOf) := by
+  refine program_polytime prog Key.inp Key.out ((none, none, none) : Reg) encode id bitsOf
+    (Polynomial.C 12 * Polynomial.X + Polynomial.C 12) fun l => ?_
+  set w := encode l with hw
+  obtain ⟨c1, hc1, h1⟩ := loop1_exec w none [] [] none
+  have hr1 := rdI_exec w [] [] (none, none, none)
+  have hf := flush_exec [] ((emitted none w).reverse ++ []) [] (none, pendAfter none w, none)
+  have hs := setP_exec [] ((pendAfter none w).toList.reverse ++ ((emitted none w).reverse ++ []))
+    [] (none, pendAfter none w, none) none
+  have htot : (pendAfter none w).toList.reverse ++ ((emitted none w).reverse ++ [])
+      = (bitsOf l).reverse := by
+    have := total_encode none l
+    simp only [total, Option.toList_none, List.nil_append] at this
+    rw [← this, ← hw]; simp
+  rw [htot] at hs hf
+  obtain ⟨c2, hc2, h2⟩ := loop2_exec (bitsOf l).reverse []
+  have hr2 := rdT_exec [] (bitsOf l).reverse [] (none, none, none)
+  have hlen := emitted_length none w
+  have hbl : (bitsOf l).length ≤ w.length + 1 := by
+    have := congrArg List.length htot
+    simp at this; omega
+  refine ⟨1 + c1 + (2 + 1 + (1 + c2)), ?_, ?_⟩
+  · simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_X]
+    simp only [List.length_reverse] at hc2
+    omega
+  · rw [ioStore_inp, ioStore_out]
+    have := Executes.seq (Executes.seq hr1 h1) (Executes.seq (Executes.seq hf hs)
+      (Executes.seq hr2 h2))
+    simpa using this
+
+end Lax888481Proofs.TMToBits
+import Lax888481Proofs.Theorem2Assembly
+import Lax434930Proofs.InclusionAux.TimeCompiler.StackProgram
+
+set_option backward.isDefEq.respectTransparency false
+
+/-!
+From a binary word to the encoding of its bits, on a Turing machine.
+
+A bit becomes a number, and a number is written as a separator followed by its binary
+digits; so `true` becomes a separator and a one, and `false` a separator alone. The
+machine pops the word off its input stack writing those symbols to a work stack, which
+reverses them, and then moves the work stack to the output stack, which reverses them
+back. Both loops are linear.
+-/
+
+namespace Lax888481Proofs.TMToNats
+
+open Turing Lax759944.BinaryWordEncoding Lax434930.PolynomialTime
+open Lax434930Proofs.InclusionAux.TimeCompiler.StackProgram
+open Lax888481Proofs.Theorem2Assembly
+
+set_option genSizeOfSpec false in
+/-- The three stacks. -/
+inductive Key | inp | tmp | out
+  deriving DecidableEq, Fintype
+
+/-- The input is bits; the other two hold symbols. -/
+def Γ : Key → Type
+  | .inp => Bool
+  | .tmp => Symbol
+  | .out => Symbol
+
+instance : Fintype (Γ .inp) := inferInstanceAs (Fintype Bool)
+
+/-- Two registers: the bit and the symbol last popped. -/
+abbrev Reg := Option Bool × Option Symbol
+
+abbrev Prog := Program Γ Reg
+abbrev St := Store Γ Reg
+
+/-- A store, by its three stacks and its registers. -/
+def st (i : List Bool) (t o : List Symbol) (r : Reg) : St where
+  state := r
+  stk := fun k => match k with
+    | .inp => i
+    | .tmp => t
+    | .out => o
+
+def rdI : Prog := .atom (.pop .inp (fun s b => (b, s.2)))
+def rdT : Prog := .atom (.pop .tmp (fun s b => (s.1, b)))
+
+def body1 : Prog :=
+  .seq (.atom (.push .tmp (fun _ => Symbol.separator)))
+    (.seq (.branch (fun s => s.1 == some true) (.atom (.push .tmp (fun _ => Symbol.one)))
+        (.atom (.load id))) rdI)
+
+abbrev loop1 : Prog := .loop (fun s => s.1.isSome) body1
+
+def body2 : Prog := .seq (.atom (.push .out (fun s => s.2.getD Symbol.separator))) rdT
+
+abbrev loop2 : Prog := .loop (fun s => s.2.isSome) body2
+
+abbrev prog : Prog := .seq (.seq rdI loop1) (.seq rdT loop2)
+
+/-- The symbols of one bit. -/
+def enc (b : Bool) : List Symbol := if b then [.separator, .one] else [.separator]
+
+lemma stk_ext {s t : St} (hs : s.state = t.state) (h : ∀ k, s.stk k = t.stk k) : s = t :=
+  Store.ext _ _ hs (funext h)
+
+lemma rdI_exec (i : List Bool) (t o : List Symbol) (r : Reg) :
+    Executes rdI (st i t o r) (st i.tail t o (i.head?, r.2)) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg) (.pop .inp (fun s b => (b, s.2))) (st i t o r)
+  have he : Op.apply (.pop .inp (fun (s : Reg) b => (b, s.2))) (st i t o r)
+      = st i.tail t o (i.head?, r.2) := by
+    refine stk_ext rfl fun k => ?_
+    cases k <;> simp [Op.apply, st]
+  rw [he] at h; exact h
+
+lemma rdT_exec (i : List Bool) (t o : List Symbol) (r : Reg) :
+    Executes rdT (st i t o r) (st i t.tail o (r.1, t.head?)) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg) (.pop .tmp (fun s b => (s.1, b))) (st i t o r)
+  have he : Op.apply (.pop .tmp (fun (s : Reg) b => (s.1, b))) (st i t o r)
+      = st i t.tail o (r.1, t.head?) := by
+    refine stk_ext rfl fun k => ?_
+    cases k <;> simp [Op.apply, st]
+  rw [he] at h; exact h
+
+lemma pushT_exec (i : List Bool) (t o : List Symbol) (r : Reg) (a : Symbol) :
+    Executes (.atom (.push .tmp (fun _ => a))) (st i t o r) (st i (a :: t) o r) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg) (.push .tmp (fun _ => a)) (st i t o r)
+  have he : Op.apply (.push .tmp (fun (_ : Reg) => a)) (st i t o r) = st i (a :: t) o r := by
+    refine stk_ext rfl fun k => ?_
+    cases k <;> simp [Op.apply, st]
+  rw [he] at h; exact h
+
+lemma pushO_exec (i : List Bool) (t o : List Symbol) (r : Reg) :
+    Executes (.atom (.push .out (fun s : Reg => s.2.getD Symbol.separator)))
+      (st i t o r) (st i t (r.2.getD Symbol.separator :: o) r) 1 := by
+  have h := Executes.atom (Γ := Γ) (σ := Reg)
+    (.push .out (fun s : Reg => s.2.getD Symbol.separator)) (st i t o r)
+  have he : Op.apply (.push .out (fun s : Reg => s.2.getD Symbol.separator)) (st i t o r)
+      = st i t (r.2.getD Symbol.separator :: o) r := by
+    refine stk_ext rfl fun k => ?_
+    cases k <;> simp [Op.apply, st]
+  rw [he] at h; exact h
+
+/-- The first loop writes the symbols of the word, reversed, onto the work stack. -/
+lemma loop1_exec (bs : List Bool) (t o : List Symbol) (r2 : Option Symbol) :
+    ∃ c ≤ 6 * bs.length + 1,
+      Executes loop1 (st bs.tail t o (bs.head?, r2))
+        (st [] ((bs.flatMap enc).reverse ++ t) o (none, r2)) c := by
+  induction bs generalizing t with
+  | nil => exact ⟨1, by simp, Executes.loop_false rfl⟩
+  | cons b rest ih =>
+      obtain ⟨c, hc, hrest⟩ := ih (t := (enc b).reverse ++ t)
+      have hsep := pushT_exec rest t o (some b, r2) Symbol.separator
+      cases b with
+      | true =>
+          have hone := pushT_exec rest (Symbol.separator :: t) o (some true, r2) Symbol.one
+          have hrd := rdI_exec rest (Symbol.one :: Symbol.separator :: t) o (some true, r2)
+          have hbody : Executes body1 (st rest t o (some true, r2))
+              (st rest.tail (Symbol.one :: Symbol.separator :: t) o (rest.head?, r2)) _ :=
+            .seq hsep (.seq (.branch_true (by rfl) hone) hrd)
+          refine ⟨_, ?_, Executes.loop_true (b := fun s : Reg => s.1.isSome) rfl hbody
+            (by simpa [enc] using hrest)⟩
+          simp only [List.length_cons]; omega
+      | false =>
+          have hskip := Executes.atom (Γ := Γ) (σ := Reg) (.load id)
+            (st rest (Symbol.separator :: t) o (some false, r2))
+          have hrd := rdI_exec rest (Symbol.separator :: t) o (some false, r2)
+          have hbody : Executes body1 (st rest t o (some false, r2))
+              (st rest.tail (Symbol.separator :: t) o (rest.head?, r2)) _ :=
+            .seq hsep (.seq (.branch_false (by rfl) hskip) hrd)
+          refine ⟨_, ?_, Executes.loop_true (b := fun s : Reg => s.1.isSome) rfl hbody
+            (by simpa [enc] using hrest)⟩
+          simp only [List.length_cons]; omega
+
+/-- The second loop moves the work stack to the output, reversing it again. -/
+lemma loop2_exec (ts o : List Symbol) :
+    ∃ c ≤ 3 * ts.length + 1,
+      Executes loop2 (st [] ts.tail o (none, ts.head?)) (st [] [] (ts.reverse ++ o) (none, none)) c := by
+  induction ts generalizing o with
+  | nil => exact ⟨1, by simp, Executes.loop_false rfl⟩
+  | cons a rest ih =>
+      obtain ⟨c, hc, hrest⟩ := ih (o := a :: o)
+      have hp := pushO_exec [] rest o (none, some a)
+      have hrd := rdT_exec [] rest (a :: o) (none, some a)
+      refine ⟨_, ?_, Executes.loop_true (b := fun s : Reg => s.2.isSome) rfl (.seq hp hrd)
+        (by simpa using hrest)⟩
+      simp only [List.length_cons]; omega
+
+lemma enc_length (w : Word) : (w.flatMap enc).length ≤ 2 * w.length := by
+  induction w with
+  | nil => simp
+  | cons b t ih => cases b <;> simp [enc] at ih ⊢ <;> omega
+
+lemma encode_natBits (w : Word) : encode (natBits w) = w.flatMap enc := by
+  induction w with
+  | nil => rfl
+  | cons b t ih =>
+      simp only [natBits, List.map_cons, encode, List.flatMap_cons] at ih ⊢
+      rw [ih]
+      cases b <;> simp [enc, encodeNat]
+
+lemma ioStore_inp (w : Word) : ioStore (Γ := Γ) Key.inp ((none, none) : Reg) w = st w [] [] (none, none) := by
+  refine stk_ext rfl fun k => ?_
+  cases k <;> simp [ioStore, st]
+
+lemma ioStore_out (o : List Symbol) :
+    ioStore (Γ := Γ) Key.out ((none, none) : Reg) o = st [] [] o (none, none) := by
+  refine stk_ext rfl fun k => ?_
+  cases k <;> simp [ioStore, st]
+
+/-- **A binary word becomes the encoding of its bits in linear time.** -/
+theorem toNats : Nonempty (TM2ComputableInPolyTime id encode natBits) := by
+  refine program_polytime prog Key.inp Key.out ((none, none) : Reg) id encode natBits
+    (Polynomial.C 18 * Polynomial.X + Polynomial.C 8) fun w => ?_
+  obtain ⟨c1, hc1, h1⟩ := loop1_exec w [] [] none
+  obtain ⟨c2, hc2, h2⟩ := loop2_exec ((w.flatMap enc).reverse ++ []) []
+  have hr1 := rdI_exec w [] [] (none, none)
+  have hr2 := rdT_exec [] ((w.flatMap enc).reverse ++ []) [] (none, none)
+  have hlen := enc_length w
+  refine ⟨1 + c1 + (1 + c2), ?_, ?_⟩
+  · simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_X,
+      id]
+    simp only [List.append_nil, List.length_reverse] at hc2
+    omega
+  · rw [ioStore_inp, ioStore_out, encode_natBits]
+    have := Executes.seq (Executes.seq hr1 h1) (Executes.seq hr2 h2)
+    simpa using this
+
+end Lax888481Proofs.TMToNats
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+import Mathlib.Algebra.BigOperators.Fin
+import Mathlib.Algebra.BigOperators.Intervals
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Data.Nat.Choose.Basic
+import Mathlib.Data.Fintype.Card
+import Mathlib.Data.Fintype.Prod
+import Mathlib.Data.Fintype.Sigma
+import Mathlib.Data.Fintype.Option
+import Mathlib.Data.Fintype.Sum
+import Mathlib.Data.Finset.Card
+import Mathlib.Data.Fin.Basic
+import Mathlib.Tactic.Common
+import Mathlib.Tactic.Ring
+
+namespace Lax888481Proofs.TypedIsem
+
+/-!
+# Interval Scheduling on Eligible Machines
+
+The problem of Hermelin–Itzhaki–Molter–Shabtay, *"On the parameterized complexity of
+interval scheduling with eligible machine sets"*, JCSS 144 (2024) 103533, Section 2.
+
+An instance has `n` jobs and `m` machines. Job `j` carries a processing time `p j`, a
+deadline `d j`, a weight `w j`, and a set `elig j` of machines permitted to run it, and
+occupies exactly the interval `[d j - p j, d j)`. A schedule sends each job to a machine
+or rejects it; it is feasible when every scheduled job sits on an eligible machine and no
+two overlapping jobs share one. The objective is the total weight of scheduled jobs.
+
+Jobs and machines are `Fintype`s rather than `Fin n` and `Fin m`, so that a construction
+can name them structurally — as sums and subtypes of the objects they come from — instead
+of through an ad-hoc enumeration.
+-/
+
+/-! ## 1. Interval Scheduling on Eligible Machines -/
+
+set_option genInjectivity false in
+set_option genSizeOfSpec false in
+/-- An instance of *Interval Scheduling on Eligible Machines* (Section 2).
+
+Each job `j` has a processing time `p j`, a deadline `d j`, a weight `w j`, and a set
+`elig j` of machines that may process it. Job `j` occupies exactly the interval
+`[d j - p j, d j)`. `p_pos` and `p_le_d` are the paper's standing conventions. -/
+structure ISEM where
+  Job : Type
+  Machine : Type
+  jobFintype : Fintype Job
+  jobDecEq : DecidableEq Job
+  machineFintype : Fintype Machine
+  machineDecEq : DecidableEq Machine
+  p : Job → ℕ
+  d : Job → ℕ
+  w : Job → ℕ
+  elig : Job → Finset Machine
+  p_pos : ∀ j, 0 < p j
+  p_le_d : ∀ j, p j ≤ d j
+
+attribute [instance] ISEM.jobFintype ISEM.jobDecEq ISEM.machineFintype ISEM.machineDecEq
+
+namespace ISEM
+
+variable (I : ISEM)
+
+/-- The number `n` of jobs. -/
+def numJobs : ℕ := Fintype.card I.Job
+
+/-- The number `m` of machines. -/
+def numMachines : ℕ := Fintype.card I.Machine
+
+/-- Start of job `j`'s interval `[d j - p j, d j)`. -/
+def start (j : I.Job) : ℕ := I.d j - I.p j
+
+/-- A schedule maps each job to a machine, or to `none` (`⊥` in the paper: rejected). -/
+abbrev Schedule := I.Job → Option I.Machine
+
+/-- Jobs `j` and `j'` conflict iff `[d j - p j, d j) ∩ [d j' - p j', d j') ≠ ∅`. -/
+def Conflict (j j' : I.Job) : Prop :=
+  I.start j < I.d j' ∧ I.start j' < I.d j
+
+lemma conflict_symm {j j' : I.Job} (h : I.Conflict j j') : I.Conflict j' j := ⟨h.2, h.1⟩
+
+/-- A schedule is feasible when every scheduled job sits on an eligible machine and
+no two conflicting jobs share a machine. -/
+def Feasible (σ : I.Schedule) : Prop :=
+  (∀ j i, σ j = some i → i ∈ I.elig j) ∧
+  (∀ j j' i, j ≠ j' → I.Conflict j j' → σ j = some i → σ j' ≠ some i)
+
+/-- `w(σ) = ∑_{σ j ≠ ⊥} w j`, the objective of the problem. -/
+def weight (σ : I.Schedule) : ℕ :=
+  ∑ j : I.Job, (σ j).elim 0 (fun _ => I.w j)
+
+/-- `I` admits a feasible schedule of total weight at least `W`. -/
+def HasWeight (W : ℕ) : Prop :=
+  ∃ σ : I.Schedule, I.Feasible σ ∧ W ≤ I.weight σ
+
+/-- Two jobs whose intervals are separated do not conflict. -/
+lemma not_conflict_of_le {j j' : I.Job} (h : I.d j ≤ I.start j') : ¬ I.Conflict j j' :=
+  fun hc => absurd hc.2 (Nat.not_lt.mpr h)
+
+lemma start_le_d (j : I.Job) : I.start j ≤ I.d j := Nat.sub_le _ _
+
+/-- Five jobs whose intervals are laid out one after another are pairwise
+non-conflicting. Used for the five jobs Lemma 1 puts on an edge selection machine. -/
+lemma not_conflict_of_chain5 {j₁ j₂ j₃ j₄ j₅ : I.Job}
+    (h₁ : I.d j₁ ≤ I.start j₂) (h₂ : I.d j₂ ≤ I.start j₃)
+    (h₃ : I.d j₃ ≤ I.start j₄) (h₄ : I.d j₄ ≤ I.start j₅)
+    {j j' : I.Job}
+    (hj : j = j₁ ∨ j = j₂ ∨ j = j₃ ∨ j = j₄ ∨ j = j₅)
+    (hj' : j' = j₁ ∨ j' = j₂ ∨ j' = j₃ ∨ j' = j₄ ∨ j' = j₅)
+    (hne : j ≠ j') : ¬ I.Conflict j j' := by
+  have s₁ := I.start_le_d j₁
+  have s₂ := I.start_le_d j₂
+  have s₃ := I.start_le_d j₃
+  have s₄ := I.start_le_d j₄
+  have s₅ := I.start_le_d j₅
+  rcases hj with rfl | rfl | rfl | rfl | rfl <;>
+    rcases hj' with rfl | rfl | rfl | rfl | rfl <;>
+      first
+        | exact absurd rfl hne
+        | exact I.not_conflict_of_le (by omega)
+        | exact fun hc => I.not_conflict_of_le (by omega) (I.conflict_symm hc)
+
+end ISEM
+
+end Lax888481Proofs.TypedIsem
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+import Mathlib.Algebra.BigOperators.Fin
+import Mathlib.Algebra.BigOperators.Intervals
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Data.Nat.Choose.Basic
+import Mathlib.Data.Fintype.Card
+import Mathlib.Data.Fintype.Prod
+import Mathlib.Data.Fintype.Sigma
+import Mathlib.Data.Fintype.Option
+import Mathlib.Data.Fintype.Sum
+import Mathlib.Data.Finset.Card
+import Mathlib.Data.Fin.Basic
+import Mathlib.Tactic.Common
+import Mathlib.Tactic.Ring
+
+namespace Lax888481Proofs.TypedMcc
+
+/-!
+# Multicolored Clique
+
+A `k`-partite graph, given as a finite vertex type with a coloring into `k` classes and a
+symmetric edge relation holding only between differently-colored vertices. A multicolored
+clique is a choice of one vertex per color, pairwise adjacent.
+
+Parameterized by the number `k` of colors this problem is W[1]-hard
+(Fellows–Hermelin–Rosamond–Vialette), which is the hardness that
+`Proofs-ISEM/Theorem1_FromMulticoloredClique.lean` transports to interval scheduling.
+-/
+
+/-! ## 2. Multicolored Clique -/
+
+set_option genInjectivity false in
+set_option genSizeOfSpec false in
+/-- A graph for *Multicolored Clique*: a finite vertex type, a coloring into `k`
+classes, and a symmetric edge relation. -/
+structure MCCInstance (k : ℕ) where
+  V : Type
+  fintypeV : Fintype V
+  decEqV : DecidableEq V
+  color : V → Fin k
+  E : V → V → Prop
+  decE : DecidableRel E
+  E_symm : ∀ u v, E u v → E v u
+
+attribute [instance] MCCInstance.fintypeV MCCInstance.decEqV MCCInstance.decE
+
+namespace MCCInstance
+
+variable {k : ℕ} (G : MCCInstance k)
+
+/-- `G` contains a multicolored clique of size `k`: one vertex per color, pairwise
+adjacent across all distinct color pairs. -/
+def HasClique : Prop :=
+  ∃ f : Fin k → G.V, (∀ c, G.color (f c) = c) ∧ ∀ c c', c ≠ c' → G.E (f c) (f c')
+
+end MCCInstance
+
+end Lax888481Proofs.TypedMcc

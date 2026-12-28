@@ -1,0 +1,193 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.Polynomial.Eval.Defs
+import Mathlib.Combinatorics.SimpleGraph.Acyclic
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Combinatorics.SimpleGraph.Clique
+import Mathlib.Combinatorics.SimpleGraph.Coloring.Vertex
+import Mathlib.Combinatorics.SimpleGraph.Finite
+import Mathlib.Data.Finset.Lattice.Fold
+import Mathlib.Data.Finset.Prod
+import Mathlib.Data.Fintype.Basic
+import Mathlib.Data.Fintype.Powerset
+import Mathlib.Data.List.Basic
+import Mathlib.Data.List.OfFn
+import Mathlib.Data.Nat.Bits
+import Mathlib.Data.Nat.Lattice
+import Mathlib.Data.Set.Card
+import Mathlib.Data.ZMod.Basic
+import Mathlib.LinearAlgebra.Matrix.Rank
+import Mathlib.Order.Lattice.Nat
+import Mathlib.Tactic.DeriveFintype
+
+-- Lax228581.TwinWidth
+section
+namespace Lax228581.TwinWidth
+
+/-- Two vertex sets are homogeneous in `G`: either every pair of vertices
+across them is adjacent, or none is. -/
+def Homogeneous {V : Type} (G : SimpleGraph V) (A B : Finset V) : Prop :=
+  (∀ a ∈ A, ∀ b ∈ B, G.Adj a b) ∨ (∀ a ∈ A, ∀ b ∈ B, ¬ G.Adj a b)
+
+/-- The red degree of a part `A` in a family of parts `P`: the number of
+other parts of `P` that are not homogeneous with `A`. -/
+noncomputable def redDegree {V : Type} (G : SimpleGraph V)
+    (P : Finset (Finset V)) (A : Finset V) : ℕ :=
+  {B | B ∈ P ∧ B ≠ A ∧ ¬ Homogeneous G A B}.ncard
+
+/-- The partition of a finite vertex type into singletons. -/
+def singletonPartition (V : Type) [Fintype V] [DecidableEq V] :
+    Finset (Finset V) :=
+  Finset.univ.image fun v : V => ({v} : Finset V)
+
+/-- A partition sequence of `G` in which every part has red degree at most
+`d`: starting from the singleton partition, each step merges two parts into
+one, until a single part remains. -/
+structure PartitionSequence {V : Type} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) (d : ℕ) where
+  /-- The number of merge steps. -/
+  stepCount : ℕ
+  /-- The partition after each number of merge steps. -/
+  partition : ℕ → Finset (Finset V)
+  /-- The sequence starts at the singleton partition. -/
+  starts : partition 0 = singletonPartition V
+  /-- The sequence ends with a single part. -/
+  ends : (partition stepCount).card ≤ 1
+  /-- Each step merges two distinct parts into one and keeps all other
+  parts. -/
+  step_merges :
+    ∀ i, i < stepCount → ∃ A ∈ partition i, ∃ B ∈ partition i, A ≠ B ∧
+      partition (i + 1) = insert (A ∪ B) (((partition i).erase A).erase B)
+  /-- Every part of every partition in the sequence has red degree at most
+  `d`. -/
+  redDegree_le :
+    ∀ i, i ≤ stepCount → ∀ ⦃A⦄, A ∈ partition i →
+      redDegree G (partition i) A ≤ d
+
+/-- `G` has a partition sequence in which every part has red degree at most
+`d`. -/
+def HasTwinWidthAtMost {V : Type} [Fintype V] [DecidableEq V]
+    (G : SimpleGraph V) (d : ℕ) : Prop :=
+  Nonempty (PartitionSequence G d)
+
+end Lax228581.TwinWidth
+end
+
+-- Lax183560.BranchDecompositions
+section
+namespace Lax183560.BranchDecompositions
+
+inductive BinaryTree (α : Type) where
+  | leaf : α → BinaryTree α
+  | fork : BinaryTree α → BinaryTree α → BinaryTree α
+
+/-- Leaves with multiplicity, in left-to-right order. -/
+def BinaryTree.leaves {α : Type} : BinaryTree α → List α
+  | .leaf a => [a]
+  | .fork left right => left.leaves ++ right.leaves
+
+/-- A valid branch tree contains each element of the ground set once. -/
+def BinaryTree.Valid {α : Type} [DecidableEq α]
+    (t : BinaryTree α) (ground : Finset α) : Prop :=
+  t.leaves.Nodup ∧ t.leaves.toFinset = ground
+
+/-- Maximum cut value among the cuts at the nodes of a branch tree. -/
+def BinaryTree.cutWidth {α : Type} [DecidableEq α]
+    (measure : Finset α → ℕ) : BinaryTree α → ℕ
+  | .leaf a => measure {a}
+  | .fork left right =>
+      max (measure ((left.leaves ++ right.leaves).toFinset))
+        (max (left.cutWidth measure) (right.cutWidth measure))
+
+end Lax183560.BranchDecompositions
+end
+
+-- Lax528502.MimWidth
+section
+namespace Lax528502.MimWidth
+
+open Lax183560
+
+variable {V : Type} [Fintype V] [DecidableEq V]
+
+/-- Pairs are oriented from the cut side to its complement. Between the two
+endpoint sets, the only edges are the matching pairs themselves. -/
+structure InducedMatching (G : SimpleGraph V) (X : Finset V) (M : Finset (V × V)) : Prop where
+  sides : ∀ e ∈ M, e.1 ∈ X ∧ e.2 ∉ X
+  induced : ∀ e ∈ M, ∀ f ∈ M, G.Adj e.1 f.2 ↔ e = f
+
+/-- The largest induced matching across a cut. -/
+noncomputable def cutMim (G : SimpleGraph V) (X : Finset V) : ℕ := by
+  classical
+  exact (Finset.univ.filter (InducedMatching G X)).sup Finset.card
+
+/-- A branch decomposition of width at most the specified bound. The empty
+tree is available precisely when the vertex type is empty. -/
+def Decomposes (G : SimpleGraph V) (k : ℕ) : Option (BranchDecompositions.BinaryTree V) → Prop
+  | none => IsEmpty V
+  | some T => T.Valid Finset.univ ∧ T.cutWidth (cutMim G) ≤ k
+
+/-- The minimum width of a branch decomposition. -/
+noncomputable def mimWidth (G : SimpleGraph V) : ℕ :=
+  sInf {k | ∃ T, Decomposes G k T}
+
+end Lax528502.MimWidth
+end
+
+-- Lax228581.Treewidth
+section
+namespace Lax228581.Treewidth
+end Lax228581.Treewidth
+end
+
+-- Lax808846.Ram
+section
+namespace Lax808846.Ram
+end Lax808846.Ram
+end
+
+-- Lax759944.RamPolytime
+section
+namespace Lax759944.RamPolytime
+end Lax759944.RamPolytime
+end
+
+-- Lax528502.DecompositionAlgorithms
+section
+namespace Lax528502.DecompositionAlgorithms
+
+open Lax183560 Lax228581.TwinWidth Lax228581.Treewidth
+
+open Lax759944.RamPolytime Lax808846.Ram
+
+/-- A finite graph, its vertex numbering, and a witnessing contraction sequence. -/
+structure GraphWithTwoSequence where
+  Vertex : Type
+  [finiteVertices : Fintype Vertex]
+  [decidableVertices : DecidableEq Vertex]
+  n : ℕ
+  order : Fin n ≃ Vertex
+  graph : SimpleGraph Vertex
+  sequence : PartitionSequence graph 2
+
+attribute [instance] GraphWithTwoSequence.finiteVertices GraphWithTwoSequence.decidableVertices
+
+end Lax528502.DecompositionAlgorithms
+end
+
+-- Lax528502.MimWidthBound
+section
+namespace Lax528502.MimWidthBound
+
+open DecompositionAlgorithms Lax228581.TwinWidth
+
+variable {V : Type} [Fintype V] [DecidableEq V]
+
+/-- Every graph of twin-width at most 2 has mim-width at most 8. -/
+axiom mimWidth_le_eight (G : SimpleGraph V) (h : HasTwinWidthAtMost G 2) :
+    MimWidth.mimWidth G ≤ 8
+
+end Lax528502.MimWidthBound
+end

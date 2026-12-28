@@ -1,0 +1,101 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Analysis.Convex.Segment
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Combinatorics.SimpleGraph.Connectivity.Connected
+import Mathlib.Combinatorics.SimpleGraph.Maps
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.Finset.Card
+import Mathlib.Data.Finset.Prod
+import Mathlib.Data.Fintype.Fin
+import Mathlib.Data.Fintype.Option
+import Mathlib.Data.Fintype.Prod
+import Mathlib.Data.Fintype.Sum
+import Mathlib.Data.Real.Basic
+import Mathlib.Order.ConditionallyCompleteLattice.Basic
+import Mathlib.Order.Lattice.Nat
+
+-- Lax434930.PolynomialTime
+section
+namespace Lax434930.PolynomialTime
+end Lax434930.PolynomialTime
+end
+
+-- Lax366914.Geography
+section
+namespace Lax366914.Geography
+
+open scoped Classical
+
+open Lax434930.PolynomialTime
+
+structure Input where
+  n : ℕ
+  arc : Fin n → Fin n → Prop
+  start : Fin n
+
+end Lax366914.Geography
+end
+
+-- Lax366914.Construction
+section
+namespace Lax366914.Construction
+
+open Geography
+
+open scoped Classical
+
+/-- An ordered pair is an action precisely when it is an arc of the input. -/
+abbrev Arc (G : Input) := Fin G.n × Fin G.n
+
+/-- Tags in order are transition, reply, private and balancing. The two
+Booleans in the last two alternatives select the weight, false for 4
+and true for 8. A pair of opposite arcs gives two transition tags. -/
+abbrev Path (G : Input) :=
+  (Arc G × Arc G) ⊕ Fin G.n ⊕ (Arc G × Bool) ⊕ Bool
+
+def label (color : Bool) : ℕ := if color then 8 else 4
+
+def weight (G : Input) (c : Fin G.n → Bool) : Path G → ℕ
+  | .inl (e, _) => label (c e.2)
+  | .inr (.inl v) => label (!(c v))
+  | .inr (.inr (.inl (_, b))) => label b
+  | .inr (.inr (.inr b)) => label b
+
+def attached (G : Input) : Path G → Option (Arc G) → Prop
+  | .inl (e, f), some x => x = e ∨ x = f
+  | .inr (.inl v), some x => x.1 = v
+  | .inr (.inr (.inl (e, _))), some x => x = e
+  | .inr (.inr (.inr _)), none => True
+  | _, _ => False
+
+/-- The path set before the private corrections. -/
+def basic (G : Input) : Path G → Prop
+  | .inl (e, f) => G.arc e.1 e.2 ∧ G.arc f.1 f.2 ∧ e.2 = f.1
+  | .inr (.inl v) => (∃ u, G.arc u v) ∧ ∃ w, G.arc v w
+  | _ => False
+
+/-- XOR is parity in each of the two weight classes. Each path is
+counted once, regardless of the number of attachments. -/
+noncomputable def total (G : Input) (c : Fin G.n → Bool) (S : Finset (Path G)) : ℕ :=
+  4 * ((S.filter (fun i => weight G c i = 4)).card % 2) +
+  8 * ((S.filter (fun i => weight G c i = 8)).card % 2)
+
+def desired (G : Input) (c : Fin G.n → Bool) (e : Arc G) : ℕ :=
+  if e.1 = G.start then 0 else label (c e.1)
+
+noncomputable def correction (G : Input) (c : Fin G.n → Bool) (e : Arc G) : ℕ :=
+  total G c (Finset.univ.filter (fun i => basic G i ∧ attached G i (some e))) ^^^
+    desired G c e
+
+def hasBit (w : ℕ) (b : Bool) : Prop :=
+  w.testBit (if b then 3 else 2) = true
+
+noncomputable def beforeBalance (G : Input) (c : Fin G.n → Bool) : Path G → Prop
+  | .inr (.inr (.inl (e, b))) => G.arc e.1 e.2 ∧ hasBit (correction G c e) b
+  | i => basic G i
+
+end Lax366914.Construction
+end

@@ -1,0 +1,383 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Data.Fintype.EquivFin
+import Mathlib.Data.Fintype.Option
+import Mathlib.Data.Fintype.Prod
+import Mathlib.Data.Fintype.Sigma
+import Mathlib.Data.Fintype.Sum
+import Mathlib.Data.Quot
+import Mathlib.Data.Set.Finite.Basic
+import Mathlib.Logic.Relation
+import Mathlib.SetTheory.Cardinal.Finite
+
+-- Lax369799.RankedSystems
+section
+namespace Lax369799.RankedSystems
+
+abbrev RankedSet := ℕ → Type
+
+abbrev Symbol (A : RankedSet) := (n : ℕ) × A n
+
+abbrev RankedMap (A B : RankedSet) := ∀ n, A n → B n
+
+structure Presentation (A : RankedSet) (n : ℕ) (V : Type) where
+  label : V → Symbol A
+  initial : Set V
+  root : Set V
+  edge : V → ℕ → V ⊕ Fin n → Prop
+  direction_valid : ∀ v d t, edge v d t → d < (label v).1
+
+def Presentation.Step {A : RankedSet} {n : ℕ} {V : Type}
+    (S : Presentation A n V) (v w : V) : Prop :=
+  ∃ d, S.edge v d (.inl w)
+
+def Presentation.Reachable {A : RankedSet} {n : ℕ} {V : Type}
+    (S : Presentation A n V) (v : V) : Prop :=
+  ∃ r, (r ∈ S.initial ∨ r ∈ S.root) ∧ Relation.ReflTransGen S.Step r v
+
+structure SetSystem (A : RankedSet) (n : ℕ) where
+  size : ℕ
+  graph : Presentation A n (Fin size)
+  reachable : ∀ v, graph.Reachable v
+
+abbrev SetSystem.Vertex {A : RankedSet} {n : ℕ} (S : SetSystem A n) := Fin S.size
+
+def SetSystem.Deterministic {A : RankedSet} {n : ℕ} (S : SetSystem A n) : Prop :=
+  (∃ i, S.graph.initial = {i}) ∧ S.graph.root = ∅ ∧
+  ∀ v d, d < (S.graph.label v).1 → ∃! t, S.graph.edge v d t
+
+abbrev System (A : RankedSet) (n : ℕ) := {S : SetSystem A n // S.Deterministic}
+
+def atomic {A : RankedSet} {n : ℕ} (a : A n) : SetSystem A n where
+  size := 1
+  graph := {
+    label := fun _ => ⟨n, a⟩
+    initial := Set.univ
+    root := ∅
+    edge := fun _ d t => ∃ i : Fin n, d = i.val ∧ t = Sum.inr i
+    direction_valid := by rintro _ _ _ ⟨i, rfl, rfl⟩; exact i.isLt }
+  reachable := fun v => ⟨v, Or.inl (Set.mem_univ v), .refl⟩
+
+end Lax369799.RankedSystems
+end
+
+-- Lax369799.Morphisms
+section
+namespace Lax369799.Morphisms
+end Lax369799.Morphisms
+end
+
+-- Lax369799.TransitionSystems
+section
+namespace Lax369799.TransitionSystems
+end Lax369799.TransitionSystems
+end
+
+-- Lax369799.TransitionEncoding
+section
+namespace Lax369799.TransitionEncoding
+
+open RankedSystems Morphisms TransitionSystems
+
+abbrev TransitionAlphabet (P : Type) : RankedSet := fun _ => Set P
+
+end Lax369799.TransitionEncoding
+end
+
+-- Lax369799.DirectionReindexing
+section
+namespace Lax369799.DirectionReindexing
+
+open RankedSystems TransitionEncoding
+
+structure Reindexing {P : Type} (S : System (TransitionAlphabet P) 0) where
+  arity : S.val.Vertex → ℕ
+  map : ∀ v, Fin (arity v) → Fin (S.val.graph.label v).1
+  surjective : ∀ v, Function.Surjective (map v)
+
+def graph {P : Type} (S : System (TransitionAlphabet P) 0) (R : Reindexing S) :
+    Presentation (TransitionAlphabet P) 0 S.val.Vertex where
+  label := fun v => ⟨R.arity v, (S.val.graph.label v).2⟩
+  initial := S.val.graph.initial
+  root := ∅
+  edge := fun v d t => ∃ i : Fin (R.arity v), d = i.val ∧ S.val.graph.edge v (R.map v i).val t
+  direction_valid := by rintro v d t ⟨i, rfl, _⟩; exact i.isLt
+
+/-- Canonical realization, retaining exactly the original vertex type. -/
+def system {P : Type} (S : System (TransitionAlphabet P) 0) (R : Reindexing S) :
+    System (TransitionAlphabet P) 0 := by
+  let G := graph S R
+  have hstep {v w : S.val.Vertex} (h : S.val.graph.Step v w) : G.Step v w := by
+    obtain ⟨d, hd⟩ := h
+    let i : Fin (S.val.graph.label v).1 := ⟨d, S.val.graph.direction_valid _ _ _ hd⟩
+    obtain ⟨j, hj⟩ := R.surjective v i
+    exact ⟨j.val, j, rfl, by simpa only [hj] using hd⟩
+  have hreach (v : S.val.Vertex) : G.Reachable v := by
+    obtain ⟨a, ha, hp⟩ := S.val.reachable v
+    have hi : S.val.graph.initial a := ha.elim id (fun h => by rw [S.property.2.1] at h; exact h.elim)
+    refine ⟨a, Or.inl hi, ?_⟩
+    induction hp with
+    | refl => exact .refl
+    | @tail y z hp hyz ih => exact ih.tail (hstep hyz)
+  let U : SetSystem (TransitionAlphabet P) 0 := ⟨S.val.size, G, hreach⟩
+  have hdet : U.Deterministic := by
+    refine ⟨S.property.1, rfl, ?_⟩
+    intro v d hd
+    let i : Fin (R.arity v) := ⟨d, hd⟩
+    obtain ⟨t, ht, hu⟩ := S.property.2.2 v (R.map v i).val (R.map v i).isLt
+    refine ⟨t, ⟨i, rfl, ht⟩, ?_⟩
+    rintro t' ⟨j, hj, ht'⟩
+    have hji : j = i := Fin.ext hj.symm
+    subst j
+    exact hu t' ht'
+  exact ⟨U, hdet⟩
+
+end Lax369799.DirectionReindexing
+end
+
+-- Lax369799.FinitePresentations
+section
+namespace Lax369799.FinitePresentations
+
+open RankedSystems
+
+structure FiniteSystem (A : RankedSet) (n : ℕ) where
+  size : ℕ
+  graph : Presentation A n (Fin size)
+
+abbrev FiniteSystem.Vertex {A : RankedSet} {n : ℕ} (S : FiniteSystem A n) := Fin S.size
+
+def ofSetSystem {A : RankedSet} {n : ℕ} (S : SetSystem A n) : FiniteSystem A n :=
+  ⟨S.size, S.graph⟩
+
+def atomic {A : RankedSet} {n : ℕ} (a : A n) : FiniteSystem A n :=
+  ofSetSystem (RankedSystems.atomic a)
+
+def reindex {A : RankedSet} {n : ℕ} {V W : Type}
+    (G : Presentation A n V) (e : V ≃ W) : Presentation A n W where
+  label := fun w => G.label (e.symm w)
+  initial := fun w => G.initial (e.symm w)
+  root := fun w => G.root (e.symm w)
+  edge := fun w d t => G.edge (e.symm w) d (Sum.map e.symm id t)
+  direction_valid := fun _ d _ h => G.direction_valid _ d _ h
+
+noncomputable def enumerate {A : RankedSet} {n : ℕ} {V : Type} [Fintype V]
+    (G : Presentation A n V) : FiniteSystem A n :=
+  ⟨Fintype.card V, reindex G (Fintype.equivFin V)⟩
+
+/-- Turn all initial vertices into roots without deleting vertices. -/
+def plant {A : RankedSet} {n : ℕ} (S : FiniteSystem A n) : FiniteSystem A n where
+  size := S.size
+  graph := { S.graph with initial := ∅, root := S.graph.root ∪ S.graph.initial }
+
+/-- A two-component pattern for disjoint union. -/
+def binary {A : RankedSet} {n : ℕ} (a b : A n) : FiniteSystem A n where
+  size := 2
+  graph := {
+    label := Fin.cases ⟨n, a⟩ (fun _ => ⟨n, b⟩)
+    initial := Set.univ
+    root := ∅
+    edge := fun _ d t => ∃ i : Fin n, d = i.val ∧ t = .inr i
+    direction_valid := by
+      rintro v d t ⟨i, rfl, _⟩
+      exact Fin.cases i.isLt (fun _ => i.isLt) v }
+
+abbrev Inner {A : RankedSet} {n : ℕ} {V : Type}
+    (P : Presentation (FiniteSystem A) n V) (v : V) := (P.label v).2
+
+/-- A vertex of a flattened presentation retains its outer and inner positions. -/
+abbrev FlattenedVertex {A : RankedSet} {n : ℕ} {V : Type}
+    (P : Presentation (FiniteSystem A) n V) := (v : V) × (Inner P v).Vertex
+
+def flattenPresentation {A : RankedSet} {n : ℕ} {V : Type}
+    (P : Presentation (FiniteSystem A) n V) :
+    Presentation A n (FlattenedVertex P) where
+  label := fun v => (Inner P v.1).graph.label v.2
+  initial := fun v => P.initial v.1 ∧ (Inner P v.1).graph.initial v.2
+  root := fun v => (Inner P v.1).graph.root v.2 ∨
+    (P.root v.1 ∧ (Inner P v.1).graph.initial v.2)
+  edge := fun v d t =>
+    (∃ w, (Inner P v.1).graph.edge v.2 d (.inl w) ∧ t = .inl ⟨v.1, w⟩) ∨
+    (∃ i : Fin (P.label v.1).1, (Inner P v.1).graph.edge v.2 d (.inr i) ∧
+      ((∃ w : (v : V) × (Inner P v).Vertex,
+        P.edge v.1 i.val (.inl w.1) ∧ (Inner P w.1).graph.initial w.2 ∧ t = .inl w) ∨
+       (∃ j, P.edge v.1 i.val (.inr j) ∧ t = .inr j)))
+  direction_valid := by
+    intro v d t h
+    rcases h with ⟨w, hw, _⟩ | ⟨i, hi, _⟩
+    · exact (Inner P v.1).graph.direction_valid _ d _ hw
+    · exact (Inner P v.1).graph.direction_valid _ d _ hi
+
+noncomputable def flatten {A : RankedSet} {n : ℕ}
+    (S : FiniteSystem (FiniteSystem A) n) : FiniteSystem A n :=
+  enumerate (flattenPresentation S.graph)
+
+def relabel {A B : RankedSet} (f : RankedMap A B) {n : ℕ}
+    (S : FiniteSystem A n) : FiniteSystem B n where
+  size := S.size
+  graph := {
+    label := fun v => ⟨(S.graph.label v).1, f _ (S.graph.label v).2⟩
+    initial := S.graph.initial
+    root := S.graph.root
+    edge := S.graph.edge
+    direction_valid := S.graph.direction_valid }
+
+def withLabels {A B : RankedSet} {n : ℕ} (P : FiniteSystem B n)
+    (q : ∀ v : P.Vertex, A (P.graph.label v).1) : FiniteSystem A n where
+  size := P.size
+  graph := {
+    label := fun v => ⟨(P.graph.label v).1, q v⟩
+    initial := P.graph.initial
+    root := P.graph.root
+    edge := P.graph.edge
+    direction_valid := P.graph.direction_valid }
+
+structure PresentationIso {A : RankedSet} {n : ℕ} {V W : Type}
+    (G : Presentation A n V) (H : Presentation A n W) where
+  vertex : V ≃ W
+  label : ∀ v, H.label (vertex v) = G.label v
+  initial : ∀ v, H.initial (vertex v) ↔ G.initial v
+  root : ∀ v, H.root (vertex v) ↔ G.root v
+  edge : ∀ v d t, H.edge (vertex v) d (Sum.map vertex id t) ↔ G.edge v d t
+
+def Isomorphic {A : RankedSet} {n : ℕ} (S T : FiniteSystem A n) : Prop :=
+  Nonempty (PresentationIso S.graph T.graph)
+
+end Lax369799.FinitePresentations
+end
+
+-- Lax369799.FiniteContexts
+section
+namespace Lax369799.FiniteContexts
+end Lax369799.FiniteContexts
+end
+
+-- Lax369799.FiniteContextualOrder
+section
+namespace Lax369799.FiniteContextualOrder
+end Lax369799.FiniteContextualOrder
+end
+
+-- Lax369799.FiniteSyntacticAlgebra
+section
+namespace Lax369799.FiniteSyntacticAlgebra
+
+open RankedSystems (RankedSet)
+
+open FinitePresentations FiniteContextualOrder
+
+structure Algebra (A : RankedSet) where
+  eval : ∀ n, FiniteSystem A n → A n
+  unit : ∀ n (a : A n), eval n (atomic a) = a
+  associative : ∀ n (S : FiniteSystem (FiniteSystem A) n),
+    eval n (relabel eval S) = eval n (flatten S)
+  isomorphic : ∀ n (S T : FiniteSystem A n), Isomorphic S T → eval n S = eval n T
+
+def sumValue {A : RankedSet} (E : Algebra A) {n : ℕ} (a b : A n) : A n :=
+  E.eval n (binary a b)
+
+end Lax369799.FiniteSyntacticAlgebra
+end
+
+-- Lax369799.FiniteAcceptance
+section
+namespace Lax369799.FiniteAcceptance
+end Lax369799.FiniteAcceptance
+end
+
+-- Lax369799.PresentationCovers
+section
+namespace Lax369799.PresentationCovers
+
+open RankedSystems Morphisms
+
+structure Cover {A : RankedSet} {n : ℕ} {V W : Type}
+    (S : Presentation A n V) (T : Presentation A n W) where
+  toFun : V → W
+  label : ∀ v, T.label (toFun v) = S.label v
+  initial : ∀ v, v ∈ S.initial → toFun v ∈ T.initial
+  root : ∀ v, v ∈ S.root → toFun v ∈ T.root
+  edge : ∀ v d t, S.edge v d t → T.edge (toFun v) d (Sum.map toFun id t)
+  initial_lift : ∀ w, w ∈ T.initial → ∃ v, v ∈ S.initial ∧ toFun v = w
+  root_lift : ∀ w, w ∈ T.root → ∃ v, v ∈ S.root ∧ toFun v = w
+  edge_lift : ∀ v d t, T.edge (toFun v) d t →
+    ∃ s, S.edge v d s ∧ Sum.map toFun id s = t
+
+end Lax369799.PresentationCovers
+end
+
+-- Lax369799.FiniteMorphisms
+section
+namespace Lax369799.FiniteMorphisms
+
+open RankedSystems (RankedSet)
+
+open FinitePresentations FiniteContexts FiniteContextualOrder FiniteAcceptance
+
+structure Morphism {A : RankedSet} {n : ℕ} (S T : FiniteSystem A n) where
+  toFun : S.Vertex → T.Vertex
+  initial : ∀ v, S.graph.initial v → T.graph.initial (toFun v)
+  root : ∀ v, S.graph.root v → T.graph.root (toFun v)
+  label : ∀ v, T.graph.label (toFun v) = S.graph.label v
+  edge : ∀ v d t, S.graph.edge v d t → T.graph.edge (toFun v) d (Sum.map toFun id t)
+
+end Lax369799.FiniteMorphisms
+end
+
+-- Lax369799.SetSystemAlgebras
+section
+namespace Lax369799.SetSystemAlgebras
+
+open RankedSystems (RankedSet)
+
+open FinitePresentations FiniteSyntacticAlgebra
+
+def UnfoldEquivalent {A : RankedSet} {n : ℕ} (S T : FiniteSystem A n) : Prop :=
+  ∃ U : FiniteSystem A n,
+    ∃ f : PresentationCovers.Cover U.graph S.graph,
+    ∃ g : PresentationCovers.Cover U.graph T.graph,
+      Function.Surjective f.toFun ∧ Function.Surjective g.toFun
+
+structure SetAlgebra (A : RankedSet) extends Algebra A where
+  unfold_invariant : ∀ n (S T : FiniteSystem A n),
+    UnfoldEquivalent S T → eval n S = eval n T
+  morphism : ∀ n (S T : FiniteSystem A n), Nonempty (FiniteMorphisms.Morphism S T) →
+    sumValue toAlgebra (eval n T) (eval n S) = eval n T
+
+end Lax369799.SetSystemAlgebras
+end
+
+-- Lax369799.PortReindexing
+section
+namespace Lax369799.PortReindexing
+
+open RankedSystems (RankedSet System)
+
+open TransitionEncoding FinitePresentations SetSystemAlgebras DirectionReindexing
+
+def rename {Y : RankedSet} {m n : ℕ} (P : FiniteSystem Y m) (σ : Fin m → Fin n) :
+    FiniteSystem Y n where
+  size := P.size
+  graph := {
+    label := P.graph.label
+    initial := P.graph.initial
+    root := P.graph.root
+    edge := fun v d t => match t with
+      | .inl w => P.graph.edge v d (.inl w)
+      | .inr i => ∃ j, σ j = i ∧ P.graph.edge v d (.inr j)
+    direction_valid := by
+      intro v d t h
+      cases t with
+      | inl w => exact P.graph.direction_valid _ _ _ h
+      | inr i => obtain ⟨j, _, hj⟩ := h; exact P.graph.direction_valid _ _ _ hj }
+
+axiom evaluation {P : Type} {Y : RankedSet} (S : System (TransitionAlphabet P) 0)
+    (R : Reindexing S) (B : ∀ v : S.val.Vertex, FiniteSystem Y (R.arity v)) (E : SetAlgebra Y) :
+    E.eval 0 (withLabels (ofSetSystem S.val) (fun v => E.eval _ (rename (B v) (R.map v)))) =
+      E.eval 0 (withLabels (ofSetSystem (DirectionReindexing.system S R).val)
+        (fun v => E.eval _ (B v)))
+
+end Lax369799.PortReindexing
+end

@@ -1,0 +1,195 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Analysis.Convex.Segment
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Combinatorics.SimpleGraph.Connectivity.Connected
+import Mathlib.Combinatorics.SimpleGraph.Maps
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.Finset.Card
+import Mathlib.Data.Finset.Image
+import Mathlib.Data.Finset.Prod
+import Mathlib.Data.Fintype.Fin
+import Mathlib.Data.Fintype.Option
+import Mathlib.Data.Fintype.Prod
+import Mathlib.Data.Fintype.Sum
+import Mathlib.Data.Real.Basic
+import Mathlib.Order.ConditionallyCompleteLattice.Basic
+import Mathlib.Order.Lattice.Nat
+
+-- Lax434930.PolynomialTime
+section
+namespace Lax434930.PolynomialTime
+end Lax434930.PolynomialTime
+end
+
+-- Lax366914.Geography
+section
+namespace Lax366914.Geography
+
+open scoped Classical
+
+open Lax434930.PolynomialTime
+
+structure Input where
+  n : ℕ
+  arc : Fin n → Fin n → Prop
+  start : Fin n
+
+end Lax366914.Geography
+end
+
+-- Lax366914.Construction
+section
+namespace Lax366914.Construction
+
+open Geography
+
+open scoped Classical
+
+/-- An ordered pair is an action precisely when it is an arc of the input. -/
+abbrev Arc (G : Input) := Fin G.n × Fin G.n
+
+/-- Tags in order are transition, reply, private and balancing. The two
+Booleans in the last two alternatives select the weight, false for 4
+and true for 8. A pair of opposite arcs gives two transition tags. -/
+abbrev Path (G : Input) :=
+  (Arc G × Arc G) ⊕ Fin G.n ⊕ (Arc G × Bool) ⊕ Bool
+
+/-- On the left, `some e` is an action and `none` is the extra vertex.
+On the right, a path tag and a zero-based position name a path vertex. -/
+abbrev Vertex (G : Input) := Option (Arc G) ⊕ (Path G × Fin 68)
+
+def label (color : Bool) : ℕ := if color then 8 else 4
+
+def weight (G : Input) (c : Fin G.n → Bool) : Path G → ℕ
+  | .inl (e, _) => label (c e.2)
+  | .inr (.inl v) => label (!(c v))
+  | .inr (.inr (.inl (_, b))) => label b
+  | .inr (.inr (.inr b)) => label b
+
+def lengthOf (w : ℕ) : ℕ := if w = 4 then 13 else 68
+
+def attached (G : Input) : Path G → Option (Arc G) → Prop
+  | .inl (e, f), some x => x = e ∨ x = f
+  | .inr (.inl v), some x => x.1 = v
+  | .inr (.inr (.inl (e, _))), some x => x = e
+  | .inr (.inr (.inr _)), none => True
+  | _, _ => False
+
+/-- The path set before the private corrections. -/
+def basic (G : Input) : Path G → Prop
+  | .inl (e, f) => G.arc e.1 e.2 ∧ G.arc f.1 f.2 ∧ e.2 = f.1
+  | .inr (.inl v) => (∃ u, G.arc u v) ∧ ∃ w, G.arc v w
+  | _ => False
+
+/-- XOR is parity in each of the two weight classes. Each path is
+counted once, regardless of the number of attachments. -/
+noncomputable def total (G : Input) (c : Fin G.n → Bool) (S : Finset (Path G)) : ℕ :=
+  4 * ((S.filter (fun i => weight G c i = 4)).card % 2) +
+  8 * ((S.filter (fun i => weight G c i = 8)).card % 2)
+
+def desired (G : Input) (c : Fin G.n → Bool) (e : Arc G) : ℕ :=
+  if e.1 = G.start then 0 else label (c e.1)
+
+noncomputable def correction (G : Input) (c : Fin G.n → Bool) (e : Arc G) : ℕ :=
+  total G c (Finset.univ.filter (fun i => basic G i ∧ attached G i (some e))) ^^^
+    desired G c e
+
+def hasBit (w : ℕ) (b : Bool) : Prop :=
+  w.testBit (if b then 3 else 2) = true
+
+noncomputable def beforeBalance (G : Input) (c : Fin G.n → Bool) : Path G → Prop
+  | .inr (.inr (.inl (e, b))) => G.arc e.1 e.2 ∧ hasBit (correction G c e) b
+  | i => basic G i
+
+noncomputable def imbalance (G : Input) (c : Fin G.n → Bool) : ℕ :=
+  total G c (Finset.univ.filter (beforeBalance G c))
+
+noncomputable def present (G : Input) (c : Fin G.n → Bool) : Path G → Prop
+  | .inr (.inr (.inr b)) => hasBit (imbalance G c) b
+  | i => beforeBalance G c i
+
+noncomputable def inUse (G : Input) (c : Fin G.n → Bool) : Vertex G → Prop
+  | .inl (some e) => G.arc e.1 e.2
+  | .inl none => imbalance G c ≠ 0
+  | .inr (i, k) => present G c i ∧ k.val < lengthOf (weight G c i)
+
+noncomputable def live (G : Input) (c : Fin G.n → Bool) : Finset (Vertex G) :=
+  Finset.univ.filter (inUse G c)
+
+/-- One orientation suffices for each edge. The graph constructor takes
+the symmetric closure and excludes self-loops. -/
+def link (G : Input) (a : Arc G) : Vertex G → Vertex G → Prop
+  | .inl (some e), .inl (some f) => e.1 = f.1 ∨ e.2 = f.2
+  | .inl none, .inl (some e) => e = a
+  | .inr (i, _), .inl t => attached G i t
+  | .inr (i, k), .inr (j, l) => i = j ∧ k.val + 1 = l.val
+  | _, _ => False
+
+noncomputable def network (G : Input) (c : Fin G.n → Bool) (a : Arc G) :
+    SimpleGraph (Vertex G) :=
+  SimpleGraph.fromRel (fun x y => inUse G c x ∧ inUse G c y ∧ link G a x y)
+
+end Lax366914.Construction
+end
+
+-- Lax366914.NodeKayles
+section
+namespace Lax366914.NodeKayles
+
+open scoped Classical
+
+variable {V : Type}
+
+/-- The surviving vertices after choosing a legal vertex v. -/
+noncomputable def move (G : SimpleGraph V) (S : Finset V) (v : V) : Finset V :=
+  S.filter fun w => w ≠ v ∧ ¬ G.Adj v w
+
+end Lax366914.NodeKayles
+end
+
+-- Lax366914.History
+section
+namespace Lax366914.History
+
+open Geography Construction
+
+open scoped Classical
+
+variable (G : Input) (c : Fin G.n → Bool) (a : Arc G)
+
+/-- The full position, with any surviving path fragments still present. -/
+noncomputable def remaining (H : List (Vertex G)) : Finset (Vertex G) :=
+  H.foldl (NodeKayles.move (network G c a)) (live G c)
+
+noncomputable def record (H : List (Vertex G)) : Finset (Arc G) :=
+  Finset.univ.filter fun e => Sum.inl (some e) ∈ H
+
+def Entered (R : Finset (Arc G)) (u : Fin G.n) : Prop :=
+  u = G.start ∨ ∃ e ∈ R, e.2 = u
+
+noncomputable def intact (S : Finset (Vertex G)) : Finset (Path G) :=
+  Finset.univ.filter fun i =>
+    present G c i ∧
+    ∀ k : Fin 68, k.val < lengthOf (weight G c i) → Sum.inr (i, k) ∈ S
+
+noncomputable def core (S : Finset (Vertex G)) : Finset (Vertex G) :=
+  S.filter fun v =>
+    match v with
+    | .inl _ => True
+    | .inr (i, _) => i ∈ intact G c S
+
+noncomputable def K (H : List (Vertex G)) : Finset (Vertex G) :=
+  core G c (remaining G c a H)
+
+def Supported (S : Finset (Vertex G)) (R : Finset (Arc G)) (e : Arc G) : Prop :=
+  Sum.inl (some e) ∈ S ∧ Entered G R e.1
+
+def Admissible (H : List (Vertex G)) : Prop :=
+  ∀ e f, Supported G (K G c a H) (record G H) e →
+    Supported G (K G c a H) (record G H) f → e.1 = f.1
+
+end Lax366914.History
+end

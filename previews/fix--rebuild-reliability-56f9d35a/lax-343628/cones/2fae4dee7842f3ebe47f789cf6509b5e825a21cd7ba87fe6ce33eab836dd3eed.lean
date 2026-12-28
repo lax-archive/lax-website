@@ -1,0 +1,96 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Data.PNat.Basic
+import Mathlib.Probability.Distributions.Uniform
+import Mathlib.Probability.ProbabilityMassFunction.Constructions
+
+-- Lax343628.Algorithm
+section
+namespace Lax343628.Algorithm
+
+open scoped ENNReal Classical BigOperators
+
+noncomputable section
+
+/-- A string in $\{0,1\}^n$. `Fin n` indexes positions $0,\ldots,n-1$;
+`Fin 2` consists of the values zero and one. -/
+abbrev BitString (n : ℕ) := Fin n → Fin 2
+
+/-- A population of positive size $\mu$, with entries indexed separately even when equal.
+An iteration writes the offspring into the slot of the deleted entry, or discards it if it
+is deleted itself; up to the order of entries, this is adding it and then deleting. -/
+abbrev Population (n : ℕ) (μ : ℕ+) := Fin (μ : ℕ) → BitString n
+
+/-- The all-one string $1^n$, the unique optimum of $\mathrm{Jump}_k$ when $1\le k\le n$. -/
+def optimum (n : ℕ) : BitString n := fun _ ↦ 1
+
+/-- A Bernoulli bit, equal to one with probability $p$ for $0\le p\le1$.
+Outside this interval it always returns the bit 0; all algorithm claims use valid probabilities. -/
+def coin (p : ℝ) : PMF (Fin 2) :=
+  if h : 0 ≤ p ∧ p ≤ 1 then
+    PMF.ofFintype (fun b : Fin 2 ↦ ENNReal.ofReal (if b = 1 then p else 1 - p))
+      -- Lean checks this proof that the probabilities sum to one; readers can skip it.
+      (by simp_all [Fin.sum_univ_two, ← ENNReal.ofReal_add])
+  else PMF.pure 0
+
+/-- Independent Bernoulli bits, each equal to one with probability $p$: a string $x$ has
+probability $\prod_j \Pr[\text{coin}=x_j]$, which is $p^{|x|_1}(1-p)^{n-|x|_1}$ for
+$0\le p\le1$. Here `coin p b` is the probability that the coin shows the bit `b`. -/
+def independentBits (n : ℕ) (p : ℝ) : PMF (BitString n) :=
+  PMF.ofFintype (fun x ↦ ∏ j, coin p (x j))
+    -- Lean checks this proof that the probabilities sum to one; readers can skip it.
+    (by
+      have h := (coin p).tsum_coe
+      rw [tsum_fintype] at h
+      rw [← Fintype.prod_sum]
+      simp [h])
+
+/-- Uniform crossover: at each position an independent fair mask bit selects one parent.
+Sampling the mask uniformly among all bit strings gives independent fair choices. -/
+def crossover {n : ℕ} (x y mask : BitString n) : BitString n :=
+  fun j ↦ if mask j = 1 then x j else y j
+
+/-- Flip exactly the positions where the mutation mask is one. -/
+def mutate {n : ℕ} (x mask : BitString n) : BitString n :=
+  fun j ↦ if mask j = 1 then 1 - x j else x j
+
+/-- Uniform deletion among the $\mu+1$ entries of minimal `fitness`, including the offspring.
+The minimum exists because the enlarged population is finite and nonempty. -/
+def deletionIndex {n : ℕ} (fitness : BitString n → ℝ) {μ : ℕ+}
+    (Q : Fin ((μ : ℕ) + 1) → BitString n) : PMF (Fin ((μ : ℕ) + 1)) :=
+  PMF.uniformOfFinset
+    (Finset.univ.filter fun i ↦ ∀ j, fitness (Q i) ≤ fitness (Q j))
+    -- Lean checks this proof that a minimal entry exists; readers can skip it.
+    (by simpa [Finset.filter_nonempty_iff] using Finite.exists_min fun j ↦ fitness (Q j))
+
+/-- One iteration of the $(\mu+1)$ GA, maximizing `fitness`.
+Crossover parents are independent uniform draws with replacement; the mutation-only
+parent is uniform. Mutation flips each bit independently with probability $1/n$.
+The offspring is inserted even if it equals an existing entry, before a worst entry is deleted.
+Each `←` draws a sample from the distribution on its right. -/
+def step {n : ℕ} (fitness : BitString n → ℝ) {μ : ℕ+} (p_c : ℝ) (P : Population n μ) :
+    PMF (Population n μ) := do
+  let useCrossover ← coin p_c
+  -- `z'` is the uniform crossover of the parents `P u` and `P v`, or the parent `P u` itself.
+  let z' ← if useCrossover = 1 then do
+      let (u, v) ← PMF.uniformOfFintype (Fin (μ : ℕ) × Fin (μ : ℕ))
+      let crossMask ← PMF.uniformOfFintype (BitString n)
+      pure (crossover (P u) (P v) crossMask)
+    else do
+      let u ← PMF.uniformOfFintype (Fin (μ : ℕ))
+      pure (P u)
+  let flipMask ← independentBits n (1 / (n : ℝ))
+  let z := mutate z' flipMask
+  -- `Q` lists the μ + 1 entries: the population `P`, followed by the offspring `z`.
+  let Q := Fin.lastCases z P
+  let d ← deletionIndex fitness Q
+  -- Deleting an old entry puts z into its slot; deleting the offspring (the last entry of
+  -- `Q`) leaves P unchanged.
+  pure (if h : d.val < (μ : ℕ) then Function.update P ⟨d.val, h⟩ z else P)
+
+end
+
+end Lax343628.Algorithm
+end

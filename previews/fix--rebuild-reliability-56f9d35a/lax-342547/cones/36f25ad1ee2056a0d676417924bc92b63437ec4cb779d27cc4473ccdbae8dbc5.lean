@@ -1,0 +1,262 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Lean.Elab.Tactic.Omega
+import Mathlib.Algebra.Field.ZMod
+import Mathlib.Algebra.Module.ZMod
+import Mathlib.Analysis.SpecialFunctions.Pow.NNReal
+import Mathlib.Data.Finset.Powerset
+import Mathlib.Data.Fintype.Powerset
+import Mathlib.Data.Fintype.Sigma
+import Mathlib.Data.Matrix.Block
+import Mathlib.Data.Matrix.ColumnRowPartitioned
+import Mathlib.Data.Matrix.Mul
+import Mathlib.Data.ZMod.Basic
+import Mathlib.LinearAlgebra.Basis.VectorSpace
+import Mathlib.LinearAlgebra.BilinearForm.Basic
+import Mathlib.LinearAlgebra.BilinearMap
+import Mathlib.LinearAlgebra.Dimension.Constructions
+import Mathlib.LinearAlgebra.Dimension.Finite
+import Mathlib.LinearAlgebra.Dimension.LinearMap
+import Mathlib.LinearAlgebra.Dual.Lemmas
+import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
+import Mathlib.LinearAlgebra.Finsupp.LSum
+import Mathlib.LinearAlgebra.Isomorphisms
+import Mathlib.LinearAlgebra.Matrix.BilinearForm
+import Mathlib.LinearAlgebra.Matrix.Rank
+import Mathlib.LinearAlgebra.Matrix.Trace
+import Mathlib.LinearAlgebra.Pi
+import Mathlib.LinearAlgebra.Projection
+import Mathlib.LinearAlgebra.Quotient.Basic
+import Mathlib.Probability.Distributions.Uniform
+import Mathlib.Probability.ProbabilityMassFunction.Constructions
+import Mathlib.Tactic.DeriveFintype
+
+-- Lax342547.MomentSpace
+section
+namespace Lax342547.MomentSpace
+
+abbrev Binary := ZMod 2
+
+def SelectorCoordinates (b degree : ℕ) :=
+  {S : Finset (Fin b) // S.card ≤ degree}
+
+def selectorEval {b degree : ℕ} (s : Fin b → Binary)
+    (c : SelectorCoordinates b degree) : Binary := ∏ i ∈ c.val, s i
+
+variable {Label Coord Base : Type}
+
+def baseEval (z : Base → Binary) : Option Base → Binary
+  | none => 1
+  | some i => z i
+
+def point (p : Label → Coord → Binary) (s : Label) (z : Base → Binary)
+    (i : Coord × Option Base) : Binary := p s i.1 * baseEval z i.2
+
+def pointMoment (p : Label → Coord → Binary) (s : Label) (z : Base → Binary) :
+    Matrix (Coord × Option Base) (Coord × Option Base) Binary :=
+  fun i j => point p s z i * point p s z j
+
+end Lax342547.MomentSpace
+end
+
+-- Lax342547.ExactPins
+section
+namespace Lax342547.ExactPins
+end Lax342547.ExactPins
+end
+
+-- Lax342547.ProjectedPins
+section
+namespace Lax342547.ProjectedPins
+end Lax342547.ProjectedPins
+end
+
+-- Lax342547.TableSpaces
+section
+namespace Lax342547.TableSpaces
+end Lax342547.TableSpaces
+end
+
+-- Lax342547.NominalPrimal
+section
+namespace Lax342547.NominalPrimal
+end Lax342547.NominalPrimal
+end
+
+-- Lax342547.KeySpans
+section
+namespace Lax342547.KeySpans
+end Lax342547.KeySpans
+end
+
+-- Lax342547.CutProfiles
+section
+namespace Lax342547.CutProfiles
+end Lax342547.CutProfiles
+end
+
+-- Lax342547.TagGeometry
+section
+namespace Lax342547.TagGeometry
+
+open Lax342547.MomentSpace
+
+abbrev Tag (k : ℕ) := ZMod (2 * k + 1)
+
+def interval (k : ℕ) (d : Tag k) : Finset (Tag k) :=
+  Finset.univ.image (fun i : Fin k => d + (i.val + 1 : ℕ))
+
+abbrev Base (k n : ℕ) := ((Tag k × Tag k) × Fin n) ⊕ (Fin 3 × Fin n)
+
+def allowedBase (k n : ℕ) (l : Tag k) : Set (Base k n)
+  | Sum.inl ((d, _), _) => l ∈ interval k d
+  | Sum.inr _ => True
+
+end Lax342547.TagGeometry
+end
+
+-- Lax342547.ConcreteGeometry
+section
+namespace Lax342547.ConcreteGeometry
+
+open Lax342547.MomentSpace Lax342547.TagGeometry
+
+abbrev Coordinate (k n b degree : ℕ) := SelectorCoordinates b degree × Option (Base k n)
+
+abbrev Moment (k n b degree : ℕ) := Matrix (Coordinate k n b degree) (Coordinate k n b degree) Binary
+
+def ordinary {k n : ℕ} (d t : Tag k) (i : Fin n) : Base k n := Sum.inl ((d, t), i)
+
+def shared {k n : ℕ} (i : Fin n) : Base k n := Sum.inr (0, i)
+
+def emptySelector (b degree : ℕ) : SelectorCoordinates b degree := ⟨∅, Nat.zero_le _⟩
+
+def pairLeft {n r : ℕ} (h : 2 * r ≤ n) (ρ : Fin r) : Fin n := ⟨2 * ρ.val, by omega⟩
+
+def pairRight {n r : ℕ} (h : 2 * r ≤ n) (ρ : Fin r) : Fin n := ⟨2 * ρ.val + 1, by omega⟩
+
+def matrixEntry {I : Type} (i j : I) : Matrix I I Binary →ₗ[Binary] Binary where
+  toFun w := w i j
+  map_add' _ _ := rfl
+  map_smul' _ _ := rfl
+
+def blockTester {k n b degree r : ℕ} (h : 2 * r ≤ n) (c : Fin n → Base k n) :
+    Moment k n b degree →ₗ[Binary] Binary :=
+  ∑ ρ : Fin r, matrixEntry (emptySelector b degree, some (c (pairLeft h ρ)))
+    (emptySelector b degree, some (c (pairRight h ρ)))
+
+def etaO {k n b degree r : ℕ} (h : 2 * r ≤ n) : Moment k n b degree →ₗ[Binary] Binary :=
+  ∑ d : Tag k, ∑ t : Tag k, blockTester h (ordinary d t)
+
+def eta {k n b degree r : ℕ} (h : 2 * r ≤ n) : Moment k n b degree →ₗ[Binary] Binary :=
+  etaO h + blockTester h shared
+
+end Lax342547.ConcreteGeometry
+end
+
+-- Lax342547.RawFrames
+section
+namespace Lax342547.RawFrames
+end Lax342547.RawFrames
+end
+
+-- Lax342547.ConcreteCut
+section
+namespace Lax342547.ConcreteCut
+end Lax342547.ConcreteCut
+end
+
+-- Lax342547.Atoms
+section
+namespace Lax342547.Atoms
+end Lax342547.Atoms
+end
+
+-- Lax342547.WitnessAtoms
+section
+namespace Lax342547.WitnessAtoms
+
+open Lax342547.MomentSpace Lax342547.TagGeometry Lax342547.ConcreteGeometry
+
+open Lax342547.ConcreteCut Lax342547.Atoms
+
+structure PointAtom (k n b degree : ℕ) where
+  tag : Tag k
+  label : Fin b → Binary
+  base : Base k n → Binary
+  supported : ∀ i, i ∉ allowedBase k n tag → base i = 0
+
+end Lax342547.WitnessAtoms
+end
+
+-- Lax342547.SmallTables
+section
+namespace Lax342547.SmallTables
+end Lax342547.SmallTables
+end
+
+-- Lax342547.TableContractions
+section
+namespace Lax342547.TableContractions
+end Lax342547.TableContractions
+end
+
+-- Lax342547.PairedWitnesses
+section
+namespace Lax342547.PairedWitnesses
+
+open Lax342547.MomentSpace Lax342547.TagGeometry Lax342547.ConcreteGeometry
+
+open Lax342547.ConcreteCut Lax342547.CutProfiles Lax342547.Atoms Lax342547.WitnessAtoms
+
+open Lax342547.RawFrames Lax342547.ExactPins Lax342547.ProjectedPins
+
+open Lax342547.SmallTables Lax342547.TableContractions
+
+def diagonalBit {k n b degree r : ℕ} (hr : 2 * r ≤ n) (x : PointAtom k n b degree) : Binary :=
+  eta hr (pointMoment (selectorEval (degree := degree)) x.label x.base)
+
+structure Lists (k n b degree r : ℕ) (hr : 2 * r ≤ n) where
+  length : Fin 2 → Fin 2 → ℕ
+  positive : ∀ i z, 1 ≤ length i z
+  short : ∀ i z, length i z ≤ 7
+  left : ∀ i z, Fin (length i z) → PointAtom k n b degree
+  right : ∀ i z, Fin (length i z) → PointAtom k n b degree
+  same_tag : ∀ i z t, (left i z t).tag = (right i z t).tag
+  same_diagonal : ∀ i z t, diagonalBit hr (left i z t) = diagonalBit hr (right i z t)
+  left_fresh : ∀ i, Function.Injective (fun t : Σ z, Fin (length i z) => (left i t.1 t.2).label)
+  right_fresh : ∀ z, Function.Injective (fun t : Σ i, Fin (length i z) => (right t.1 z t.2).label)
+
+variable {k n b degree r : ℕ} {hr : 2 * r ≤ n}
+
+variable {H N : Type} [Fintype H] [Fintype N]
+  {E : Moment k n b degree}
+
+end Lax342547.PairedWitnesses
+end
+
+-- Lax342547.PairedRecipes
+section
+namespace Lax342547.PairedRecipes
+end Lax342547.PairedRecipes
+end
+
+-- Lax342547.PairedKeys
+section
+namespace Lax342547.PairedKeys
+
+open Lax342547.MomentSpace Lax342547.TagGeometry Lax342547.ConcreteGeometry
+
+open Lax342547.CutProfiles Lax342547.PairedWitnesses Lax342547.PairedRecipes
+
+open Lax342547.ExactPins Lax342547.TableSpaces Lax342547.NominalPrimal Lax342547.KeySpans
+
+variable {k n b degree r : ℕ} {hr : 2 * r ≤ n} {H N : Type}
+
+def labels (W : Lists k n b degree r hr) (i : Fin 2) (x : Σ z, Fin (W.length i z)) :=
+  (W.left i x.1 x.2).label
+
+end Lax342547.PairedKeys
+end

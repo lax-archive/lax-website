@@ -1,0 +1,3686 @@
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax794877Proofs.DescriptiveComplexity.Problems.ThreeSat.Defs
+import Lax794877Proofs.DescriptiveComplexity.OccurrenceFormulas
+import Lax280166.CountingCliques
+import Lax280166.CountingDominatingSets
+import Lax280166.CountingFeedbackSets
+import Lax280166.CountingHamiltonCircuits
+import Lax280166.CountingKnapsacks
+import Lax280166.CountingSatVariants
+import Lax280166.CountingSetFamilies
+import Lax280166.CountingSteinerTrees
+import Lax366625.CountingProblems
+import Lax366625.CountingRuns
+import Lax366625.CountingSat
+import Lax366625.HornNumbers
+import Lax366625.MachineNumbers
+import Lax366625.NumberedCircuits
+import Lax366625.QuantitativeLogic
+import Lax366625.SecondOrderCounting
+import Lax366625.WitnessCounting
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax794877.ExampleDatabase
+import Lax794877.PossibleWorlds
+import Lax794877.Queries
+import Lax794877.WeightedWorlds
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax859101.CountingAllSets
+import Lax859101.CountingBipartite
+import Lax859101.CountingDnf
+import Lax859101.CountingNaeSat
+import Lax859101.CountingRestrictedSat
+import Lax859101.OneCallReductions
+import Lax859101.SubtractiveReductions
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+namespace Lax799700.Common.SatOcc
+end Lax799700.Common.SatOcc
+
+namespace Lax799700.ThreeSat
+end Lax799700.ThreeSat
+
+namespace Lax904597.Interpretations
+end Lax904597.Interpretations
+
+namespace Lax904597.Sat
+end Lax904597.Sat
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Interpretations (FOInterpretation)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Sat (SAT Satisfiable)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax799700.ThreeSat (ThreeSatisfiable WidthAtMostThree)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace FirstOrder.Language
+export Lax904597.Sat (sat satIsClause satNegIn satPosIn)
+end FirstOrder.Language
+
+namespace Lax794877Proofs.DescriptiveComplexity.SatOcc
+export Lax799700.Common.SatOcc (IsCl NegIn OccIn PosIn)
+end Lax794877Proofs.DescriptiveComplexity.SatOcc
+
+/-!
+# 3SAT FO-reduces to SAT
+
+This file constructs a first-order reduction from 3SAT to SAT,
+`DescriptiveComplexity.threeSat_fo_reduction_sat : ThreeSAT ≤ᶠᵒ SAT`, over the identity
+of vocabularies. The point of the reduction is the width bound: a 3SAT
+instance is a SAT instance *plus* the promise that every clause has at most
+three literals, and the promise is checked by a closed first-order sentence.
+
+The interpretation (`DescriptiveComplexity.ThreeSatToSat.threeSatToSat`) is
+identity-like – one tag, dimension one – with all relation formulas gated on
+the sentence `DescriptiveComplexity.ThreeSatToSat.wideS` (“some clause has at least four
+distinct literal occurrences”):
+
+* if the input is not wide, the output is a copy of the input, so the output
+  is satisfiable iff the input is (and the width promise holds);
+* if the input is wide, every element of the output becomes an empty clause,
+  so the output is unsatisfiable, matching the violated promise.
+
+The order is not needed: this is an order-free FO reduction (though not a
+quantifier-free one, since `wideS` quantifies over clauses and occurrences).
+-/
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+namespace ThreeSatToSat
+
+open Language Structure SatOcc
+
+/-! ### Order-free formulas over the vocabulary of CNF instances -/
+
+section Builders
+
+variable {α : Type}
+
+/-- `c` is a clause, as a formula. -/
+def clF (c : α) : Lax904597.Sat.sat.Formula α :=
+  Relations.formula₁ Lax904597.Sat.satIsClause (Term.var c)
+
+/-- `x` occurs positively in `c`, as a formula. -/
+def posF (c x : α) : Lax904597.Sat.sat.Formula α :=
+  Relations.formula₂ Lax904597.Sat.satPosIn (Term.var c) (Term.var x)
+
+/-- `x` occurs negatively in `c`, as a formula. -/
+def negF (c x : α) : Lax904597.Sat.sat.Formula α :=
+  Relations.formula₂ Lax904597.Sat.satNegIn (Term.var c) (Term.var x)
+
+/-- `x = y`, as a formula. -/
+def eqF (x y : α) : Lax904597.Sat.sat.Formula α :=
+  Term.equal (Term.var x) (Term.var y)
+
+/-- The literal `(x, s)` occurs in the clause `c`, as a formula. -/
+def occF (s : Bool) (c x : α) : Lax904597.Sat.sat.Formula α :=
+  clF c ⊓ if s then posF c x else negF c x
+
+end Builders
+
+/-- Some clause has at least four distinct literal occurrences, as a sentence:
+the clause is variable `0` and the four occurrence variables are `1`, …, `4`;
+the disjunction ranges over the sign vectors, and distinctness is only
+required between occurrences carrying the same sign. -/
+noncomputable def wideS : Lax904597.Sat.sat.Sentence :=
+  (Formula.iSup fun s : Fin 4 → Bool =>
+      (Formula.iInf fun i : Fin 4 =>
+        occF (s i) (Sum.inr 0) (Sum.inr i.succ)) ⊓
+      Formula.iInf fun p : {p : Fin 4 × Fin 4 // p.1 ≠ p.2 ∧ s p.1 = s p.2} =>
+        ∼(eqF (Sum.inr (p.1.1.succ : Fin 5)) (Sum.inr p.1.2.succ))).iExs (Fin 5)
+
+section Semantics
+
+variable {A : Type} [Lax904597.Sat.sat.Structure A] {α : Type} {v : α → A}
+
+@[simp]
+theorem realize_clF {c : α} : (clF c).Realize v ↔ Lax799700.Common.SatOcc.IsCl (v c) := by
+  rw [clF, Formula.realize_rel₁]
+  exact Iff.rfl
+
+@[simp]
+theorem realize_posF {c x : α} : (posF c x).Realize v ↔ Lax799700.Common.SatOcc.PosIn (v c) (v x) := by
+  rw [posF, Formula.realize_rel₂]
+  exact Iff.rfl
+
+@[simp]
+theorem realize_negF {c x : α} : (negF c x).Realize v ↔ Lax799700.Common.SatOcc.NegIn (v c) (v x) := by
+  rw [negF, Formula.realize_rel₂]
+  exact Iff.rfl
+
+@[simp]
+theorem realize_eqF {x y : α} : (eqF x y).Realize v ↔ v x = v y := by
+  simp [eqF]
+
+@[simp]
+theorem realize_occF {s : Bool} {c x : α} :
+    (occF s c x).Realize v ↔ Lax799700.Common.SatOcc.OccIn (v c) (v x) s := by
+  cases s <;> simp [occF, Lax799700.Common.SatOcc.OccIn]
+
+variable (A)
+
+/-- Some clause has at least four distinct literal occurrences. This is the
+negation of the width bound of 3SAT (`wide_iff_not_widthAtMostThree`). -/
+def Wide : Prop :=
+  ∃ (c : A) (x : Fin 4 → A) (s : Fin 4 → Bool),
+    (∀ i, Lax799700.Common.SatOcc.OccIn c (x i) (s i)) ∧ ∀ i j, i ≠ j → s i = s j → x i ≠ x j
+
+theorem wide_iff_not_widthAtMostThree : Wide A ↔ ¬Lax799700.ThreeSat.WidthAtMostThree A := by
+  constructor
+  · rintro ⟨c, x, s, hocc, hdist⟩ h
+    obtain ⟨i, j, hij, hx, hs⟩ := h c x s hocc
+    exact hdist i j hij hs hx
+  · intro h
+    rw [Lax799700.ThreeSat.WidthAtMostThree] at h
+    push Not at h
+    obtain ⟨c, x, s, hocc, hdist⟩ := h
+    exact ⟨c, x, s, hocc, fun i j hij hs hx => hdist i j hij hx hs⟩
+
+/-- Realization of the formula `wideS` (under any assignment of its – absent –
+free variables). -/
+@[simp]
+theorem realize_wideS {w : Empty → A} : Formula.Realize wideS w ↔ Wide A := by
+  simp only [wideS, Formula.realize_iExs, Formula.realize_iSup, Formula.realize_inf,
+    Formula.realize_iInf, Formula.realize_not, realize_occF, realize_eqF, Sum.elim_inr]
+  constructor
+  · rintro ⟨e, s, hocc, hdist⟩
+    exact ⟨e 0, fun i => e i.succ, s, hocc, fun i j hij hs => hdist ⟨(i, j), hij, hs⟩⟩
+  · rintro ⟨c, x, s, hocc, hdist⟩
+    refine ⟨Fin.cases c x, s, fun i => ?_, fun p => ?_⟩
+    · simpa using hocc i
+    · simpa using hdist p.1.1 p.1.2 p.2.1 p.2.2
+
+/-! ### The same check over the ordered expansion
+
+The reductions that build gadgets over `SatOcc.satOrd` (Max Cut, 1-in-SAT)
+gate themselves on the width check too, and need it as a formula of the
+ordered vocabulary. -/
+
+section Ordered
+
+end Ordered
+
+end Semantics
+
+/-! ### The interpretation -/
+
+section Characterizations
+
+end Characterizations
+
+/-! ### Correctness -/
+
+end ThreeSatToSat
+
+end Lax794877Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax794877Proofs.DescriptiveComplexity.Ordered
+import Lax280166.CountingCliques
+import Lax280166.CountingDominatingSets
+import Lax280166.CountingFeedbackSets
+import Lax280166.CountingHamiltonCircuits
+import Lax280166.CountingKnapsacks
+import Lax280166.CountingSatVariants
+import Lax280166.CountingSetFamilies
+import Lax280166.CountingSteinerTrees
+import Lax366625.CountingProblems
+import Lax366625.CountingRuns
+import Lax366625.CountingSat
+import Lax366625.HornNumbers
+import Lax366625.MachineNumbers
+import Lax366625.NumberedCircuits
+import Lax366625.QuantitativeLogic
+import Lax366625.SecondOrderCounting
+import Lax366625.WitnessCounting
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax794877.ExampleDatabase
+import Lax794877.PossibleWorlds
+import Lax794877.Queries
+import Lax794877.WeightedWorlds
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax859101.CountingAllSets
+import Lax859101.CountingBipartite
+import Lax859101.CountingDnf
+import Lax859101.CountingNaeSat
+import Lax859101.CountingRestrictedSat
+import Lax859101.OneCallReductions
+import Lax859101.SubtractiveReductions
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+namespace Lax794877Proofs.DescriptiveComplexity.FOInterpretation
+end Lax794877Proofs.DescriptiveComplexity.FOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity.OrderedFOReduction
+end Lax794877Proofs.DescriptiveComplexity.OrderedFOReduction
+
+namespace Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation
+end Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity.RelOrderedFOReduction
+end Lax794877Proofs.DescriptiveComplexity.RelOrderedFOReduction
+
+namespace Lax904597.Interpretations
+end Lax904597.Interpretations
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax904597.Relativized
+end Lax904597.Relativized
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Interpretations (FOInterpretation)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Relativized (RelFOInterpretation RelOrderedFOReduction)
+end Lax794877Proofs.DescriptiveComplexity
+
+/-!
+# Relativized first-order interpretations (definable target universes)
+
+An `DescriptiveComplexity.FOInterpretation` fixes the target universe to all of
+`Tag × A^dim`. That is convenient for *subset*-style problems – a yes-witness
+lives on part of the universe and junk elements sit isolated and unused – but
+it cannot target a **spanning** problem such as HAMILTON CIRCUIT, where a
+yes-witness (a tour) must visit *every* universe element: junk points with no
+valid incident edges make every interpreted instance a no-instance.
+
+The textbook remedy ([Immerman 1999][immerman1999descriptive]) is a **domain
+formula**: the target universe is a *definable subset* of `Tag × A^dim`. This
+file adds it as a layer *on top of* `FOInterpretation`, so that no existing
+interpretation, reduction or problem file changes:
+
+* `DescriptiveComplexity.RelFOInterpretation` extends `FOInterpretation` with a
+  `domFormula : Tag → L.Formula (Fin dim)`;
+* `DescriptiveComplexity.RelFOInterpretation.MapRel` is the interpreted structure carried by
+  the subtype `{x : Tag × A^dim // domFormula holds of x}`;
+* `DescriptiveComplexity.RelOrderedFOReduction` (notation `≤ʳᶠᵒ[≤]`) is the ordered reduction
+  through such an interpretation, carrying the extra obligation
+  `dom_nonempty` – a definable domain can be empty on a nonempty structure, so
+  `Nonempty Tag` does not by itself guarantee a nonempty output;
+* `DescriptiveComplexity.OrderedFOReduction.toRel` embeds an ordinary ordered reduction as a
+  relativized one with `domFormula := ⊤`, the transparency of the whole-universe
+  case being an isomorphism (`DescriptiveComplexity.FOInterpretation.toRelLEquiv`) rather than
+  a definitional equality.
+
+This is the hardness-side machinery of relativized reductions; it is what a
+hardness proof for a spanning problem needs. Membership closure under
+relativized reductions lives in `DescriptiveComplexity.FixedPointStepRel`, and is
+not needed when membership is a direct second-order sentence.
+-/
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L L' : Language.{0, 0}} {Tag : Type} {dim : ℕ}
+
+namespace RelFOInterpretation
+
+variable (I : Lax904597.Relativized.RelFOInterpretation L L' Tag dim) (A : Type) [L.Structure A]
+
+theorem relMap_mapRel [L'.IsRelational] {n : ℕ} (R : L'.Relations n) (xs : Fin n → I.MapRel A) :
+    RelMap R xs ↔ (I.relFormula R fun i => (xs i).1.1).Realize fun p => (xs p.1).1.2 p.2 :=
+  Iff.rfl
+
+end RelFOInterpretation
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation (relMap_mapRel)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L L' : Language.{0, 0}} {Tag : Type} {dim : ℕ}
+
+namespace RelFOInterpretation
+
+variable (I : Lax904597.Relativized.RelFOInterpretation L L' Tag dim) (A : Type) [L.Structure A]
+
+/-- The relativized universe of a finite structure over finite tags is
+finite. -/
+theorem mapRel_finite [Finite Tag] [Finite A] : Finite (I.MapRel A) :=
+  Subtype.finite
+
+end RelFOInterpretation
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation (mapRel_finite)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L L' : Language.{0, 0}} {Tag : Type} {dim : ℕ}
+
+namespace RelFOInterpretation
+
+variable (I : Lax904597.Relativized.RelFOInterpretation L L' Tag dim) (A : Type) [L.Structure A]
+
+end RelFOInterpretation
+
+/-! ### Functoriality on isomorphisms -/
+
+namespace RelFOInterpretation
+
+variable [L'.IsRelational] (I : Lax904597.Relativized.RelFOInterpretation L L' Tag dim)
+  {M N : Type} [L.Structure M] [L.Structure N]
+
+/-- Relativized interpretations are functorial on `L`-isomorphisms: the domain
+formula is an `L`-formula, so its truth transports, and the induced map of
+subtypes is an `L'`-isomorphism. -/
+def mapRelLEquiv (e : M ≃[L] N) : I.MapRel M ≃[L'] I.MapRel N where
+  toFun x := ⟨(x.1.1, fun j => e (x.1.2 j)),
+    (StrongHomClass.realize_formula e (I.domFormula x.1.1)).mpr x.2⟩
+  invFun x := ⟨(x.1.1, fun j => e.symm (x.1.2 j)),
+    (StrongHomClass.realize_formula e.symm (I.domFormula x.1.1)).mpr x.2⟩
+  left_inv x := Subtype.ext (Prod.ext_iff.mpr ⟨rfl, funext fun j => e.symm_apply_apply (x.1.2 j)⟩)
+  right_inv x := Subtype.ext (Prod.ext_iff.mpr ⟨rfl, funext fun j => e.apply_symm_apply (x.1.2 j)⟩)
+  map_fun' f := isEmptyElim f
+  map_rel' _ _ := by
+    rw [RelFOInterpretation.relMap_mapRel, RelFOInterpretation.relMap_mapRel]
+    exact StrongHomClass.realize_formula e _
+
+end RelFOInterpretation
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation (mapRelLEquiv)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L L' : Language.{0, 0}} {Tag : Type} {dim : ℕ}
+
+namespace RelFOInterpretation
+
+variable [L'.IsRelational] (I : Lax904597.Relativized.RelFOInterpretation L L' Tag dim)
+  {M N : Type} [L.Structure M] [L.Structure N]
+
+end RelFOInterpretation
+
+/-! ### The whole-universe case is an ordinary interpretation -/
+
+/-- Any interpretation is a relativized one whose domain formula is `⊤`: the
+target universe is all of `Tag × A^dim`, as before. -/
+def FOInterpretation.toRel (I : Lax904597.Interpretations.FOInterpretation L L' Tag dim) :
+    Lax904597.Relativized.RelFOInterpretation L L' Tag dim :=
+  { toFOInterpretation := I, domFormula := fun _ => ⊤ }
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Interpretations.FOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.FOInterpretation (toRel)
+
+end Lax904597.Interpretations.FOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L L' : Language.{0, 0}} {Tag : Type} {dim : ℕ}
+
+/-- The transparency of the `⊤` domain: the relativized universe of `I.toRel`
+is `L'`-isomorphic to the ordinary universe of `I`. (Not a definitional
+equality – a subtype over `⊤` is not literally the product.) -/
+def FOInterpretation.toRelLEquiv [L'.IsRelational] (I : Lax904597.Interpretations.FOInterpretation L L' Tag dim)
+    (A : Type) [L.Structure A] : I.Map A ≃[L'] I.toRel.MapRel A where
+  toFun a := ⟨a, Formula.realize_top.mpr trivial⟩
+  invFun x := x.1
+  left_inv _ := rfl
+  right_inv _ := Subtype.ext rfl
+  map_fun' f := isEmptyElim f
+  map_rel' _ _ := Iff.rfl
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Interpretations.FOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.FOInterpretation (toRelLEquiv)
+
+end Lax904597.Interpretations.FOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L L' : Language.{0, 0}} {Tag : Type} {dim : ℕ}
+
+/-! ### Relativized ordered reductions -/
+
+@[inherit_doc]
+scoped notation:50 P:51 " ≤ʳᶠᵒ[≤] " Q:51 => Lax904597.Relativized.RelOrderedFOReduction P Q
+
+namespace RelOrderedFOReduction
+
+end RelOrderedFOReduction
+
+end Lax794877Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax794877Proofs.DescriptiveComplexity.Relativized
+import Lax794877Proofs.DescriptiveComplexity.OrderedComposition
+import Lax280166.CountingCliques
+import Lax280166.CountingDominatingSets
+import Lax280166.CountingFeedbackSets
+import Lax280166.CountingHamiltonCircuits
+import Lax280166.CountingKnapsacks
+import Lax280166.CountingSatVariants
+import Lax280166.CountingSetFamilies
+import Lax280166.CountingSteinerTrees
+import Lax366625.CountingProblems
+import Lax366625.CountingRuns
+import Lax366625.CountingSat
+import Lax366625.HornNumbers
+import Lax366625.MachineNumbers
+import Lax366625.NumberedCircuits
+import Lax366625.QuantitativeLogic
+import Lax366625.SecondOrderCounting
+import Lax366625.WitnessCounting
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax794877.ExampleDatabase
+import Lax794877.PossibleWorlds
+import Lax794877.Queries
+import Lax794877.WeightedWorlds
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax859101.CountingAllSets
+import Lax859101.CountingBipartite
+import Lax859101.CountingDnf
+import Lax859101.CountingNaeSat
+import Lax859101.CountingRestrictedSat
+import Lax859101.OneCallReductions
+import Lax859101.SubtractiveReductions
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+namespace Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation
+end Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity.RelOrderedFOReduction
+end Lax794877Proofs.DescriptiveComplexity.RelOrderedFOReduction
+
+namespace Lax859101.SubtractiveReductions
+end Lax859101.SubtractiveReductions
+
+namespace Lax904597.Interpretations
+end Lax904597.Interpretations
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax904597.Relativized
+end Lax904597.Relativized
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Interpretations (sumOrderStructure)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Relativized (RelFOInterpretation RelOrderedFOReduction)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax859101.SubtractiveReductions (lexLeF)
+end Lax794877Proofs.DescriptiveComplexity
+
+/-!
+# Composition of relativized first-order reductions
+
+Transitivity of `P ≤ʳᶠᵒ[≤] Q` (`DescriptiveComplexity.RelOrderedFOReduction.trans`), the
+relativized analogue of `DescriptiveComplexity.OrderedFOReduction.trans`. This is the one
+piece the hardness rewiring for relativized reductions needs
+that does not reduce to `DescriptiveComplexity.OrderedFOReduction.toRel`.
+
+The plain composition of `DescriptiveComplexity.Composition` pulls the outer relation
+formulas back through the inner interpretation with quantifiers ranging over
+the *whole* inner universe `Tag × A^dim`. On the definable subset that is
+wrong: an outer quantifier must range over the *in-domain* points only. The
+fix is a **guarded pullback** `DescriptiveComplexity.RelFOInterpretation.pullRel`, which
+conjoins each quantifier block with the inner domain formula, and whose
+pullback theorem `DescriptiveComplexity.RelFOInterpretation.realize_pullRel` carries an
+“environment is in-domain” hypothesis. The composite domain formula is then
+the conjunction of the inner domains (one per outer coordinate) with the
+pulled-back outer domain, and the two decompose in exactly the way
+`realize_pullRel` needs.
+-/
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure BoundedFormula
+
+variable {L₁ L₂ L₃ : Language.{0, 0}}
+
+/-! ### Guarded pullback of a formula through a relativized interpretation -/
+
+section PullRel
+
+variable {Tag : Type} {d : ℕ} {β : Type}
+
+/-- Relabeling that splits off the coordinates of the last bound variable
+(local copy of `Composition`'s private helper). -/
+private def splitLast {d n : ℕ} :
+    (β ⊕ Fin (n + 1)) × Fin d → ((β ⊕ Fin n) × Fin d) ⊕ Fin d
+  | (.inl b, j) => .inl (.inl b, j)
+  | (.inr i, j) => Fin.lastCases (.inr j) (fun i' => .inl (.inr i', j)) i
+
+/-- Extending a tag assignment to one more bound variable (local copy). -/
+private def extendTag {n : ℕ} (τ : (β ⊕ Fin n) → Tag) (t : Tag) :
+    (β ⊕ Fin (n + 1)) → Tag :=
+  Sum.elim (fun b => τ (.inl b)) (Fin.snoc (fun i => τ (.inr i)) t)
+
+/-- The in-domain environment of the relativized interpreted structure induced
+by tags `τ`, coordinates `v`, and a proof `hv` that each variable's coordinates
+satisfy its tag's domain formula. -/
+def RelFOInterpretation.liftEnvRel (I : Lax904597.Relativized.RelFOInterpretation L₁ L₂ Tag d) {A : Type}
+    [L₁.Structure A] {γ : Type} (τ : γ → Tag) (v : γ × Fin d → A)
+    (hv : ∀ b, (I.domFormula (τ b)).Realize fun j => v (b, j)) (b : γ) : I.MapRel A :=
+  ⟨(τ b, fun j => v (b, j)), hv b⟩
+
+end PullRel
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation (liftEnvRel)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure BoundedFormula
+
+variable {L₁ L₂ L₃ : Language.{0, 0}}
+
+section PullRel
+
+variable {Tag : Type} {d : ℕ} {β : Type}
+
+open Classical in
+/-- Guarded pullback of an `L₂`-formula through the relativized interpretation
+`I`: as `DescriptiveComplexity.FOInterpretation.pull`, but each quantifier block is guarded
+by the domain formula of its tag, so that it ranges over the definable subset
+`I.MapRel A` rather than all of `Tag × A^dim`. -/
+noncomputable def RelFOInterpretation.pullRel (I : Lax904597.Relativized.RelFOInterpretation L₁ L₂ Tag d)
+    [L₂.IsRelational] [Finite Tag] :
+    ∀ {n : ℕ}, L₂.BoundedFormula β n → ((β ⊕ Fin n) → Tag) → L₁.Formula ((β ⊕ Fin n) × Fin d)
+  | _, .falsum, _ => ⊥
+  | _, .equal t₁ t₂, τ =>
+      if τ t₁.varOf = τ t₂.varOf then
+        Formula.iInf fun j : Fin d =>
+          Term.equal (Term.var (t₁.varOf, j)) (Term.var (t₂.varOf, j))
+      else ⊥
+  | _, .rel R ts, τ =>
+      (I.relFormula R fun i => τ (ts i).varOf).relabel fun p => ((ts p.1).varOf, p.2)
+  | _, .imp φ ψ, τ =>
+      (RelFOInterpretation.pullRel I φ τ).imp (RelFOInterpretation.pullRel I ψ τ)
+  | _, .all φ, τ =>
+      Formula.iInf fun t : Tag =>
+        (((I.domFormula t).relabel Sum.inr).imp
+          ((RelFOInterpretation.pullRel I φ (extendTag τ t)).relabel splitLast)).iAlls (Fin d)
+
+end PullRel
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation (pullRel)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure BoundedFormula
+
+variable {L₁ L₂ L₃ : Language.{0, 0}}
+
+section PullRel
+
+variable {Tag : Type} {d : ℕ} {β : Type}
+
+variable (I : Lax904597.Relativized.RelFOInterpretation L₁ L₂ Tag d) [L₂.IsRelational] [Finite Tag] {A : Type}
+  [L₁.Structure A]
+
+theorem RelFOInterpretation.realize_pullRel {n : ℕ} (φ : L₂.BoundedFormula β n)
+    (τ : (β ⊕ Fin n) → Tag) (v : ((β ⊕ Fin n) × Fin d) → A)
+    (hv : ∀ b, (I.domFormula (τ b)).Realize fun j => v (b, j)) :
+    (I.pullRel φ τ).Realize v ↔
+      φ.Realize (M := I.MapRel A) (I.liftEnvRel τ v hv ∘ Sum.inl)
+        (I.liftEnvRel τ v hv ∘ Sum.inr) := by
+  induction φ with
+  | falsum =>
+    simp only [RelFOInterpretation.pullRel, Formula.realize_bot, false_iff]
+    exact fun h => h
+  | equal t₁ t₂ =>
+    have hRHS : (BoundedFormula.equal t₁ t₂).Realize (M := I.MapRel A)
+        (I.liftEnvRel τ v hv ∘ Sum.inl) (I.liftEnvRel τ v hv ∘ Sum.inr) ↔
+        I.liftEnvRel τ v hv t₁.varOf = I.liftEnvRel τ v hv t₂.varOf := by
+      rw [show (BoundedFormula.equal t₁ t₂).Realize (M := I.MapRel A)
+          (I.liftEnvRel τ v hv ∘ Sum.inl) (I.liftEnvRel τ v hv ∘ Sum.inr) ↔
+          t₁.realize (Sum.elim (I.liftEnvRel τ v hv ∘ Sum.inl) (I.liftEnvRel τ v hv ∘ Sum.inr)) =
+            t₂.realize (Sum.elim (I.liftEnvRel τ v hv ∘ Sum.inl)
+              (I.liftEnvRel τ v hv ∘ Sum.inr)) from Iff.rfl]
+      simp [Sum.elim_comp_inl_inr]
+    rw [hRHS]
+    simp only [RelFOInterpretation.pullRel]
+    split_ifs with h
+    · rw [Formula.realize_iInf]
+      simp only [Formula.realize_equal, Term.realize_var]
+      constructor
+      · intro hj
+        apply Subtype.ext
+        exact Prod.ext_iff.mpr ⟨h, funext hj⟩
+      · intro hpq j
+        exact congrFun (congrArg Prod.snd (congrArg Subtype.val hpq)) j
+    · simp only [Formula.realize_bot, false_iff]
+      exact fun hpq => h (congrArg Prod.fst (congrArg Subtype.val hpq))
+  | rel R ts =>
+    have hRHS : (BoundedFormula.rel R ts).Realize (M := I.MapRel A)
+        (I.liftEnvRel τ v hv ∘ Sum.inl) (I.liftEnvRel τ v hv ∘ Sum.inr) ↔
+        RelMap (M := I.MapRel A) R fun i => I.liftEnvRel τ v hv (ts i).varOf := by
+      rw [show (BoundedFormula.rel R ts).Realize (M := I.MapRel A)
+          (I.liftEnvRel τ v hv ∘ Sum.inl) (I.liftEnvRel τ v hv ∘ Sum.inr) ↔
+          RelMap (M := I.MapRel A) R fun i =>
+            (ts i).realize (Sum.elim (I.liftEnvRel τ v hv ∘ Sum.inl)
+              (I.liftEnvRel τ v hv ∘ Sum.inr)) from Iff.rfl]
+      simp [Sum.elim_comp_inl_inr]
+    rw [hRHS, RelFOInterpretation.relMap_mapRel]
+    simp only [RelFOInterpretation.pullRel, Formula.realize_relabel]
+    exact Iff.rfl
+  | imp φ ψ ihφ ihψ =>
+    rw [RelFOInterpretation.pullRel]
+    simp only [Formula.realize_imp, BoundedFormula.realize_imp]
+    rw [ihφ τ v hv, ihψ τ v hv]
+  | all φ ih =>
+    simp only [RelFOInterpretation.pullRel, Formula.realize_iInf, Formula.realize_iAlls,
+      Formula.realize_imp, Formula.realize_relabel, BoundedFormula.realize_all]
+    have hE₁ : ∀ (t : Tag) (w : Fin d → A)
+        (hw : ∀ b, (I.domFormula (extendTag τ t b)).Realize
+          fun j => (Sum.elim v w ∘ splitLast) (b, j)),
+        I.liftEnvRel (extendTag τ t) (Sum.elim v w ∘ splitLast) hw ∘ Sum.inl =
+          I.liftEnvRel τ v hv ∘ Sum.inl := by
+      intro t w hw
+      funext b
+      apply Subtype.ext
+      rfl
+    have hlast : ∀ {m : ℕ} (g : Fin m → I.MapRel A) (a : I.MapRel A),
+        Fin.snoc (α := fun _ => I.MapRel A) g a (Fin.last m) = a := fun g a => by simp
+    have hcs : ∀ {m : ℕ} (g : Fin m → I.MapRel A) (a : I.MapRel A) (i' : Fin m),
+        Fin.snoc (α := fun _ => I.MapRel A) g a i'.castSucc = g i' := fun g a i' => by simp
+    have hE₂ : ∀ (t : Tag) (w : Fin d → A)
+        (hw : ∀ b, (I.domFormula (extendTag τ t b)).Realize
+          fun j => (Sum.elim v w ∘ splitLast) (b, j))
+        (hq : (I.domFormula t).Realize w),
+        I.liftEnvRel (extendTag τ t) (Sum.elim v w ∘ splitLast) hw ∘ Sum.inr =
+          Fin.snoc (I.liftEnvRel τ v hv ∘ Sum.inr) ⟨(t, w), hq⟩ := by
+      intro t w hw hq
+      funext i
+      refine Fin.lastCases ?_ (fun i' => ?_) i
+      · refine Eq.trans ?_ (hlast _ _).symm
+        apply Subtype.ext
+        change ((extendTag τ t (Sum.inr (Fin.last _)),
+          fun j => (Sum.elim v w ∘ splitLast) (Sum.inr (Fin.last _), j)) : Tag × (Fin d → A)) =
+          (t, w)
+        unfold extendTag
+        congr 1
+        · simp
+        · funext j
+          simp [splitLast]
+      · refine Eq.trans ?_ (hcs _ _ _).symm
+        apply Subtype.ext
+        change ((extendTag τ t (Sum.inr i'.castSucc),
+          fun j => (Sum.elim v w ∘ splitLast) (Sum.inr i'.castSucc, j)) : Tag × (Fin d → A)) =
+          (τ (Sum.inr i'), fun j => v (Sum.inr i', j))
+        unfold extendTag
+        congr 1
+        · simp
+        · funext j
+          simp [splitLast]
+    constructor
+    · intro h q
+      obtain ⟨⟨t, w⟩, hq⟩ := q
+      have hw : ∀ b, (I.domFormula (extendTag τ t b)).Realize
+          fun j => (Sum.elim v w ∘ splitLast) (b, j) := by
+        rintro (b | i)
+        · exact hv (Sum.inl b)
+        · refine Fin.lastCases ?_ (fun i' => ?_) i
+          · have : (fun j => (Sum.elim v w ∘ splitLast) (Sum.inr (Fin.last _), j)) = w := by
+              funext j; simp [splitLast]
+            rw [show extendTag τ t (Sum.inr (Fin.last _)) = t by simp [extendTag], this]
+            exact hq
+          · have : (fun j => (Sum.elim v w ∘ splitLast) (Sum.inr i'.castSucc, j)) =
+                (fun j => v (Sum.inr i', j)) := by funext j; simp [splitLast]
+            rw [show extendTag τ t (Sum.inr i'.castSucc) = τ (Sum.inr i') by simp [extendTag],
+              this]
+            exact hv (Sum.inr i')
+      have := (ih (extendTag τ t) (Sum.elim v w ∘ splitLast) hw).mp (h t w hq)
+      rwa [hE₁ t w hw, hE₂ t w hw hq] at this
+    · intro h t w hq
+      have hw : ∀ b, (I.domFormula (extendTag τ t b)).Realize
+          fun j => (Sum.elim v w ∘ splitLast) (b, j) := by
+        rintro (b | i)
+        · exact hv (Sum.inl b)
+        · refine Fin.lastCases ?_ (fun i' => ?_) i
+          · have : (fun j => (Sum.elim v w ∘ splitLast) (Sum.inr (Fin.last _), j)) = w := by
+              funext j; simp [splitLast]
+            rw [show extendTag τ t (Sum.inr (Fin.last _)) = t by simp [extendTag], this]
+            exact hq
+          · have : (fun j => (Sum.elim v w ∘ splitLast) (Sum.inr i'.castSucc, j)) =
+                (fun j => v (Sum.inr i', j)) := by funext j; simp [splitLast]
+            rw [show extendTag τ t (Sum.inr i'.castSucc) = τ (Sum.inr i') by simp [extendTag],
+              this]
+            exact hv (Sum.inr i')
+      refine (ih (extendTag τ t) (Sum.elim v w ∘ splitLast) hw).mpr ?_
+      rw [hE₁ t w hw, hE₂ t w hw hq]
+      exact h ⟨(t, w), hq⟩
+
+end PullRel
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation (realize_pullRel)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure BoundedFormula
+
+variable {L₁ L₂ L₃ : Language.{0, 0}}
+
+section PullRel
+
+variable {Tag : Type} {d : ℕ} {β : Type}
+
+variable (I : Lax904597.Relativized.RelFOInterpretation L₁ L₂ Tag d) [L₂.IsRelational] [Finite Tag] {A : Type}
+  [L₁.Structure A]
+
+end PullRel
+
+/-! ### Composition of relativized interpretations -/
+
+section Comp
+
+variable {Tag₁ Tag₂ : Type} {d₁ d₂ : ℕ}
+
+variable [L₂.IsRelational] [L₃.IsRelational] [Finite Tag₁]
+
+variable (J : Lax904597.Relativized.RelFOInterpretation L₂ L₃ Tag₂ d₂) (I : Lax904597.Relativized.RelFOInterpretation L₁ L₂ Tag₁ d₁)
+
+/-- The relabeling of the composite's coordinates onto a `d₂ × d₁` matrix. -/
+private def compRelabel {n : ℕ} :
+    (((Fin n × Fin d₂) ⊕ Fin 0) × Fin d₁) → (Fin n × Fin (d₂ * d₁))
+  | (.inl p, j) => (p.1, finProdFinEquiv (p.2, j))
+  | (.inr z, _) => z.elim0
+
+/-- The relabeling of the composite domain formula's coordinates. -/
+private def compDomRelabel :
+    (((Fin d₂ ⊕ Fin 0) × Fin d₁)) → Fin (d₂ * d₁)
+  | (.inl k, j) => finProdFinEquiv (k, j)
+  | (.inr z, _) => z.elim0
+
+/-- The composite of two relativized interpretations: like
+`DescriptiveComplexity.FOInterpretation.comp`, but the relation formulas are pulled back with
+the **guarded** pullback, and the domain formula asks each outer coordinate's
+inner tuple to be in the inner domain and the outer tuple (of inner points) to
+be in the outer domain. -/
+noncomputable def RelFOInterpretation.compRel :
+    Lax904597.Relativized.RelFOInterpretation L₁ L₃ (Tag₂ × (Fin d₂ → Tag₁)) (d₂ * d₁) where
+  relFormula {_n} R T :=
+    (I.pullRel (J.relFormula R fun i => (T i).1)
+        (Sum.elim (fun p => (T p.1).2 p.2) Fin.elim0)).relabel compRelabel
+  domFormula := fun T =>
+    (Formula.iInf fun k : Fin d₂ =>
+        (I.domFormula (T.2 k)).relabel fun j => finProdFinEquiv (k, j)) ⊓
+      (I.pullRel (J.domFormula T.1) (Sum.elim T.2 Fin.elim0)).relabel compDomRelabel
+
+end Comp
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation (compRel)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure BoundedFormula
+
+variable {L₁ L₂ L₃ : Language.{0, 0}}
+
+section Comp
+
+variable {Tag₁ Tag₂ : Type} {d₁ d₂ : ℕ}
+
+variable [L₂.IsRelational] [L₃.IsRelational] [Finite Tag₁]
+
+variable (J : Lax904597.Relativized.RelFOInterpretation L₂ L₃ Tag₂ d₂) (I : Lax904597.Relativized.RelFOInterpretation L₁ L₂ Tag₁ d₁)
+
+variable {A : Type} [L₁.Structure A]
+
+omit [L₃.IsRelational] in
+/-- The composite domain decomposes: each outer coordinate is in the inner
+domain, and – given that – the outer tuple of inner points is in the outer
+domain. -/
+theorem RelFOInterpretation.realize_compRel_domFormula (T : Tag₂ × (Fin d₂ → Tag₁))
+    (coords : Fin (d₂ * d₁) → A) :
+    ((J.compRel I).domFormula T).Realize coords ↔
+      ∃ h : ∀ k, (I.domFormula (T.2 k)).Realize fun j => coords (finProdFinEquiv (k, j)),
+        (J.domFormula T.1).Realize (M := I.MapRel A)
+          fun k => ⟨(T.2 k, fun j => coords (finProdFinEquiv (k, j))), h k⟩ := by
+  rw [RelFOInterpretation.compRel]
+  simp only [Formula.realize_inf, Formula.realize_iInf, Formula.realize_relabel]
+  have hv : ∀ (h1 : ∀ k, (I.domFormula (T.2 k)).Realize fun j => coords (finProdFinEquiv (k, j))),
+      ∀ b, (I.domFormula ((Sum.elim T.2 Fin.elim0) b)).Realize
+        fun j => coords (compDomRelabel (b, j)) := by
+    intro h1 b
+    rcases b with k | z
+    · exact h1 k
+    · exact z.elim0
+  have henv : ∀ (h1 : ∀ k,
+        (I.domFormula (T.2 k)).Realize fun j => coords (finProdFinEquiv (k, j))),
+      (I.liftEnvRel (Sum.elim T.2 Fin.elim0) (fun p => coords (compDomRelabel p)) (hv h1)
+          ∘ Sum.inl) =
+        fun k => (⟨(T.2 k, fun j => coords (finProdFinEquiv (k, j))), h1 k⟩ : I.MapRel A) := by
+    intro h1; funext k; apply Subtype.ext; rfl
+  have henv2 : ∀ (h1 : ∀ k,
+        (I.domFormula (T.2 k)).Realize fun j => coords (finProdFinEquiv (k, j))),
+      (I.liftEnvRel (Sum.elim T.2 Fin.elim0) (fun p => coords (compDomRelabel p)) (hv h1)
+          ∘ Sum.inr) = (default : Fin 0 → I.MapRel A) :=
+    fun h1 => funext fun i => i.elim0
+  constructor
+  · rintro ⟨h1, h2⟩
+    refine ⟨fun k => h1 k, ?_⟩
+    have key := (I.realize_pullRel (J.domFormula T.1) (Sum.elim T.2 Fin.elim0)
+      (fun p => coords (compDomRelabel p)) (hv (fun k => h1 k))).mp h2
+    rw [henv (fun k => h1 k), henv2 (fun k => h1 k)] at key
+    exact key
+  · rintro ⟨hinner, h2⟩
+    refine ⟨fun k => hinner k, ?_⟩
+    refine (I.realize_pullRel (J.domFormula T.1) (Sum.elim T.2 Fin.elim0)
+      (fun p => coords (compDomRelabel p)) (hv hinner)).mpr ?_
+    rw [henv hinner, henv2 hinner]
+    exact h2
+
+end Comp
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation (realize_compRel_domFormula)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure BoundedFormula
+
+variable {L₁ L₂ L₃ : Language.{0, 0}}
+
+section Comp
+
+variable {Tag₁ Tag₂ : Type} {d₁ d₂ : ℕ}
+
+variable [L₂.IsRelational] [L₃.IsRelational] [Finite Tag₁]
+
+variable (J : Lax904597.Relativized.RelFOInterpretation L₂ L₃ Tag₂ d₂) (I : Lax904597.Relativized.RelFOInterpretation L₁ L₂ Tag₁ d₁)
+
+variable {A : Type} [L₁.Structure A]
+
+/-- The universe of the composite relativized interpretation is equivalent to
+the twice-interpreted universe, as subtypes. -/
+noncomputable def RelFOInterpretation.compEquivRel :
+    (J.compRel I).MapRel A ≃ J.MapRel (I.MapRel A) where
+  toFun x :=
+    let h := (J.realize_compRel_domFormula I x.1.1 x.1.2).mp x.2
+    ⟨(x.1.1.1, fun k => ⟨(x.1.1.2 k, fun j => x.1.2 (finProdFinEquiv (k, j))), h.choose k⟩),
+      h.choose_spec⟩
+  invFun y :=
+    ⟨((y.1.1, fun k => (y.1.2 k).1.1),
+        fun m => (y.1.2 (finProdFinEquiv.symm m).1).1.2 (finProdFinEquiv.symm m).2), by
+      refine (J.realize_compRel_domFormula I _ _).mpr ?_
+      have hcoord : ∀ (k : Fin d₂) (j : Fin d₁),
+          (fun m => (y.1.2 (finProdFinEquiv.symm m).1).1.2 (finProdFinEquiv.symm m).2)
+            (finProdFinEquiv (k, j)) = (y.1.2 k).1.2 j := by
+        intro k j; simp only [Equiv.symm_apply_apply]
+      have hinner : ∀ k, (I.domFormula (y.1.2 k).1.1).Realize
+          (fun j => (fun m => (y.1.2 (finProdFinEquiv.symm m).1).1.2 (finProdFinEquiv.symm m).2)
+            (finProdFinEquiv (k, j))) :=
+        fun k => by rw [funext (hcoord k)]; exact (y.1.2 k).2
+      refine ⟨hinner, ?_⟩
+      have henv : (fun k => (⟨((y.1.2 k).1.1,
+          fun j => (fun m => (y.1.2 (finProdFinEquiv.symm m).1).1.2 (finProdFinEquiv.symm m).2)
+            (finProdFinEquiv (k, j))), hinner k⟩ : I.MapRel A)) = y.1.2 :=
+        funext fun k => Subtype.ext (Prod.ext rfl (funext (hcoord k)))
+      rw [henv]; exact y.2⟩
+  left_inv x := by
+    apply Subtype.ext
+    obtain ⟨⟨⟨t, tg⟩, w⟩, hx⟩ := x
+    refine Prod.ext (Prod.ext rfl rfl) (funext fun m => ?_)
+    change w (finProdFinEquiv ((finProdFinEquiv.symm m).1, (finProdFinEquiv.symm m).2)) = w m
+    rw [show ((finProdFinEquiv.symm m).1, (finProdFinEquiv.symm m).2) =
+      finProdFinEquiv.symm m from rfl, Equiv.apply_symm_apply]
+  right_inv y := by
+    apply Subtype.ext
+    obtain ⟨⟨t, u⟩, hy⟩ := y
+    refine Prod.ext rfl (funext fun k => ?_)
+    apply Subtype.ext
+    refine Prod.ext rfl (funext fun j => ?_)
+    change (u (finProdFinEquiv.symm (finProdFinEquiv (k, j))).1).1.2
+        (finProdFinEquiv.symm (finProdFinEquiv (k, j))).2 = (u k).1.2 j
+    rw [Equiv.symm_apply_apply]
+
+end Comp
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation (compEquivRel)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure BoundedFormula
+
+variable {L₁ L₂ L₃ : Language.{0, 0}}
+
+section Comp
+
+variable {Tag₁ Tag₂ : Type} {d₁ d₂ : ℕ}
+
+variable [L₂.IsRelational] [L₃.IsRelational] [Finite Tag₁]
+
+variable (J : Lax904597.Relativized.RelFOInterpretation L₂ L₃ Tag₂ d₂) (I : Lax904597.Relativized.RelFOInterpretation L₁ L₂ Tag₁ d₁)
+
+variable {A : Type} [L₁.Structure A]
+
+theorem RelFOInterpretation.relMap_compRel {n : ℕ} (R : L₃.Relations n)
+    (x : Fin n → (J.compRel I).MapRel A) :
+    RelMap (M := (J.compRel I).MapRel A) R x ↔
+      RelMap (M := J.MapRel (I.MapRel A)) R (J.compEquivRel I ∘ x) := by
+  rw [RelFOInterpretation.relMap_mapRel, RelFOInterpretation.relMap_mapRel]
+  simp only [RelFOInterpretation.compRel, Formula.realize_relabel]
+  rw [I.realize_pullRel (J.relFormula R fun i => (x i).1.1.1)
+    (Sum.elim (fun p => (x p.1).1.1.2 p.2) Fin.elim0)
+    ((fun p => (x p.1).1.2 p.2) ∘ compRelabel) (by
+      rintro (p | z)
+      · exact ((J.realize_compRel_domFormula I (x p.1).1.1 (x p.1).1.2).mp (x p.1).2).choose p.2
+      · exact z.elim0)]
+  refine iff_of_eq ?_
+  congr 1
+  funext i
+  exact i.elim0
+
+end Comp
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation (relMap_compRel)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure BoundedFormula
+
+variable {L₁ L₂ L₃ : Language.{0, 0}}
+
+section Comp
+
+variable {Tag₁ Tag₂ : Type} {d₁ d₂ : ℕ}
+
+variable [L₂.IsRelational] [L₃.IsRelational] [Finite Tag₁]
+
+variable (J : Lax904597.Relativized.RelFOInterpretation L₂ L₃ Tag₂ d₂) (I : Lax904597.Relativized.RelFOInterpretation L₁ L₂ Tag₁ d₁)
+
+variable {A : Type} [L₁.Structure A]
+
+/-- The universe equivalence of the composite relativized interpretation is an
+`L₃`-isomorphism. -/
+noncomputable def RelFOInterpretation.compLEquivRel :
+    (J.compRel I).MapRel A ≃[L₃] J.MapRel (I.MapRel A) where
+  toEquiv := J.compEquivRel I
+  map_fun' := fun f => isEmptyElim f
+  map_rel' := fun R x => (J.relMap_compRel I R x).symm
+
+end Comp
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation (compLEquivRel)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure BoundedFormula
+
+variable {L₁ L₂ L₃ : Language.{0, 0}}
+
+section Comp
+
+variable {Tag₁ Tag₂ : Type} {d₁ d₂ : ℕ}
+
+variable [L₂.IsRelational] [L₃.IsRelational] [Finite Tag₁]
+
+variable (J : Lax904597.Relativized.RelFOInterpretation L₂ L₃ Tag₂ d₂) (I : Lax904597.Relativized.RelFOInterpretation L₁ L₂ Tag₁ d₁)
+
+variable {A : Type} [L₁.Structure A]
+
+end Comp
+
+/-! ### Extending a relativized interpretation with the lexicographic order -/
+
+section OrdExtend
+
+variable {L₁ L₂ : Language.{0, 0}} [L₂.IsRelational]
+
+variable {T : Type} [LinearOrder T] {d : ℕ}
+
+/-- Extension of a relativized interpretation over an ordered base to one whose
+target carries the order vocabulary, interpreted by the lexicographic order on
+tagged tuples. The domain formula is unchanged. -/
+noncomputable def RelFOInterpretation.ordExtendRel
+    (I : Lax904597.Relativized.RelFOInterpretation (L₁.sum Language.order) L₂ T d) :
+    Lax904597.Relativized.RelFOInterpretation (L₁.sum Language.order) (L₂.sum Language.order) T d where
+  relFormula {n} R :=
+    match n, R with
+    | _, Sum.inl r => I.relFormula r
+    | _, Sum.inr .le => fun t => Lax859101.SubtractiveReductions.lexLeF L₁ d (t 0) (t 1)
+  domFormula := I.domFormula
+
+end OrdExtend
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation (ordExtendRel)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure BoundedFormula
+
+variable {L₁ L₂ L₃ : Language.{0, 0}}
+
+section OrdExtend
+
+variable {L₁ L₂ : Language.{0, 0}} [L₂.IsRelational]
+
+variable {T : Type} [LinearOrder T] {d : ℕ}
+
+variable (I : Lax904597.Relativized.RelFOInterpretation (L₁.sum Language.order) L₂ T d)
+
+variable (A : Type) [L₁.Structure A] [LinearOrder A]
+
+/-- The lexicographic linear order on the relativized interpreted universe,
+restricted from the tagged-tuple order along `Subtype.val`. -/
+@[instance_reducible]
+noncomputable def RelFOInterpretation.mapRelLinearOrder : LinearOrder (I.MapRel A) :=
+  letI := tagTupleOrder (Tag := T) (d := d) (A := A)
+  LinearOrder.lift' (Subtype.val : I.MapRel A → T × (Fin d → A)) Subtype.val_injective
+
+end OrdExtend
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation (mapRelLinearOrder)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure BoundedFormula
+
+variable {L₁ L₂ L₃ : Language.{0, 0}}
+
+section OrdExtend
+
+variable {L₁ L₂ : Language.{0, 0}} [L₂.IsRelational]
+
+variable {T : Type} [LinearOrder T] {d : ℕ}
+
+variable (I : Lax904597.Relativized.RelFOInterpretation (L₁.sum Language.order) L₂ T d)
+
+variable (A : Type) [L₁.Structure A] [LinearOrder A]
+
+/-- The order-extended relativized interpretation produces exactly the original
+relativized interpreted structure equipped with the lexicographic order. -/
+noncomputable def RelFOInterpretation.ordExtendRelLEquiv :
+    @Language.Equiv (L₂.sum Language.order) (I.ordExtendRel.MapRel A) (I.MapRel A)
+      (Lax904597.Relativized.RelFOInterpretation.mapRelStructure I.ordExtendRel A)
+      (letI := I.mapRelLinearOrder A; Lax904597.Interpretations.sumOrderStructure L₂ (I.MapRel A)) :=
+  letI := I.mapRelLinearOrder A
+  { toEquiv := Equiv.refl _
+    map_fun' := fun f => isEmptyElim f
+    map_rel' := fun {n} R x => by
+      cases R with
+      | inl r => exact Iff.rfl
+      | inr r =>
+        cases r with
+        | le =>
+          exact ((realize_lexLeF (L := L₁) (A := A) (Tag := T) (d := d)
+              (t₁ := (x 0).1.1) (t₂ := (x 1).1.1) (v := fun p => (x p.1).1.2 p.2)).trans
+            (tagTupleLe_iff_le (x 0).1 (x 1).1)).symm }
+
+end OrdExtend
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Relativized.RelFOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.RelFOInterpretation (ordExtendRelLEquiv)
+
+end Lax904597.Relativized.RelFOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure BoundedFormula
+
+variable {L₁ L₂ L₃ : Language.{0, 0}}
+
+section OrdExtend
+
+variable {L₁ L₂ : Language.{0, 0}} [L₂.IsRelational]
+
+variable {T : Type} [LinearOrder T] {d : ℕ}
+
+variable (I : Lax904597.Relativized.RelFOInterpretation (L₁.sum Language.order) L₂ T d)
+
+variable (A : Type) [L₁.Structure A] [LinearOrder A]
+
+end OrdExtend
+
+/-! ### Transitivity of relativized ordered reductions -/
+
+section Trans
+
+end Trans
+
+end Lax794877Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Mathlib.Data.Fintype.Lattice
+import Lax794877Proofs.DescriptiveComplexity.Complexity
+import Lax280166.CountingCliques
+import Lax280166.CountingDominatingSets
+import Lax280166.CountingFeedbackSets
+import Lax280166.CountingHamiltonCircuits
+import Lax280166.CountingKnapsacks
+import Lax280166.CountingSatVariants
+import Lax280166.CountingSetFamilies
+import Lax280166.CountingSteinerTrees
+import Lax366625.CountingProblems
+import Lax366625.CountingRuns
+import Lax366625.CountingSat
+import Lax366625.HornNumbers
+import Lax366625.MachineNumbers
+import Lax366625.NumberedCircuits
+import Lax366625.QuantitativeLogic
+import Lax366625.SecondOrderCounting
+import Lax366625.WitnessCounting
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax794877.ExampleDatabase
+import Lax794877.PossibleWorlds
+import Lax794877.Queries
+import Lax794877.WeightedWorlds
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax859101.CountingAllSets
+import Lax859101.CountingBipartite
+import Lax859101.CountingDnf
+import Lax859101.CountingNaeSat
+import Lax859101.CountingRestrictedSat
+import Lax859101.OneCallReductions
+import Lax859101.SubtractiveReductions
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+namespace Lax485149.SecondOrderAtoms
+end Lax485149.SecondOrderAtoms
+
+namespace Lax794877Proofs.DescriptiveComplexity.SOAtom
+end Lax794877Proofs.DescriptiveComplexity.SOAtom
+
+namespace Lax794877Proofs.DescriptiveComplexity.SOBlock
+end Lax794877Proofs.DescriptiveComplexity.SOBlock
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax904597.SecondOrder
+end Lax904597.SecondOrder
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.SecondOrder (PiSODefinable SOBlock SORealize SigmaSODefinable instIsRelationalLang soLang)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax485149.SecondOrderAtoms (SOAtom)
+end Lax794877Proofs.DescriptiveComplexity
+
+/-!
+# Second-order definability with bounded alternation
+
+Foundation for *defining* the levels `Σₖ`/`Πₖ` (`k ≥ 1`) of the polynomial
+hierarchy logically, by Fagin's ([Fagin 1974][fagin1974generalized]) and
+Stockmeyer's ([Stockmeyer 1976][stockmeyer1976polynomial]) theorems: `Σₖᵖ`
+consists of
+the problems definable by a second-order sentence with `k` alternating blocks
+of second-order quantifiers starting existentially – on unordered finite
+structures (the first existential block can guess a linear order, so the
+order-free definition is equivalent to the classical ordered one).
+
+No object-level second-order syntax is needed: a second-order quantifier
+block (`DescriptiveComplexity.SOBlock`) is a finite family of relation variables with
+given arities, its instantiations are Lean-level (`SOBlock.structure` turns
+an assignment of relations into a structure over the block's vocabulary
+`SOBlock.lang`), and only the first-order kernel is object-level – a sentence
+over the base language expanded by all blocks (`DescriptiveComplexity.soLang`).
+`DescriptiveComplexity.SORealize` evaluates the alternating quantification, and
+`DescriptiveComplexity.SigmaSODefinable` / `DescriptiveComplexity.PiSODefinable` state that a
+decision problem is defined by such a sentence *on nonempty finite
+structures*.
+
+This file proves the two structural facts about these notions that do not
+involve reductions:
+
+* isomorphism-invariance (`DescriptiveComplexity.sorealize_iso`) – so second-order
+  definable properties are bona fide decision problems;
+* the duality `Πₖ = co-Σₖ` (`DescriptiveComplexity.piSODefinable_iff_compl`), by
+  negating the kernel and flipping the quantifiers.
+
+The rest of the definitional theory lives in dedicated files: functoriality
+and padding in `DescriptiveComplexity.SecondOrderLift`, closure under FO reductions in
+`DescriptiveComplexity.SecondOrderPull`, closure under ordered FO reductions in
+`DescriptiveComplexity.SecondOrderOrdered`, and the resulting definition of the levels
+`Σₖᵖ`/`Πₖᵖ` for `k ≥ 1` in `DescriptiveComplexity.Hierarchy`.
+-/
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Second-order quantifier blocks -/
+
+attribute [instance] Lax904597.SecondOrder.SOBlock.ιFinite
+
+/-- A bound on the arities of a block: every relation variable of the block
+has arity at most `blockArityBound B`. Interpretations encoding the relation
+variables as tagged tuples use it to size their dimension. -/
+noncomputable def blockArityBound (B : Lax904597.SecondOrder.SOBlock) : ℕ :=
+  letI := Fintype.ofFinite B.ι
+  Finset.univ.sup B.arity
+
+theorem arity_le_blockArityBound (B : Lax904597.SecondOrder.SOBlock) (i : B.ι) :
+    B.arity i ≤ blockArityBound B := by
+  let := Fintype.ofFinite B.ι
+  exact Finset.le_sup (Finset.mem_univ i)
+
+variable {L : Language.{0, 0}}
+
+/-! ### Isomorphism-invariance -/
+
+section Iso
+
+/-- Transport of a block assignment along an equivalence. -/
+def SOBlock.mapAssign (B : Lax904597.SecondOrder.SOBlock) {A A' : Type} (e : A ≃ A') (ρ : B.Assignment A) :
+    B.Assignment A' :=
+  fun i x => ρ i fun j => e.symm (x j)
+
+end Iso
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+
+export Lax794877Proofs.DescriptiveComplexity.SOBlock (mapAssign)
+
+end Lax904597.SecondOrder.SOBlock
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+section Iso
+
+/-- An `L`-isomorphism extends to the vocabulary expanded by a block, when
+the block is interpreted by an assignment on one side and its transport on
+the other. -/
+def SOBlock.extendEquiv (B : Lax904597.SecondOrder.SOBlock) {A A' : Type} [L.Structure A] [L.Structure A']
+    (e : A ≃[L] A') (ρ : B.Assignment A) :
+    @Language.Equiv (L.sum B.lang) A A'
+      (@sumStructure L B.lang A _ (B.structure ρ))
+      (@sumStructure L B.lang A' _ (B.structure (B.mapAssign e.toEquiv ρ))) :=
+  letI := B.structure ρ
+  letI := B.structure (B.mapAssign e.toEquiv ρ)
+  { toEquiv := e.toEquiv
+    map_fun' := fun {n} f => by
+      cases f with
+      | inl f => exact HomClass.map_fun e.toHom f
+      | inr f => exact isEmptyElim f
+    map_rel' := fun {n} R x => by
+      cases R with
+      | inl r => exact StrongHomClass.map_rel e r x
+      | inr r =>
+        change B.mapAssign e.toEquiv ρ r.1 _ ↔ ρ r.1 _
+        rw [SOBlock.mapAssign]
+        refine iff_of_eq (congrArg _ (funext fun j => ?_))
+        exact e.toEquiv.symm_apply_apply _ }
+
+end Iso
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+
+export Lax794877Proofs.DescriptiveComplexity.SOBlock (extendEquiv)
+
+end Lax904597.SecondOrder.SOBlock
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+section Iso
+
+end Iso
+
+/-! ### Duality: `Πₖ` is co-`Σₖ` -/
+
+section Duality
+
+end Duality
+
+/-! ### Atoms in the relation variables of a block
+
+The clausal fragments of existential second-order logic – SO-Horn
+(`DescriptiveComplexity.SecondOrderHorn`) and SO-Krom
+(`DescriptiveComplexity.SecondOrderKrom`) – represent their first-order kernel as
+data: a list of clauses built from *atoms* in the quantified relation
+variables, over a shared list of universally quantified first-order variables.
+The atom type and its semantics are common to both fragments, so they live
+here. -/
+
+section Atoms
+
+variable {B : Lax904597.SecondOrder.SOBlock} {k : ℕ}
+
+end Atoms
+
+end Lax794877Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax794877Proofs.DescriptiveComplexity.SecondOrder
+import Lax794877Proofs.DescriptiveComplexity.Ordered
+import Lax280166.CountingCliques
+import Lax280166.CountingDominatingSets
+import Lax280166.CountingFeedbackSets
+import Lax280166.CountingHamiltonCircuits
+import Lax280166.CountingKnapsacks
+import Lax280166.CountingSatVariants
+import Lax280166.CountingSetFamilies
+import Lax280166.CountingSteinerTrees
+import Lax366625.CountingProblems
+import Lax366625.CountingRuns
+import Lax366625.CountingSat
+import Lax366625.HornNumbers
+import Lax366625.MachineNumbers
+import Lax366625.NumberedCircuits
+import Lax366625.QuantitativeLogic
+import Lax366625.SecondOrderCounting
+import Lax366625.WitnessCounting
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax794877.ExampleDatabase
+import Lax794877.PossibleWorlds
+import Lax794877.Queries
+import Lax794877.WeightedWorlds
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax859101.CountingAllSets
+import Lax859101.CountingBipartite
+import Lax859101.CountingDnf
+import Lax859101.CountingNaeSat
+import Lax859101.CountingRestrictedSat
+import Lax859101.OneCallReductions
+import Lax859101.SubtractiveReductions
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+namespace Lax485149.SecondOrderAtoms
+end Lax485149.SecondOrderAtoms
+
+namespace Lax535992.HornFragment
+end Lax535992.HornFragment
+
+namespace Lax794877Proofs.DescriptiveComplexity.HornClause
+end Lax794877Proofs.DescriptiveComplexity.HornClause
+
+namespace Lax794877Proofs.DescriptiveComplexity.HornProgram
+end Lax794877Proofs.DescriptiveComplexity.HornProgram
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax904597.SecondOrder
+end Lax904597.SecondOrder
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.SecondOrder (SOBlock)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax485149.SecondOrderAtoms (SOAtom)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax535992.HornFragment (HornClause HornProgram SigmaSOHornDefinable)
+end Lax794877Proofs.DescriptiveComplexity
+
+/-!
+# SO-Horn: existential second-order logic with a Horn kernel
+
+The fragment SO-Horn of Grädel ([Grädel 1992][gradel1992capturing]): existential
+second-order sentences whose first-order kernel is a conjunction of *Horn
+clauses* in the quantified relation variables. On ordered structures SO-Horn
+captures polynomial time – the Horn kernel is exactly what makes the guessed
+relations *determined* rather than merely guessed, since a satisfiable Horn
+formula has a least model, computable by unit propagation.
+
+## The kernel, as data
+
+The Horn condition constrains only the occurrences of the *second-order*
+variables: a clause is
+
+```
+guard(x̄) ∧ R₁(x̄) ∧ … ∧ Rₙ(x̄) → R₀(x̄)   (or → ⊥)
+```
+
+where `guard` is an arbitrary first-order formula over the *input* vocabulary
+alone (in the definability notion below, over its ordered expansion). Rather
+than carve this shape out of `FirstOrder.Language.BoundedFormula` with a
+syntactic predicate, the kernel is represented here *as data*: a
+`DescriptiveComplexity.HornClause` bundles its guard, the list of its body atoms and its
+optional head atom, and a `DescriptiveComplexity.HornProgram` is a list of clauses
+sharing `k` universally quantified first-order variables. This is Grädel's
+clausal normal form, and it is what a reduction consuming an SO-Horn definition
+needs to see: the discharge of `DescriptiveComplexity.Problems.HornSat.Hardness` reads the
+clause list directly, and emits one propositional Horn clause per clause and
+per instantiation of the `k` variables.
+
+`DescriptiveComplexity.SigmaSOHornDefinable` is the resulting definability notion,
+the SO-Horn analogue of `DescriptiveComplexity.SigmaSODefinable`; it is closed under
+(ordered) first-order reductions by
+`DescriptiveComplexity.SecondOrderHornPull`, which is what makes it a
+`DescriptiveComplexity.ComplexityClass` – the class `DescriptiveComplexity.PTIME` of
+`DescriptiveComplexity.Hierarchy`.
+-/
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Horn programs -/
+
+/-! ### Semantics -/
+
+section Semantics
+
+variable {L : Language.{0, 0}} {B : Lax904597.SecondOrder.SOBlock} {k : ℕ} {A : Type} [L.Structure A]
+
+end Semantics
+
+/-! ### Isomorphism-invariance -/
+
+section Iso
+
+end Iso
+
+/-! ### SO-Horn definability -/
+
+end Lax794877Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax794877Proofs.DescriptiveComplexity.SecondOrderHorn
+import Lax794877Proofs.DescriptiveComplexity.SecondOrderPull
+import Lax794877Proofs.DescriptiveComplexity.OrderedComposition
+import Lax280166.CountingCliques
+import Lax280166.CountingDominatingSets
+import Lax280166.CountingFeedbackSets
+import Lax280166.CountingHamiltonCircuits
+import Lax280166.CountingKnapsacks
+import Lax280166.CountingSatVariants
+import Lax280166.CountingSetFamilies
+import Lax280166.CountingSteinerTrees
+import Lax366625.CountingProblems
+import Lax366625.CountingRuns
+import Lax366625.CountingSat
+import Lax366625.HornNumbers
+import Lax366625.MachineNumbers
+import Lax366625.NumberedCircuits
+import Lax366625.QuantitativeLogic
+import Lax366625.SecondOrderCounting
+import Lax366625.WitnessCounting
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax794877.ExampleDatabase
+import Lax794877.PossibleWorlds
+import Lax794877.Queries
+import Lax794877.WeightedWorlds
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax859101.CountingAllSets
+import Lax859101.CountingBipartite
+import Lax859101.CountingDnf
+import Lax859101.CountingNaeSat
+import Lax859101.CountingRestrictedSat
+import Lax859101.OneCallReductions
+import Lax859101.SubtractiveReductions
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+namespace Lax535992.HornFragment
+end Lax535992.HornFragment
+
+namespace Lax794877Proofs.DescriptiveComplexity.HornClause
+end Lax794877Proofs.DescriptiveComplexity.HornClause
+
+namespace Lax794877Proofs.DescriptiveComplexity.HornProgram
+end Lax794877Proofs.DescriptiveComplexity.HornProgram
+
+namespace Lax794877Proofs.DescriptiveComplexity.SigmaSOHornDefinable
+end Lax794877Proofs.DescriptiveComplexity.SigmaSOHornDefinable
+
+namespace Lax859101.SubtractiveReductions.FOInterpretation
+end Lax859101.SubtractiveReductions.FOInterpretation
+
+namespace Lax904597.Interpretations
+end Lax904597.Interpretations
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax904597.SecondOrder
+end Lax904597.SecondOrder
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Interpretations (FOInterpretation)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.SecondOrder (SOBlock)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax535992.HornFragment (HornClause HornProgram SigmaSOHornDefinable)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Interpretations.FOInterpretation
+export Lax859101.SubtractiveReductions.FOInterpretation (ordExtend)
+end Lax904597.Interpretations.FOInterpretation
+
+/-!
+# Pulling SO-Horn definability back through an interpretation
+
+SO-Horn definability is closed under (ordered) first-order reductions
+(`DescriptiveComplexity.SigmaSOHornDefinable.of_orderedReduction`). This is what makes
+the fragment a `DescriptiveComplexity.ComplexityClass` – the class
+`DescriptiveComplexity.PTIME` – rather than a mere definability predicate.
+
+The closure is *not* an instance of the general pullback of
+`DescriptiveComplexity.SecondOrderPull`, which only says that the pulled-back kernel is
+some first-order formula: here the pulled-back kernel has to stay *Horn*. It
+does, and for a structural reason worth stating, since it is exactly what the
+Horn condition is careful about: the condition constrains the occurrences of
+the *second-order* variables only, while an interpretation rewrites the
+*input-vocabulary* atoms – which live in the guard, where anything is allowed.
+Concretely, pulling a clause back through a `d`-dimensional interpretation
+with tag type `Tag`:
+
+* the block is pulled as in `DescriptiveComplexity.SOBlock.pull`: an `n`-ary relation
+  variable on `Tag × A^d` becomes one `(n·d)`-ary relation variable on `A` per
+  `n`-tuple of tags;
+* a clause becomes one clause per assignment `t : Fin k → Tag` of tags to its
+  universally quantified variables (`DescriptiveComplexity.HornClause.pull`), with the
+  `k` variables replaced by `k · d` coordinates;
+* its guard becomes the ordinary formula pullback
+  `DescriptiveComplexity.FOInterpretation.pull` at the tag assignment `t` – an arbitrary
+  first-order formula, which is fine, guards being unconstrained;
+* each body and head atom becomes the atom of the corresponding pulled
+  relation variable (`DescriptiveComplexity.SOAtom.pull`) – *still an atom*, which is
+  what keeps the clause Horn.
+
+The one place the order is needed is that the guards of the target may mention
+it: the pullback interprets the target's order by the lexicographic order on
+tagged tuples (`DescriptiveComplexity.FOInterpretation.ordExtend`), which is why the
+definability notion quantifies over ordered structures in the first place.
+-/
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}} {Tag : Type} [Finite Tag] {d : ℕ}
+
+variable {B : Lax904597.SecondOrder.SOBlock} {k : ℕ}
+
+variable [L₂.IsRelational]
+
+/-! ### Pulling back a clause and a program -/
+
+/-- The pullback of a Horn clause at a tag assignment: guards pull back as
+formulas, atoms as atoms – so the result is again a Horn clause. -/
+noncomputable def HornClause.pull (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d)
+    (c : Lax535992.HornFragment.HornClause L₂ B k) (t : Fin k → Tag) : Lax535992.HornFragment.HornClause L₁ (B.pull Tag d) (k * d) where
+  guard := guardPull I c.guard t
+  body := c.body.map fun a => a.pull d t
+  head := c.head.map fun a => a.pull d t
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax535992.HornFragment.HornClause
+
+export Lax794877Proofs.DescriptiveComplexity.HornClause (pull)
+
+end Lax535992.HornFragment.HornClause
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}} {Tag : Type} [Finite Tag] {d : ℕ}
+
+variable {B : Lax904597.SecondOrder.SOBlock} {k : ℕ}
+
+variable [L₂.IsRelational]
+
+theorem HornClause.pull_holds {A : Type} [L₁.Structure A]
+    (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d) (c : Lax535992.HornFragment.HornClause L₂ B k) (t : Fin k → Tag)
+    (ρ : B.Assignment (I.Map A)) (w : Fin (k * d) → A) :
+    (c.pull I t).Holds (B.pullAssign ρ) w ↔ c.Holds ρ (tagVal I t w) := by
+  have hhead : (c.pull I t).HeadHolds (B.pullAssign ρ) w ↔ c.HeadHolds ρ (tagVal I t w) := by
+    rw [Lax535992.HornFragment.HornClause.HeadHolds, Lax535992.HornFragment.HornClause.HeadHolds, HornClause.pull]
+    cases c.head with
+    | none => exact Iff.rfl
+    | some a => exact a.pull_holds I t ρ w
+  refine imp_congr (and_congr ?_ ?_) hhead
+  · exact realize_guardPull I c.guard t w
+  · rw [HornClause.pull]
+    constructor
+    · intro h a ha
+      exact (a.pull_holds I t ρ w).mp (h _ (List.mem_map_of_mem ha))
+    · intro h a' ha'
+      obtain ⟨a, ha, rfl⟩ := List.mem_map.mp ha'
+      exact (a.pull_holds I t ρ w).mpr (h a ha)
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax535992.HornFragment.HornClause
+
+export Lax794877Proofs.DescriptiveComplexity.HornClause (pull_holds)
+
+end Lax535992.HornFragment.HornClause
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}} {Tag : Type} [Finite Tag] {d : ℕ}
+
+variable {B : Lax904597.SecondOrder.SOBlock} {k : ℕ}
+
+variable [L₂.IsRelational]
+
+/-- The pullback of a Horn program: one clause per clause of the program and
+per assignment of tags to its universally quantified variables. -/
+noncomputable def HornProgram.pull (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d)
+    (prog : Lax535992.HornFragment.HornProgram L₂ B k) : Lax535992.HornFragment.HornProgram L₁ (B.pull Tag d) (k * d) :=
+  prog.flatMap fun c => (allTagAssign Tag k).map fun t => c.pull I t
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax535992.HornFragment.HornProgram
+
+export Lax794877Proofs.DescriptiveComplexity.HornProgram (pull)
+
+end Lax535992.HornFragment.HornProgram
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}} {Tag : Type} [Finite Tag] {d : ℕ}
+
+variable {B : Lax904597.SecondOrder.SOBlock} {k : ℕ}
+
+variable [L₂.IsRelational]
+
+theorem HornProgram.pull_mem (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d)
+    {prog : Lax535992.HornFragment.HornProgram L₂ B k} {c : Lax535992.HornFragment.HornClause L₂ B k} (hc : c ∈ prog)
+    (t : Fin k → Tag) : c.pull I t ∈ prog.pull I := by
+  rw [HornProgram.pull, List.mem_flatMap]
+  exact ⟨c, hc, List.mem_map.mpr ⟨t, mem_allTagAssign t, rfl⟩⟩
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax535992.HornFragment.HornProgram
+
+export Lax794877Proofs.DescriptiveComplexity.HornProgram (pull_mem)
+
+end Lax535992.HornFragment.HornProgram
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}} {Tag : Type} [Finite Tag] {d : ℕ}
+
+variable {B : Lax904597.SecondOrder.SOBlock} {k : ℕ}
+
+variable [L₂.IsRelational]
+
+theorem HornProgram.pull_cases (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d)
+    {prog : Lax535992.HornFragment.HornProgram L₂ B k} {c' : Lax535992.HornFragment.HornClause L₁ (B.pull Tag d) (k * d)}
+    (hc' : c' ∈ prog.pull I) : ∃ c ∈ prog, ∃ t : Fin k → Tag, c' = c.pull I t := by
+  rw [HornProgram.pull, List.mem_flatMap] at hc'
+  obtain ⟨c, hc, hmem⟩ := hc'
+  obtain ⟨t, -, rfl⟩ := List.mem_map.mp hmem
+  exact ⟨c, hc, t, rfl⟩
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax535992.HornFragment.HornProgram
+
+export Lax794877Proofs.DescriptiveComplexity.HornProgram (pull_cases)
+
+end Lax535992.HornFragment.HornProgram
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}} {Tag : Type} [Finite Tag] {d : ℕ}
+
+variable {B : Lax904597.SecondOrder.SOBlock} {k : ℕ}
+
+variable [L₂.IsRelational]
+
+/-! ### Correctness of the pullback -/
+
+section Correctness
+
+end Correctness
+
+/-! ### Closure under reductions -/
+
+section Closure
+
+end Closure
+
+end Lax794877Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax794877Proofs.DescriptiveComplexity.SecondOrder
+import Lax280166.CountingCliques
+import Lax280166.CountingDominatingSets
+import Lax280166.CountingFeedbackSets
+import Lax280166.CountingHamiltonCircuits
+import Lax280166.CountingKnapsacks
+import Lax280166.CountingSatVariants
+import Lax280166.CountingSetFamilies
+import Lax280166.CountingSteinerTrees
+import Lax366625.CountingProblems
+import Lax366625.CountingRuns
+import Lax366625.CountingSat
+import Lax366625.HornNumbers
+import Lax366625.MachineNumbers
+import Lax366625.NumberedCircuits
+import Lax366625.QuantitativeLogic
+import Lax366625.SecondOrderCounting
+import Lax366625.WitnessCounting
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax794877.ExampleDatabase
+import Lax794877.PossibleWorlds
+import Lax794877.Queries
+import Lax794877.WeightedWorlds
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax859101.CountingAllSets
+import Lax859101.CountingBipartite
+import Lax859101.CountingDnf
+import Lax859101.CountingNaeSat
+import Lax859101.CountingRestrictedSat
+import Lax859101.OneCallReductions
+import Lax859101.SubtractiveReductions
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+namespace Lax794877Proofs.DescriptiveComplexity.PiSODefinable
+end Lax794877Proofs.DescriptiveComplexity.PiSODefinable
+
+namespace Lax794877Proofs.DescriptiveComplexity.SOBlock
+end Lax794877Proofs.DescriptiveComplexity.SOBlock
+
+namespace Lax794877Proofs.DescriptiveComplexity.SigmaSODefinable
+end Lax794877Proofs.DescriptiveComplexity.SigmaSODefinable
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax904597.SecondOrder
+end Lax904597.SecondOrder
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.SecondOrder (PiSODefinable SOBlock SORealize SigmaSODefinable soLang)
+end Lax794877Proofs.DescriptiveComplexity
+
+/-!
+# Functoriality of block expansion, and padding with trivial blocks
+
+Infrastructure for the second-order definability layer of
+`DescriptiveComplexity.SecondOrder`:
+
+* *Functoriality*: a language morphism `Φ : L →ᴸ L'` lifts through the
+  expansion by a list of blocks (`DescriptiveComplexity.soLangLift`), and alternating
+  second-order satisfaction is invariant when the base structure is expanded
+  along `Φ` (`DescriptiveComplexity.sorealize_soLangLift`).
+* *Embedded first-order sentences*: a sentence of the base language, embedded
+  into the block expansion (`DescriptiveComplexity.soLangEmbed`), can be pulled out of
+  the second-order quantification when it appears as a conjunct or as the
+  premise of an implication (`DescriptiveComplexity.sorealize_inf_embed`,
+  `DescriptiveComplexity.sorealize_imp_embed`). This is how the auxiliary order of an
+  ordered reduction is eliminated: the order becomes a second-order variable
+  of the first block, guarded by the first-order sentence “it is a linear
+  order”.
+* *Padding*: appending or prepending the trivial (empty) block
+  (`DescriptiveComplexity.SOBlock.trivial`) does not change alternating second-order
+  satisfaction (`DescriptiveComplexity.sorealize_append_trivial`), so `Σₖ`- and
+  `Πₖ`-definability satisfy the level inclusions of the polynomial hierarchy:
+  `Σₖ ⊆ Σₖ₊₁ ∩ Πₖ₊₁` and dually (`DescriptiveComplexity.SigmaSODefinable.succ`,
+  `DescriptiveComplexity.SigmaSODefinable.piSucc`, `DescriptiveComplexity.PiSODefinable.succ`,
+  `DescriptiveComplexity.PiSODefinable.sigmaSucc`).
+
+Languages vary through all the inductions, so the recursive definitions and
+statements take them as explicit arguments.
+-/
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Assignments always exist -/
+
+instance SOBlock.instNonemptyAssignment (B : Lax904597.SecondOrder.SOBlock) (A : Type) :
+    Nonempty (B.Assignment A) :=
+  ⟨fun _ _ => True⟩
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+
+export Lax794877Proofs.DescriptiveComplexity.SOBlock (instNonemptyAssignment)
+
+end Lax904597.SecondOrder.SOBlock
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Functoriality of block expansion -/
+
+/-! ### Embedding the base language into a block expansion -/
+
+/-! ### The trivial block, and padding -/
+
+/-! ### Level inclusions at the definability level -/
+
+end Lax794877Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax794877Proofs.DescriptiveComplexity.SecondOrderLift
+import Lax280166.CountingCliques
+import Lax280166.CountingDominatingSets
+import Lax280166.CountingFeedbackSets
+import Lax280166.CountingHamiltonCircuits
+import Lax280166.CountingKnapsacks
+import Lax280166.CountingSatVariants
+import Lax280166.CountingSetFamilies
+import Lax280166.CountingSteinerTrees
+import Lax366625.CountingProblems
+import Lax366625.CountingRuns
+import Lax366625.CountingSat
+import Lax366625.HornNumbers
+import Lax366625.MachineNumbers
+import Lax366625.NumberedCircuits
+import Lax366625.QuantitativeLogic
+import Lax366625.SecondOrderCounting
+import Lax366625.WitnessCounting
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax794877.ExampleDatabase
+import Lax794877.PossibleWorlds
+import Lax794877.Queries
+import Lax794877.WeightedWorlds
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax859101.CountingAllSets
+import Lax859101.CountingBipartite
+import Lax859101.CountingDnf
+import Lax859101.CountingNaeSat
+import Lax859101.CountingRestrictedSat
+import Lax859101.OneCallReductions
+import Lax859101.SubtractiveReductions
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+namespace Lax794877Proofs.DescriptiveComplexity.SOBlock
+end Lax794877Proofs.DescriptiveComplexity.SOBlock
+
+namespace Lax904597.SecondOrder
+end Lax904597.SecondOrder
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.SecondOrder (SOBlock SORealize soLang)
+end Lax794877Proofs.DescriptiveComplexity
+
+/-!
+# Merging a quantifier prefix into a single second-order block
+
+A second-order sentence with `k` alternating blocks quantifies over a list of
+blocks `Bs`, and its kernel lives over the iterated expansion
+`DescriptiveComplexity.soLang L Bs`. Constructions that must *read* the kernel – above all
+the Tseitin translation of `DescriptiveComplexity.Problems.Sat.Tseitin`, which turns it
+into a CNF instance – are stated for a single block, over `L.sum B.lang`.
+
+This file bridges the two: `DescriptiveComplexity.mergeBlocks` collects a list of blocks
+into one block whose relation variables are the disjoint union of theirs, and
+`DescriptiveComplexity.mergeHom` transports the kernel accordingly. The alternation is
+*not* lost – it moves from the block list to
+`DescriptiveComplexity.altAssign`, which quantifies the components of a merged assignment
+alternately – so `DescriptiveComplexity.sorealize_iff_altAssign` rewrites alternating
+second-order satisfaction as an alternating quantification over the pieces of
+a single assignment, with a single-block kernel.
+
+The only mathematical content is the re-association
+`(L ⊕ B) ⊕ M ≅ L ⊕ (B ⊕ M)` of `DescriptiveComplexity.mergeStep`, applied once per block.
+-/
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Merging blocks -/
+
+/-- Prepending a block to another: the relation variables are the disjoint
+union of both families. Reducible, so that `(SOBlock.cons B M).ι` unfolds to a
+sum type when elaborating index literals. -/
+@[reducible]
+def SOBlock.cons (B M : Lax904597.SecondOrder.SOBlock) : Lax904597.SecondOrder.SOBlock where
+  ι := B.ι ⊕ M.ι
+  arity := Sum.elim B.arity M.arity
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+
+export Lax794877Proofs.DescriptiveComplexity.SOBlock (cons)
+
+end Lax904597.SecondOrder.SOBlock
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+/-! ### Re-associating an expansion -/
+
+/-! ### Transporting the kernel -/
+
+/-! ### Alternating quantification over a merged assignment -/
+
+/-! ### The merging theorem -/
+
+/-! ### Enlarging the innermost block
+
+The Tseitin translation of a kernel introduces auxiliary *gate* variables,
+which have to be quantified together with the relation variables of the
+innermost block. The constructions below enlarge the last block of a prefix by
+a further block `Gt`, and show that quantifying the enlarged prefix is
+quantifying the original one with an extra quantifier – of the *innermost*
+polarity – over `Gt` inside. Lists are given as a head and a tail, so that
+“nonempty” is built into the syntax and the recursion has no overlapping
+patterns. -/
+
+/-! ### The converse transport
+
+For *stating* that a problem is second-order definable one needs to go the
+other way: a kernel written over the single merged block has to be turned into
+a kernel over the iterated expansion. The morphisms below invert those above,
+and give the same theorem read from right to left
+(`DescriptiveComplexity.sorealize_unmerge`). -/
+
+end Lax794877Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax794877Proofs.DescriptiveComplexity.Composition
+import Lax794877Proofs.DescriptiveComplexity.SecondOrder
+import Mathlib.Data.Finite.Sigma
+import Lax280166.CountingCliques
+import Lax280166.CountingDominatingSets
+import Lax280166.CountingFeedbackSets
+import Lax280166.CountingHamiltonCircuits
+import Lax280166.CountingKnapsacks
+import Lax280166.CountingSatVariants
+import Lax280166.CountingSetFamilies
+import Lax280166.CountingSteinerTrees
+import Lax366625.CountingProblems
+import Lax366625.CountingRuns
+import Lax366625.CountingSat
+import Lax366625.HornNumbers
+import Lax366625.MachineNumbers
+import Lax366625.NumberedCircuits
+import Lax366625.QuantitativeLogic
+import Lax366625.SecondOrderCounting
+import Lax366625.WitnessCounting
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax794877.ExampleDatabase
+import Lax794877.PossibleWorlds
+import Lax794877.Queries
+import Lax794877.WeightedWorlds
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax859101.CountingAllSets
+import Lax859101.CountingBipartite
+import Lax859101.CountingDnf
+import Lax859101.CountingNaeSat
+import Lax859101.CountingRestrictedSat
+import Lax859101.OneCallReductions
+import Lax859101.SubtractiveReductions
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+namespace Lax485149.SecondOrderAtoms
+end Lax485149.SecondOrderAtoms
+
+namespace Lax794877Proofs.DescriptiveComplexity.FOInterpretation
+end Lax794877Proofs.DescriptiveComplexity.FOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity.PiSODefinable
+end Lax794877Proofs.DescriptiveComplexity.PiSODefinable
+
+namespace Lax794877Proofs.DescriptiveComplexity.SOAtom
+end Lax794877Proofs.DescriptiveComplexity.SOAtom
+
+namespace Lax794877Proofs.DescriptiveComplexity.SOBlock
+end Lax794877Proofs.DescriptiveComplexity.SOBlock
+
+namespace Lax794877Proofs.DescriptiveComplexity.SigmaSODefinable
+end Lax794877Proofs.DescriptiveComplexity.SigmaSODefinable
+
+namespace Lax904597.Interpretations
+end Lax904597.Interpretations
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax904597.SecondOrder
+end Lax904597.SecondOrder
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Interpretations (FOInterpretation)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.SecondOrder (PiSODefinable SOBlock SORealize SigmaSODefinable soLang)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax485149.SecondOrderAtoms (SOAtom)
+end Lax794877Proofs.DescriptiveComplexity
+
+/-!
+# Pulling second-order definability back through an interpretation
+
+If `P ≤ᶠᵒ Q` and `Q` is `Σₖ`- (resp. `Πₖ`-) definable, then so is `P`
+(`DescriptiveComplexity.SigmaSODefinable.of_foReduction`,
+`DescriptiveComplexity.PiSODefinable.of_foReduction`): the levels of the polynomial
+hierarchy, defined by second-order alternation, are closed under first-order
+reductions.
+
+The proof pulls the defining second-order sentence back through the
+interpretation `I` underlying the reduction, block by block:
+
+* a second-order quantifier over an `n`-ary relation on the interpreted
+  universe `Tag × A^d` becomes a family of second-order quantifiers over
+  `(n·d)`-ary relations on `A`, one per `n`-tuple of tags
+  (`DescriptiveComplexity.SOBlock.pull`; assignments transfer bijectively via
+  `DescriptiveComplexity.SOBlock.pullAssign` / `DescriptiveComplexity.SOBlock.mergeAssign`);
+* the interpretation extends to the languages expanded by a block
+  (`DescriptiveComplexity.FOInterpretation.extendSO`): relation variables of the block
+  are interpreted by the corresponding pulled relation variables, reading the
+  tag tuple off statically; interpreting-then-expanding agrees with
+  expanding-then-interpreting (`DescriptiveComplexity.FOInterpretation.extendSOEquiv`);
+* the first-order kernel is pulled back by
+  `DescriptiveComplexity.FOInterpretation.pull` from `DescriptiveComplexity.Composition`, packaged
+  at the sentence level as `DescriptiveComplexity.FOInterpretation.pullSentence`.
+
+`DescriptiveComplexity.sorealize_pullSO` puts these together: alternating second-order
+satisfaction in the interpreted structure coincides with alternating
+second-order satisfaction of the pulled sentence (over the pulled blocks) in
+the base structure.
+-/
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}}
+
+/-! ### Pulling back a sentence -/
+
+section PullSentence
+
+variable {Tag : Type} {d : ℕ} [L₂.IsRelational] [Finite Tag]
+
+variable (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d)
+
+/-- The pullback of an `L₂`-sentence through the interpretation `I`: an
+`L₁`-sentence that holds in `A` exactly when the original sentence holds in
+`I.Map A` (see `FOInterpretation.realize_pullSentence`). -/
+noncomputable def FOInterpretation.pullSentence (φ : L₂.Sentence) : L₁.Sentence :=
+  (I.pull (φ : L₂.BoundedFormula Empty 0) (isEmptyElim : (Empty ⊕ Fin 0) → Tag)).relabel
+    fun p => (isEmptyElim p.1 : Empty)
+
+end PullSentence
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Interpretations.FOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.FOInterpretation (pullSentence)
+
+end Lax904597.Interpretations.FOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}}
+
+section PullSentence
+
+variable {Tag : Type} {d : ℕ} [L₂.IsRelational] [Finite Tag]
+
+variable (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d)
+
+theorem FOInterpretation.realize_pullSentence (φ : L₂.Sentence) (A : Type)
+    [L₁.Structure A] :
+    A ⊨ I.pullSentence φ ↔ I.Map A ⊨ φ := by
+  have h1 : A ⊨ I.pullSentence φ ↔
+      (I.pull (φ : L₂.BoundedFormula Empty 0) (isEmptyElim : (Empty ⊕ Fin 0) → Tag)).Realize
+        ((default : Empty → A) ∘ fun p : (Empty ⊕ Fin 0) × Fin d =>
+          (isEmptyElim p.1 : Empty)) :=
+    Formula.realize_relabel
+  rw [h1, I.realize_pull]
+  exact iff_of_eq (congrArg₂
+    (fun a b => BoundedFormula.Realize (M := I.Map A) (φ : L₂.BoundedFormula Empty 0) a b)
+    (Subsingleton.elim _ _) (Subsingleton.elim _ _))
+
+end PullSentence
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Interpretations.FOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.FOInterpretation (realize_pullSentence)
+
+end Lax904597.Interpretations.FOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}}
+
+section PullSentence
+
+variable {Tag : Type} {d : ℕ} [L₂.IsRelational] [Finite Tag]
+
+variable (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d)
+
+end PullSentence
+
+/-! ### Pulling back a block -/
+
+section PullBlock
+
+variable (Tag : Type) [Finite Tag] (d : ℕ)
+
+/-- The pullback of a second-order quantifier block through a tagged
+`d`-dimensional interpretation: an `n`-ary relation variable on the
+interpreted universe `Tag × A^d` becomes one `(n·d)`-ary relation variable on
+`A` per `n`-tuple of tags. -/
+def SOBlock.pull (B : Lax904597.SecondOrder.SOBlock) : Lax904597.SecondOrder.SOBlock where
+  ι := Σ i : B.ι, Fin (B.arity i) → Tag
+  arity p := B.arity p.1 * d
+
+end PullBlock
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+
+export Lax794877Proofs.DescriptiveComplexity.SOBlock (pull)
+
+end Lax904597.SecondOrder.SOBlock
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}}
+
+section PullBlock
+
+variable (Tag : Type) [Finite Tag] (d : ℕ)
+
+variable {Tag d} {A : Type}
+
+/-- Transfer of an assignment on the interpreted universe to an assignment of
+the pulled block on the base universe. -/
+def SOBlock.pullAssign (B : Lax904597.SecondOrder.SOBlock) (ρ : B.Assignment (Tag × (Fin d → A))) :
+    (B.pull Tag d).Assignment A :=
+  fun p x => ρ p.1 fun k => (p.2 k, fun j => x (finProdFinEquiv (k, j)))
+
+end PullBlock
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+
+export Lax794877Proofs.DescriptiveComplexity.SOBlock (pullAssign)
+
+end Lax904597.SecondOrder.SOBlock
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}}
+
+section PullBlock
+
+variable (Tag : Type) [Finite Tag] (d : ℕ)
+
+variable {Tag d} {A : Type}
+
+/-- Transfer of an assignment of the pulled block on the base universe to an
+assignment on the interpreted universe. -/
+def SOBlock.mergeAssign (B : Lax904597.SecondOrder.SOBlock) (σ : (B.pull Tag d).Assignment A) :
+    B.Assignment (Tag × (Fin d → A)) :=
+  fun i y => σ ⟨i, fun k => (y k).1⟩
+    fun m => (y (finProdFinEquiv.symm m).1).2 (finProdFinEquiv.symm m).2
+
+end PullBlock
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+
+export Lax794877Proofs.DescriptiveComplexity.SOBlock (mergeAssign)
+
+end Lax904597.SecondOrder.SOBlock
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}}
+
+section PullBlock
+
+variable (Tag : Type) [Finite Tag] (d : ℕ)
+
+variable {Tag d} {A : Type}
+
+/-- The two assignment transfers are inverse (in the direction needed to
+biject the second-order quantifiers). -/
+theorem SOBlock.pullAssign_mergeAssign (B : Lax904597.SecondOrder.SOBlock) (σ : (B.pull Tag d).Assignment A) :
+    B.pullAssign (B.mergeAssign σ) = σ := by
+  funext p x
+  change σ p
+    (fun m => x (finProdFinEquiv
+      ((finProdFinEquiv.symm m).1, (finProdFinEquiv.symm m).2))) = σ p x
+  exact congrArg (σ p) (funext fun m => congrArg x (Equiv.apply_symm_apply _ _))
+
+end PullBlock
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+
+export Lax794877Proofs.DescriptiveComplexity.SOBlock (pullAssign_mergeAssign)
+
+end Lax904597.SecondOrder.SOBlock
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}}
+
+section PullBlock
+
+variable (Tag : Type) [Finite Tag] (d : ℕ)
+
+variable {Tag d} {A : Type}
+
+/-- Merging a pulled assignment gives the assignment back: the transfer
+`DescriptiveComplexity.SOBlock.pullAssign` is injective, with
+`DescriptiveComplexity.SOBlock.mergeAssign` as a retraction on the other side. -/
+theorem SOBlock.mergeAssign_pullAssign (B : Lax904597.SecondOrder.SOBlock)
+    (ρ : B.Assignment (Tag × (Fin d → A))) : B.mergeAssign (B.pullAssign ρ) = ρ := by
+  funext i y
+  change ρ i (fun k => ((y k).1, fun j =>
+    (y (finProdFinEquiv.symm (finProdFinEquiv (k, j))).1).2
+      (finProdFinEquiv.symm (finProdFinEquiv (k, j))).2)) = ρ i y
+  refine congrArg (ρ i) (funext fun k => ?_)
+  simp only [Equiv.symm_apply_apply]
+
+end PullBlock
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+
+export Lax794877Proofs.DescriptiveComplexity.SOBlock (mergeAssign_pullAssign)
+
+end Lax904597.SecondOrder.SOBlock
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}}
+
+section PullBlock
+
+variable (Tag : Type) [Finite Tag] (d : ℕ)
+
+variable {Tag d} {A : Type}
+
+variable (Tag d A) in
+/-- Assignments of the pulled block on the base universe correspond bijectively
+to assignments of the block on the tagged tuples. This is what a pullback needs
+when the assignments themselves matter and not only their existence: the states
+of a walk (`DescriptiveComplexity.SecondOrderTransitiveClosurePull`), the witnesses a
+counting problem counts (`DescriptiveComplexity.witnessCount_map`). -/
+def SOBlock.pullAssignEquiv (B : Lax904597.SecondOrder.SOBlock) :
+    B.Assignment (Tag × (Fin d → A)) ≃ (B.pull Tag d).Assignment A where
+  toFun := B.pullAssign
+  invFun := B.mergeAssign
+  left_inv := B.mergeAssign_pullAssign
+  right_inv := B.pullAssign_mergeAssign
+
+end PullBlock
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+
+export Lax794877Proofs.DescriptiveComplexity.SOBlock (pullAssignEquiv)
+
+end Lax904597.SecondOrder.SOBlock
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}}
+
+section PullBlock
+
+variable (Tag : Type) [Finite Tag] (d : ℕ)
+
+variable {Tag d} {A : Type}
+
+end PullBlock
+
+/-! ### Extending an interpretation along a block -/
+
+section ExtendSO
+
+variable {Tag : Type} {d : ℕ} [L₂.IsRelational] [Finite Tag]
+
+/-- The relation symbol of the pulled block corresponding to a relation
+variable of the original block and a tuple of tags. -/
+def SOBlock.pullSym (B : Lax904597.SecondOrder.SOBlock) (Tag : Type) [Finite Tag] (d : ℕ) {n : ℕ}
+    (r : B.lang.Relations n) (τ : Fin n → Tag) :
+    (B.pull Tag d).lang.Relations (B.arity r.1 * d) :=
+  ⟨⟨r.1, fun k => τ (Fin.cast r.2 k)⟩, rfl⟩
+
+end ExtendSO
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+
+export Lax794877Proofs.DescriptiveComplexity.SOBlock (pullSym)
+
+end Lax904597.SecondOrder.SOBlock
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}}
+
+section ExtendSO
+
+variable {Tag : Type} {d : ℕ} [L₂.IsRelational] [Finite Tag]
+
+/-- Extension of an interpretation along a second-order quantifier block: an
+interpretation of the target language expanded by the block in the source
+language expanded by the pulled block. Symbols of the target language keep
+their defining formulas; a relation variable of the block is interpreted by
+the pulled relation variable selected by the (static) tag tuple, its
+argument positions decoded by `finProdFinEquiv`. -/
+def FOInterpretation.extendSO (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d) (B : Lax904597.SecondOrder.SOBlock) :
+    Lax904597.Interpretations.FOInterpretation (L₁.sum (B.pull Tag d).lang) (L₂.sum B.lang) Tag d where
+  relFormula {_n} R τ :=
+    match R with
+    | Sum.inl r => LHom.sumInl.onFormula (I.relFormula r τ)
+    | Sum.inr r =>
+        Relations.formula (Sum.inr (B.pullSym Tag d r τ))
+          fun m => Term.var
+            (Fin.cast r.2 (finProdFinEquiv.symm m).1, (finProdFinEquiv.symm m).2)
+
+end ExtendSO
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Interpretations.FOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.FOInterpretation (extendSO)
+
+end Lax904597.Interpretations.FOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}}
+
+section ExtendSO
+
+variable {Tag : Type} {d : ℕ} [L₂.IsRelational] [Finite Tag]
+
+variable (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d) (B : Lax904597.SecondOrder.SOBlock) (A : Type)
+
+variable [instA : L₁.Structure A]
+
+/-- Interpreting and then expanding by a block agrees with expanding by the
+pulled block and then interpreting through the extended interpretation: the
+identity map is an isomorphism over the expanded target language, when the
+block is interpreted by an assignment on the interpreted universe on one side
+and by its pulled transfer on the other. -/
+def FOInterpretation.extendSOEquiv (ρ : B.Assignment (I.Map A)) :
+    @Language.Equiv (L₂.sum B.lang) ((I.extendSO B).Map A) (I.Map A)
+      (letI := (B.pull Tag d).structure (B.pullAssign ρ)
+       Lax904597.Interpretations.FOInterpretation.mapStructure (I.extendSO B) A)
+      (@sumStructure L₂ B.lang (I.Map A) (I.mapStructure A) (B.structure ρ)) :=
+  letI := (B.pull Tag d).structure (B.pullAssign ρ)
+  letI := B.structure ρ
+  { toEquiv := Equiv.refl _
+    map_fun' := fun f => isEmptyElim f
+    map_rel' := fun {n} R x => by
+      cases R with
+      | inl r =>
+        exact (LHom.realize_onFormula LHom.sumInl
+          (I.relFormula r fun i => (x i).1)).symm
+      | inr r =>
+        change ρ r.1 (fun j => x (Fin.cast r.2 j)) ↔
+          ρ r.1 (fun k => ((x (Fin.cast r.2 k)).1,
+            fun j => (x (Fin.cast r.2
+                (finProdFinEquiv.symm (finProdFinEquiv (k, j))).1)).2
+              (finProdFinEquiv.symm (finProdFinEquiv (k, j))).2))
+        refine iff_of_eq (congrArg (ρ r.1) (funext fun k => ?_))
+        simp only [Equiv.symm_apply_apply]
+        exact rfl }
+
+end ExtendSO
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.Interpretations.FOInterpretation
+
+export Lax794877Proofs.DescriptiveComplexity.FOInterpretation (extendSOEquiv)
+
+end Lax904597.Interpretations.FOInterpretation
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}}
+
+section ExtendSO
+
+variable {Tag : Type} {d : ℕ} [L₂.IsRelational] [Finite Tag]
+
+variable (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d) (B : Lax904597.SecondOrder.SOBlock) (A : Type)
+
+variable [instA : L₁.Structure A]
+
+end ExtendSO
+
+/-! ### Pulling back an alternating second-order sentence -/
+
+section PullSO
+
+end PullSO
+
+/-! ### Closure of the definability levels under FO reductions -/
+
+section Closure
+
+end Closure
+
+/-! ### Pulling back atoms, guards and tag assignments
+
+The clausal fragments (SO-Horn, SO-Krom) pull a *clause list* back through an
+interpretation rather than a formula: each clause becomes one clause per static
+assignment of tags to its universally quantified variables, its guard becoming
+an ordinary formula pullback and its atoms becoming atoms of the pulled
+relation variables. The pieces that do not depend on the shape of a clause are
+collected here, and are shared by `DescriptiveComplexity.SecondOrderHornPull` and
+`DescriptiveComplexity.SecondOrderKromPull`. -/
+
+section Clausal
+
+variable {Tag : Type} [Finite Tag] {d : ℕ} {B : Lax904597.SecondOrder.SOBlock} {k : ℕ}
+
+/-- The pullback of a second-order atom at a static assignment of tags to the
+universally quantified variables: the atom of the pulled relation variable
+selected by the tags, its arguments the `d` coordinates of each original
+argument. -/
+def SOAtom.pull (a : Lax485149.SecondOrderAtoms.SOAtom B k) (d : ℕ) (t : Fin k → Tag) :
+    Lax485149.SecondOrderAtoms.SOAtom (B.pull Tag d) (k * d) where
+  idx := ⟨a.idx, fun j => t (a.args j)⟩
+  args := fun m =>
+    finProdFinEquiv (a.args (finProdFinEquiv.symm m).1, (finProdFinEquiv.symm m).2)
+
+end Clausal
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax485149.SecondOrderAtoms.SOAtom
+
+export Lax794877Proofs.DescriptiveComplexity.SOAtom (pull)
+
+end Lax485149.SecondOrderAtoms.SOAtom
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}}
+
+section Clausal
+
+variable {Tag : Type} [Finite Tag] {d : ℕ} {B : Lax904597.SecondOrder.SOBlock} {k : ℕ}
+
+/-- The interpreted valuation determined by a tag assignment and a valuation
+of the coordinates. -/
+def tagVal (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d) {A : Type} (t : Fin k → Tag)
+    (w : Fin (k * d) → A) : Fin k → I.Map A :=
+  fun p => (t p, fun j => w (finProdFinEquiv (p, j)))
+
+theorem SOAtom.pull_holds {A : Type} (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d) (a : Lax485149.SecondOrderAtoms.SOAtom B k)
+    (t : Fin k → Tag) (ρ : B.Assignment (I.Map A)) (w : Fin (k * d) → A) :
+    (a.pull d t).Holds (B.pullAssign ρ) w ↔ a.Holds ρ (tagVal I t w) := by
+  refine iff_of_eq (congrArg (ρ a.idx) (funext fun j => ?_))
+  refine Prod.ext_iff.mpr ⟨rfl, funext fun i => ?_⟩
+  refine congrArg w ?_
+  change finProdFinEquiv (a.args (finProdFinEquiv.symm (finProdFinEquiv (j, i))).1,
+    (finProdFinEquiv.symm (finProdFinEquiv (j, i))).2) = finProdFinEquiv (a.args j, i)
+  rw [Equiv.symm_apply_apply]
+
+end Clausal
+
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax485149.SecondOrderAtoms.SOAtom
+
+export Lax794877Proofs.DescriptiveComplexity.SOAtom (pull_holds)
+
+end Lax485149.SecondOrderAtoms.SOAtom
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L₁ L₂ : Language.{0, 0}}
+
+section Clausal
+
+variable {Tag : Type} [Finite Tag] {d : ℕ} {B : Lax904597.SecondOrder.SOBlock} {k : ℕ}
+
+omit [Finite Tag] in
+/-- Splitting an interpreted valuation into its tags and its coordinates. -/
+theorem tagVal_split {A : Type} (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d) (v : Fin k → I.Map A) :
+    tagVal I (fun p => (v p).1)
+      (fun m => (v (finProdFinEquiv.symm m).1).2 (finProdFinEquiv.symm m).2) = v := by
+  funext p
+  refine Prod.ext_iff.mpr ⟨rfl, funext fun j => ?_⟩
+  rw [tagVal]
+  exact congrArg₂ (fun (q : Fin k) (i : Fin d) => (v q).2 i)
+    (congrArg Prod.fst (Equiv.symm_apply_apply _ _))
+    (congrArg Prod.snd (Equiv.symm_apply_apply _ _))
+
+section Guards
+
+variable [L₂.IsRelational]
+
+/-- The pullback of a guard: the ordinary formula pullback at the tag
+assignment `t`, its variables re-indexed as coordinates. -/
+noncomputable def guardPull (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d) (φ : L₂.Formula (Fin k))
+    (t : Fin k → Tag) : L₁.Formula (Fin (k * d)) :=
+  (I.pull (φ : L₂.BoundedFormula (Fin k) 0) (Sum.elim t finZeroElim)).relabel
+    fun p => finProdFinEquiv (Sum.elim id finZeroElim p.1, p.2)
+
+theorem realize_guardPull {A : Type} [L₁.Structure A] (I : Lax904597.Interpretations.FOInterpretation L₁ L₂ Tag d)
+    (φ : L₂.Formula (Fin k)) (t : Fin k → Tag) (w : Fin (k * d) → A) :
+    (guardPull I φ t).Realize w ↔ φ.Realize (M := I.Map A) (tagVal I t w) := by
+  rw [guardPull, Formula.realize_relabel, I.realize_pull]
+  exact iff_of_eq (congrArg₂
+    (fun a b => BoundedFormula.Realize (M := I.Map A) (φ : L₂.BoundedFormula (Fin k) 0) a b)
+    (funext fun _ => rfl) (Subsingleton.elim _ _))
+
+end Guards
+
+open Classical in
+/-- All assignments of tags to the `k` universally quantified variables, as a
+list: the pullback of a clause is instantiated at each of them. -/
+noncomputable def allTagAssign (Tag : Type) [Finite Tag] (k : ℕ) : List (Fin k → Tag) :=
+  letI : Fintype Tag := Fintype.ofFinite Tag
+  (Finset.univ : Finset (Fin k → Tag)).toList
+
+open Classical in
+theorem mem_allTagAssign (t : Fin k → Tag) : t ∈ allTagAssign Tag k := by
+  let : Fintype Tag := Fintype.ofFinite Tag
+  exact Finset.mem_toList.mpr (Finset.mem_univ t)
+
+end Clausal
+
+end Lax794877Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Lax794877Proofs.DescriptiveComplexity.SecondOrder
+import Lax794877Proofs.DescriptiveComplexity.Ordered
+import Lax280166.CountingCliques
+import Lax280166.CountingDominatingSets
+import Lax280166.CountingFeedbackSets
+import Lax280166.CountingHamiltonCircuits
+import Lax280166.CountingKnapsacks
+import Lax280166.CountingSatVariants
+import Lax280166.CountingSetFamilies
+import Lax280166.CountingSteinerTrees
+import Lax366625.CountingProblems
+import Lax366625.CountingRuns
+import Lax366625.CountingSat
+import Lax366625.HornNumbers
+import Lax366625.MachineNumbers
+import Lax366625.NumberedCircuits
+import Lax366625.QuantitativeLogic
+import Lax366625.SecondOrderCounting
+import Lax366625.WitnessCounting
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax794877.ExampleDatabase
+import Lax794877.PossibleWorlds
+import Lax794877.Queries
+import Lax794877.WeightedWorlds
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax859101.CountingAllSets
+import Lax859101.CountingBipartite
+import Lax859101.CountingDnf
+import Lax859101.CountingNaeSat
+import Lax859101.CountingRestrictedSat
+import Lax859101.OneCallReductions
+import Lax859101.SubtractiveReductions
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+namespace Lax535992.InflationaryFixedPoint.SOBlock
+end Lax535992.InflationaryFixedPoint.SOBlock
+
+namespace Lax794877Proofs.DescriptiveComplexity.SOBlock
+end Lax794877Proofs.DescriptiveComplexity.SOBlock
+
+namespace Lax904597.Problems
+end Lax904597.Problems
+
+namespace Lax904597.SecondOrder
+end Lax904597.SecondOrder
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.Problems (DecisionProblem)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax794877Proofs.DescriptiveComplexity
+export Lax904597.SecondOrder (SOBlock)
+end Lax794877Proofs.DescriptiveComplexity
+
+namespace Lax904597.SecondOrder.SOBlock
+export Lax535992.InflationaryFixedPoint.SOBlock (structure₁)
+end Lax904597.SecondOrder.SOBlock
+
+/-!
+# SO(TC): second-order logic with transitive closure
+
+The logic that captures polynomial space on ordered structures ([Immerman
+1999][immerman1999descriptive], ch. 10): a transitive closure taken not over
+tuples of *elements*, as in `DescriptiveComplexity.TransitiveClosure`, but over
+tuples of *relations*. A state of the walk is an assignment of relations to a
+second-order quantifier block, so a structure of size `n` has `2^(n^a)` states
+and a walk through them is a computation of exponentially many steps – each one
+first-order, hence cheap – on a polynomial amount of remembered information.
+That is exactly the resource PSPACE measures.
+
+## Why no fragment of plain SO would do
+
+`DescriptiveComplexity.SigmaSODefinable` and its levels give the polynomial
+hierarchy, and plain second-order logic gives `PH` as a whole
+([Fagin 1974][fagin1974generalized]; [Stockmeyer
+1976][stockmeyer1976polynomial]), so no fragment of plain SO can define PSPACE
+without collapsing PH. Some iteration operator is unavoidable, and the
+transitive closure is the cheapest one: it needs no positivity condition, no
+stage or inflationary machinery, and no syntax of its own.
+
+## The operator as data
+
+As in `DescriptiveComplexity.TransitiveClosure` (and for the same reasons – not
+touching Mathlib's `FirstOrder.Language.BoundedFormula`), the operator lives at
+the Lean level. A `DescriptiveComplexity.SOTCSpec` bundles
+
+* a second-order quantifier block `B`, whose assignments are the *states* of
+  the walk;
+* a `step` **sentence** over the base vocabulary expanded by the order and by
+  *two* copies of the block – the current state and the next one;
+* `src` and `tgt` sentences over one copy of the block.
+
+Reachability itself is `Relation.ReflTransGen`, and a structure is accepted
+when some `tgt` state is reachable from some `src` state
+(`DescriptiveComplexity.SOTCSpec.Accepts`). A single application of `TC` in front
+of a first-order matrix is taken as the definition, exactly as a single
+existential block is taken as the definition of `Σ₁`-definability.
+
+## No modes, no tuples
+
+`DescriptiveComplexity.TCSpec` carries a finite *mode* beside its tuple of elements,
+because a tuple of elements cannot hold finite data on a one-element universe.
+Here nothing of the sort is needed: a relation variable of arity `0` *is* a
+bit, so finite control is already inside a block, and a relation variable of
+arity `1` holding a singleton is an element register. A state is therefore a
+bare `DescriptiveComplexity.SOBlock.Assignment` and the walk carries no extra
+components – which also makes the pullback of a specification through an
+interpretation (`DescriptiveComplexity.SecondOrderTransitiveClosurePull`) purely a
+matter of pulling the block back.
+
+## What this file contains
+
+The semantics (`DescriptiveComplexity.SOTCSpec.Step`,
+`DescriptiveComplexity.SOTCSpec.Reach`, `DescriptiveComplexity.SOTCSpec.Accepts`),
+its isomorphism-invariance, the transfer of acceptance along a bijection of
+states (`DescriptiveComplexity.SOTCSpec.accepts_congr`, the workhorse of the
+pullback), and the definability notion
+`DescriptiveComplexity.SOTCDefinable`. The class `DescriptiveComplexity.PSPACE`
+itself is built on top of it in `DescriptiveComplexity.PSpace`, once closure
+under reductions is available.
+-/
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open FirstOrder
+
+open Language Structure
+
+variable {L : Language.{0, 0}}
+
+/-! ### Expanding a structure by one or two copies of a block -/
+
+section Expand
+
+end Expand
+
+/-! ### Specifications -/
+
+namespace SOTCSpec
+
+section Semantics
+
+end Semantics
+
+/-! ### Transfer along a bijection of states
+
+Acceptance only depends on the walk up to a bijection of its states. Stated for
+two specifications over two vocabularies, since the pullback through an
+interpretation relates a specification over the base structure to one over the
+interpreted structure. -/
+
+section Transfer
+
+end Transfer
+
+/-! ### Isomorphism-invariance -/
+
+section Iso
+
+end Iso
+
+end SOTCSpec
+
+/-! ### SO(TC) definability -/
+
+end Lax794877Proofs.DescriptiveComplexity
+
+
+/-
+Copyright (c) 2026 Pierre Senellart. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Pierre Senellart
+-/
+import Mathlib.ModelTheory.Syntax
+import Mathlib.ModelTheory.Semantics
+import Lax280166.CountingCliques
+import Lax280166.CountingDominatingSets
+import Lax280166.CountingFeedbackSets
+import Lax280166.CountingHamiltonCircuits
+import Lax280166.CountingKnapsacks
+import Lax280166.CountingSatVariants
+import Lax280166.CountingSetFamilies
+import Lax280166.CountingSteinerTrees
+import Lax366625.CountingProblems
+import Lax366625.CountingRuns
+import Lax366625.CountingSat
+import Lax366625.HornNumbers
+import Lax366625.MachineNumbers
+import Lax366625.NumberedCircuits
+import Lax366625.QuantitativeLogic
+import Lax366625.SecondOrderCounting
+import Lax366625.WitnessCounting
+import Lax485149.Complement
+import Lax485149.DeterministicReachability
+import Lax485149.DeterministicTransitiveClosure
+import Lax485149.FirstOrderDefinability
+import Lax485149.HeadAutomata
+import Lax485149.KromFragment
+import Lax485149.Reachability
+import Lax485149.SecondOrderAtoms
+import Lax485149.TransitiveClosure
+import Lax485149.TwoSat
+import Lax535992.CircuitValue
+import Lax535992.DeterministicMachines
+import Lax535992.Game
+import Lax535992.HornFragment
+import Lax535992.HornSat
+import Lax535992.InflationaryFixedPoint
+import Lax535992.LeastFixedPoint
+import Lax794877.ExampleDatabase
+import Lax794877.PossibleWorlds
+import Lax794877.Queries
+import Lax794877.WeightedWorlds
+import Lax799700.CliqueFamily
+import Lax799700.Coloring
+import Lax799700.Common
+import Lax799700.DominatingSet
+import Lax799700.Feedback
+import Lax799700.Hamilton
+import Lax799700.JobSequencing
+import Lax799700.Knapsack
+import Lax799700.MaxCut
+import Lax799700.NaeSat
+import Lax799700.NaeThreeSat
+import Lax799700.OneInSat
+import Lax799700.Partition
+import Lax799700.SetFamily
+import Lax799700.Steiner
+import Lax799700.SubgraphIso
+import Lax799700.ThreeColorability
+import Lax799700.ThreeDimMatching
+import Lax799700.ThreeSat
+import Lax799700.ZeroOneIP
+import Lax859101.CountingAllSets
+import Lax859101.CountingBipartite
+import Lax859101.CountingDnf
+import Lax859101.CountingNaeSat
+import Lax859101.CountingRestrictedSat
+import Lax859101.OneCallReductions
+import Lax859101.SubtractiveReductions
+import Lax895169.ArithmeticLogic
+import Lax895169.BitLogic
+import Lax895169.BitPredicate
+import Lax895169.LogTimeMachines
+import Lax904597.Classes
+import Lax904597.Interpretations
+import Lax904597.Machines
+import Lax904597.Problems
+import Lax904597.Relativized
+import Lax904597.Sat
+import Lax904597.SecondOrder
+
+/-!
+# Declaring a vocabulary
+
+A relational vocabulary is always declared the same way: an inductive of
+relation symbols indexed by arity, a `Language` whose function symbols are
+`Empty`, its `IsRelational` instance, one abbreviation naming each symbol at
+its arity, and one predicate reading each symbol off a structure. Only the
+names and the arities differ.
+
+`fo_language` takes those and writes the rest:
+
+```
+/-- The relational language of pattern-and-host graphs. -/
+fo_language twoGraphs with tg where
+  /-- `patV a`: `a` is a vertex of the pattern graph. -/
+  patV : 1
+  /-- `hostV a`: `a` is a vertex of the host graph. -/
+  hostV : 1
+```
+
+declares `twoGraphsRel` (with `DecidableEq`), `Language.twoGraphs` with its
+`IsRelational` instance, and the symbols `tgPatV` and `tgHostV`. The prefix is
+the one the library's convention asks for, `tg` naming the symbols of
+`Language.twoGraphs`. The docstring of the command becomes the docstring of the
+language, and each symbol's becomes that of its constructor and its
+abbreviation.
+
+A vocabulary lives in `namespace FirstOrder.Language`, next to Mathlib's, while
+the predicates reading it off a structure live with the problem, in
+`namespace DescriptiveComplexity`. So they are two commands, and
+`fo_predicates Language.twoGraphs tg` writes the second half:
+
+```
+def TGPatV {A : Type} [Language.twoGraphs.Structure A] (a₀ : A) : Prop :=
+  RelMap tgPatV ![a₀]
+```
+
+one predicate per symbol, named by the prefix in upper case, as the catalog
+names them throughout. It reads the symbols out of the environment, so it takes
+no list; the vocabulary must have been declared by `fo_language`, or by hand
+following the same convention.
+
+The generated declarations are the hand-written ones, so a vocabulary
+converted to these commands changes nothing that reads it.
+-/
+
+namespace Lax794877Proofs.DescriptiveComplexity
+
+open Lean Elab Command
+
+/-- One symbol of a vocabulary: `patV : 1`. -/
+syntax foSymDecl := (docComment)? ident " : " num
+
+/-- Declare a relational language and its symbols; see the module docstring. -/
+syntax (name := foLanguage) (docComment)?
+  "fo_language " ident " with " ident " where" manyIndent(ppLine foSymDecl) : command
+
+/-- Declare the predicates reading a vocabulary's symbols off a structure; see
+the module docstring. -/
+syntax (name := foPredicates) "fo_predicates " ident ident : command
+
+namespace FOVocabulary
+
+end FOVocabulary
+
+end Lax794877Proofs.DescriptiveComplexity
+
+

@@ -1,0 +1,26 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Analysis.Convex.StdSimplex
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Data.Nat.Log
+import Mathlib.Topology.Constructions.SumProd
+
+-- Lax919488.FacePairings
+section
+namespace Lax919488.FacePairings
+end Lax919488.FacePairings
+end
+
+-- Lax919488.StackedPillows
+section
+namespace Lax919488.StackedPillows
+
+open FacePairings
+
+/-- The number of pillows in equation (1), truncated at zero. -/
+def layers (n : ℕ) := 2 * Nat.clog 2 n - 1
+
+end Lax919488.StackedPillows
+end

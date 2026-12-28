@@ -1,0 +1,4669 @@
+import Lax512892.RelationalStructures
+
+/-!
+---
+title: First-order logic over a relational vocabulary
+type: definition
+---
+First-order terms are variables or constants. Formulas are relation atoms,
+equalities, negations, disjunctions, and existential quantifications. The
+satisfaction relation gives these constructors their usual semantics, and the
+quantifier rank is the greatest nesting depth of quantifiers.
+
+# Formalization notes
+
+`Formula σ k` has exactly `k` available free variables. Variables are finite
+levels: an existential quantifier adds the new last variable, and satisfaction
+extends an environment with `Fin.snoc`. Consequently a sentence has type
+`Formula σ 0`; closedness is enforced by the type rather than checked by a
+separate predicate. Conjunction and universal quantification are definable from
+the chosen constructors and do not need additional semantic cases.
+-/
+
+namespace Lax512892.FirstOrder
+
+open Lax512892.RelationalStructures
+
+/-- Terms over `σ` with `k` available variables. -/
+inductive Term (σ : Vocabulary) (k : ℕ) : Type
+  /-- A variable. -/
+  | var (i : Fin k)
+  /-- A constant of the vocabulary. -/
+  | const (c : σ.Constant)
+
+/-- First-order formulas over `σ` with `k` available free variables. -/
+inductive Formula (σ : Vocabulary) : ℕ → Type
+  /-- A relation atom. -/
+  | rel {k : ℕ} (R : σ.Relation) (args : Fin (σ.arity R) → Term σ k) : Formula σ k
+  /-- Equality of terms. -/
+  | eq {k : ℕ} (left right : Term σ k) : Formula σ k
+  /-- Negation. -/
+  | not {k : ℕ} (φ : Formula σ k) : Formula σ k
+  /-- Disjunction. -/
+  | or {k : ℕ} (φ ψ : Formula σ k) : Formula σ k
+  /-- Existential quantification, binding the new last variable. -/
+  | ex {k : ℕ} (φ : Formula σ (k + 1)) : Formula σ k
+
+namespace Term
+
+/-- Interpretation of a term in a structure under an environment. -/
+def eval {σ : Vocabulary} {M : Type*} {k : ℕ} (A : Structure σ M)
+    (env : Fin k → M) : Term σ k → M
+  | .var i => env i
+  | .const c => A.constant c
+
+end Term
+
+namespace Formula
+
+/-- Satisfaction of a formula in a structure under an environment for its free
+variables. -/
+def Sat {σ : Vocabulary} {M : Type*} (A : Structure σ M) :
+    {k : ℕ} → Formula σ k → (Fin k → M) → Prop
+  | _, .rel R args, env => A.relation R (fun i => (args i).eval A env)
+  | _, .eq left right, env => left.eval A env = right.eval A env
+  | _, .not φ, env => ¬ Sat A φ env
+  | _, .or φ ψ, env => Sat A φ env ∨ Sat A ψ env
+  | _, .ex φ, env => ∃ x : M, Sat A φ (Fin.snoc env x)
+
+/-- The quantifier rank of a formula. -/
+def quantifierRank {σ : Vocabulary} : {k : ℕ} → Formula σ k → ℕ
+  | _, .rel _ _ => 0
+  | _, .eq _ _ => 0
+  | _, .not φ => quantifierRank φ
+  | _, .or φ ψ => max (quantifierRank φ) (quantifierRank ψ)
+  | _, .ex φ => quantifierRank φ + 1
+
+end Formula
+
+end Lax512892.FirstOrder
+import Lax512892.Locality
+import Mathlib.Data.Fintype.Basic
+
+/-!
+---
+title: Gaifman's normal-form theorem
+type: theorem
+---
+Every first-order formula over a finite relational vocabulary has an effective,
+uniform translation into a Boolean combination of formulas local around its
+free tuple and basic local sentences. At radius `r`, a basic local sentence
+asserts that there are `s` witnesses, pairwise at Gaifman distance greater than
+`2r`, all satisfying the same one-variable `r`-local formula.
+
+If the input has quantifier rank `q` and `k` free variables, the radius can be
+chosen at most `7^q`, and every basic local sentence needs at most `q + k`
+witnesses. When the input is a sentence, every constituent of the normal form
+is itself a sentence. This closedness condition is enforced by the index of
+`NormalForm`: a value of type `NormalForm σ 0` can contain only zero-anchor
+local formulas and basic local sentences. The equivalence is over all finite
+structures.
+
+This is the uniform formulation of Gaifman's theorem used in Theorem 4.22 of
+Libkin's *Elements of Finite Model Theory*, following Gaifman's original
+locality theorem.
+
+# Formalization notes
+
+The output syntax is reified. `NormalForm σ k` is a Boolean combination whose
+atoms are either local formulas around the `k` free variables or basic local
+sentences; every atom records its own radius. This permits the uniform radius
+bound and the witness bound to be stated directly about every atom that occurs,
+without incorrectly requiring unrelated constituents to use one common radius.
+In the sentence case `k = 0`, closedness follows from the syntax rather than
+from excluding zero-anchor local formulas; such closed local formulas are
+needed, for example, to express quantifier-free facts about constants or
+nullary relations.
+
+The theorem quantifies once over a single translation function, before any
+input formula or structure. This records uniformity more faithfully than a
+separate existential normal form for each formula. It does not assert a running
+time bound for the translation. A constructive proof of the axiom supplies the
+effective transformation; code extraction is not part of the concept surface.
+
+The `s = 0` basic sentence is allowed and is vacuously true, exactly as the
+displayed first-order sentence with an empty witness tuple. Pairwise separation
+is imposed only for distinct witness indices.
+-/
+
+namespace Lax512892.GaifmanNormalForm
+
+open Lax512892.RelationalStructures Lax512892.FirstOrder Lax512892.Locality
+
+universe u
+
+/-- Boolean combinations of atoms of type `α`. -/
+inductive BooleanCombination (α : Type u) : Type u
+  /-- An atomic constituent. -/
+  | atom (a : α)
+  /-- Truth, serving also as the empty Boolean combination. -/
+  | truth
+  /-- Negation. -/
+  | not (b : BooleanCombination α)
+  /-- Conjunction. -/
+  | and (b c : BooleanCombination α)
+
+namespace BooleanCombination
+
+/-- Evaluation of a Boolean combination from an interpretation of its atoms. -/
+def eval {α : Type u} (value : α → Prop) : BooleanCombination α → Prop
+  | .atom a => value a
+  | .truth => True
+  | .not b => ¬ b.eval value
+  | .and b c => b.eval value ∧ c.eval value
+
+/-- The atoms occurring in a Boolean combination, with multiplicity. -/
+def atoms {α : Type u} : BooleanCombination α → List α
+  | .atom a => [a]
+  | .truth => []
+  | .not b => b.atoms
+  | .and b c => b.atoms ++ c.atoms
+
+end BooleanCombination
+
+/-- A basic local sentence at radius `r`: `witnessCount` pairwise far-apart
+witnesses all satisfy the same one-variable local formula `property`. -/
+structure BasicLocalSentence (σ : Vocabulary) (r : ℕ) where
+  /-- The number of witnesses. -/
+  witnessCount : ℕ
+  /-- The uniform local property required of every witness. -/
+  property : LocalFormula σ 1 r 0
+
+namespace BasicLocalSentence
+
+/-- Semantics of a basic local sentence. -/
+def Sat {σ : Vocabulary} {M : Type*} {r : ℕ} (A : Structure σ M)
+    (β : BasicLocalSentence σ r) : Prop :=
+  ∃ witnesses : Fin β.witnessCount → M,
+    (∀ i, β.property.Sat A (fun _ => witnesses i) Fin.elim0) ∧
+      ∀ i j, i ≠ j →
+        ¬ distanceAtMost A (2 * r) (witnesses i) (witnesses j)
+
+end BasicLocalSentence
+
+/-- An atom of a Gaifman normal form. Each atom carries its own locality
+radius. -/
+inductive NormalAtom (σ : Vocabulary) (k : ℕ) : Type
+  /-- A formula local around the `k` free variables. -/
+  | local (r : ℕ) (formula : LocalFormula σ k r 0)
+  /-- A basic local sentence. -/
+  | basic (r : ℕ) (sentence : BasicLocalSentence σ r)
+
+/-- A Gaifman normal form for a formula with `k` free variables. -/
+structure NormalForm (σ : Vocabulary) (k : ℕ) where
+  /-- A Boolean combination of local formulas and basic local sentences. -/
+  body : BooleanCombination (NormalAtom σ k)
+
+namespace NormalForm
+
+/-- Satisfaction of a normal form under an environment for its free variables. -/
+def Sat {σ : Vocabulary} {M : Type*} {k : ℕ} (A : Structure σ M)
+    (env : Fin k → M) (nf : NormalForm σ k) : Prop :=
+  nf.body.eval fun atom =>
+    match atom with
+    | .local _ ψ => ψ.Sat A env Fin.elim0
+    | .basic _ basic => basic.Sat A
+
+/-- Every constituent occurring in `nf` has radius at most `bound`. -/
+def RadiiBounded {σ : Vocabulary} {k : ℕ}
+    (nf : NormalForm σ k) (bound : ℕ) : Prop :=
+  ∀ atom : NormalAtom σ k, atom ∈ nf.body.atoms →
+    match atom with
+    | .local r _ => r ≤ bound
+    | .basic r _ => r ≤ bound
+
+/-- Every basic local sentence occurring in `nf` uses at most `bound`
+witnesses. -/
+def WitnessesBounded {σ : Vocabulary} {k : ℕ}
+    (nf : NormalForm σ k) (bound : ℕ) : Prop :=
+  ∀ (r : ℕ) (basic : BasicLocalSentence σ r),
+    NormalAtom.basic r basic ∈ nf.body.atoms → basic.witnessCount ≤ bound
+
+end NormalForm
+
+/-- **Gaifman's normal-form theorem.** There is a uniform transformation of
+every first-order formula over `σ` into an equivalent Gaifman normal form. For
+an input of quantifier rank `q` with `k` free variables, every constituent has
+radius at most `7 ^ q`, and each basic local sentence has at most `q + k`
+witnesses. If the input is a sentence, the result has type `NormalForm σ 0`, so
+every constituent is closed. Equivalence holds in every finite `σ`-structure. -/
+axiom gaifmanNormalForm (σ : Vocabulary) :
+    ∃ translate : (k : ℕ) → Formula σ k → NormalForm σ k,
+      ∀ (k : ℕ) (φ : Formula σ k),
+        (translate k φ).RadiiBounded (7 ^ φ.quantifierRank) ∧
+        (translate k φ).WitnessesBounded (φ.quantifierRank + k) ∧
+        ∀ {M : Type} [Fintype M] (A : Structure σ M) (env : Fin k → M),
+          φ.Sat A env ↔ (translate k φ).Sat A env
+
+end Lax512892.GaifmanNormalForm
+import Lax512892.FirstOrder
+
+/-!
+---
+title: Gaifman distance and local formulas
+type: definition
+---
+Two distinct elements of a relational structure are Gaifman-adjacent when they
+occur together in a tuple belonging to an interpreted relation. The predicate
+`distanceAtMost A r a b` says that the Gaifman graph has a walk of length at
+most `r` from `a` to `b`.
+
+An `r`-local formula around a tuple of anchor variables is represented by a
+syntax in which every quantifier is explicitly restricted to the union of the
+radius-`r` balls around those anchors and around the interpretations of all
+vocabulary constants. Its atomic terms may refer to anchors, locally bound
+variables, and vocabulary constants. This is the syntactic notion of locality
+used by Gaifman's normal-form theorem, not merely a semantic invariance
+property.
+
+# Formalization notes
+
+Anchor variables and locally bound variables have separate types. This prevents
+a newly quantified variable from silently becoming an additional centre of the
+neighbourhood. The semantics of the local existential constructor chooses an
+element in the ball around one of the original anchors or a vocabulary constant
+and extends only the bound-variable environment. Negation supplies restricted
+universal quantification in the usual way. Including constants as centres is
+the extension made immediately before Theorem 4.22 in Libkin's *Elements of
+Finite Model Theory*.
+
+Distance is defined by bounded walks instead of a minimum taking the value
+infinity. At radius zero it is equality; the successor clause either uses a
+shorter walk or takes one Gaifman edge followed by a shorter walk.
+-/
+
+namespace Lax512892.Locality
+
+open Lax512892.RelationalStructures Lax512892.FirstOrder
+
+/-- Adjacency in the Gaifman graph of a relational structure. -/
+def gaifmanAdjacent {σ : Vocabulary} {M : Type*} (A : Structure σ M) (a b : M) : Prop :=
+  a ≠ b ∧
+    ∃ (R : σ.Relation) (tuple : Fin (σ.arity R) → M),
+      A.relation R tuple ∧
+        ∃ i j : Fin (σ.arity R), i ≠ j ∧ tuple i = a ∧ tuple j = b
+
+/-- `distanceAtMost A r a b` holds when a walk of at most `r` Gaifman edges
+joins `a` to `b`. -/
+def distanceAtMost {σ : Vocabulary} {M : Type*} (A : Structure σ M) :
+    ℕ → M → M → Prop
+  | 0, a, b => a = b
+  | r + 1, a, b =>
+      distanceAtMost A r a b ∨
+        ∃ c : M, gaifmanAdjacent A a c ∧ distanceAtMost A r c b
+
+/-- Membership in the union of the radius-`r` balls around `anchors` and the
+interpretations of all vocabulary constants. -/
+def inBallAround {σ : Vocabulary} {M : Type*} (A : Structure σ M)
+    (r : ℕ) {k : ℕ} (anchors : Fin k → M) (x : M) : Prop :=
+  (∃ i : Fin k, distanceAtMost A r (anchors i) x) ∨
+    ∃ c : σ.Constant, distanceAtMost A r (A.constant c) x
+
+/-- A term in a local formula, distinguishing the fixed anchor variables from
+variables introduced by restricted quantifiers. -/
+inductive LocalTerm (σ : Vocabulary) (anchorCount boundCount : ℕ) : Type
+  /-- One of the fixed variables around which locality is measured. -/
+  | anchor (i : Fin anchorCount)
+  /-- A variable introduced by a restricted quantifier. -/
+  | bound (i : Fin boundCount)
+  /-- A constant of the vocabulary. -/
+  | const (c : σ.Constant)
+
+/-- Formulas whose quantifiers are all restricted to the radius-`r` balls
+around the original `anchorCount` variables and the vocabulary constants. -/
+inductive LocalFormula (σ : Vocabulary) (anchorCount r : ℕ) : ℕ → Type
+  /-- A relation atom. -/
+  | rel {boundCount : ℕ} (R : σ.Relation)
+      (args : Fin (σ.arity R) → LocalTerm σ anchorCount boundCount) :
+      LocalFormula σ anchorCount r boundCount
+  /-- Equality of local terms. -/
+  | eq {boundCount : ℕ} (left right : LocalTerm σ anchorCount boundCount) :
+      LocalFormula σ anchorCount r boundCount
+  /-- Negation. -/
+  | not {boundCount : ℕ} (φ : LocalFormula σ anchorCount r boundCount) :
+      LocalFormula σ anchorCount r boundCount
+  /-- Disjunction. -/
+  | or {boundCount : ℕ} (φ ψ : LocalFormula σ anchorCount r boundCount) :
+      LocalFormula σ anchorCount r boundCount
+  /-- Existential quantification restricted to the radius-`r` balls around the
+  original anchors and the vocabulary constants. -/
+  | ex {boundCount : ℕ} (φ : LocalFormula σ anchorCount r (boundCount + 1)) :
+      LocalFormula σ anchorCount r boundCount
+
+namespace LocalTerm
+
+/-- Interpretation of a term occurring in a local formula. -/
+def eval {σ : Vocabulary} {M : Type*} {anchorCount boundCount : ℕ}
+    (A : Structure σ M)
+    (anchors : Fin anchorCount → M) (bound : Fin boundCount → M) :
+    LocalTerm σ anchorCount boundCount → M
+  | .anchor i => anchors i
+  | .bound i => bound i
+  | .const c => A.constant c
+
+end LocalTerm
+
+namespace LocalFormula
+
+/-- Satisfaction for a syntactically local formula. Every existential witness
+is required to lie in the fixed neighbourhood of the anchor tuple. -/
+def Sat {σ : Vocabulary} {M : Type*} {anchorCount r : ℕ}
+    (A : Structure σ M)
+    (anchors : Fin anchorCount → M) :
+    {boundCount : ℕ} → LocalFormula σ anchorCount r boundCount →
+      (Fin boundCount → M) → Prop
+  | _, .rel R args, bound =>
+      A.relation R (fun i => (args i).eval A anchors bound)
+  | _, .eq left right, bound =>
+      left.eval A anchors bound = right.eval A anchors bound
+  | _, .not φ, bound => ¬ Sat A anchors φ bound
+  | _, .or φ ψ, bound => Sat A anchors φ bound ∨ Sat A anchors ψ bound
+  | _, .ex φ, bound =>
+      ∃ x : M, inBallAround A r anchors x ∧ Sat A anchors φ (Fin.snoc bound x)
+
+end LocalFormula
+
+end Lax512892.Locality
+import Mathlib.Data.Fin.Tuple.Basic
+
+/-!
+---
+title: Finite relational vocabularies and structures
+type: definition
+---
+A finite relational vocabulary consists of finitely many relation symbols, each
+with a specified finite arity, and finitely many constant symbols. A structure
+interprets every relation symbol as a relation of the corresponding arity and
+every constant symbol as an element of its carrier.
+
+This is the notion of relational vocabulary used in the stated version of
+Gaifman's theorem. Function symbols of positive arity are deliberately absent.
+The theorem will quantify over finite carrier types, while the definitions in
+this file make sense over any carrier type.
+
+# Formalization notes
+
+The relation symbols are positions in `relationArities`; the entry at a position
+is that symbol's arity. Thus finiteness is built into the type of a vocabulary,
+rather than imposed by a typeclass side condition. Constants are represented by
+`Fin constantCount`. A structure on an empty carrier can exist exactly when the
+vocabulary has no constants, matching the usual convention.
+-/
+
+namespace Lax512892.RelationalStructures
+
+/-- A finite relational vocabulary: a finite list of relation arities and a
+finite number of constant symbols. -/
+structure Vocabulary where
+  /-- One arity for each relation symbol. -/
+  relationArities : List ℕ
+  /-- The number of constant symbols. -/
+  constantCount : ℕ
+
+namespace Vocabulary
+
+/-- The finite type of relation symbols of `σ`. -/
+abbrev Relation (σ : Vocabulary) := Fin σ.relationArities.length
+
+/-- The arity of a relation symbol. -/
+def arity (σ : Vocabulary) (R : σ.Relation) : ℕ :=
+  σ.relationArities.get R
+
+/-- The finite type of constant symbols of `σ`. -/
+abbrev Constant (σ : Vocabulary) := Fin σ.constantCount
+
+end Vocabulary
+
+/-- An interpretation of the relational vocabulary `σ` on the carrier `M`. -/
+structure Structure (σ : Vocabulary) (M : Type*) where
+  /-- Interpretation of every relation symbol as a relation of its arity. -/
+  relation : (R : σ.Relation) → (Fin (σ.arity R) → M) → Prop
+  /-- Interpretation of every constant symbol. -/
+  constant : σ.Constant → M
+
+end Lax512892.RelationalStructures
+import Lax512892Proofs.Relativize
+import Lax512892Proofs.Distance
+
+/-!
+An explicit first-order definition of the Gaifman edge relation for the finite
+vocabulary used by the submission.
+-/
+
+namespace Lax512892Proofs.AdjacencyFormula
+
+open Lax512892.RelationalStructures Lax512892.FirstOrder
+open Lax512892.Locality Lax512892Proofs.FormulaUtils
+open Lax512892Proofs.Relativize Lax512892Proofs.Distance
+
+/-- The tuple variable at position `i`, after the two endpoint variables. -/
+def tupleVariable {σ : Vocabulary} {m : ℕ} (i : Fin m) : Term σ (2 + m) :=
+  .var (Fin.natAdd 2 i)
+
+/-- An endpoint variable embedded before `m` tuple variables. -/
+def endpointVariable {σ : Vocabulary} {m : ℕ} (i : Fin 2) : Term σ (2 + m) :=
+  .var (Fin.castAdd m i)
+
+/-- A relation tuple witnessing that endpoint `0` occurs at position `i` and
+endpoint `1` at position `j`. -/
+def relationWitness {σ : Vocabulary} (R : σ.Relation)
+    (i j : Fin (σ.arity R)) : Formula σ 2 :=
+  Formula.exN (σ.arity R)
+    (Formula.conjunction
+      (.rel R (fun l => tupleVariable l))
+      (Formula.conjunction
+        (.eq (tupleVariable i) (endpointVariable 0))
+        (.eq (tupleVariable j) (endpointVariable 1))))
+
+/-- All relation/position choices that can witness a Gaifman edge. -/
+noncomputable def adjacencyCases (σ : Vocabulary) : List (Formula σ 2) :=
+  (Finset.univ : Finset σ.Relation).toList.flatMap fun R =>
+    (Finset.univ : Finset (Fin (σ.arity R))).toList.flatMap fun i =>
+      (Finset.univ : Finset (Fin (σ.arity R))).toList.flatMap fun j =>
+        if i = j then [] else [relationWitness R i j]
+
+/-- The explicit formula defining Gaifman adjacency. -/
+noncomputable def adjacencyFormula (σ : Vocabulary) : Formula σ 2 :=
+  Formula.conjunction
+    (.not (.eq (.var 0) (.var 1)))
+    (Formula.disjunctions (Formula.falsity (σ := σ) (0 : Fin 2))
+      (adjacencyCases σ))
+
+@[simp] theorem eval_tupleVariable {σ : Vocabulary} {M : Type*} {m : ℕ}
+    (A : Structure σ M) (env : Fin 2 → M) (tuple : Fin m → M) (i : Fin m) :
+    (tupleVariable (σ := σ) i).eval A (Formula.appendEnv env tuple) = tuple i := by
+  simp only [tupleVariable, Term.eval, Formula.appendEnv]
+  exact Fin.append_right env tuple i
+
+@[simp] theorem eval_endpointVariable {σ : Vocabulary} {M : Type*} {m : ℕ}
+    (A : Structure σ M) (env : Fin 2 → M) (tuple : Fin m → M) (i : Fin 2) :
+    (endpointVariable (σ := σ) (m := m) i).eval A
+      (Formula.appendEnv env tuple) = env i := by
+  simp only [endpointVariable, Term.eval, Formula.appendEnv]
+  exact Fin.append_left env tuple i
+
+theorem sat_relationWitness {σ : Vocabulary} {M : Type*}
+    (A : Structure σ M) (env : Fin 2 → M) (R : σ.Relation)
+    (i j : Fin (σ.arity R)) :
+    Formula.Sat A (relationWitness R i j) env ↔
+      ∃ tuple : Fin (σ.arity R) → M,
+        A.relation R tuple ∧ tuple i = env 0 ∧ tuple j = env 1 := by
+  rw [relationWitness, Formula.sat_exN]
+  apply exists_congr
+  intro tuple
+  simp only [Formula.sat_conjunction, Formula.Sat, eval_tupleVariable,
+    eval_endpointVariable]
+
+theorem satRestricted_relationWitness {σ : Vocabulary} {M : Type*}
+    (A : Structure σ M) (D : M → Prop) (env : Fin 2 → M)
+    (R : σ.Relation) (i j : Fin (σ.arity R)) :
+    SatRestricted A D (relationWitness R i j) env ↔
+      ∃ tuple : Fin (σ.arity R) → M,
+        (∀ l, D (tuple l)) ∧ A.relation R tuple ∧
+          tuple i = env 0 ∧ tuple j = env 1 := by
+  rw [relationWitness, satRestricted_exN]
+  apply exists_congr
+  intro tuple
+  simp only [satRestricted_conjunction, SatRestricted, eval_tupleVariable,
+    eval_endpointVariable]
+
+theorem mem_adjacencyCases_iff {σ : Vocabulary} (φ : Formula σ 2) :
+    φ ∈ adjacencyCases σ ↔
+      ∃ (R : σ.Relation) (i j : Fin (σ.arity R)),
+        i ≠ j ∧ φ = relationWitness R i j := by
+  simp [adjacencyCases]
+
+/-- Correctness of the explicit adjacency formula. -/
+theorem sat_adjacencyFormula {σ : Vocabulary} {M : Type*}
+    (A : Structure σ M) (env : Fin 2 → M) :
+    Formula.Sat A (adjacencyFormula σ) env ↔
+      gaifmanAdjacent A (env 0) (env 1) := by
+  rw [adjacencyFormula, Formula.sat_conjunction]
+  simp only [Formula.Sat, not_false_eq_true]
+  apply and_congr_right
+  intro hne
+  change env 0 ≠ env 1 at hne
+  rw [Formula.sat_disjunctions]
+  · constructor
+    · rintro ⟨φ, hφ, hsφ⟩
+      rw [mem_adjacencyCases_iff] at hφ
+      rcases hφ with ⟨R, i, j, hij, rfl⟩
+      rw [sat_relationWitness] at hsφ
+      rcases hsφ with ⟨tuple, hR, hi, hj⟩
+      exact ⟨R, tuple, hR, i, j, hij, hi, hj⟩
+    · rintro ⟨R, tuple, hR, i, j, hij, hi, hj⟩
+      refine ⟨relationWitness R i j, ?_, ?_⟩
+      · rw [mem_adjacencyCases_iff]
+        exact ⟨R, i, j, hij, rfl⟩
+      · rw [sat_relationWitness]
+        exact ⟨tuple, hR, hi, hj⟩
+  · exact Formula.not_sat_falsity A env 0
+
+/-- Restricted satisfaction still defines adjacency when every entry of a
+witnessing tuple lies in the restriction domain. -/
+theorem satRestricted_adjacencyFormula {σ : Vocabulary} {M : Type*}
+    (A : Structure σ M) (D : M → Prop) (env : Fin 2 → M)
+    (hclosed : ∀ (R : σ.Relation) (tuple : Fin (σ.arity R) → M)
+      (i j : Fin (σ.arity R)), A.relation R tuple →
+        tuple i = env 0 → tuple j = env 1 → i ≠ j → ∀ l, D (tuple l)) :
+    SatRestricted A D (adjacencyFormula σ) env ↔
+      gaifmanAdjacent A (env 0) (env 1) := by
+  rw [adjacencyFormula, satRestricted_conjunction]
+  simp only [SatRestricted]
+  apply and_congr_right
+  intro hne
+  change env 0 ≠ env 1 at hne
+  rw [satRestricted_disjunctions]
+  · constructor
+    · rintro ⟨φ, hφ, hsφ⟩
+      rw [mem_adjacencyCases_iff] at hφ
+      rcases hφ with ⟨R, i, j, hij, rfl⟩
+      rw [satRestricted_relationWitness] at hsφ
+      rcases hsφ with ⟨tuple, _, hR, hi, hj⟩
+      exact ⟨R, tuple, hR, i, j, hij, hi, hj⟩
+    · rintro ⟨R, tuple, hR, i, j, hij, hi, hj⟩
+      refine ⟨relationWitness R i j, ?_, ?_⟩
+      · rw [mem_adjacencyCases_iff]
+        exact ⟨R, i, j, hij, rfl⟩
+      · rw [satRestricted_relationWitness]
+        exact ⟨tuple, hclosed R tuple i j hR hi hj hij, hR, hi, hj⟩
+  · simp [Formula.falsity, Formula.truth, SatRestricted]
+
+end Lax512892Proofs.AdjacencyFormula
+import Lax512892
+import Mathlib.Data.List.Sublists
+
+/-!
+Algebra for the reified Boolean combinations used by the normal form.
+-/
+
+namespace Lax512892Proofs.BooleanCombination
+
+open Lax512892.GaifmanNormalForm
+
+universe u v w
+
+/-- Map every atom of a Boolean combination. -/
+def map {α : Type u} {β : Type v} (f : α → β) :
+    BooleanCombination α → BooleanCombination β
+  | .atom a => .atom (f a)
+  | .truth => .truth
+  | .not b => .not (map f b)
+  | .and b c => .and (map f b) (map f c)
+
+@[simp] theorem eval_map {α : Type u} {β : Type v} (f : α → β)
+    (value : β → Prop) (b : BooleanCombination α) :
+    (map f b).eval value ↔ b.eval (value ∘ f) := by
+  induction b with
+  | atom a => rfl
+  | truth => rfl
+  | not b ih => simpa [map, BooleanCombination.eval] using not_congr ih
+  | and b c ihb ihc =>
+      simpa [map, BooleanCombination.eval] using and_congr ihb ihc
+
+@[simp] theorem atoms_map {α : Type u} {β : Type v} (f : α → β)
+    (b : BooleanCombination α) :
+    (map f b).atoms = b.atoms.map f := by
+  induction b with
+  | atom a => rfl
+  | truth => rfl
+  | not b ih => simpa [map, BooleanCombination.atoms] using ih
+  | and b c ihb ihc => simp [map, BooleanCombination.atoms, ihb, ihc]
+
+theorem eval_map_inl {α : Type u} {γ : Type w}
+    {left : α → Prop} {right : γ → Prop} (b : BooleanCombination α) :
+    (map Sum.inl b).eval (Sum.elim left right) ↔ b.eval left := by
+  rw [eval_map]
+  rfl
+
+theorem eval_map_inr {α : Type u} {γ : Type w}
+    {left : α → Prop} {right : γ → Prop} (b : BooleanCombination γ) :
+    (map Sum.inr b).eval (Sum.elim left right) ↔ b.eval right := by
+  rw [eval_map]
+  rfl
+
+/-- Substitute a Boolean combination for every atom. -/
+def bind {α : Type u} {β : Type v} (f : α → BooleanCombination β) :
+    BooleanCombination α → BooleanCombination β
+  | .atom a => f a
+  | .truth => .truth
+  | .not b => .not (bind f b)
+  | .and b c => .and (bind f b) (bind f c)
+
+@[simp] theorem eval_bind {α : Type u} {β : Type v}
+    (f : α → BooleanCombination β) (value : β → Prop)
+    (b : BooleanCombination α) :
+    (bind f b).eval value ↔ b.eval (fun a => (f a).eval value) := by
+  induction b with
+  | atom a => rfl
+  | truth => rfl
+  | not b ih => simpa [bind, BooleanCombination.eval] using not_congr ih
+  | and b c ihb ihc =>
+      simpa [bind, BooleanCombination.eval] using and_congr ihb ihc
+
+@[simp] theorem atoms_bind {α : Type u} {β : Type v}
+    (f : α → BooleanCombination β) (b : BooleanCombination α) :
+    (bind f b).atoms = b.atoms.flatMap (fun a => (f a).atoms) := by
+  induction b with
+  | atom a => simp [bind, BooleanCombination.atoms]
+  | truth => rfl
+  | not b ih => simpa [bind, BooleanCombination.atoms] using ih
+  | and b c ihb ihc =>
+      simp [bind, BooleanCombination.atoms, ihb, ihc, List.flatMap_append]
+
+/-- Replace atom values pointwise without changing the value of a Boolean
+combination. -/
+theorem eval_congr {α : Type u} (b : BooleanCombination α)
+    {value₁ value₂ : α → Prop}
+    (h : ∀ a, a ∈ b.atoms → (value₁ a ↔ value₂ a)) :
+    b.eval value₁ ↔ b.eval value₂ := by
+  induction b with
+  | atom a => exact h a (by simp [BooleanCombination.atoms])
+  | truth => rfl
+  | not b ih =>
+      apply not_congr
+      exact ih fun a ha => h a (by simpa [BooleanCombination.atoms] using ha)
+  | and b c ihb ihc =>
+      apply and_congr
+      · exact ihb fun a ha => h a (by simp [BooleanCombination.atoms, ha])
+      · exact ihc fun a ha => h a (by simp [BooleanCombination.atoms, ha])
+
+/-- Disjunction expressed using the primitive `not` and `and` constructors. -/
+def or {α : Type u} (b c : BooleanCombination α) : BooleanCombination α :=
+  .not (.and (.not b) (.not c))
+
+@[simp] theorem eval_or {α : Type u} (value : α → Prop)
+    (b c : BooleanCombination α) :
+    (or b c).eval value ↔ b.eval value ∨ c.eval value := by
+  simp only [or, BooleanCombination.eval]
+  tauto
+
+/-- The always-false Boolean combination. -/
+def falsity {α : Type u} : BooleanCombination α := .not .truth
+
+@[simp] theorem eval_falsity {α : Type u} (value : α → Prop) :
+    (falsity : BooleanCombination α).eval value ↔ False := by
+  simp [falsity, BooleanCombination.eval]
+
+/-- Conjunction of a finite list of combinations. -/
+def all {α : Type u} : List (BooleanCombination α) → BooleanCombination α
+  | [] => .truth
+  | b :: bs => .and b (all bs)
+
+/-- Disjunction of a finite list of combinations. -/
+def any {α : Type u} : List (BooleanCombination α) → BooleanCombination α
+  | [] => falsity
+  | b :: bs => or b (any bs)
+
+@[simp] theorem eval_all {α : Type u} (value : α → Prop)
+    (bs : List (BooleanCombination α)) :
+    (all bs).eval value ↔ ∀ b ∈ bs, b.eval value := by
+  induction bs with
+  | nil => simp [all, BooleanCombination.eval]
+  | cons b bs ih => simp [all, BooleanCombination.eval, ih]
+
+@[simp] theorem eval_any {α : Type u} (value : α → Prop)
+    (bs : List (BooleanCombination α)) :
+    (any bs).eval value ↔ ∃ b ∈ bs, b.eval value := by
+  induction bs with
+  | nil => simp [any]
+  | cons b bs ih => simp [any, ih]
+
+@[simp] theorem atoms_all {α : Type u} (bs : List (BooleanCombination α)) :
+    (all bs).atoms = bs.flatMap BooleanCombination.atoms := by
+  induction bs with
+  | nil => rfl
+  | cons b bs ih => simp [all, BooleanCombination.atoms, ih]
+
+@[simp] theorem atoms_any {α : Type u} (bs : List (BooleanCombination α)) :
+    (any bs).atoms = bs.flatMap BooleanCombination.atoms := by
+  induction bs with
+  | nil => rfl
+  | cons b bs ih => simp [any, or, BooleanCombination.atoms, ih]
+
+theorem mem_atoms_any {α : Type u} {a : α}
+    (bs : List (BooleanCombination α)) :
+    a ∈ (any bs).atoms ↔ ∃ b ∈ bs, a ∈ b.atoms := by
+  rw [atoms_any, List.mem_flatMap]
+
+/-- Interpret a Boolean combination using connectives carried by its atom
+type. -/
+def interp {α : Type u} (truth : α) (neg : α → α) (conj : α → α → α) :
+    BooleanCombination α → α
+  | .atom a => a
+  | .truth => truth
+  | .not b => neg (interp truth neg conj b)
+  | .and b c => conj (interp truth neg conj b) (interp truth neg conj c)
+
+theorem eval_interp {α : Type u} {value : α → Prop} {truth : α}
+    {neg : α → α} {conj : α → α → α}
+    (htruth : value truth) (hneg : ∀ a, value (neg a) ↔ ¬ value a)
+    (hconj : ∀ a b, value (conj a b) ↔ value a ∧ value b)
+    (bc : BooleanCombination α) :
+    value (interp truth neg conj bc) ↔ bc.eval value := by
+  induction bc with
+  | atom a => rfl
+  | truth => simpa [interp, BooleanCombination.eval] using htruth
+  | not b ih => simpa [interp, BooleanCombination.eval, ih] using hneg (interp truth neg conj b)
+  | and b c ihb ihc =>
+      simpa [interp, BooleanCombination.eval, ihb, ihc] using
+        hconj (interp truth neg conj b) (interp truth neg conj c)
+
+/-- The right-hand atoms of a Boolean combination over a sum. -/
+def rightAtoms {α : Type u} {γ : Type w}
+    (b : BooleanCombination (α ⊕ γ)) : List γ :=
+  b.atoms.filterMap Sum.getRight?
+
+theorem mem_rightAtoms {α : Type u} {γ : Type w}
+    {b : BooleanCombination (α ⊕ γ)} {g : γ} :
+    g ∈ rightAtoms b ↔ Sum.inr g ∈ b.atoms := by
+  simp only [rightAtoms, List.mem_filterMap]
+  constructor
+  · rintro ⟨x, hx, hxg⟩
+    rcases x with a | g'
+    · simp at hxg
+    · rw [show g' = g by simpa using hxg] at hx
+      exact hx
+  · intro h
+    exact ⟨Sum.inr g, h, by simp⟩
+
+/-- Replace right-hand atoms by a fixed Boolean truth pattern. -/
+def collapse {α : Type u} {γ : Type w} (τ : γ → Bool)
+    (b : BooleanCombination (α ⊕ γ)) : BooleanCombination α :=
+  bind (Sum.elim (fun a => .atom a)
+    (fun g => if τ g then .truth else falsity)) b
+
+theorem eval_collapse {α : Type u} {γ : Type w} {τ : γ → Bool}
+    {left : α → Prop} {right : γ → Prop}
+    (b : BooleanCombination (α ⊕ γ))
+    (hτ : ∀ g, Sum.inr g ∈ b.atoms → (τ g = true ↔ right g)) :
+    b.eval (Sum.elim left right) ↔ (collapse τ b).eval left := by
+  rw [collapse, eval_bind]
+  refine eval_congr b ?_
+  rintro (a | g) ha
+  · rfl
+  · show right g ↔ (if τ g then BooleanCombination.truth else falsity).eval left
+    by_cases h : τ g = true
+    · simp [h, (hτ g ha).mp h, BooleanCombination.eval]
+    · have hn : ¬ right g := fun hg => h ((hτ g ha).mpr hg)
+      simp [h, hn]
+
+theorem mem_atoms_collapse {α : Type u} {γ : Type w} {τ : γ → Bool}
+    {b : BooleanCombination (α ⊕ γ)} {a : α} :
+    a ∈ (collapse τ b).atoms ↔ Sum.inl a ∈ b.atoms := by
+  induction b with
+  | atom x =>
+      rcases x with x | g
+      · simp [collapse, bind, BooleanCombination.atoms]
+      · by_cases h : τ g = true <;>
+          simp [collapse, bind, h, falsity, BooleanCombination.atoms]
+  | truth => simp [collapse, bind, BooleanCombination.atoms]
+  | not b ih => simpa [collapse, bind, BooleanCombination.atoms] using ih
+  | and b c ihb ihc =>
+      show a ∈ ((collapse τ b).atoms ++ (collapse τ c).atoms) ↔
+        Sum.inl a ∈ (b.atoms ++ c.atoms)
+      simp [ihb, ihc]
+
+/-- A Boolean combination asserting a truth pattern on the right atoms. -/
+def pattern {α : Type u} {γ : Type w} (τ : γ → Bool)
+    (b : BooleanCombination (α ⊕ γ)) : BooleanCombination γ :=
+  all ((rightAtoms b).map fun g =>
+    if τ g then .atom g else .not (.atom g))
+
+theorem eval_pattern {α : Type u} {γ : Type w} {τ : γ → Bool}
+    {right : γ → Prop} (b : BooleanCombination (α ⊕ γ)) :
+    (pattern τ b).eval right ↔
+      ∀ g, Sum.inr g ∈ b.atoms → (τ g = true ↔ right g) := by
+  rw [pattern, eval_all]
+  simp only [List.mem_map, forall_exists_index, and_imp]
+  constructor
+  · intro h g hg
+    have hv := h _ g (mem_rightAtoms.mpr hg) rfl
+    by_cases ht : τ g = true
+    · rw [if_pos ht] at hv
+      exact iff_of_true ht (by exact hv)
+    · rw [if_neg ht] at hv
+      exact iff_of_false ht (by exact hv)
+  · rintro h x g hg rfl
+    have hv := h g (mem_rightAtoms.mp hg)
+    by_cases ht : τ g = true
+    · rw [if_pos ht]
+      exact hv.mp ht
+    · rw [if_neg ht]
+      exact fun hr => ht (hv.mpr hr)
+
+theorem mem_atoms_pattern {α : Type u} {γ : Type w} {τ : γ → Bool}
+    {b : BooleanCombination (α ⊕ γ)} {g : γ} :
+    g ∈ (pattern τ b).atoms ↔ Sum.inr g ∈ b.atoms := by
+  rw [pattern, atoms_all]
+  simp only [List.mem_flatMap, List.mem_map]
+  constructor
+  · rintro ⟨x, ⟨g', hg', rfl⟩, hx⟩
+    by_cases ht : τ g' = true
+    · simp [ht, BooleanCombination.atoms] at hx
+      subst hx
+      exact mem_rightAtoms.mp hg'
+    · simp [ht, BooleanCombination.atoms] at hx
+      subst hx
+      exact mem_rightAtoms.mp hg'
+  · intro hg
+    refine ⟨(if τ g then .atom g else .not (.atom g)), ?_, ?_⟩
+    · exact ⟨g, mem_rightAtoms.mpr hg, rfl⟩
+    · by_cases ht : τ g = true <;> simp [ht, BooleanCombination.atoms]
+
+/-- The finitely many truth patterns relevant to the occurring right atoms. -/
+noncomputable def assignments {α : Type u} {γ : Type w}
+    (b : BooleanCombination (α ⊕ γ)) : List (γ → Bool) :=
+  (rightAtoms b).sublists.map fun s g =>
+    @decide (g ∈ s) (Classical.propDecidable _)
+
+theorem exists_mem_assignments {α : Type u} {γ : Type w}
+    (b : BooleanCombination (α ⊕ γ)) (right : γ → Prop) :
+    ∃ τ ∈ assignments b,
+      ∀ g, Sum.inr g ∈ b.atoms → (τ g = true ↔ right g) := by
+  classical
+  let s := (rightAtoms b).filter fun g => decide (right g)
+  refine ⟨fun g => @decide (g ∈ s) (Classical.propDecidable _), ?_, ?_⟩
+  · rw [assignments]
+    exact List.mem_map.mpr ⟨s, List.mem_sublists.mpr List.filter_sublist, rfl⟩
+  · intro g hg
+    simp [s, mem_rightAtoms.mpr hg]
+
+theorem exists_eval_sum_iff {α : Type u} {γ : Type w} {ι : Type*}
+    (b : BooleanCombination (α ⊕ γ)) (left : ι → α → Prop)
+    (right : γ → Prop) :
+    (∃ x, b.eval (Sum.elim (left x) right)) ↔
+      ∃ τ ∈ assignments b,
+        (pattern τ b).eval right ∧ ∃ x, (collapse τ b).eval (left x) := by
+  constructor
+  · rintro ⟨x, hx⟩
+    obtain ⟨τ, hτ, hagree⟩ := exists_mem_assignments b right
+    exact ⟨τ, hτ, (eval_pattern b).mpr hagree, x,
+      (eval_collapse b hagree).mp hx⟩
+  · rintro ⟨τ, -, hpat, x, hx⟩
+    exact ⟨x, (eval_collapse b ((eval_pattern b).mp hpat)).mpr hx⟩
+
+/-- Rebuild the finite truth-pattern case split, replacing each collapsed
+left formula by a supplied Boolean combination. -/
+noncomputable def pullOut {α : Type u} {γ : Type w} {δ : Type v}
+    (b : BooleanCombination (α ⊕ γ))
+    (replacement : (γ → Bool) → BooleanCombination δ) :
+    BooleanCombination (δ ⊕ γ) :=
+  any ((assignments b).map fun τ =>
+    .and (map Sum.inl (replacement τ)) (map Sum.inr (pattern τ b)))
+
+theorem eval_pullOut {α : Type u} {γ : Type w} {δ : Type v} {ι : Type*}
+    (b : BooleanCombination (α ⊕ γ))
+    (replacement : (γ → Bool) → BooleanCombination δ)
+    (left : ι → α → Prop) (right : γ → Prop) (newValue : δ → Prop)
+    (h : ∀ τ, (replacement τ).eval newValue ↔
+      ∃ x, (collapse τ b).eval (left x)) :
+    (∃ x, b.eval (Sum.elim (left x) right)) ↔
+      (pullOut b replacement).eval (Sum.elim newValue right) := by
+  rw [pullOut, eval_any, exists_eval_sum_iff b left right]
+  simp only [List.mem_map, exists_exists_and_eq_and, BooleanCombination.eval,
+    eval_map_inl, eval_map_inr, h]
+  exact exists_congr fun τ => and_congr_right fun _ => and_comm
+
+theorem mem_atoms_pullOut_left {α : Type u} {γ : Type w} {δ : Type v}
+    {b : BooleanCombination (α ⊕ γ)}
+    {replacement : (γ → Bool) → BooleanCombination δ} {d : δ} :
+    Sum.inl d ∈ (pullOut b replacement).atoms ↔
+      ∃ τ ∈ assignments b, d ∈ (replacement τ).atoms := by
+  rw [pullOut, mem_atoms_any]
+  simp only [List.mem_map, exists_exists_and_eq_and,
+    BooleanCombination.atoms, List.mem_append, atoms_map, List.mem_map]
+  refine exists_congr fun τ => and_congr_right fun _ => ?_
+  constructor
+  · rintro (⟨d', hd', hde⟩ | ⟨g, -, hge⟩)
+    · exact (Sum.inl_injective hde) ▸ hd'
+    · exact absurd hge (by simp)
+  · exact fun h => Or.inl ⟨d, h, rfl⟩
+
+theorem mem_atoms_pullOut_right {α : Type u} {γ : Type w} {δ : Type v}
+    {b : BooleanCombination (α ⊕ γ)}
+    {replacement : (γ → Bool) → BooleanCombination δ} {g : γ}
+    (h : Sum.inr g ∈ (pullOut b replacement).atoms) :
+    Sum.inr g ∈ b.atoms := by
+  rw [pullOut, mem_atoms_any] at h
+  simp only [List.mem_map, exists_exists_and_eq_and,
+    BooleanCombination.atoms, List.mem_append, atoms_map, List.mem_map] at h
+  obtain ⟨τ, -, (⟨d, -, hde⟩ | ⟨g', hg', hge⟩)⟩ := h
+  · exact absurd hde (by simp)
+  · exact mem_atoms_pattern.mp ((Sum.inr_injective hge) ▸ hg')
+
+end Lax512892Proofs.BooleanCombination
+import Lax512892
+
+/-!
+Basic facts about the bounded-walk presentation of Gaifman distance.  Keeping
+these facts in one module lets the normalization proof reason about radii
+without unfolding walks at every use.
+-/
+
+namespace Lax512892Proofs.Distance
+
+open Lax512892.RelationalStructures Lax512892.Locality
+
+variable {σ : Vocabulary} {M : Type*} (A : Structure σ M)
+
+/-- Gaifman adjacency is symmetric. -/
+theorem adjacent_symm {a b : M} (h : gaifmanAdjacent A a b) :
+    gaifmanAdjacent A b a := by
+  rcases h with ⟨hne, R, tuple, hR, i, j, hij, hi, hj⟩
+  exact ⟨hne.symm, R, tuple, hR, j, i, hij.symm, hj, hi⟩
+
+/-- Every point is at distance at most every radius from itself. -/
+theorem distanceAtMost_refl (r : ℕ) (a : M) : distanceAtMost A r a a := by
+  induction r with
+  | zero => rfl
+  | succ r ih => exact Or.inl ih
+
+/-- A bounded-distance witness remains valid after increasing the radius by
+one. -/
+theorem distanceAtMost_succ {r : ℕ} {a b : M}
+    (h : distanceAtMost A r a b) : distanceAtMost A (r + 1) a b :=
+  Or.inl h
+
+/-- Bounded Gaifman distance is monotone in its numerical bound. -/
+theorem distanceAtMost_mono {r s : ℕ} (hrs : r ≤ s) {a b : M}
+    (h : distanceAtMost A r a b) : distanceAtMost A s a b := by
+  induction s, hrs using Nat.le_induction with
+  | base => exact h
+  | succ s _ ih => exact distanceAtMost_succ A ih
+
+/-- An edge followed by a walk of radius `r` is a walk of radius `r + 1`. -/
+theorem distanceAtMost_of_adjacent_left {r : ℕ} {a b c : M}
+    (hab : gaifmanAdjacent A a b) (hbc : distanceAtMost A r b c) :
+    distanceAtMost A (r + 1) a c :=
+  Or.inr ⟨b, hab, hbc⟩
+
+/-- Adjacent points have distance at most one. -/
+theorem distanceAtMost_one_of_adjacent {a b : M}
+    (h : gaifmanAdjacent A a b) : distanceAtMost A 1 a b :=
+  Or.inr ⟨b, h, rfl⟩
+
+/-- A walk of radius `r` followed by an edge is a walk of radius `r + 1`. -/
+theorem distanceAtMost_of_adjacent_right {r : ℕ} {a b c : M}
+    (hab : distanceAtMost A r a b) (hbc : gaifmanAdjacent A b c) :
+    distanceAtMost A (r + 1) a c := by
+  induction r generalizing a b with
+  | zero =>
+      subst b
+      exact Or.inr ⟨c, hbc, rfl⟩
+  | succ r ih =>
+      rcases hab with hab | ⟨d, had, hdb⟩
+      · exact Or.inl (ih hab hbc)
+      · exact Or.inr ⟨d, had, ih hdb hbc⟩
+
+/-- Bounded Gaifman distance is symmetric. -/
+theorem distanceAtMost_symm {r : ℕ} {a b : M}
+    (h : distanceAtMost A r a b) : distanceAtMost A r b a := by
+  induction r generalizing a b with
+  | zero => exact h.symm
+  | succ r ih =>
+      rcases h with h | ⟨c, hac, hcb⟩
+      · exact Or.inl (ih h)
+      · exact distanceAtMost_of_adjacent_right A (ih hcb) (adjacent_symm A hac)
+
+/-- Concatenating bounded walks adds their radius bounds. -/
+theorem distanceAtMost_trans {r s : ℕ} {a b c : M}
+    (hab : distanceAtMost A r a b) (hbc : distanceAtMost A s b c) :
+    distanceAtMost A (r + s) a c := by
+  induction r generalizing a b with
+  | zero =>
+      subst b
+      simpa using hbc
+  | succ r ih =>
+      rcases hab with hab | ⟨d, had, hdb⟩
+      · simpa [Nat.succ_add] using distanceAtMost_succ A (ih hab hbc)
+      · simpa [Nat.succ_add] using
+          distanceAtMost_of_adjacent_left A had (ih hdb hbc)
+
+/-- Enlarging the radius enlarges the union of balls around anchors and
+constants. -/
+theorem inBallAround_mono {r s k : ℕ} (hrs : r ≤ s)
+    (anchors : Fin k → M) {x : M} (h : inBallAround A r anchors x) :
+    inBallAround A s anchors x := by
+  rcases h with ⟨i, hi⟩ | ⟨c, hc⟩
+  · exact Or.inl ⟨i, distanceAtMost_mono A hrs hi⟩
+  · exact Or.inr ⟨c, distanceAtMost_mono A hrs hc⟩
+
+/-- Moving a bounded distance away from a ball enlarges its radius by that
+distance. -/
+theorem inBallAround_of_distance {r s k : ℕ} (anchors : Fin k → M)
+    {x y : M} (hx : inBallAround A r anchors x)
+    (hxy : distanceAtMost A s x y) :
+    inBallAround A (r + s) anchors y := by
+  rcases hx with ⟨i, hi⟩ | ⟨c, hc⟩
+  · exact Or.inl ⟨i, distanceAtMost_trans A hi hxy⟩
+  · exact Or.inr ⟨c, distanceAtMost_trans A hc hxy⟩
+
+/-- Every anchor is in every ball around the anchor tuple. -/
+theorem anchor_inBallAround {r k : ℕ} (anchors : Fin k → M) (i : Fin k) :
+    inBallAround A r anchors (anchors i) :=
+  Or.inl ⟨i, distanceAtMost_refl A r (anchors i)⟩
+
+/-- Every interpreted constant is in every ball used for locality. -/
+theorem constant_inBallAround {r k : ℕ} (anchors : Fin k → M)
+    (c : σ.Constant) :
+    inBallAround A r anchors (A.constant c) :=
+  Or.inr ⟨c, distanceAtMost_refl A r (A.constant c)⟩
+
+/-- Every entry of a relation tuple is at distance at most one from any fixed
+entry of that tuple. -/
+theorem relation_tuple_distance_one {R : σ.Relation}
+    {tuple : Fin (σ.arity R) → M} (hR : A.relation R tuple)
+    (i j : Fin (σ.arity R)) :
+    distanceAtMost A 1 (tuple i) (tuple j) := by
+  by_cases hval : tuple i = tuple j
+  · exact Or.inl hval
+  · have hij : i ≠ j := by
+      intro h
+      exact hval (congrArg tuple h)
+    exact Or.inr ⟨tuple j,
+      ⟨hval, R, tuple, hR, i, j, hij, rfl, rfl⟩, rfl⟩
+
+end Lax512892Proofs.Distance
+import Lax512892Proofs.AdjacencyFormula
+import Mathlib.Tactic
+
+/-!
+First-order formulas for bounded Gaifman distance, built from the explicit
+adjacency formula.
+-/
+
+namespace Lax512892Proofs.DistanceFormula
+
+open Lax512892.RelationalStructures Lax512892.FirstOrder
+open Lax512892.Locality Lax512892Proofs.FormulaUtils
+open Lax512892Proofs.AdjacencyFormula
+open Lax512892Proofs.Relativize Lax512892Proofs.Distance
+
+/-- Rename two endpoints to the old left endpoint and a new last variable. -/
+def leftNew : Fin 2 → Fin 3 :=
+  Fin.cases 0 (fun _ => 2)
+
+/-- Rename two endpoints to a new last variable and the old right endpoint. -/
+def newRight : Fin 2 → Fin 3 :=
+  Fin.cases 2 (fun _ => 1)
+
+/-- Formula saying that its two free variables have Gaifman distance at most
+`d`. -/
+noncomputable def distanceFormula (σ : Vocabulary) : ℕ → Formula σ 2
+  | 0 => .eq (.var 0) (.var 1)
+  | d + 1 =>
+      .or (distanceFormula σ d)
+        (.ex (Formula.conjunction
+          (Formula.rename leftNew (adjacencyFormula σ))
+          (Formula.rename newRight (distanceFormula σ d))))
+
+@[simp] theorem leftNew_zero : leftNew 0 = 0 := rfl
+@[simp] theorem leftNew_one : leftNew 1 = 2 := rfl
+@[simp] theorem newRight_zero : newRight 0 = 2 := rfl
+@[simp] theorem newRight_one : newRight 1 = 1 := rfl
+
+@[simp] theorem snoc_fin3_zero {α : Type*} (env : Fin 2 → α) (x : α) :
+    (Fin.snoc env x : Fin 3 → α) (0 : Fin 3) = env 0 := by
+  rw [show (0 : Fin 3) = (0 : Fin 2).castSucc by rfl, Fin.snoc_castSucc]
+
+@[simp] theorem snoc_fin3_one {α : Type*} (env : Fin 2 → α) (x : α) :
+    (Fin.snoc env x : Fin 3 → α) (1 : Fin 3) = env 1 := by
+  rw [show (1 : Fin 3) = (1 : Fin 2).castSucc by rfl, Fin.snoc_castSucc]
+
+@[simp] theorem snoc_fin3_two {α : Type*} (env : Fin 2 → α) (x : α) :
+    (Fin.snoc env x : Fin 3 → α) (2 : Fin 3) = x := by
+  rw [show (2 : Fin 3) = Fin.last 2 by rfl, Fin.snoc_last]
+
+/-- Correctness of the bounded-distance formula. -/
+theorem sat_distanceFormula {σ : Vocabulary} {M : Type*}
+    (A : Structure σ M) (env : Fin 2 → M) (d : ℕ) :
+    Formula.Sat A (distanceFormula σ d) env ↔
+      distanceAtMost A d (env 0) (env 1) := by
+  induction d generalizing env with
+  | zero => rfl
+  | succ d ih =>
+      simp only [distanceFormula, Formula.Sat, Formula.sat_conjunction]
+      apply or_congr (ih env)
+      apply exists_congr
+      intro x
+      rw [Formula.sat_rename, Formula.sat_rename]
+      rw [sat_adjacencyFormula, ih]
+      rfl
+
+/-- Relativizing the distance formula to a ball does not change its meaning
+when the left endpoint starts at radius `s` and the entire distance budget fits
+inside the ambient radius. -/
+theorem satRestricted_distanceFormula_of_ball
+    {σ : Vocabulary} {M : Type*} (A : Structure σ M)
+    {k R s d : ℕ} (anchors : Fin k → M) (env : Fin 2 → M)
+    (hstart : inBallAround A s anchors (env 0)) (hbudget : s + d ≤ R) :
+    SatRestricted A (inBallAround A R anchors) (distanceFormula σ d) env ↔
+      distanceAtMost A d (env 0) (env 1) := by
+  induction d generalizing s env with
+  | zero => rfl
+  | succ d ih =>
+      simp only [distanceFormula, SatRestricted, satRestricted_conjunction]
+      constructor
+      · rintro (hshort | ⟨x, hxR, hadjR, hdistR⟩)
+        · exact Or.inl ((ih env hstart (by omega)).mp hshort)
+        · have hadjIff :
+              SatRestricted A (inBallAround A R anchors)
+                  (adjacencyFormula σ) (Fin.snoc env x ∘ leftNew) ↔
+                gaifmanAdjacent A (env 0) x := by
+            have hclosed : ∀ (Q : σ.Relation)
+                (tuple : Fin (σ.arity Q) → M) (i j : Fin (σ.arity Q)),
+                A.relation Q tuple → tuple i = (Fin.snoc env x ∘ leftNew) 0 →
+                tuple j = (Fin.snoc env x ∘ leftNew) 1 → i ≠ j →
+                ∀ l, inBallAround A R anchors (tuple l) := by
+              intro Q tuple i j hQ hi hj hij l
+              have hi' : tuple i = env 0 := by
+                simpa [Function.comp_apply] using hi
+              have hiBall : inBallAround A s anchors (tuple i) := by
+                simpa [hi'] using hstart
+              have htuple := inBallAround_of_distance A anchors hiBall
+                (relation_tuple_distance_one A hQ i l)
+              exact inBallAround_mono A (by omega) anchors htuple
+            simpa [Function.comp_apply] using
+              satRestricted_adjacencyFormula A
+                (inBallAround A R anchors) (Fin.snoc env x ∘ leftNew) hclosed
+          rw [satRestricted_rename] at hadjR hdistR
+          have hadj : gaifmanAdjacent A (env 0) x := hadjIff.mp hadjR
+          have hxSmall : inBallAround A (s + 1) anchors x :=
+            inBallAround_of_distance A anchors hstart
+              (distanceAtMost_one_of_adjacent A hadj)
+          have hdist : distanceAtMost A d x (env 1) := by
+            have := (ih (Fin.snoc env x ∘ newRight) hxSmall
+              (by omega)).mp hdistR
+            simpa [Function.comp_apply] using this
+          exact Or.inr ⟨x, hadj, hdist⟩
+      · rintro (hshort | ⟨x, hadj, hdist⟩)
+        · exact Or.inl ((ih env hstart (by omega)).mpr hshort)
+        · have hxSmall : inBallAround A (s + 1) anchors x :=
+            inBallAround_of_distance A anchors hstart
+              (distanceAtMost_one_of_adjacent A hadj)
+          have hxR : inBallAround A R anchors x :=
+            inBallAround_mono A (by omega) anchors hxSmall
+          refine Or.inr ⟨x, hxR, ?_, ?_⟩
+          · rw [satRestricted_rename]
+            have hclosed : ∀ (Q : σ.Relation)
+                (tuple : Fin (σ.arity Q) → M) (i j : Fin (σ.arity Q)),
+                A.relation Q tuple → tuple i = (Fin.snoc env x ∘ leftNew) 0 →
+                tuple j = (Fin.snoc env x ∘ leftNew) 1 → i ≠ j →
+                ∀ l, inBallAround A R anchors (tuple l) := by
+              intro Q tuple i j hQ hi hj hij l
+              have hi' : tuple i = env 0 := by
+                simpa [Function.comp_apply] using hi
+              have hiBall : inBallAround A s anchors (tuple i) := by
+                simpa [hi'] using hstart
+              have htuple := inBallAround_of_distance A anchors hiBall
+                (relation_tuple_distance_one A hQ i l)
+              exact inBallAround_mono A (by omega) anchors htuple
+            exact (satRestricted_adjacencyFormula A
+              (inBallAround A R anchors) (Fin.snoc env x ∘ leftNew) hclosed).mpr
+                (by simpa [Function.comp_apply] using hadj)
+          · rw [satRestricted_rename]
+            exact (ih (Fin.snoc env x ∘ newRight) hxSmall
+              (by omega)).mpr (by simpa [Function.comp_apply] using hdist)
+
+end Lax512892Proofs.DistanceFormula
+import Lax512892Proofs.LocalElimination
+
+/-!
+Elimination of one existential quantifier from an arbitrary Gaifman normal
+form.  Basic local sentences are independent of the quantified variable, so a
+finite truth-pattern split pulls them outside.  Each remaining Boolean
+combination of local atoms is converted to one common-radius local formula and
+handled by `LocalElimination`.
+-/
+
+namespace Lax512892Proofs.ExistentialNormalForm
+
+noncomputable section
+
+open Lax512892.RelationalStructures Lax512892.Locality
+open Lax512892.GaifmanNormalForm
+open Lax512892Proofs.NormalFormOps Lax512892Proofs.RadiusChange
+open Lax512892Proofs.LocalElimination
+open Lax512892Proofs.BooleanCombination
+open Lax512892Proofs.Scatter
+
+/-- A local normal-form atom with its radius exposed as data. -/
+structure LocalPiece (σ : Vocabulary) (k : ℕ) where
+  radius : ℕ
+  formula : LocalFormula σ k radius 0
+
+/-- A basic local sentence with its radius exposed as data. -/
+structure BasicPiece (σ : Vocabulary) where
+  radius : ℕ
+  sentence : BasicLocalSentence σ radius
+
+/-- Split a normal atom into its local and sentence alternatives. -/
+def splitAtom {σ : Vocabulary} {k : ℕ} :
+    NormalAtom σ k → LocalPiece σ k ⊕ BasicPiece σ
+  | .local r φ => .inl ⟨r, φ⟩
+  | .basic r β => .inr ⟨r, β⟩
+
+/-- Reinsert a basic sentence into a possibly different free-variable
+context. -/
+def basicAtom {σ : Vocabulary} {k : ℕ} (b : BasicPiece σ) :
+    NormalAtom σ k := .basic b.radius b.sentence
+
+/-- Boolean body with local atoms and basic sentences explicitly separated. -/
+def splitBody {σ : Vocabulary} {k : ℕ} (nf : NormalForm σ k) :
+    BooleanCombination (LocalPiece σ k ⊕ BasicPiece σ) :=
+  BooleanCombination.map splitAtom nf.body
+
+theorem eval_splitBody {σ : Vocabulary} {M : Type*} {k : ℕ}
+    (A : Structure σ M) (env : Fin k → M) (nf : NormalForm σ k) :
+    (splitBody nf).eval (Sum.elim
+      (fun p => p.formula.Sat A env Fin.elim0)
+      (fun b => b.sentence.Sat A)) ↔ nf.Sat A env := by
+  rw [splitBody, BooleanCombination.eval_map]
+  apply BooleanCombination.eval_congr nf.body
+  intro atom _
+  cases atom <;> rfl
+
+/-- Turn a Boolean combination of local atoms into one local formula at a
+common radius. -/
+def combineLocal {σ : Vocabulary} {k : ℕ} (R : ℕ)
+    (b : BooleanCombination (LocalPiece σ (k + 1))) :
+    LocalFormula σ (k + 1) R 0 :=
+  BooleanCombination.interp (RadiusChange.truth (Fin.last k))
+    LocalFormula.not LocalFormula.conjunction
+    (BooleanCombination.map (fun p => enlarge R p.formula) b)
+
+theorem sat_combineLocal {σ : Vocabulary} {M : Type*} {k R : ℕ}
+    (A : Structure σ M) (env : Fin (k + 1) → M)
+    (b : BooleanCombination (LocalPiece σ (k + 1)))
+    (hr : ∀ p, p ∈ b.atoms → p.radius ≤ R) :
+    (combineLocal R b).Sat A env Fin.elim0 ↔
+      b.eval (fun p => p.formula.Sat A env Fin.elim0) := by
+  rw [combineLocal]
+  rw [BooleanCombination.eval_interp
+    (value := fun φ : LocalFormula σ (k + 1) R 0 =>
+      φ.Sat A env Fin.elim0)
+    (truth := RadiusChange.truth (Fin.last k))
+    (neg := LocalFormula.not) (conj := LocalFormula.conjunction)
+    (RadiusChange.sat_truth A env Fin.elim0 (Fin.last k))
+    (fun _ => Iff.rfl)
+    (fun φ ψ => LocalFormula.sat_conjunction A env Fin.elim0 φ ψ)]
+  rw [BooleanCombination.eval_map]
+  apply BooleanCombination.eval_congr b
+  intro p hp
+  exact sat_enlarge A env Fin.elim0 p.formula (hr p hp)
+
+/-- At zero remaining free variables, an existential local formula is already
+a one-witness basic local sentence. -/
+def eliminateClosedLocal {σ : Vocabulary} {R : ℕ}
+    (ψ : LocalFormula σ 1 R 0) : NormalForm σ 0 :=
+  scatterNormalForm ψ 1
+
+theorem sat_eliminateClosedLocal {σ : Vocabulary} {M : Type*} {R : ℕ}
+    (A : Structure σ M) (ψ : LocalFormula σ 1 R 0) :
+    (eliminateClosedLocal ψ).Sat A Fin.elim0 ↔
+      ∃ y, ψ.Sat A (fun _ => y) Fin.elim0 := by
+  rw [eliminateClosedLocal, sat_scatterNormalForm]
+  constructor
+  · rintro ⟨w, hw, -⟩
+    exact ⟨w 0, hw 0⟩
+  · rintro ⟨y, hy⟩
+    refine ⟨fun _ => y, (fun _ => hy), ?_⟩
+    intro i j hij
+    exact False.elim (hij (Subsingleton.elim _ _))
+
+theorem radiiBounded_eliminateClosedLocal {σ : Vocabulary} {R S : ℕ}
+    (ψ : LocalFormula σ 1 R 0) (hRS : R ≤ S) :
+    (eliminateClosedLocal ψ).RadiiBounded S :=
+  NormalForm.radiiBounded_ofBasic _ hRS
+
+theorem witnessesBounded_eliminateClosedLocal {σ : Vocabulary} {R : ℕ}
+    (ψ : LocalFormula σ 1 R 0) :
+    (eliminateClosedLocal ψ).WitnessesBounded 1 :=
+  NormalForm.witnessesBounded_ofBasic _ (le_refl 1)
+
+/-- Dispatch local existential elimination according to whether any free
+anchors remain. -/
+def eliminateCombinedLocal {σ : Vocabulary} {R : ℕ} (T S : ℕ) :
+    (k : ℕ) → LocalFormula σ (k + 1) R 0 → NormalForm σ k
+  | 0, ψ => eliminateClosedLocal ψ
+  | k + 1, ψ => eliminateLocal (Fin.last k) T S ψ
+
+theorem sat_eliminateCombinedLocal {σ : Vocabulary} {M : Type*}
+    {R T S : ℕ} (A : Structure σ M)
+    (hT : T = 2 * R + 1)
+    (hRS : R ≤ S) (hRT : R ≤ T) (hTS : T ≤ S)
+    (hTRS : T + R ≤ S) (h2TS : 2 * T ≤ S)
+    (h3TS : 3 * T ≤ S) (h3TRS : 3 * T + R ≤ S) :
+    ∀ (k : ℕ) (env : Fin k → M) (ψ : LocalFormula σ (k + 1) R 0),
+      (eliminateCombinedLocal T S k ψ).Sat A env ↔
+        ∃ y, ψ.Sat A (Fin.snoc env y) Fin.elim0 := by
+  intro k
+  cases k with
+  | zero =>
+      intro env ψ
+      have henv : env = (Fin.elim0 : Fin 0 → M) := Subsingleton.elim _ _
+      subst env
+      rw [eliminateCombinedLocal, sat_eliminateClosedLocal A ψ]
+      apply exists_congr
+      intro y
+      have hsnoc : Fin.snoc (Fin.elim0 : Fin 0 → M) y = (fun _ => y) :=
+        Fin.snoc_zero _ _
+      rw [hsnoc]
+  | succ k =>
+      intro env ψ
+      exact sat_eliminateLocal A env (Fin.last k) ψ hT hRS hRT hTS
+        hTRS h2TS h3TS h3TRS
+
+theorem radiiBounded_eliminateCombinedLocal {σ : Vocabulary}
+    {R T S : ℕ} (hRS : R ≤ S) (hTS : T ≤ S) :
+    ∀ (k : ℕ) (ψ : LocalFormula σ (k + 1) R 0),
+      (eliminateCombinedLocal T S k ψ).RadiiBounded S := by
+  intro k
+  cases k with
+  | zero => exact fun ψ => radiiBounded_eliminateClosedLocal ψ hRS
+  | succ k => exact fun ψ => radiiBounded_eliminateLocal (Fin.last k) ψ hTS
+
+theorem witnessesBounded_eliminateCombinedLocal {σ : Vocabulary}
+    {R T S : ℕ} :
+    ∀ (k : ℕ) (ψ : LocalFormula σ (k + 1) R 0),
+      (eliminateCombinedLocal T S k ψ).WitnessesBounded (k + 1) := by
+  intro k
+  cases k with
+  | zero => exact fun ψ => witnessesBounded_eliminateClosedLocal ψ
+  | succ k => exact fun ψ => witnessesBounded_eliminateLocal (Fin.last k) ψ
+
+theorem localPiece_of_mem_splitBody {σ : Vocabulary} {k : ℕ}
+    {nf : NormalForm σ k} {p : LocalPiece σ k}
+    (hp : Sum.inl p ∈ (splitBody nf).atoms) :
+    NormalAtom.local p.radius p.formula ∈ nf.body.atoms := by
+  simp only [splitBody, BooleanCombination.atoms_map, List.mem_map] at hp
+  obtain ⟨atom, hatom, hsplit⟩ := hp
+  rcases atom with ⟨r, φ⟩ | ⟨r, β⟩
+  · simp only [splitAtom, Sum.inl.injEq] at hsplit
+    cases hsplit
+    exact hatom
+  · simp [splitAtom] at hsplit
+
+theorem basicPiece_of_mem_splitBody {σ : Vocabulary} {k : ℕ}
+    {nf : NormalForm σ k} {b : BasicPiece σ}
+    (hb : Sum.inr b ∈ (splitBody nf).atoms) :
+    NormalAtom.basic b.radius b.sentence ∈ nf.body.atoms := by
+  simp only [splitBody, BooleanCombination.atoms_map, List.mem_map] at hb
+  obtain ⟨atom, hatom, hsplit⟩ := hb
+  rcases atom with ⟨r, φ⟩ | ⟨r, β⟩
+  · simp [splitAtom] at hsplit
+  · simp only [splitAtom, Sum.inr.injEq] at hsplit
+    cases hsplit
+    exact hatom
+
+/-- Replacement normal form for one truth assignment to the basic sentences
+occurring in the body. -/
+def assignmentReplacement {σ : Vocabulary} {k : ℕ} (R T S : ℕ)
+    (nf : NormalForm σ (k + 1)) (τ : BasicPiece σ → Bool) :
+    NormalForm σ k :=
+  eliminateCombinedLocal T S k
+    (combineLocal R (BooleanCombination.collapse τ (splitBody nf)))
+
+/-- Eliminate one first-order existential from an arbitrary normal form. -/
+def eliminateNormalForm {σ : Vocabulary} {k : ℕ} (R T S : ℕ)
+    (nf : NormalForm σ (k + 1)) : NormalForm σ k :=
+  ⟨BooleanCombination.map (Sum.elim id basicAtom)
+    (BooleanCombination.pullOut (splitBody nf)
+      (fun τ => (assignmentReplacement R T S nf τ).body))⟩
+
+theorem sat_eliminateNormalForm {σ : Vocabulary} {M : Type*}
+    {k R T S : ℕ} (A : Structure σ M) (env : Fin k → M)
+    (nf : NormalForm σ (k + 1))
+    (hradii : nf.RadiiBounded R)
+    (hT : T = 2 * R + 1)
+    (hRS : R ≤ S) (hRT : R ≤ T) (hTS : T ≤ S)
+    (hTRS : T + R ≤ S) (h2TS : 2 * T ≤ S)
+    (h3TS : 3 * T ≤ S) (h3TRS : 3 * T + R ≤ S) :
+    (eliminateNormalForm R T S nf).Sat A env ↔
+      ∃ y, nf.Sat A (Fin.snoc env y) := by
+  let outValue : NormalAtom σ k → Prop := fun atom =>
+    match atom with
+    | .local _ φ => φ.Sat A env Fin.elim0
+    | .basic _ β => β.Sat A
+  let localValue : M → LocalPiece σ (k + 1) → Prop := fun y p =>
+    p.formula.Sat A (Fin.snoc env y) Fin.elim0
+  let basicValue : BasicPiece σ → Prop := fun b => b.sentence.Sat A
+  change (BooleanCombination.map (Sum.elim id basicAtom)
+    (BooleanCombination.pullOut (splitBody nf)
+      (fun τ => (assignmentReplacement R T S nf τ).body))).eval outValue ↔ _
+  rw [BooleanCombination.eval_map]
+  have hmerge :
+      (outValue ∘ Sum.elim id basicAtom) =
+        Sum.elim outValue basicValue := by
+    funext x
+    cases x <;> rfl
+  rw [hmerge]
+  rw [← BooleanCombination.eval_pullOut (splitBody nf)
+    (fun τ => (assignmentReplacement R T S nf τ).body)
+    localValue basicValue outValue]
+  · apply exists_congr
+    intro y
+    exact eval_splitBody A (Fin.snoc env y) nf
+  · intro τ
+    change (assignmentReplacement R T S nf τ).Sat A env ↔ _
+    rw [assignmentReplacement,
+      sat_eliminateCombinedLocal A hT hRS hRT hTS hTRS h2TS h3TS h3TRS]
+    apply exists_congr
+    intro y
+    apply sat_combineLocal
+    intro p hp
+    apply hradii (NormalAtom.local p.radius p.formula)
+    apply localPiece_of_mem_splitBody
+    exact BooleanCombination.mem_atoms_collapse.mp hp
+
+theorem radiiBounded_assignmentReplacement {σ : Vocabulary}
+    {k R T S : ℕ} (nf : NormalForm σ (k + 1))
+    (τ : BasicPiece σ → Bool) (hRS : R ≤ S) (hTS : T ≤ S) :
+    (assignmentReplacement R T S nf τ).RadiiBounded S := by
+  exact radiiBounded_eliminateCombinedLocal hRS hTS k
+    (combineLocal R (BooleanCombination.collapse τ (splitBody nf)))
+
+theorem witnessesBounded_assignmentReplacement {σ : Vocabulary}
+    {k R T S : ℕ} (nf : NormalForm σ (k + 1))
+    (τ : BasicPiece σ → Bool) :
+    (assignmentReplacement R T S nf τ).WitnessesBounded (k + 1) := by
+  exact witnessesBounded_eliminateCombinedLocal k
+    (combineLocal R (BooleanCombination.collapse τ (splitBody nf)))
+
+theorem radiiBounded_eliminateNormalForm {σ : Vocabulary}
+    {k R T S : ℕ} (nf : NormalForm σ (k + 1))
+    (hradii : nf.RadiiBounded R) (hRS : R ≤ S) (hTS : T ≤ S) :
+    (eliminateNormalForm R T S nf).RadiiBounded S := by
+  intro atom hatom
+  simp only [eliminateNormalForm, BooleanCombination.atoms_map,
+    List.mem_map] at hatom
+  obtain ⟨x, hx, rfl⟩ := hatom
+  rcases x with d | b
+  · obtain ⟨τ, -, hd⟩ := BooleanCombination.mem_atoms_pullOut_left.mp hx
+    exact radiiBounded_assignmentReplacement nf τ hRS hTS d hd
+  · have hb := BooleanCombination.mem_atoms_pullOut_right hx
+    exact le_trans
+      (hradii (NormalAtom.basic b.radius b.sentence)
+        (basicPiece_of_mem_splitBody hb)) hRS
+
+theorem witnessesBounded_eliminateNormalForm {σ : Vocabulary}
+    {k R T S bound : ℕ} (nf : NormalForm σ (k + 1))
+    (hwitnesses : nf.WitnessesBounded bound) (hk : k + 1 ≤ bound) :
+    (eliminateNormalForm R T S nf).WitnessesBounded bound := by
+  intro r basic hatom
+  simp only [eliminateNormalForm, BooleanCombination.atoms_map,
+    List.mem_map] at hatom
+  obtain ⟨x, hx, hxeq⟩ := hatom
+  rcases x with d | b
+  · have hd : d = NormalAtom.basic r basic := hxeq
+    subst d
+    obtain ⟨τ, -, hbasic⟩ := BooleanCombination.mem_atoms_pullOut_left.mp hx
+    exact le_trans
+      (witnessesBounded_assignmentReplacement nf τ r basic hbasic) hk
+  · have hbEq : basicAtom b = NormalAtom.basic r basic := hxeq
+    have hb := BooleanCombination.mem_atoms_pullOut_right hx
+    cases b with
+    | mk br bsentence =>
+      simp only [basicAtom, NormalAtom.basic.injEq] at hbEq
+      rcases hbEq with ⟨rfl, rfl⟩
+      exact hwitnesses br bsentence (basicPiece_of_mem_splitBody hb)
+
+end
+
+end Lax512892Proofs.ExistentialNormalForm
+import Lax512892Proofs.LocalSyntax
+
+/-!
+Small first-order syntax combinators used to spell out Gaifman adjacency and
+bounded distance inside local formulas.
+-/
+
+namespace Lax512892Proofs.FormulaUtils
+
+open Lax512892.RelationalStructures Lax512892.FirstOrder
+open Lax512892Proofs.LocalSyntax
+
+namespace Term
+
+/-- Rename the variables of a first-order term. -/
+def rename {σ : Vocabulary} {k k' : ℕ} (f : Fin k → Fin k') :
+    Term σ k → Term σ k'
+  | .var i => .var (f i)
+  | .const c => .const c
+
+@[simp] theorem eval_rename {σ : Vocabulary} {M : Type*} {k k' : ℕ}
+    (A : Structure σ M) (env : Fin k' → M) (f : Fin k → Fin k')
+    (t : Term σ k) :
+    (rename f t).eval A env = t.eval A (env ∘ f) := by
+  cases t <;> rfl
+
+/-- Simultaneously substitute a term for each variable. -/
+def subst {σ : Vocabulary} {k k' : ℕ} (s : Fin k → Term σ k') :
+    Term σ k → Term σ k'
+  | .var i => s i
+  | .const c => .const c
+
+@[simp] theorem eval_subst {σ : Vocabulary} {M : Type*} {k k' : ℕ}
+    (A : Structure σ M) (env : Fin k' → M) (s : Fin k → Term σ k')
+    (t : Term σ k) :
+    (subst s t).eval A env = t.eval A (fun i => (s i).eval A env) := by
+  cases t <;> rfl
+
+/-- Lift a simultaneous substitution under one new last variable. -/
+def liftSubst {σ : Vocabulary} {k k' : ℕ} (s : Fin k → Term σ k') :
+    Fin (k + 1) → Term σ (k' + 1) :=
+  Fin.snoc (fun i => rename Fin.castSucc (s i)) (.var (Fin.last k'))
+
+@[simp] theorem eval_liftSubst_castSucc {σ : Vocabulary} {M : Type*}
+    {k k' : ℕ} (A : Structure σ M) (env : Fin k' → M) (x : M)
+    (s : Fin k → Term σ k') (i : Fin k) :
+    (liftSubst s i.castSucc).eval A (Fin.snoc env x) = (s i).eval A env := by
+  simp [liftSubst]
+
+@[simp] theorem eval_liftSubst_last {σ : Vocabulary} {M : Type*}
+    {k k' : ℕ} (A : Structure σ M) (env : Fin k' → M) (x : M)
+    (s : Fin k → Term σ k') :
+    (liftSubst s (Fin.last k)).eval A (Fin.snoc env x) = x := by
+  simp only [liftSubst, Fin.snoc_last, Term.eval]
+
+end Term
+
+namespace Formula
+
+/-- Rename free variables. Under a binder, the new last variable stays last. -/
+def rename {σ : Vocabulary} {k k' : ℕ} (f : Fin k → Fin k') :
+    Formula σ k → Formula σ k'
+  | .rel R args => .rel R (fun i => Term.rename f (args i))
+  | .eq left right => .eq (Term.rename f left) (Term.rename f right)
+  | .not φ => .not (rename f φ)
+  | .or φ ψ => .or (rename f φ) (rename f ψ)
+  | .ex φ => .ex (rename (liftFin f) φ)
+
+/-- Renaming commutes with first-order satisfaction. -/
+theorem sat_rename {σ : Vocabulary} {M : Type*} {k k' : ℕ}
+    (A : Structure σ M) (env : Fin k' → M) (f : Fin k → Fin k')
+    (φ : Formula σ k) :
+    Lax512892.FirstOrder.Formula.Sat A (rename f φ) env ↔
+      Lax512892.FirstOrder.Formula.Sat A φ (env ∘ f) := by
+  induction φ generalizing k' with
+  | rel R args =>
+      simp only [rename, Lax512892.FirstOrder.Formula.Sat, Term.eval_rename]
+  | eq left right =>
+      simp only [rename, Lax512892.FirstOrder.Formula.Sat, Term.eval_rename]
+  | not φ ih =>
+      simp only [rename, Lax512892.FirstOrder.Formula.Sat]
+      exact not_congr (ih env f)
+  | or φ ψ ihφ ihψ =>
+      simp only [rename, Lax512892.FirstOrder.Formula.Sat]
+      exact or_congr (ihφ env f) (ihψ env f)
+  | ex φ ih =>
+      simp only [rename, Lax512892.FirstOrder.Formula.Sat]
+      apply exists_congr
+      intro x
+      rw [ih (Fin.snoc env x) (liftFin f)]
+      have henv : Fin.snoc env x ∘ liftFin f = Fin.snoc (env ∘ f) x := by
+        funext i
+        refine Fin.lastCases ?_ (fun j => ?_) i <;> simp [liftFin]
+      rw [henv]
+
+/-- Simultaneously substitute terms for the free variables of a formula. -/
+def subst {σ : Vocabulary} {k k' : ℕ} (s : Fin k → Term σ k') :
+    Formula σ k → Formula σ k'
+  | .rel R args => .rel R (fun i => Term.subst s (args i))
+  | .eq left right => .eq (Term.subst s left) (Term.subst s right)
+  | .not φ => .not (subst s φ)
+  | .or φ ψ => .or (subst s φ) (subst s ψ)
+  | .ex φ => .ex (subst (Term.liftSubst s) φ)
+
+/-- Substitution commutes with first-order satisfaction. -/
+theorem sat_subst {σ : Vocabulary} {M : Type*} {k k' : ℕ}
+    (A : Structure σ M) (env : Fin k' → M) (s : Fin k → Term σ k')
+    (φ : Formula σ k) :
+    Lax512892.FirstOrder.Formula.Sat A (subst s φ) env ↔
+      Lax512892.FirstOrder.Formula.Sat A φ
+        (fun i => (s i).eval A env) := by
+  induction φ generalizing k' with
+  | rel R args =>
+      simp only [subst, Lax512892.FirstOrder.Formula.Sat, Term.eval_subst]
+  | eq left right =>
+      simp only [subst, Lax512892.FirstOrder.Formula.Sat, Term.eval_subst]
+  | not φ ih =>
+      simp only [subst, Lax512892.FirstOrder.Formula.Sat]
+      exact not_congr (ih env s)
+  | or φ ψ ihφ ihψ =>
+      simp only [subst, Lax512892.FirstOrder.Formula.Sat]
+      exact or_congr (ihφ env s) (ihψ env s)
+  | ex φ ih =>
+      simp only [subst, Lax512892.FirstOrder.Formula.Sat]
+      apply exists_congr
+      intro x
+      rw [ih (Fin.snoc env x) (Term.liftSubst s)]
+      have henv : (fun i =>
+          (Term.liftSubst s i).eval A (Fin.snoc env x)) =
+          Fin.snoc (fun i => (s i).eval A env) x := by
+        funext i
+        refine Fin.lastCases ?_ (fun j => ?_) i
+        · simp
+        · simp
+      rw [henv]
+
+/-- Conjunction in the primitive `not`/`or` syntax. -/
+def conjunction {σ : Vocabulary} {k : ℕ} (φ ψ : Formula σ k) : Formula σ k :=
+  .not (.or (.not φ) (.not ψ))
+
+@[simp] theorem sat_conjunction {σ : Vocabulary} {M : Type*} {k : ℕ}
+    (A : Structure σ M) (env : Fin k → M) (φ ψ : Formula σ k) :
+    Lax512892.FirstOrder.Formula.Sat A (conjunction φ ψ) env ↔
+      Lax512892.FirstOrder.Formula.Sat A φ env ∧
+        Lax512892.FirstOrder.Formula.Sat A ψ env := by
+  simp only [conjunction, Lax512892.FirstOrder.Formula.Sat]
+  tauto
+
+/-- A tautology in any context containing at least one variable. -/
+def truth {σ : Vocabulary} {k : ℕ} (i : Fin k) : Formula σ k :=
+  .eq (.var i) (.var i)
+
+/-- A contradiction in any context containing at least one variable. -/
+def falsity {σ : Vocabulary} {k : ℕ} (i : Fin k) : Formula σ k :=
+  .not (truth i)
+
+@[simp] theorem sat_truth {σ : Vocabulary} {M : Type*} {k : ℕ}
+    (A : Structure σ M) (env : Fin k → M) (i : Fin k) :
+    Lax512892.FirstOrder.Formula.Sat A (truth i) env :=
+  rfl
+
+@[simp] theorem not_sat_falsity {σ : Vocabulary} {M : Type*} {k : ℕ}
+    (A : Structure σ M) (env : Fin k → M) (i : Fin k) :
+    ¬ Lax512892.FirstOrder.Formula.Sat A (falsity i) env := by
+  simp [falsity, truth, Lax512892.FirstOrder.Formula.Sat]
+
+/-- Finite disjunction, with an explicit false formula for the empty list. -/
+def disjunctions {σ : Vocabulary} {k : ℕ} (falseFormula : Formula σ k) :
+    List (Formula σ k) → Formula σ k
+  | [] => falseFormula
+  | φ :: φs => .or φ (disjunctions falseFormula φs)
+
+@[simp] theorem sat_disjunctions {σ : Vocabulary} {M : Type*} {k : ℕ}
+    (A : Structure σ M) (env : Fin k → M)
+    (falseFormula : Formula σ k)
+    (hfalse : ¬ Lax512892.FirstOrder.Formula.Sat A falseFormula env)
+    (formulas : List (Formula σ k)) :
+    Lax512892.FirstOrder.Formula.Sat A
+        (disjunctions falseFormula formulas) env ↔
+      ∃ φ ∈ formulas, Lax512892.FirstOrder.Formula.Sat A φ env := by
+  induction formulas with
+  | nil => simp [disjunctions, hfalse]
+  | cons φ formulas ih =>
+      simp only [disjunctions, Lax512892.FirstOrder.Formula.Sat, ih]
+      aesop
+
+/-- Add `n` existential quantifiers at the last `n` variable levels. -/
+def exN {σ : Vocabulary} : (n : ℕ) → {k : ℕ} →
+    Formula σ (k + n) → Formula σ k
+  | 0, _, φ => φ
+  | n + 1, k, φ =>
+      exN n (.ex (Nat.add_succ k n ▸ φ))
+
+/-- Concatenation of an environment and a tuple. -/
+def appendEnv {M : Type*} {k n : ℕ} (env : Fin k → M) (xs : Fin n → M) :
+    Fin (k + n) → M :=
+  Fin.append env xs
+
+/-- Satisfaction of `exN` is existential quantification over a finite tuple. -/
+theorem sat_exN {σ : Vocabulary} {M : Type*} (A : Structure σ M) :
+    ∀ (n : ℕ) {k : ℕ} (φ : Formula σ (k + n)) (env : Fin k → M),
+      Lax512892.FirstOrder.Formula.Sat A (exN n φ) env ↔
+        ∃ xs : Fin n → M,
+          Lax512892.FirstOrder.Formula.Sat A φ (appendEnv env xs) := by
+  intro n
+  induction n with
+  | zero =>
+      intro k φ env
+      constructor
+      · intro h
+        exact ⟨Fin.elim0, by simpa [exN, appendEnv] using h⟩
+      · rintro ⟨xs, h⟩
+        simpa [exN, appendEnv, Subsingleton.elim xs Fin.elim0] using h
+  | succ n ih =>
+      intro k φ env
+      simp only [exN, Lax512892.FirstOrder.Formula.Sat]
+      rw [ih]
+      constructor
+      · rintro ⟨xs, x, h⟩
+        refine ⟨Fin.snoc xs x, ?_⟩
+        change Lax512892.FirstOrder.Formula.Sat A φ
+          (Fin.append env (Fin.snoc xs x))
+        rw [Fin.append_snoc]
+        exact h
+      · rintro ⟨xs, h⟩
+        refine ⟨Fin.init xs, xs (Fin.last n), ?_⟩
+        change Lax512892.FirstOrder.Formula.Sat A φ
+          (Fin.snoc (Fin.append env (Fin.init xs)) (xs (Fin.last n)))
+        rw [← Fin.append_snoc, Fin.snoc_init_self]
+        exact h
+
+end Formula
+
+end Lax512892Proofs.FormulaUtils
+import Lax512892Proofs.DistanceFormula
+
+/-!
+Bounded distance as a derived local formula.  The correctness theorem records
+the budget condition ensuring that relativizing the internal path witnesses to
+the ambient local ball is lossless.
+-/
+
+namespace Lax512892Proofs.LocalDistance
+
+open Lax512892.RelationalStructures Lax512892.Locality
+open Lax512892Proofs.Relativize Lax512892Proofs.DistanceFormula
+
+/-- The two-entry substitution sending variable `0` to `left` and variable
+`1` to `right`. -/
+def pairTerms {σ : Vocabulary} {k b : ℕ}
+    (left right : LocalTerm σ k b) : Fin 2 → LocalTerm σ k b :=
+  Fin.cases left (fun _ => right)
+
+@[simp] theorem pairTerms_zero {σ : Vocabulary} {k b : ℕ}
+    (left right : LocalTerm σ k b) : pairTerms left right 0 = left := rfl
+
+@[simp] theorem pairTerms_one {σ : Vocabulary} {k b : ℕ}
+    (left right : LocalTerm σ k b) : pairTerms left right 1 = right := rfl
+
+/-- Substitute two local terms into the bounded-distance formula and
+relativize all of its internal witnesses to the ambient radius `R`. -/
+noncomputable def localDistance {σ : Vocabulary} {k b : ℕ} (R d : ℕ)
+    (left right : LocalTerm σ k b) : LocalFormula σ k R b :=
+  relativize R (pairTerms left right) (distanceFormula σ d)
+
+/-- Correctness of the derived local distance formula when its left endpoint
+has enough remaining radius budget. -/
+theorem sat_localDistance {σ : Vocabulary} {M : Type*} {k b R d s : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b → M)
+    (left right : LocalTerm σ k b)
+    (hleft : inBallAround A s anchors (left.eval A anchors bound))
+    (hbudget : s + d ≤ R) :
+    (localDistance R d left right).Sat A anchors bound ↔
+      distanceAtMost A d (left.eval A anchors bound)
+        (right.eval A anchors bound) := by
+  rw [localDistance, sat_relativize]
+  have h := satRestricted_distanceFormula_of_ball A anchors
+    (fun i : Fin 2 => (pairTerms left right i).eval A anchors bound)
+    hleft hbudget
+  simpa using h
+
+/-- The specialized form with an anchor as the left endpoint. -/
+theorem sat_localDistance_anchor {σ : Vocabulary} {M : Type*}
+    {k b R d : ℕ} (A : Structure σ M) (anchors : Fin k → M)
+    (bound : Fin b → M) (i : Fin k) (right : LocalTerm σ k b)
+    (hbudget : d ≤ R) :
+    (localDistance R d (.anchor i) right).Sat A anchors bound ↔
+      distanceAtMost A d (anchors i) (right.eval A anchors bound) := by
+  apply sat_localDistance A anchors bound (.anchor i) right
+    (s := 0) (Or.inl ⟨i, rfl⟩)
+  simpa using hbudget
+
+/-- The specialized form with a vocabulary constant as the left endpoint. -/
+theorem sat_localDistance_const {σ : Vocabulary} {M : Type*}
+    {k b R d : ℕ} (A : Structure σ M) (anchors : Fin k → M)
+    (bound : Fin b → M) (c : σ.Constant) (right : LocalTerm σ k b)
+    (hbudget : d ≤ R) :
+    (localDistance R d (.const c) right).Sat A anchors bound ↔
+      distanceAtMost A d (A.constant c) (right.eval A anchors bound) := by
+  apply sat_localDistance A anchors bound (.const c) right
+    (s := 0) (Or.inr ⟨c, rfl⟩)
+  simpa using hbudget
+
+end Lax512892Proofs.LocalDistance
+import Lax512892Proofs.LocalTuples
+import Mathlib.Tactic
+
+/-!
+Elimination of one existential quantifier from a local formula.  The near case
+remains local; the far case is converted, via the finite scatter lemma, into a
+Boolean combination of local formulas and basic local sentences.
+-/
+
+namespace Lax512892Proofs.LocalElimination
+
+noncomputable section
+
+open Lax512892.RelationalStructures Lax512892.Locality
+open Lax512892.GaifmanNormalForm
+open Lax512892Proofs.Distance Lax512892Proofs.NormalFormOps
+open Lax512892Proofs.NeighborhoodFormula Lax512892Proofs.RadiusChange
+open Lax512892Proofs.Recenter Lax512892Proofs.Scatter
+open Lax512892Proofs.Separation Lax512892Proofs.LocalTuples
+open Lax512892Proofs.LocalDistance
+open Lax512892Proofs.BooleanCombination
+
+/-- The old `k+1` anchors represented in a context with the first `k` anchors
+and one newly bound variable. -/
+def sourceAnchorTerms {σ : Vocabulary} {k : ℕ} :
+    Fin (k + 1) → LocalTerm σ k 1 :=
+  Fin.lastCases (.bound 0) (fun i => .anchor i)
+
+theorem eval_sourceAnchorTerms {σ : Vocabulary} {M : Type*} {k : ℕ}
+    (A : Structure σ M) (env : Fin k → M) (y : M) :
+    (fun i => (sourceAnchorTerms (σ := σ) i).eval A env (fun _ => y)) =
+      Fin.snoc env y := by
+  funext i
+  refine Fin.lastCases ?_ (fun j => ?_) i
+  · simp [sourceAnchorTerms, LocalTerm.eval]
+  · simp [sourceAnchorTerms, LocalTerm.eval]
+
+/-- The near part of an existential local formula. -/
+def nearPart {σ : Vocabulary} {k R : ℕ} (S T : ℕ)
+    (ψ : LocalFormula σ (k + 1) R 0) : LocalFormula σ k S 0 :=
+  .ex (LocalFormula.conjunction
+    (nearCenters S T (.bound 0))
+    (recenter S (sourceAnchorTerms (σ := σ)) Fin.elim0 ψ))
+
+theorem sat_nearPart {σ : Vocabulary} {M : Type*} {k R S T : ℕ}
+    (A : Structure σ M) (env : Fin k → M)
+    (ψ : LocalFormula σ (k + 1) R 0)
+    (hTS : T ≤ S) (hTRS : T + R ≤ S) :
+    (nearPart S T ψ).Sat A env Fin.elim0 ↔
+      ∃ y, inBallAround A T env y ∧
+        ψ.Sat A (Fin.snoc env y) Fin.elim0 := by
+  simp only [nearPart, LocalFormula.Sat, LocalFormula.sat_conjunction]
+  constructor
+  · rintro ⟨y, -, hy, hψ⟩
+    have hy' : inBallAround A T env y := by
+      have h := (sat_nearCenters A env (fun _ => y) (.bound 0) hTS).mp hy
+      simpa [LocalTerm.eval] using h
+    have hanchors : ∀ i, inBallAround A T env
+        ((sourceAnchorTerms (σ := σ) i).eval A env (fun _ => y)) := by
+      intro i
+      induction i using Fin.lastCases with
+      | last => simpa [sourceAnchorTerms, LocalTerm.eval] using hy'
+      | cast i =>
+          simpa [sourceAnchorTerms, LocalTerm.eval] using
+            (anchor_inBallAround A env i)
+    have hψ' := (sat_recenter A env (fun _ => y)
+      (sourceAnchorTerms (σ := σ)) Fin.elim0 ψ hanchors hTRS).mp hψ
+    rw [eval_sourceAnchorTerms A env y] at hψ'
+    have hempty :
+        (fun i => (Fin.elim0 i : LocalTerm σ k 1).eval A env (fun _ => y)) =
+          (Fin.elim0 : Fin 0 → M) := Subsingleton.elim _ _
+    rw [hempty] at hψ'
+    exact ⟨y, hy', hψ'⟩
+  · rintro ⟨y, hy, hψ⟩
+    have hyS := inBallAround_mono A hTS env hy
+    have hanchors : ∀ i, inBallAround A T env
+        ((sourceAnchorTerms (σ := σ) i).eval A env (fun _ => y)) := by
+      intro i
+      induction i using Fin.lastCases with
+      | last => simpa [sourceAnchorTerms, LocalTerm.eval] using hy
+      | cast i =>
+          simpa [sourceAnchorTerms, LocalTerm.eval] using
+            (anchor_inBallAround A env i)
+    refine ⟨y, hyS, ?_, ?_⟩
+    · apply (sat_nearCenters A env (fun _ => y) (.bound 0) hTS).mpr
+      simpa [LocalTerm.eval] using hy
+    · apply (sat_recenter A env (fun _ => y)
+        (sourceAnchorTerms (σ := σ)) Fin.elim0 ψ hanchors hTRS).mpr
+      rw [eval_sourceAnchorTerms A env y]
+      have hempty :
+          (fun i => (Fin.elim0 i : LocalTerm σ k 1).eval A env (fun _ => y)) =
+            (Fin.elim0 : Fin 0 → M) := Subsingleton.elim _ _
+      rw [hempty]
+      exact hψ
+
+/-- The unary property used by the far scatter argument: the separated
+right-hand formula holds and the point is far from every constant. -/
+def farProperty {σ : Vocabulary} {R : ℕ} (T : ℕ)
+    (β : LocalFormula σ 1 R 0) : LocalFormula σ 1 T 0 :=
+  LocalFormula.conjunction (enlarge T β)
+    (.not (nearConstants T T (.anchor 0)))
+
+theorem sat_farProperty {σ : Vocabulary} {M : Type*} {R T : ℕ}
+    (A : Structure σ M) (y : M) (β : LocalFormula σ 1 R 0)
+    (hRT : R ≤ T) :
+    (farProperty T β).Sat A (fun _ => y) Fin.elim0 ↔
+      β.Sat A (fun _ => y) Fin.elim0 ∧
+        ¬ ∃ c : σ.Constant, distanceAtMost A T (A.constant c) y := by
+  rw [farProperty, LocalFormula.sat_conjunction,
+    sat_enlarge A (fun _ => y) Fin.elim0 β hRT]
+  apply and_congr_right
+  intro _
+  apply not_congr
+  simpa [LocalTerm.eval] using
+    (sat_nearConstants A (fun _ => y) Fin.elim0
+      (.anchor 0) (le_refl T))
+
+/-- One tuple entry is near the free anchors and satisfies the unary scatter
+property. -/
+def scatterWitnessClause {σ : Vocabulary} {k n T : ℕ} (S : ℕ)
+    (γ : LocalFormula σ 1 T 0) (i : Fin n) :
+    LocalFormula σ k S n :=
+  LocalFormula.conjunction
+    (nearAnchors S T (.bound i))
+    (recenter S (fun _ : Fin 1 => .bound i) Fin.elim0 γ)
+
+/-- The pairwise-separation clause for two tuple entries. -/
+def scatterPairClause {σ : Vocabulary} {k n : ℕ} (i0 : Fin k)
+    (S T : ℕ) (i j : Fin n) : LocalFormula σ k S n :=
+  if i = j then RadiusChange.truth i0
+  else .not (localDistance S (2 * T) (.bound i) (.bound j))
+
+/-- The quantifier-free matrix describing a near scattered tuple. -/
+def nearScatterBody {σ : Vocabulary} {k n T : ℕ} (i0 : Fin k)
+    (S : ℕ) (γ : LocalFormula σ 1 T 0) : LocalFormula σ k S n :=
+  LocalTuples.conjunctions (RadiusChange.truth i0)
+    ((List.ofFn fun i : Fin n => scatterWitnessClause S γ i) ++
+      (List.ofFn fun i : Fin n =>
+        LocalTuples.conjunctions (RadiusChange.truth i0)
+          (List.ofFn fun j : Fin n => scatterPairClause i0 S T i j)))
+
+/-- A local formula saying that there is an `n`-point radius-`T` scatter of
+`γ` near the free anchor tuple. -/
+def nearScatterFormula {σ : Vocabulary} {k n T : ℕ} (i0 : Fin k)
+    (S : ℕ) (γ : LocalFormula σ 1 T 0) : LocalFormula σ k S 0 :=
+  LocalTuples.closeExists n (nearScatterBody i0 S γ)
+
+theorem sat_scatterWitnessClause {σ : Vocabulary} {M : Type*}
+    {k n S T : ℕ} (A : Structure σ M) (env : Fin k → M)
+    (w : Fin n → M) (γ : LocalFormula σ 1 T 0) (i : Fin n)
+    (hTS : T ≤ S) (h2TS : 2 * T ≤ S) :
+    (scatterWitnessClause S γ i).Sat A env w ↔
+      NearTuple A T env (w i) ∧
+        γ.Sat A (fun _ => w i) Fin.elim0 := by
+  rw [scatterWitnessClause, LocalFormula.sat_conjunction]
+  constructor
+  · rintro ⟨hnear, hγ⟩
+    have hnear' := (sat_nearAnchors A env w (.bound i) hTS).mp hnear
+    have hball : inBallAround A T env (w i) := Or.inl hnear'
+    have hanchors : ∀ _ : Fin 1, inBallAround A T env
+        ((.bound i : LocalTerm σ k n).eval A env w) := fun _ => hball
+    have hγ' := (sat_recenter A env w
+      (fun _ : Fin 1 => (.bound i : LocalTerm σ k n)) Fin.elim0 γ
+      hanchors (by omega)).mp hγ
+    have hempty :
+        (fun z => (Fin.elim0 z : LocalTerm σ k n).eval A env w) =
+          (Fin.elim0 : Fin 0 → M) := Subsingleton.elim _ _
+    rw [hempty] at hγ'
+    simpa [LocalTerm.eval] using ⟨hnear', hγ'⟩
+  · rintro ⟨hnear, hγ⟩
+    have hball : inBallAround A T env (w i) := Or.inl hnear
+    have hanchors : ∀ _ : Fin 1, inBallAround A T env
+        ((.bound i : LocalTerm σ k n).eval A env w) := fun _ => hball
+    constructor
+    · apply (sat_nearAnchors A env w (.bound i) hTS).mpr
+      simpa [LocalTerm.eval] using hnear
+    · apply (sat_recenter A env w
+        (fun _ : Fin 1 => (.bound i : LocalTerm σ k n)) Fin.elim0 γ
+        hanchors (by omega)).mpr
+      have hempty :
+          (fun z => (Fin.elim0 z : LocalTerm σ k n).eval A env w) =
+            (Fin.elim0 : Fin 0 → M) := Subsingleton.elim _ _
+      rw [hempty]
+      simpa [LocalTerm.eval] using hγ
+
+theorem sat_scatterPairClause {σ : Vocabulary} {M : Type*}
+    {k n S T : ℕ} (A : Structure σ M) (env : Fin k → M)
+    (w : Fin n → M) (i0 : Fin k) (i j : Fin n)
+    (hi : NearTuple A T env (w i)) (h3TS : 3 * T ≤ S) :
+    (scatterPairClause i0 S T i j).Sat A env w ↔
+      i ≠ j → ¬ distanceAtMost A (2 * T) (w i) (w j) := by
+  by_cases hij : i = j
+  · subst j
+    simp [scatterPairClause, RadiusChange.sat_truth]
+  · simp only [scatterPairClause, if_neg hij, LocalFormula.Sat]
+    have hball : inBallAround A T env (w i) := Or.inl hi
+    have h := sat_localDistance A env w
+      (.bound i : LocalTerm σ k n) (.bound j) hball (by omega : T + 2 * T ≤ S)
+    simpa [LocalTerm.eval, hij] using not_congr h
+
+theorem sat_nearScatterBody {σ : Vocabulary} {M : Type*}
+    {k n S T : ℕ} (A : Structure σ M) (env : Fin k → M)
+    (w : Fin n → M) (i0 : Fin k) (γ : LocalFormula σ 1 T 0)
+    (hTS : T ≤ S) (h2TS : 2 * T ≤ S) (h3TS : 3 * T ≤ S) :
+    (nearScatterBody i0 S γ).Sat A env w ↔
+      IsScatter A T (fun y => γ.Sat A (fun _ => y) Fin.elim0) w ∧
+        ∀ i, NearTuple A T env (w i) := by
+  rw [nearScatterBody, LocalTuples.sat_conjunctions A env w
+    (RadiusChange.truth i0) (RadiusChange.sat_truth A env w i0)]
+  constructor
+  · intro hall
+    have hwit : ∀ i,
+        (scatterWitnessClause S γ i).Sat A env w := by
+      intro i
+      apply hall
+      simp only [List.mem_append, List.mem_ofFn]
+      exact Or.inl ⟨i, rfl⟩
+    have hwit' : ∀ i, NearTuple A T env (w i) ∧
+        γ.Sat A (fun _ => w i) Fin.elim0 := by
+      intro i
+      exact (sat_scatterWitnessClause A env w γ i hTS h2TS).mp (hwit i)
+    have hpairs : ∀ i j,
+        (scatterPairClause i0 S T i j).Sat A env w := by
+      intro i j
+      have hi := hall
+        (LocalTuples.conjunctions (RadiusChange.truth i0)
+          (List.ofFn fun j : Fin n => scatterPairClause i0 S T i j))
+        (by
+          simp only [List.mem_append, List.mem_ofFn]
+          exact Or.inr ⟨i, rfl⟩)
+      exact (LocalTuples.sat_conjunctions A env w
+        (RadiusChange.truth i0) (RadiusChange.sat_truth A env w i0)
+        (List.ofFn fun j : Fin n => scatterPairClause i0 S T i j)).mp hi
+        (scatterPairClause i0 S T i j) (by simp)
+    refine ⟨⟨(fun i => (hwit' i).2), ?_⟩, fun i => (hwit' i).1⟩
+    intro i j hij
+    exact (sat_scatterPairClause A env w i0 i j (hwit' i).1 h3TS).mp
+      (hpairs i j) hij
+  · rintro ⟨hscatter, hnear⟩
+    intro φ hφ
+    simp only [List.mem_append, List.mem_ofFn] at hφ
+    rcases hφ with ⟨i, rfl⟩ | ⟨i, rfl⟩
+    · apply (sat_scatterWitnessClause A env w γ i hTS h2TS).mpr
+      exact ⟨hnear i, hscatter.1 i⟩
+    · apply (LocalTuples.sat_conjunctions A env w
+        (RadiusChange.truth i0) (RadiusChange.sat_truth A env w i0)
+        (List.ofFn fun j : Fin n => scatterPairClause i0 S T i j)).mpr
+      intro clause hclause
+      simp only [List.mem_ofFn] at hclause
+      obtain ⟨j, rfl⟩ := hclause
+      apply (sat_scatterPairClause A env w i0 i j (hnear i) h3TS).mpr
+      exact hscatter.2 i j
+
+theorem sat_nearScatterFormula {σ : Vocabulary} {M : Type*}
+    {k n S T : ℕ} (A : Structure σ M) (env : Fin k → M)
+    (i0 : Fin k) (γ : LocalFormula σ 1 T 0)
+    (hTS : T ≤ S) (h2TS : 2 * T ≤ S) (h3TS : 3 * T ≤ S) :
+    (nearScatterFormula (n := n) i0 S γ).Sat A env Fin.elim0 ↔
+      HasNearScatter A T env
+        (fun y => γ.Sat A (fun _ => y) Fin.elim0) n := by
+  rw [nearScatterFormula, LocalTuples.sat_closeExists A env]
+  constructor
+  · rintro ⟨w, -, hbody⟩
+    exact ⟨w, (sat_nearScatterBody A env w i0 γ hTS h2TS h3TS).mp hbody⟩
+  · rintro ⟨w, hscatter, hnear⟩
+    refine ⟨w, ?_, (sat_nearScatterBody A env w i0 γ
+      hTS h2TS h3TS).mpr ⟨hscatter, hnear⟩⟩
+    intro i
+    exact inBallAround_mono A hTS env (Or.inl (hnear i))
+
+/-- The local annulus alternative in the finite scatter argument. -/
+def annulusFormula {σ : Vocabulary} {k R : ℕ} (S T : ℕ)
+    (β : LocalFormula σ 1 R 0) : LocalFormula σ k S 0 :=
+  .ex (LocalFormula.conjunction
+    (nearAnchors S (3 * T) (.bound 0))
+    (LocalFormula.conjunction
+      (.not (nearAnchors S T (.bound 0)))
+      (LocalFormula.conjunction
+        (recenter S (fun _ : Fin 1 => .bound 0) Fin.elim0 β)
+        (.not (nearConstants S T (.bound 0))))))
+
+theorem sat_annulusFormula {σ : Vocabulary} {M : Type*}
+    {k R S T : ℕ} (A : Structure σ M) (env : Fin k → M)
+    (β : LocalFormula σ 1 R 0)
+    (hRT : R ≤ T) (hTS : T ≤ S) (h3TS : 3 * T ≤ S)
+    (h3TRS : 3 * T + R ≤ S) :
+    (annulusFormula S T β).Sat A env Fin.elim0 ↔
+      HasAnnulusWitness A T env
+        (fun y => (farProperty T β).Sat A (fun _ => y) Fin.elim0) := by
+  simp only [annulusFormula, LocalFormula.Sat,
+    LocalFormula.sat_conjunction]
+  constructor
+  · rintro ⟨y, -, hnear3, hnnear, hβ, hnconst⟩
+    have hnear3' : NearTuple A (3 * T) env y := by
+      have h := (sat_nearAnchors A env (fun _ => y) (.bound 0) h3TS).mp hnear3
+      simpa [LocalTerm.eval] using h
+    have hnnear' : ¬ NearTuple A T env y := by
+      intro h
+      apply hnnear
+      apply (sat_nearAnchors A env (fun _ => y) (.bound 0) hTS).mpr
+      simpa [LocalTerm.eval] using h
+    have hanchors : ∀ _ : Fin 1, inBallAround A (3 * T) env
+        ((.bound 0 : LocalTerm σ k 1).eval A env (fun _ => y)) :=
+      fun _ => Or.inl hnear3'
+    have hβ' := (sat_recenter A env (fun _ => y)
+      (fun _ : Fin 1 => (.bound 0 : LocalTerm σ k 1)) Fin.elim0 β
+      hanchors h3TRS).mp hβ
+    have hempty :
+        (fun z => (Fin.elim0 z : LocalTerm σ k 1).eval A env (fun _ => y)) =
+          (Fin.elim0 : Fin 0 → M) := Subsingleton.elim _ _
+    rw [hempty] at hβ'
+    have hnconst' : ¬ ∃ c : σ.Constant,
+        distanceAtMost A T (A.constant c) y := by
+      intro h
+      apply hnconst
+      apply (sat_nearConstants A env (fun _ => y) (.bound 0) hTS).mpr
+      simpa [LocalTerm.eval] using h
+    exact ⟨y, hnear3', hnnear',
+      (sat_farProperty A y β hRT).mpr ⟨by simpa [LocalTerm.eval] using hβ', hnconst'⟩⟩
+  · rintro ⟨y, hnear3, hnnear, hγ⟩
+    obtain ⟨hβ, hnconst⟩ := (sat_farProperty A y β hRT).mp hγ
+    have hyS : inBallAround A S env y :=
+      inBallAround_mono A h3TS env (Or.inl hnear3)
+    refine ⟨y, hyS, ?_, ?_, ?_, ?_⟩
+    · apply (sat_nearAnchors A env (fun _ => y) (.bound 0) h3TS).mpr
+      simpa [LocalTerm.eval] using hnear3
+    · intro h
+      apply hnnear
+      have h' := (sat_nearAnchors A env (fun _ => y) (.bound 0) hTS).mp h
+      simpa [LocalTerm.eval] using h'
+    · have hanchors : ∀ _ : Fin 1, inBallAround A (3 * T) env
+          ((.bound 0 : LocalTerm σ k 1).eval A env (fun _ => y)) :=
+        fun _ => Or.inl hnear3
+      apply (sat_recenter A env (fun _ => y)
+        (fun _ : Fin 1 => (.bound 0 : LocalTerm σ k 1)) Fin.elim0 β
+        hanchors h3TRS).mpr
+      have hempty :
+          (fun z => (Fin.elim0 z : LocalTerm σ k 1).eval A env (fun _ => y)) =
+            (Fin.elim0 : Fin 0 → M) := Subsingleton.elim _ _
+      rw [hempty]
+      simpa [LocalTerm.eval] using hβ
+    · intro h
+      apply hnconst
+      have h' := (sat_nearConstants A env (fun _ => y) (.bound 0) hTS).mp h
+      simpa [LocalTerm.eval] using h'
+
+/-- The basic local sentence asserting an `n`-point scatter of `γ`. -/
+def scatterSentence {σ : Vocabulary} {T : ℕ}
+    (γ : LocalFormula σ 1 T 0) (n : ℕ) : BasicLocalSentence σ T where
+  witnessCount := n
+  property := γ
+
+/-- The same scatter assertion, viewed as a normal form in any free-variable
+context. -/
+def scatterNormalForm {σ : Vocabulary} {k T : ℕ}
+    (γ : LocalFormula σ 1 T 0) (n : ℕ) : NormalForm σ k :=
+  NormalForm.ofBasic (scatterSentence γ n)
+
+theorem sat_scatterNormalForm {σ : Vocabulary} {M : Type*}
+    {k T : ℕ} (A : Structure σ M) (env : Fin k → M)
+    (γ : LocalFormula σ 1 T 0) (n : ℕ) :
+    (scatterNormalForm (k := k) γ n).Sat A env ↔
+      HasScatter A T (fun y => γ.Sat A (fun _ => y) Fin.elim0) n := by
+  rfl
+
+/-- False normal form, used as the empty finite disjunction. -/
+def falseNormalForm (σ : Vocabulary) (k : ℕ) : NormalForm σ k :=
+  NormalForm.neg (NormalForm.truth σ k)
+
+/-- Finite disjunction of normal forms. -/
+def disjunctionsNF {σ : Vocabulary} {k : ℕ} :
+    List (NormalForm σ k) → NormalForm σ k
+  | [] => falseNormalForm σ k
+  | nf :: nfs => NormalForm.disj nf (disjunctionsNF nfs)
+
+theorem sat_disjunctionsNF {σ : Vocabulary} {M : Type*} {k : ℕ}
+    (A : Structure σ M) (env : Fin k → M) (nfs : List (NormalForm σ k)) :
+    (disjunctionsNF nfs).Sat A env ↔ ∃ nf ∈ nfs, nf.Sat A env := by
+  induction nfs with
+  | nil => simp [disjunctionsNF, falseNormalForm]
+  | cons nf nfs ih => simp [disjunctionsNF, ih]
+
+theorem radiiBounded_disjunctionsNF {σ : Vocabulary} {k bound : ℕ}
+    {nfs : List (NormalForm σ k)}
+    (h : ∀ nf ∈ nfs, nf.RadiiBounded bound) :
+    (disjunctionsNF nfs).RadiiBounded bound := by
+  induction nfs with
+  | nil =>
+      exact NormalForm.radiiBounded_neg NormalForm.radiiBounded_truth
+  | cons nf nfs ih =>
+      apply NormalForm.radiiBounded_disj
+      · exact h nf (by simp)
+      · exact ih (fun nf hnf => h nf (by simp [hnf]))
+
+theorem witnessesBounded_disjunctionsNF {σ : Vocabulary} {k bound : ℕ}
+    {nfs : List (NormalForm σ k)}
+    (h : ∀ nf ∈ nfs, nf.WitnessesBounded bound) :
+    (disjunctionsNF nfs).WitnessesBounded bound := by
+  induction nfs with
+  | nil =>
+      exact NormalForm.witnessesBounded_neg NormalForm.witnessesBounded_truth
+  | cons nf nfs ih =>
+      apply NormalForm.witnessesBounded_disj
+      · exact h nf (by simp)
+      · exact ih (fun nf hnf => h nf (by simp [hnf]))
+
+/-- One bounded-scatter alternative in the semantic scatter lemma. -/
+def farCaseNormalForm {σ : Vocabulary} {k R : ℕ} (i0 : Fin k)
+    (T S : ℕ) (β : LocalFormula σ 1 R 0) (l : ℕ) : NormalForm σ k :=
+  let γ := farProperty T β
+  NormalForm.conj (scatterNormalForm γ l)
+    (NormalForm.conj
+      (NormalForm.neg (scatterNormalForm γ (l + 1)))
+      (NormalForm.disj
+        (NormalForm.neg
+          (NormalForm.ofLocal (nearScatterFormula (n := l) i0 S γ)))
+        (NormalForm.ofLocal (annulusFormula S T β))))
+
+/-- The complete normal form for existence of a far witness satisfying `β`.
+The first disjunct is a scatter of size `k+1`; the remaining finite disjunction
+implements the bounded-scatter alternatives. -/
+def farWitnessNormalForm {σ : Vocabulary} {k R : ℕ} (i0 : Fin k)
+    (T S : ℕ) (β : LocalFormula σ 1 R 0) : NormalForm σ k :=
+  let γ := farProperty T β
+  NormalForm.disj (scatterNormalForm γ (k + 1))
+    (disjunctionsNF (List.ofFn fun i : Fin k =>
+      farCaseNormalForm i0 T S β (i.val + 1)))
+
+theorem sat_farCaseNormalForm {σ : Vocabulary} {M : Type*}
+    {k R S T : ℕ} (A : Structure σ M) (env : Fin k → M)
+    (i0 : Fin k) (β : LocalFormula σ 1 R 0) (l : ℕ)
+    (hRT : R ≤ T) (hTS : T ≤ S) (h2TS : 2 * T ≤ S)
+    (h3TS : 3 * T ≤ S) (h3TRS : 3 * T + R ≤ S) :
+    (farCaseNormalForm i0 T S β l).Sat A env ↔
+      HasScatter A T
+          (fun y => (farProperty T β).Sat A (fun _ => y) Fin.elim0) l ∧
+        ¬ HasScatter A T
+          (fun y => (farProperty T β).Sat A (fun _ => y) Fin.elim0) (l + 1) ∧
+        (¬ HasNearScatter A T env
+            (fun y => (farProperty T β).Sat A (fun _ => y) Fin.elim0) l ∨
+          HasAnnulusWitness A T env
+            (fun y => (farProperty T β).Sat A (fun _ => y) Fin.elim0)) := by
+  simp only [farCaseNormalForm, NormalForm.sat_conj, NormalForm.sat_neg,
+    NormalForm.sat_disj, NormalForm.sat_ofLocal]
+  rw [sat_scatterNormalForm, sat_scatterNormalForm,
+    sat_nearScatterFormula A env i0 (farProperty T β) hTS h2TS h3TS,
+    sat_annulusFormula A env β hRT hTS h3TS h3TRS]
+
+theorem radiiBounded_farCaseNormalForm {σ : Vocabulary}
+    {k R T S : ℕ} (i0 : Fin k) (β : LocalFormula σ 1 R 0) (l : ℕ)
+    (hTS : T ≤ S) :
+    (farCaseNormalForm i0 T S β l).RadiiBounded S := by
+  apply NormalForm.radiiBounded_conj
+  · exact NormalForm.radiiBounded_ofBasic _ hTS
+  · apply NormalForm.radiiBounded_conj
+    · exact NormalForm.radiiBounded_neg
+        (NormalForm.radiiBounded_ofBasic _ hTS)
+    · apply NormalForm.radiiBounded_disj
+      · exact NormalForm.radiiBounded_neg
+          (NormalForm.radiiBounded_ofLocal _ (le_refl S))
+      · exact NormalForm.radiiBounded_ofLocal _ (le_refl S)
+
+theorem witnessesBounded_farCaseNormalForm {σ : Vocabulary}
+    {k R T S bound : ℕ} (i0 : Fin k) (β : LocalFormula σ 1 R 0)
+    (l : ℕ) (hl : l ≤ bound) (hnext : l + 1 ≤ bound) :
+    (farCaseNormalForm i0 T S β l).WitnessesBounded bound := by
+  apply NormalForm.witnessesBounded_conj
+  · exact NormalForm.witnessesBounded_ofBasic _ hl
+  · apply NormalForm.witnessesBounded_conj
+    · exact NormalForm.witnessesBounded_neg
+        (NormalForm.witnessesBounded_ofBasic _ hnext)
+    · apply NormalForm.witnessesBounded_disj
+      · exact NormalForm.witnessesBounded_neg
+          (NormalForm.witnessesBounded_ofLocal _)
+      · exact NormalForm.witnessesBounded_ofLocal _
+
+theorem sat_farWitnessNormalForm {σ : Vocabulary} {M : Type*}
+    {k R S T : ℕ} (A : Structure σ M) (env : Fin k → M)
+    (i0 : Fin k) (β : LocalFormula σ 1 R 0)
+    (hRT : R ≤ T) (hTS : T ≤ S) (h2TS : 2 * T ≤ S)
+    (h3TS : 3 * T ≤ S) (h3TRS : 3 * T + R ≤ S) :
+    (farWitnessNormalForm i0 T S β).Sat A env ↔
+      HasFarWitness A T env
+        (fun y => (farProperty T β).Sat A (fun _ => y) Fin.elim0) := by
+  rw [farWitnessNormalForm, NormalForm.sat_disj,
+    sat_scatterNormalForm, sat_disjunctionsNF,
+    hasFarWitness_iff]
+  apply or_congr_right
+  constructor
+  · rintro ⟨nf, hnf, hsat⟩
+    simp only [List.mem_ofFn] at hnf
+    obtain ⟨i, rfl⟩ := hnf
+    refine ⟨i.val + 1, by omega, by omega, ?_⟩
+    exact (sat_farCaseNormalForm A env i0 β (i.val + 1)
+      hRT hTS h2TS h3TS h3TRS).mp hsat
+  · rintro ⟨l, h1l, hlk, hcase⟩
+    have hlt : l - 1 < k := by omega
+    let i : Fin k := ⟨l - 1, hlt⟩
+    refine ⟨farCaseNormalForm i0 T S β (i.val + 1), ?_, ?_⟩
+    · simp only [List.mem_ofFn]
+      exact ⟨i, rfl⟩
+    · have hil : i.val + 1 = l := by simp [i]; omega
+      rw [hil]
+      exact (sat_farCaseNormalForm A env i0 β l
+        hRT hTS h2TS h3TS h3TRS).mpr hcase
+
+theorem radiiBounded_farWitnessNormalForm {σ : Vocabulary}
+    {k R T S : ℕ} (i0 : Fin k) (β : LocalFormula σ 1 R 0)
+    (hTS : T ≤ S) :
+    (farWitnessNormalForm i0 T S β).RadiiBounded S := by
+  apply NormalForm.radiiBounded_disj
+  · exact NormalForm.radiiBounded_ofBasic _ hTS
+  · apply radiiBounded_disjunctionsNF
+    intro nf hnf
+    simp only [List.mem_ofFn] at hnf
+    obtain ⟨i, rfl⟩ := hnf
+    exact radiiBounded_farCaseNormalForm i0 β (i.val + 1) hTS
+
+theorem witnessesBounded_farWitnessNormalForm {σ : Vocabulary}
+    {k R T S : ℕ} (i0 : Fin k) (β : LocalFormula σ 1 R 0) :
+    (farWitnessNormalForm i0 T S β).WitnessesBounded (k + 1) := by
+  apply NormalForm.witnessesBounded_disj
+  · exact NormalForm.witnessesBounded_ofBasic _ (le_refl (k + 1))
+  · apply witnessesBounded_disjunctionsNF
+    intro nf hnf
+    simp only [List.mem_ofFn] at hnf
+    obtain ⟨i, rfl⟩ := hnf
+    apply witnessesBounded_farCaseNormalForm i0 β (i.val + 1)
+    · omega
+    · omega
+
+/-- Normal form contributed by one separated left/right pair. -/
+def separatedPairNormalForm {σ : Vocabulary} {k R : ℕ} (i0 : Fin k)
+    (T S : ℕ)
+    (p : LocalFormula σ k R 0 × LocalFormula σ 1 R 0) :
+    NormalForm σ k :=
+  NormalForm.conj (NormalForm.ofLocal (enlarge S p.1))
+    (farWitnessNormalForm i0 T S p.2)
+
+theorem sat_separatedPairNormalForm {σ : Vocabulary} {M : Type*}
+    {k R T S : ℕ} (A : Structure σ M) (env : Fin k → M)
+    (i0 : Fin k)
+    (p : LocalFormula σ k R 0 × LocalFormula σ 1 R 0)
+    (hRS : R ≤ S) (hRT : R ≤ T) (hTS : T ≤ S)
+    (h2TS : 2 * T ≤ S) (h3TS : 3 * T ≤ S)
+    (h3TRS : 3 * T + R ≤ S) :
+    (separatedPairNormalForm i0 T S p).Sat A env ↔
+      p.1.Sat A env Fin.elim0 ∧
+        HasFarWitness A T env
+          (fun y => (farProperty T p.2).Sat A (fun _ => y) Fin.elim0) := by
+  rw [separatedPairNormalForm, NormalForm.sat_conj,
+    NormalForm.sat_ofLocal, sat_enlarge A env Fin.elim0 p.1 hRS,
+    sat_farWitnessNormalForm A env i0 p.2 hRT hTS h2TS h3TS h3TRS]
+
+theorem radiiBounded_separatedPairNormalForm {σ : Vocabulary}
+    {k R T S : ℕ} (i0 : Fin k)
+    (p : LocalFormula σ k R 0 × LocalFormula σ 1 R 0)
+    (hTS : T ≤ S) :
+    (separatedPairNormalForm i0 T S p).RadiiBounded S := by
+  apply NormalForm.radiiBounded_conj
+  · exact NormalForm.radiiBounded_ofLocal _ (le_refl S)
+  · exact radiiBounded_farWitnessNormalForm i0 p.2 hTS
+
+theorem witnessesBounded_separatedPairNormalForm {σ : Vocabulary}
+    {k R T S : ℕ} (i0 : Fin k)
+    (p : LocalFormula σ k R 0 × LocalFormula σ 1 R 0) :
+    (separatedPairNormalForm i0 T S p).WitnessesBounded (k + 1) := by
+  apply NormalForm.witnessesBounded_conj
+  · exact NormalForm.witnessesBounded_ofLocal _
+  · exact witnessesBounded_farWitnessNormalForm i0 p.2
+
+/-- Eliminate the existential quantifier from one local formula around
+`k+1` anchors, when `k` is nonempty. -/
+def eliminateLocal {σ : Vocabulary} {k R : ℕ} (i0 : Fin k)
+    (T S : ℕ) (ψ : LocalFormula σ (k + 1) R 0) : NormalForm σ k :=
+  NormalForm.disj (NormalForm.ofLocal (nearPart S T ψ))
+    (disjunctionsNF ((separateClosed i0 ψ).map fun p =>
+      separatedPairNormalForm i0 T S p))
+
+theorem sat_eliminateLocal {σ : Vocabulary} {M : Type*}
+    {k R T S : ℕ} (A : Structure σ M) (env : Fin k → M)
+    (i0 : Fin k) (ψ : LocalFormula σ (k + 1) R 0)
+    (hT : T = 2 * R + 1)
+    (hRS : R ≤ S) (hRT : R ≤ T) (hTS : T ≤ S)
+    (hTRS : T + R ≤ S) (h2TS : 2 * T ≤ S)
+    (h3TS : 3 * T ≤ S) (h3TRS : 3 * T + R ≤ S) :
+    (eliminateLocal i0 T S ψ).Sat A env ↔
+      ∃ y, ψ.Sat A (Fin.snoc env y) Fin.elim0 := by
+  rw [eliminateLocal, NormalForm.sat_disj, NormalForm.sat_ofLocal,
+    sat_nearPart A env ψ hTS hTRS, sat_disjunctionsNF]
+  constructor
+  · rintro (⟨y, hy, hψ⟩ | ⟨nf, hnf, hnfSat⟩)
+    · exact ⟨y, hψ⟩
+    · simp only [List.mem_map] at hnf
+      obtain ⟨p, hp, rfl⟩ := hnf
+      obtain ⟨hleft, y, hyNear, hγ⟩ :=
+        (sat_separatedPairNormalForm A env i0 p hRS hRT hTS
+          h2TS h3TS h3TRS).mp hnfSat
+      obtain ⟨hright, hnconst⟩ := (sat_farProperty A y p.2 hRT).mp hγ
+      have hyBall : ¬ inBallAround A T env y := by
+        rintro (⟨i, hi⟩ | ⟨c, hc⟩)
+        · exact hyNear ⟨i, hi⟩
+        · exact hnconst ⟨c, hc⟩
+      refine ⟨y, ?_⟩
+      apply (sat_separateClosed A env y i0 ψ (hT ▸ hyBall)).mpr
+      exact ⟨p, hp, hleft, hright⟩
+  · rintro ⟨y, hψ⟩
+    by_cases hy : inBallAround A T env y
+    · exact Or.inl ⟨y, hy, hψ⟩
+    · right
+      have hsep := (sat_separateClosed A env y i0 ψ (hT ▸ hy)).mp hψ
+      obtain ⟨p, hp, hleft, hright⟩ := hsep
+      refine ⟨separatedPairNormalForm i0 T S p, ?_, ?_⟩
+      · simp only [List.mem_map]
+        exact ⟨p, hp, rfl⟩
+      · apply (sat_separatedPairNormalForm A env i0 p hRS hRT hTS
+          h2TS h3TS h3TRS).mpr
+        refine ⟨hleft, y, ?_, ?_⟩
+        · intro hnear
+          apply hy
+          rcases hnear with ⟨i, hi⟩
+          exact Or.inl ⟨i, hi⟩
+        · apply (sat_farProperty A y p.2 hRT).mpr
+          refine ⟨hright, ?_⟩
+          rintro ⟨c, hc⟩
+          exact hy (Or.inr ⟨c, hc⟩)
+
+theorem radiiBounded_eliminateLocal {σ : Vocabulary}
+    {k R T S : ℕ} (i0 : Fin k)
+    (ψ : LocalFormula σ (k + 1) R 0) (hTS : T ≤ S) :
+    (eliminateLocal i0 T S ψ).RadiiBounded S := by
+  apply NormalForm.radiiBounded_disj
+  · exact NormalForm.radiiBounded_ofLocal _ (le_refl S)
+  · apply radiiBounded_disjunctionsNF
+    intro nf hnf
+    simp only [List.mem_map] at hnf
+    obtain ⟨p, -, rfl⟩ := hnf
+    exact radiiBounded_separatedPairNormalForm i0 p hTS
+
+theorem witnessesBounded_eliminateLocal {σ : Vocabulary}
+    {k R T S : ℕ} (i0 : Fin k)
+    (ψ : LocalFormula σ (k + 1) R 0) :
+    (eliminateLocal i0 T S ψ).WitnessesBounded (k + 1) := by
+  apply NormalForm.witnessesBounded_disj
+  · exact NormalForm.witnessesBounded_ofLocal _
+  · apply witnessesBounded_disjunctionsNF
+    intro nf hnf
+    simp only [List.mem_map] at hnf
+    obtain ⟨p, -, rfl⟩ := hnf
+    exact witnessesBounded_separatedPairNormalForm i0 p
+
+end
+
+end Lax512892Proofs.LocalElimination
+import Lax512892Proofs.NormalFormOps
+
+/-!
+Renaming operations for the locally bound variables of local formulas.  Anchor
+renaming is intentionally absent: every local quantifier is centred at all of
+the original anchors, so an arbitrary anchor map would change its semantics.
+-/
+
+namespace Lax512892Proofs.LocalSyntax
+
+open Lax512892.RelationalStructures Lax512892.Locality
+
+/-- Lift a map of finite levels under one new last level. -/
+def liftFin {m n : ℕ} (f : Fin m → Fin n) : Fin (m + 1) → Fin (n + 1) :=
+  Fin.snoc (fun i => (f i).castSucc) (Fin.last n)
+
+@[simp] theorem liftFin_castSucc {m n : ℕ} (f : Fin m → Fin n) (i : Fin m) :
+    liftFin f i.castSucc = (f i).castSucc := by
+  simp [liftFin]
+
+@[simp] theorem liftFin_last {m n : ℕ} (f : Fin m → Fin n) :
+    liftFin f (Fin.last m) = Fin.last n := by
+  simp [liftFin]
+
+namespace LocalTerm
+
+/-- Rename locally bound variables, leaving anchors and constants fixed. -/
+def renameBound {σ : Vocabulary} {k b b' : ℕ} (f : Fin b → Fin b') :
+    Lax512892.Locality.LocalTerm σ k b →
+      Lax512892.Locality.LocalTerm σ k b'
+  | .anchor i => .anchor i
+  | .bound i => .bound (f i)
+  | .const c => .const c
+
+@[simp] theorem eval_renameBound {σ : Vocabulary} {M : Type*} {k b b' : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b' → M)
+    (f : Fin b → Fin b') (t : Lax512892.Locality.LocalTerm σ k b) :
+    (renameBound f t).eval A anchors bound =
+      t.eval A anchors (bound ∘ f) := by
+  cases t <;> rfl
+
+/-- Weaken a local term by one new last bound variable. -/
+def weakenBound {σ : Vocabulary} {k b : ℕ}
+    (t : Lax512892.Locality.LocalTerm σ k b) :
+    Lax512892.Locality.LocalTerm σ k (b + 1) :=
+  renameBound Fin.castSucc t
+
+@[simp] theorem eval_weakenBound {σ : Vocabulary} {M : Type*} {k b : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b → M)
+    (x : M) (t : Lax512892.Locality.LocalTerm σ k b) :
+    (weakenBound t).eval A anchors (Fin.snoc bound x) =
+      t.eval A anchors bound := by
+  simp [weakenBound, eval_renameBound]
+
+end LocalTerm
+
+namespace LocalFormula
+
+/-- Rename the currently in-scope locally bound variables.  Under a local
+quantifier the map is lifted and the newly bound last variable stays last. -/
+def renameBound {σ : Vocabulary} {k r b b' : ℕ} (f : Fin b → Fin b') :
+    Lax512892.Locality.LocalFormula σ k r b →
+      Lax512892.Locality.LocalFormula σ k r b'
+  | .rel R args => .rel R (fun i => LocalTerm.renameBound f (args i))
+  | .eq left right => .eq (LocalTerm.renameBound f left)
+      (LocalTerm.renameBound f right)
+  | .not φ => .not (renameBound f φ)
+  | .or φ ψ => .or (renameBound f φ) (renameBound f ψ)
+  | .ex φ => .ex (renameBound (liftFin f) φ)
+
+/-- Renaming locally bound variables commutes with satisfaction. -/
+theorem sat_renameBound {σ : Vocabulary} {M : Type*} {k r b b' : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b' → M)
+    (f : Fin b → Fin b')
+    (φ : Lax512892.Locality.LocalFormula σ k r b) :
+    (renameBound f φ).Sat A anchors bound ↔
+      φ.Sat A anchors (bound ∘ f) := by
+  induction φ generalizing b' with
+  | rel R args =>
+      simp only [renameBound, Lax512892.Locality.LocalFormula.Sat,
+        LocalTerm.eval_renameBound]
+  | eq left right =>
+      simp only [renameBound, Lax512892.Locality.LocalFormula.Sat,
+        LocalTerm.eval_renameBound]
+  | not φ ih =>
+      simp only [renameBound, Lax512892.Locality.LocalFormula.Sat]
+      exact not_congr (ih bound f)
+  | or φ ψ ihφ ihψ =>
+      simp only [renameBound, Lax512892.Locality.LocalFormula.Sat]
+      exact or_congr (ihφ bound f) (ihψ bound f)
+  | ex φ ih =>
+      simp only [renameBound, Lax512892.Locality.LocalFormula.Sat]
+      apply exists_congr
+      intro x
+      apply and_congr_right
+      intro _
+      rw [ih (Fin.snoc bound x) (liftFin f)]
+      have henv : Fin.snoc bound x ∘ liftFin f =
+          Fin.snoc (bound ∘ f) x := by
+        funext i
+        refine Fin.lastCases ?_ (fun j => ?_) i
+        · simp [liftFin]
+        · simp [liftFin]
+      rw [henv]
+
+/-- Weaken every locally bound variable by one new last variable. -/
+def weakenBound {σ : Vocabulary} {k r b : ℕ}
+    (φ : Lax512892.Locality.LocalFormula σ k r b) :
+    Lax512892.Locality.LocalFormula σ k r (b + 1) :=
+  renameBound Fin.castSucc φ
+
+@[simp] theorem sat_weakenBound {σ : Vocabulary} {M : Type*} {k r b : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b → M)
+    (x : M) (φ : Lax512892.Locality.LocalFormula σ k r b) :
+    (weakenBound φ).Sat A anchors (Fin.snoc bound x) ↔
+      φ.Sat A anchors bound := by
+  rw [weakenBound, sat_renameBound]
+  have henv : Fin.snoc bound x ∘ Fin.castSucc = bound := by
+    funext i
+    simp
+  rw [henv]
+
+end LocalFormula
+
+end Lax512892Proofs.LocalSyntax
+import Lax512892Proofs.Recenter
+
+/-!
+Finite conjunctions and blocks of restricted existential quantifiers for
+local formulas.  These are used to reify finite scattered tuples.
+-/
+
+namespace Lax512892Proofs.LocalTuples
+
+open Lax512892.RelationalStructures Lax512892.Locality
+open Lax512892Proofs.NormalFormOps
+
+/-- A finite conjunction, using a supplied true formula as the empty case. -/
+def conjunctions {σ : Vocabulary} {k R b : ℕ}
+    (trueFormula : LocalFormula σ k R b) :
+    List (LocalFormula σ k R b) → LocalFormula σ k R b
+  | [] => trueFormula
+  | φ :: φs => LocalFormula.conjunction φ (conjunctions trueFormula φs)
+
+theorem sat_conjunctions {σ : Vocabulary} {M : Type*} {k R b : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b → M)
+    (trueFormula : LocalFormula σ k R b)
+    (htrue : trueFormula.Sat A anchors bound)
+    (formulas : List (LocalFormula σ k R b)) :
+    (conjunctions trueFormula formulas).Sat A anchors bound ↔
+      ∀ φ ∈ formulas, φ.Sat A anchors bound := by
+  induction formulas with
+  | nil => simp [conjunctions, htrue]
+  | cons φ formulas ih =>
+      simp [conjunctions, LocalFormula.sat_conjunction, ih]
+
+/-- Add `n` local existential quantifiers at the last `n` bound-variable
+levels. -/
+def exN {σ : Vocabulary} {k R : ℕ} : (n : ℕ) → {b : ℕ} →
+    LocalFormula σ k R (b + n) → LocalFormula σ k R b
+  | 0, _, φ => φ
+  | n + 1, b, φ => exN n (.ex (Nat.add_succ b n ▸ φ))
+
+/-- Concatenation of the already-bound environment and a new tuple. -/
+def appendBound {M : Type*} {b n : ℕ} (bound : Fin b → M)
+    (xs : Fin n → M) : Fin (b + n) → M :=
+  Fin.append bound xs
+
+/-- Satisfaction of a local existential block is tuple-existence with every
+new entry in the fixed ambient ball. -/
+theorem sat_exN {σ : Vocabulary} {M : Type*} {k R : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) :
+    ∀ (n : ℕ) {b : ℕ} (φ : LocalFormula σ k R (b + n))
+      (bound : Fin b → M),
+      (exN n φ).Sat A anchors bound ↔
+        ∃ xs : Fin n → M,
+          (∀ i, inBallAround A R anchors (xs i)) ∧
+            φ.Sat A anchors (appendBound bound xs) := by
+  intro n
+  induction n with
+  | zero =>
+      intro b φ bound
+      constructor
+      · intro h
+        exact ⟨Fin.elim0, fun i => Fin.elim0 i,
+          by simpa [exN, appendBound] using h⟩
+      · rintro ⟨xs, -, h⟩
+        simpa [exN, appendBound, Subsingleton.elim xs Fin.elim0] using h
+  | succ n ih =>
+      intro b φ bound
+      simp only [exN, LocalFormula.Sat]
+      rw [ih]
+      constructor
+      · rintro ⟨xs, hxs, x, hx, hφ⟩
+        refine ⟨Fin.snoc xs x, ?_, ?_⟩
+        · intro i
+          refine Fin.lastCases ?_ (fun j => ?_) i
+          · simpa using hx
+          · simpa using hxs j
+        · change φ.Sat A anchors
+            (Fin.append bound (Fin.snoc xs x))
+          rw [Fin.append_snoc]
+          exact hφ
+      · rintro ⟨xs, hxs, hφ⟩
+        refine ⟨Fin.init xs, ?_, xs (Fin.last n), hxs (Fin.last n), ?_⟩
+        · intro i
+          change inBallAround A R anchors (xs i.castSucc)
+          exact hxs i.castSucc
+        · change φ.Sat A anchors
+            (Fin.snoc (Fin.append bound (Fin.init xs)) (xs (Fin.last n)))
+          rw [← Fin.append_snoc, Fin.snoc_init_self]
+          exact hφ
+
+/-- Close a formula whose entire bound-variable context is a tuple. -/
+def closeExists {σ : Vocabulary} {k R : ℕ} :
+    (n : ℕ) → LocalFormula σ k R n → LocalFormula σ k R 0
+  | 0, φ => φ
+  | n + 1, φ => closeExists n (.ex φ)
+
+theorem sat_closeExists {σ : Vocabulary} {M : Type*} {k R : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) :
+    ∀ (n : ℕ) (φ : LocalFormula σ k R n),
+      (closeExists n φ).Sat A anchors Fin.elim0 ↔
+        ∃ xs : Fin n → M,
+          (∀ i, inBallAround A R anchors (xs i)) ∧
+            φ.Sat A anchors xs := by
+  intro n
+  induction n with
+  | zero =>
+      intro φ
+      constructor
+      · intro h
+        exact ⟨Fin.elim0, fun i => Fin.elim0 i,
+          by simpa [closeExists] using h⟩
+      · rintro ⟨xs, -, h⟩
+        simpa [closeExists, Subsingleton.elim xs Fin.elim0] using h
+  | succ n ih =>
+      intro φ
+      rw [show closeExists (n + 1) φ = closeExists n (.ex φ) from rfl, ih]
+      simp only [LocalFormula.Sat]
+      constructor
+      · rintro ⟨xs, hxs, x, hx, hφ⟩
+        refine ⟨Fin.snoc xs x, ?_, ?_⟩
+        · intro i
+          refine Fin.lastCases ?_ (fun j => ?_) i
+          · simpa using hx
+          · simpa using hxs j
+        · exact hφ
+      · rintro ⟨xs, hxs, hφ⟩
+        refine ⟨Fin.init xs, ?_, xs (Fin.last n), hxs (Fin.last n), ?_⟩
+        · intro i
+          change inBallAround A R anchors (xs i.castSucc)
+          exact hxs i.castSucc
+        · simpa [Fin.snoc_init_self] using hφ
+
+end Lax512892Proofs.LocalTuples
+import Lax512892Proofs.LocalDistance
+import Lax512892Proofs.Scatter
+
+/-!
+Local formulas expressing membership in balls around the free anchor tuple, or
+around the anchors together with all vocabulary constants.
+-/
+
+namespace Lax512892Proofs.NeighborhoodFormula
+
+open Lax512892.RelationalStructures Lax512892.Locality
+open Lax512892Proofs.LocalDistance Lax512892Proofs.NormalFormOps
+open Lax512892Proofs.Scatter
+
+/-- The disjunction saying that `term` lies within distance `d` of one of the
+free anchors. -/
+noncomputable def nearAnchors {σ : Vocabulary} {k b : ℕ} (R d : ℕ)
+    (term : LocalTerm σ k b) : LocalFormula σ k R b :=
+  LocalFormula.disjunctions (LocalFormula.falsity term)
+    (List.ofFn fun i : Fin k => localDistance R d (.anchor i) term)
+
+/-- The disjunction saying that `term` lies within distance `d` of one of the
+vocabulary constants. -/
+noncomputable def nearConstants {σ : Vocabulary} {k b : ℕ} (R d : ℕ)
+    (term : LocalTerm σ k b) : LocalFormula σ k R b :=
+  LocalFormula.disjunctions (LocalFormula.falsity term)
+    (List.ofFn fun c : σ.Constant => localDistance R d (.const c) term)
+
+/-- The disjunction saying that `term` lies within distance `d` of an anchor
+or a vocabulary constant. -/
+noncomputable def nearCenters {σ : Vocabulary} {k b : ℕ} (R d : ℕ)
+    (term : LocalTerm σ k b) : LocalFormula σ k R b :=
+  LocalFormula.disjunctions (LocalFormula.falsity term)
+    ((List.ofFn fun i : Fin k => localDistance R d (.anchor i) term) ++
+      (List.ofFn fun c : σ.Constant => localDistance R d (.const c) term))
+
+theorem sat_nearAnchors {σ : Vocabulary} {M : Type*} {k b R d : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b → M)
+    (term : LocalTerm σ k b) (hbudget : d ≤ R) :
+    (nearAnchors R d term).Sat A anchors bound ↔
+      NearTuple A d anchors (term.eval A anchors bound) := by
+  rw [nearAnchors, LocalFormula.sat_disjunctions A anchors bound
+    (LocalFormula.falsity term) (LocalFormula.not_sat_falsity A anchors bound term)]
+  simp only [List.mem_ofFn]
+  constructor
+  · rintro ⟨φ, ⟨i, rfl⟩, hφ⟩
+    exact ⟨i, (sat_localDistance_anchor A anchors bound i term hbudget).mp hφ⟩
+  · rintro ⟨i, hi⟩
+    exact ⟨localDistance R d (.anchor i) term, ⟨i, rfl⟩,
+      (sat_localDistance_anchor A anchors bound i term hbudget).mpr hi⟩
+
+theorem sat_nearConstants {σ : Vocabulary} {M : Type*} {k b R d : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b → M)
+    (term : LocalTerm σ k b) (hbudget : d ≤ R) :
+    (nearConstants R d term).Sat A anchors bound ↔
+      ∃ c : σ.Constant,
+        distanceAtMost A d (A.constant c) (term.eval A anchors bound) := by
+  rw [nearConstants, LocalFormula.sat_disjunctions A anchors bound
+    (LocalFormula.falsity term) (LocalFormula.not_sat_falsity A anchors bound term)]
+  simp only [List.mem_ofFn]
+  constructor
+  · rintro ⟨φ, ⟨c, rfl⟩, hφ⟩
+    exact ⟨c, (sat_localDistance_const A anchors bound c term hbudget).mp hφ⟩
+  · rintro ⟨c, hc⟩
+    exact ⟨localDistance R d (.const c) term, ⟨c, rfl⟩,
+      (sat_localDistance_const A anchors bound c term hbudget).mpr hc⟩
+
+theorem sat_nearCenters {σ : Vocabulary} {M : Type*} {k b R d : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b → M)
+    (term : LocalTerm σ k b) (hbudget : d ≤ R) :
+    (nearCenters R d term).Sat A anchors bound ↔
+      inBallAround A d anchors (term.eval A anchors bound) := by
+  rw [nearCenters, LocalFormula.sat_disjunctions A anchors bound
+    (LocalFormula.falsity term) (LocalFormula.not_sat_falsity A anchors bound term)]
+  simp only [List.mem_append, List.mem_ofFn]
+  constructor
+  · rintro ⟨φ, hmem, hφ⟩
+    rcases hmem with ⟨i, rfl⟩ | ⟨c, rfl⟩
+    · exact Or.inl ⟨i,
+        (sat_localDistance_anchor A anchors bound i term hbudget).mp hφ⟩
+    · exact Or.inr ⟨c,
+        (sat_localDistance_const A anchors bound c term hbudget).mp hφ⟩
+  · rintro (⟨i, hi⟩ | ⟨c, hc⟩)
+    · exact ⟨localDistance R d (.anchor i) term, Or.inl ⟨i, rfl⟩,
+        (sat_localDistance_anchor A anchors bound i term hbudget).mpr hi⟩
+    · exact ⟨localDistance R d (.const c) term, Or.inr ⟨c, rfl⟩,
+        (sat_localDistance_const A anchors bound c term hbudget).mpr hc⟩
+
+end Lax512892Proofs.NeighborhoodFormula
+import Lax512892Proofs.BooleanCombination
+
+/-!
+Elementary constructors for Gaifman normal forms.  This module discharges the
+atomic and Boolean cases of the main structural induction; only existential
+quantification requires the locality argument.
+-/
+
+namespace Lax512892Proofs.NormalFormOps
+
+open Lax512892.RelationalStructures Lax512892.FirstOrder
+open Lax512892.Locality Lax512892.GaifmanNormalForm
+open Lax512892Proofs.BooleanCombination
+
+universe u
+
+namespace LocalTerm
+
+/-- Regard a first-order term as a term of a local formula with no locally
+bound variables. -/
+def ofTerm {σ : Vocabulary} {k : ℕ} :
+    Term σ k → Lax512892.Locality.LocalTerm σ k 0
+  | .var i => .anchor i
+  | .const c => .const c
+
+@[simp] theorem eval_ofTerm {σ : Vocabulary} {M : Type*} {k : ℕ}
+    (A : Structure σ M) (env : Fin k → M) (t : Term σ k) :
+    (ofTerm t).eval A env Fin.elim0 = t.eval A env := by
+  cases t <;> rfl
+
+end LocalTerm
+
+namespace LocalFormula
+
+/-- Truth as a zero-quantifier local formula.  For an empty anchor context and
+constant-free vocabulary there is no term from which to form `t = t`; a
+nullary relation atom, when present, is already handled directly.  Thus truth
+is needed only by the Boolean-combination layer, whose own `truth` constructor
+serves this role without a term. -/
+def conjunction {σ : Vocabulary} {k r b : ℕ}
+    (φ ψ : Lax512892.Locality.LocalFormula σ k r b) :
+    Lax512892.Locality.LocalFormula σ k r b :=
+  .not (.or (.not φ) (.not ψ))
+
+/-- A contradiction built from any available local term. -/
+def falsity {σ : Vocabulary} {k r b : ℕ}
+    (t : Lax512892.Locality.LocalTerm σ k b) :
+    Lax512892.Locality.LocalFormula σ k r b :=
+  .not (.eq t t)
+
+/-- Finite disjunction, with an explicit false formula for the empty list. -/
+def disjunctions {σ : Vocabulary} {k r b : ℕ}
+    (falseFormula : Lax512892.Locality.LocalFormula σ k r b) :
+    List (Lax512892.Locality.LocalFormula σ k r b) →
+      Lax512892.Locality.LocalFormula σ k r b
+  | [] => falseFormula
+  | φ :: φs => .or φ (disjunctions falseFormula φs)
+
+@[simp] theorem sat_conjunction {σ : Vocabulary} {M : Type*} {k r b : ℕ}
+    (A : Structure σ M) (env : Fin k → M) (bound : Fin b → M)
+    (φ ψ : Lax512892.Locality.LocalFormula σ k r b) :
+    (conjunction φ ψ).Sat A env bound ↔
+      φ.Sat A env bound ∧ ψ.Sat A env bound := by
+  simp only [conjunction, Lax512892.Locality.LocalFormula.Sat]
+  tauto
+
+@[simp] theorem not_sat_falsity {σ : Vocabulary} {M : Type*} {k r b : ℕ}
+    (A : Structure σ M) (env : Fin k → M) (bound : Fin b → M)
+    (t : Lax512892.Locality.LocalTerm σ k b) :
+    ¬ (falsity (r := r) t).Sat A env bound := by
+  simp [falsity, Lax512892.Locality.LocalFormula.Sat]
+
+theorem sat_disjunctions {σ : Vocabulary} {M : Type*} {k r b : ℕ}
+    (A : Structure σ M) (env : Fin k → M) (bound : Fin b → M)
+    (falseFormula : Lax512892.Locality.LocalFormula σ k r b)
+    (hfalse : ¬ falseFormula.Sat A env bound)
+    (formulas : List (Lax512892.Locality.LocalFormula σ k r b)) :
+    (disjunctions falseFormula formulas).Sat A env bound ↔
+      ∃ φ ∈ formulas, φ.Sat A env bound := by
+  induction formulas with
+  | nil => simp [disjunctions, hfalse]
+  | cons φ formulas ih =>
+      simp only [disjunctions, Lax512892.Locality.LocalFormula.Sat, ih]
+      aesop
+
+end LocalFormula
+
+namespace NormalForm
+
+/-- The always-true normal form. -/
+def truth (σ : Vocabulary) (k : ℕ) : NormalForm σ k :=
+  ⟨.truth⟩
+
+/-- Negation of a normal form. -/
+def neg {σ : Vocabulary} {k : ℕ} (nf : NormalForm σ k) : NormalForm σ k :=
+  ⟨.not nf.body⟩
+
+/-- Conjunction of normal forms. -/
+def conj {σ : Vocabulary} {k : ℕ}
+    (left right : NormalForm σ k) : NormalForm σ k :=
+  ⟨.and left.body right.body⟩
+
+/-- Disjunction of normal forms. -/
+def disj {σ : Vocabulary} {k : ℕ}
+    (left right : NormalForm σ k) : NormalForm σ k :=
+  ⟨BooleanCombination.or left.body right.body⟩
+
+/-- A normal form consisting of one local atom. -/
+def ofLocal {σ : Vocabulary} {k r : ℕ}
+    (φ : Lax512892.Locality.LocalFormula σ k r 0) : NormalForm σ k :=
+  ⟨.atom (.local r φ)⟩
+
+/-- A normal form consisting of one basic local sentence. -/
+def ofBasic {σ : Vocabulary} {k r : ℕ}
+    (β : BasicLocalSentence σ r) : NormalForm σ k :=
+  ⟨.atom (.basic r β)⟩
+
+@[simp] theorem sat_truth {σ : Vocabulary} {M : Type*} {k : ℕ}
+    (A : Structure σ M) (env : Fin k → M) :
+    (truth σ k).Sat A env :=
+  trivial
+
+@[simp] theorem sat_neg {σ : Vocabulary} {M : Type*} {k : ℕ}
+    (A : Structure σ M) (env : Fin k → M) (nf : NormalForm σ k) :
+    (neg nf).Sat A env ↔ ¬ nf.Sat A env :=
+  Iff.rfl
+
+@[simp] theorem sat_conj {σ : Vocabulary} {M : Type*} {k : ℕ}
+    (A : Structure σ M) (env : Fin k → M)
+    (left right : NormalForm σ k) :
+    (conj left right).Sat A env ↔ left.Sat A env ∧ right.Sat A env :=
+  Iff.rfl
+
+@[simp] theorem sat_disj {σ : Vocabulary} {M : Type*} {k : ℕ}
+    (A : Structure σ M) (env : Fin k → M)
+    (left right : NormalForm σ k) :
+    (disj left right).Sat A env ↔ left.Sat A env ∨ right.Sat A env := by
+  exact eval_or _ _ _
+
+@[simp] theorem sat_ofLocal {σ : Vocabulary} {M : Type*} {k r : ℕ}
+    (A : Structure σ M) (env : Fin k → M)
+    (φ : Lax512892.Locality.LocalFormula σ k r 0) :
+    (ofLocal φ).Sat A env ↔ φ.Sat A env Fin.elim0 :=
+  Iff.rfl
+
+@[simp] theorem sat_ofBasic {σ : Vocabulary} {M : Type*} {k r : ℕ}
+    (A : Structure σ M) (env : Fin k → M)
+    (β : BasicLocalSentence σ r) :
+    (ofBasic (k := k) β).Sat A env ↔ β.Sat A :=
+  Iff.rfl
+
+theorem radiiBounded_truth {σ : Vocabulary} {k bound : ℕ} :
+    (truth σ k).RadiiBounded bound := by
+  intro atom h
+  simp [truth, Lax512892.GaifmanNormalForm.BooleanCombination.atoms] at h
+
+theorem radiiBounded_neg {σ : Vocabulary} {k bound : ℕ}
+    {nf : NormalForm σ k} (h : nf.RadiiBounded bound) :
+    (neg nf).RadiiBounded bound := by
+  intro atom ha
+  exact h atom ha
+
+theorem radiiBounded_conj {σ : Vocabulary} {k bound : ℕ}
+    {left right : NormalForm σ k}
+    (hl : left.RadiiBounded bound) (hr : right.RadiiBounded bound) :
+    (conj left right).RadiiBounded bound := by
+  intro atom ha
+  simp only [conj, Lax512892.GaifmanNormalForm.BooleanCombination.atoms,
+    List.mem_append] at ha
+  exact ha.elim (hl atom) (hr atom)
+
+theorem radiiBounded_disj {σ : Vocabulary} {k bound : ℕ}
+    {left right : NormalForm σ k}
+    (hl : left.RadiiBounded bound) (hr : right.RadiiBounded bound) :
+    (disj left right).RadiiBounded bound := by
+  intro atom ha
+  simp only [disj, BooleanCombination.or,
+    Lax512892.GaifmanNormalForm.BooleanCombination.atoms,
+    List.mem_append] at ha
+  exact ha.elim (hl atom) (hr atom)
+
+theorem radiiBounded_ofLocal {σ : Vocabulary} {k r bound : ℕ}
+    (φ : Lax512892.Locality.LocalFormula σ k r 0) (hr : r ≤ bound) :
+    (ofLocal φ).RadiiBounded bound := by
+  intro atom ha
+  simp only [ofLocal, Lax512892.GaifmanNormalForm.BooleanCombination.atoms,
+    List.mem_singleton] at ha
+  subst atom
+  exact hr
+
+theorem radiiBounded_ofBasic {σ : Vocabulary} {k r bound : ℕ}
+    (β : BasicLocalSentence σ r) (hr : r ≤ bound) :
+    (ofBasic (k := k) β).RadiiBounded bound := by
+  intro atom ha
+  simp only [ofBasic, Lax512892.GaifmanNormalForm.BooleanCombination.atoms,
+    List.mem_singleton] at ha
+  subst atom
+  exact hr
+
+theorem witnessesBounded_truth {σ : Vocabulary} {k bound : ℕ} :
+    (truth σ k).WitnessesBounded bound := by
+  intro r basic h
+  simp [truth, Lax512892.GaifmanNormalForm.BooleanCombination.atoms] at h
+
+theorem witnessesBounded_neg {σ : Vocabulary} {k bound : ℕ}
+    {nf : NormalForm σ k} (h : nf.WitnessesBounded bound) :
+    (neg nf).WitnessesBounded bound := by
+  intro r basic ha
+  exact h r basic ha
+
+theorem witnessesBounded_conj {σ : Vocabulary} {k bound : ℕ}
+    {left right : NormalForm σ k}
+    (hl : left.WitnessesBounded bound) (hr : right.WitnessesBounded bound) :
+    (conj left right).WitnessesBounded bound := by
+  intro r basic ha
+  simp only [conj, Lax512892.GaifmanNormalForm.BooleanCombination.atoms,
+    List.mem_append] at ha
+  exact ha.elim (hl r basic) (hr r basic)
+
+theorem witnessesBounded_disj {σ : Vocabulary} {k bound : ℕ}
+    {left right : NormalForm σ k}
+    (hl : left.WitnessesBounded bound) (hr : right.WitnessesBounded bound) :
+    (disj left right).WitnessesBounded bound := by
+  intro r basic ha
+  simp only [disj, BooleanCombination.or,
+    Lax512892.GaifmanNormalForm.BooleanCombination.atoms,
+    List.mem_append] at ha
+  exact ha.elim (hl r basic) (hr r basic)
+
+theorem witnessesBounded_ofLocal {σ : Vocabulary} {k r bound : ℕ}
+    (φ : Lax512892.Locality.LocalFormula σ k r 0) :
+    (ofLocal φ).WitnessesBounded bound := by
+  intro radius basic h
+  simp [ofLocal, Lax512892.GaifmanNormalForm.BooleanCombination.atoms] at h
+
+theorem witnessesBounded_ofBasic {σ : Vocabulary} {k r bound : ℕ}
+    (β : BasicLocalSentence σ r) (hβ : β.witnessCount ≤ bound) :
+    (ofBasic (k := k) β).WitnessesBounded bound := by
+  intro radius basic h
+  simp only [ofBasic, Lax512892.GaifmanNormalForm.BooleanCombination.atoms,
+    List.mem_singleton, NormalAtom.basic.injEq] at h
+  rcases h with ⟨rfl, rfl⟩
+  exact hβ
+
+end NormalForm
+
+/-- A relation atom is already local (with radius zero). -/
+def relationAtomNormalForm {σ : Vocabulary} {k : ℕ} (R : σ.Relation)
+    (args : Fin (σ.arity R) → Term σ k) : NormalForm σ k :=
+  NormalForm.ofLocal (r := 0) (.rel R (fun i => LocalTerm.ofTerm (args i)))
+
+/-- An equality atom is already local (with radius zero). -/
+def equalityAtomNormalForm {σ : Vocabulary} {k : ℕ}
+    (left right : Term σ k) : NormalForm σ k :=
+  NormalForm.ofLocal (r := 0)
+    (.eq (LocalTerm.ofTerm left) (LocalTerm.ofTerm right))
+
+@[simp] theorem sat_relationAtomNormalForm {σ : Vocabulary} {M : Type*} {k : ℕ}
+    (A : Structure σ M) (env : Fin k → M) (R : σ.Relation)
+    (args : Fin (σ.arity R) → Term σ k) :
+    (relationAtomNormalForm R args).Sat A env ↔ Formula.Sat A (.rel R args) env := by
+  simp only [relationAtomNormalForm, NormalForm.sat_ofLocal,
+    Lax512892.Locality.LocalFormula.Sat, Formula.Sat, LocalTerm.eval_ofTerm]
+
+@[simp] theorem sat_equalityAtomNormalForm {σ : Vocabulary} {M : Type*} {k : ℕ}
+    (A : Structure σ M) (env : Fin k → M) (left right : Term σ k) :
+    (equalityAtomNormalForm left right).Sat A env ↔
+      Formula.Sat A (.eq left right) env := by
+  simp only [equalityAtomNormalForm, NormalForm.sat_ofLocal,
+    Lax512892.Locality.LocalFormula.Sat, Formula.Sat, LocalTerm.eval_ofTerm]
+
+end Lax512892Proofs.NormalFormOps
+import Lax512892Proofs.ExistentialNormalForm
+import Mathlib.Tactic
+
+/-!
+The structural translation and the final proof of Gaifman's normal-form
+theorem.  We maintain the slightly stronger intermediate radius
+`7^q - 1`; this absorbs the one-edge gap needed when separating relational
+tuples and yields the advertised `7^q` bound immediately.
+-/
+
+namespace Lax512892Proofs.Normalization
+
+noncomputable section
+
+open Lax512892.RelationalStructures Lax512892.FirstOrder
+open Lax512892.Locality Lax512892.GaifmanNormalForm
+open Lax512892Proofs.NormalFormOps
+open Lax512892Proofs.ExistentialNormalForm
+
+/-- Common local radius maintained at quantifier rank `q`. -/
+def rankRadius (q : ℕ) : ℕ := 7 ^ q - 1
+
+/-- Separation/scatter radius used when eliminating the next quantifier. -/
+def splitRadius (q : ℕ) : ℕ := 2 * rankRadius q + 1
+
+theorem rankRadius_mono {p q : ℕ} (h : p ≤ q) :
+    rankRadius p ≤ rankRadius q := by
+  have hp : 7 ^ p ≤ 7 ^ q := pow_le_pow_right₀ (by omega) h
+  simp only [rankRadius]
+  omega
+
+theorem rankRadius_le_pow (q : ℕ) : rankRadius q ≤ 7 ^ q := by
+  simp [rankRadius]
+
+/-- All numerical inequalities required by the local elimination module. -/
+theorem stepBounds (q : ℕ) :
+    let R := rankRadius q
+    let T := splitRadius q
+    let S := rankRadius (q + 1)
+    T = 2 * R + 1 ∧ R ≤ S ∧ R ≤ T ∧ T ≤ S ∧
+      T + R ≤ S ∧ 2 * T ≤ S ∧ 3 * T ≤ S ∧ 3 * T + R ≤ S := by
+  have hx : 0 < 7 ^ q := pow_pos (by omega) q
+  refine ⟨rfl, rankRadius_mono (by omega), ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals simp only [rankRadius, splitRadius, pow_succ]
+  all_goals omega
+
+theorem radiiBounded_mono {σ : Vocabulary} {k r s : ℕ}
+    {nf : NormalForm σ k} (h : nf.RadiiBounded r) (hrs : r ≤ s) :
+    nf.RadiiBounded s := by
+  intro atom ha
+  rcases atom with ⟨radius, φ⟩ | ⟨radius, β⟩
+  · exact le_trans (h _ ha) hrs
+  · exact le_trans (h _ ha) hrs
+
+theorem witnessesBounded_mono {σ : Vocabulary} {k r s : ℕ}
+    {nf : NormalForm σ k} (h : nf.WitnessesBounded r) (hrs : r ≤ s) :
+    nf.WitnessesBounded s := by
+  intro radius basic ha
+  exact le_trans (h radius basic ha) hrs
+
+/-- The uniform structural translation. -/
+def normalize {σ : Vocabulary} : {k : ℕ} → Formula σ k → NormalForm σ k
+  | _, .rel R args => relationAtomNormalForm R args
+  | _, .eq left right => equalityAtomNormalForm left right
+  | _, .not φ => NormalForm.neg (normalize φ)
+  | _, .or φ ψ => NormalForm.disj (normalize φ) (normalize ψ)
+  | k, .ex φ =>
+      let q := φ.quantifierRank
+      eliminateNormalForm (rankRadius q) (splitRadius q)
+        (rankRadius (q + 1)) (normalize φ)
+
+/-- Strong induction invariant for `normalize`: all radii are at most
+`7^q-1`, witnesses are bounded by `q+k`, and satisfaction is preserved. -/
+theorem normalize_spec {σ : Vocabulary} {k : ℕ} (φ : Formula σ k) :
+    (normalize φ).RadiiBounded (rankRadius φ.quantifierRank) ∧
+    (normalize φ).WitnessesBounded (φ.quantifierRank + k) ∧
+    ∀ {M : Type} [Fintype M] (A : Structure σ M) (env : Fin k → M),
+      φ.Sat A env ↔ (normalize φ).Sat A env := by
+  induction φ with
+  | rel R args =>
+      refine ⟨?_, ?_, ?_⟩
+      · change (relationAtomNormalForm R args).RadiiBounded 0
+        exact NormalForm.radiiBounded_ofLocal _ (le_refl 0)
+      · exact NormalForm.witnessesBounded_ofLocal _
+      · intro M inst A env
+        exact (sat_relationAtomNormalForm A env R args).symm
+  | eq left right =>
+      refine ⟨?_, ?_, ?_⟩
+      · change (equalityAtomNormalForm left right).RadiiBounded 0
+        exact NormalForm.radiiBounded_ofLocal _ (le_refl 0)
+      · exact NormalForm.witnessesBounded_ofLocal _
+      · intro M inst A env
+        exact (sat_equalityAtomNormalForm A env left right).symm
+  | not φ ih =>
+      refine ⟨NormalForm.radiiBounded_neg ih.1,
+        NormalForm.witnessesBounded_neg ih.2.1, ?_⟩
+      intro M inst A env
+      simp only [Formula.Sat, normalize, NormalForm.sat_neg]
+      exact not_congr (ih.2.2 A env)
+  | or φ ψ ihφ ihψ =>
+      let qφ := φ.quantifierRank
+      let qψ := ψ.quantifierRank
+      let q := max qφ qψ
+      have hφq : rankRadius qφ ≤ rankRadius q :=
+        rankRadius_mono (Nat.le_max_left _ _)
+      have hψq : rankRadius qψ ≤ rankRadius q :=
+        rankRadius_mono (Nat.le_max_right _ _)
+      refine ⟨?_, ?_, ?_⟩
+      · exact NormalForm.radiiBounded_disj
+          (radiiBounded_mono ihφ.1 hφq)
+          (radiiBounded_mono ihψ.1 hψq)
+      · apply NormalForm.witnessesBounded_disj
+        · apply witnessesBounded_mono ihφ.2.1
+          simpa [Formula.quantifierRank] using
+            (Nat.le_max_left φ.quantifierRank ψ.quantifierRank)
+        · apply witnessesBounded_mono ihψ.2.1
+          simpa [Formula.quantifierRank] using
+            (Nat.le_max_right φ.quantifierRank ψ.quantifierRank)
+      · intro M inst A env
+        simp only [Formula.Sat, normalize, NormalForm.sat_disj]
+        exact or_congr (ihφ.2.2 A env) (ihψ.2.2 A env)
+  | @ex k φ ih =>
+      let q := φ.quantifierRank
+      let R := rankRadius q
+      let T := splitRadius q
+      let S := rankRadius (q + 1)
+      have hb := stepBounds q
+      dsimp only at hb
+      rcases hb with ⟨hT, hRS, hRT, hTS, hTRS, h2TS, h3TS, h3TRS⟩
+      refine ⟨?_, ?_, ?_⟩
+      · simpa [normalize, Formula.quantifierRank, q, R, T, S] using
+          (radiiBounded_eliminateNormalForm
+            (R := R) (T := T) (S := S) (normalize φ) ih.1 hRS hTS)
+      · have hw := witnessesBounded_eliminateNormalForm
+          (R := R) (T := T) (S := S)
+          (normalize φ) ih.2.1 (by omega : k + 1 ≤ q + (k + 1))
+        simpa [normalize, Formula.quantifierRank, q, R, T, S,
+          Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hw
+      · intro M inst A env
+        simp only [Formula.Sat, normalize]
+        rw [sat_eliminateNormalForm A env (normalize φ) ih.1 hT hRS hRT
+          hTS hTRS h2TS h3TS h3TRS]
+        apply exists_congr
+        intro y
+        exact ih.2.2 A (Fin.snoc env y)
+
+/--
+---
+conclusion: Lax512892.GaifmanNormalForm.gaifmanNormalForm
+---
+Constructive proof of Gaifman's normal-form theorem, using the finite scatter
+argument and the stronger intermediate radius bound `7^q - 1`.
+-/
+theorem gaifmanNormalForm (σ : Vocabulary) :
+    ∃ translate : (k : ℕ) → Formula σ k → NormalForm σ k,
+      ∀ (k : ℕ) (φ : Formula σ k),
+        (translate k φ).RadiiBounded (7 ^ φ.quantifierRank) ∧
+        (translate k φ).WitnessesBounded (φ.quantifierRank + k) ∧
+        ∀ {M : Type} [Fintype M] (A : Structure σ M) (env : Fin k → M),
+          φ.Sat A env ↔ (translate k φ).Sat A env := by
+  refine ⟨fun _ φ => normalize φ, ?_⟩
+  intro k φ
+  obtain ⟨hr, hw, hs⟩ := normalize_spec φ
+  exact ⟨radiiBounded_mono hr (rankRadius_le_pow φ.quantifierRank), hw, hs⟩
+
+end
+
+end Lax512892Proofs.Normalization
+import Lax512892Proofs.NeighborhoodFormula
+
+/-!
+Changing the ambient radius of a local formula without changing its meaning.
+The old quantifier guard is retained explicitly inside the larger ball.
+-/
+
+namespace Lax512892Proofs.RadiusChange
+
+open Lax512892.RelationalStructures Lax512892.Locality
+open Lax512892Proofs.NormalFormOps Lax512892Proofs.NeighborhoodFormula
+
+/-- Regard an `r`-local formula as an `R`-local formula.  Every quantifier
+keeps an explicit radius-`r` guard, so its semantics is unchanged when
+`r ≤ R`. -/
+noncomputable def enlarge {σ : Vocabulary} {k r b : ℕ} (R : ℕ) :
+    LocalFormula σ k r b → LocalFormula σ k R b
+  | .rel Q args => .rel Q args
+  | .eq left right => .eq left right
+  | .not φ => .not (enlarge R φ)
+  | .or φ ψ => .or (enlarge R φ) (enlarge R ψ)
+  | .ex φ =>
+      .ex (LocalFormula.conjunction
+        (nearCenters R r (.bound (Fin.last b))) (enlarge R φ))
+
+/-- Enlarging the ambient radius preserves satisfaction. -/
+theorem sat_enlarge {σ : Vocabulary} {M : Type*} {k r R b : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b → M)
+    (φ : LocalFormula σ k r b) (hr : r ≤ R) :
+    (enlarge R φ).Sat A anchors bound ↔ φ.Sat A anchors bound := by
+  induction φ with
+  | rel Q args => rfl
+  | eq left right => rfl
+  | not φ ih =>
+      simp only [enlarge, LocalFormula.Sat]
+      exact not_congr (ih bound)
+  | or φ ψ ihφ ihψ =>
+      simp only [enlarge, LocalFormula.Sat]
+      exact or_congr (ihφ bound) (ihψ bound)
+  | ex φ ih =>
+      simp only [enlarge, LocalFormula.Sat, LocalFormula.sat_conjunction]
+      constructor
+      · rintro ⟨x, hxR, hxNear, hxφ⟩
+        have hx : inBallAround A r anchors x := by
+          have h := (sat_nearCenters A anchors (Fin.snoc bound x)
+            (.bound (Fin.last _)) hr).mp hxNear
+          simpa [LocalTerm.eval] using h
+        exact ⟨x, hx, (ih (Fin.snoc bound x)).mp hxφ⟩
+      · rintro ⟨x, hxr, hxφ⟩
+        have hxR : inBallAround A R anchors x :=
+          Lax512892Proofs.Distance.inBallAround_mono A hr anchors hxr
+        refine ⟨x, hxR, ?_, (ih (Fin.snoc bound x)).mpr hxφ⟩
+        apply (sat_nearCenters A anchors (Fin.snoc bound x)
+          (.bound (Fin.last _)) hr).mpr
+        simpa [LocalTerm.eval] using hxr
+
+/-- A true local formula whenever the anchor context is nonempty. -/
+def truth {σ : Vocabulary} {k R b : ℕ} (i : Fin k) :
+    LocalFormula σ k R b :=
+  .eq (.anchor i) (.anchor i)
+
+@[simp] theorem sat_truth {σ : Vocabulary} {M : Type*} {k R b : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b → M)
+    (i : Fin k) : (truth (R := R) (b := b) i).Sat A anchors bound :=
+  rfl
+
+end Lax512892Proofs.RadiusChange
+import Lax512892Proofs.Separation
+
+/-!
+Re-centering a local formula inside a larger ambient neighborhood.  The old
+anchor tuple is represented by local terms in the new context, and every old
+quantifier guard is retained explicitly.
+-/
+
+namespace Lax512892Proofs.Recenter
+
+open Lax512892.RelationalStructures Lax512892.Locality
+open Lax512892Proofs.Distance Lax512892Proofs.LocalSyntax
+open Lax512892Proofs.LocalDistance Lax512892Proofs.NormalFormOps
+
+noncomputable section
+
+/-- Substitute local terms for the anchors and locally bound variables of a
+local term. -/
+def substTerm {σ : Vocabulary} {k b k' b' : ℕ}
+    (anchors : Fin k → LocalTerm σ k' b')
+    (bound : Fin b → LocalTerm σ k' b') :
+    LocalTerm σ k b → LocalTerm σ k' b'
+  | .anchor i => anchors i
+  | .bound i => bound i
+  | .const c => .const c
+
+@[simp] theorem eval_substTerm {σ : Vocabulary} {M : Type*}
+    {k b k' b' : ℕ} (A : Structure σ M)
+    (newAnchors : Fin k' → M) (newBound : Fin b' → M)
+    (anchors : Fin k → LocalTerm σ k' b')
+    (bound : Fin b → LocalTerm σ k' b') (t : LocalTerm σ k b) :
+    (substTerm anchors bound t).eval A newAnchors newBound =
+      t.eval A
+        (fun i => (anchors i).eval A newAnchors newBound)
+        (fun i => (bound i).eval A newAnchors newBound) := by
+  cases t <;> rfl
+
+/-- Lift a local-term substitution beneath one new output binder. -/
+def liftTerms {σ : Vocabulary} {n k b : ℕ}
+    (terms : Fin n → LocalTerm σ k b) :
+    Fin n → LocalTerm σ k (b + 1) :=
+  fun i => LocalSyntax.LocalTerm.weakenBound (terms i)
+
+/-- Extend a source-bound substitution by the new last variable. -/
+def extendBoundTerms {σ : Vocabulary} {n k b : ℕ}
+    (terms : Fin n → LocalTerm σ k b) :
+    Fin (n + 1) → LocalTerm σ k (b + 1) :=
+  Fin.snoc (liftTerms terms) (.bound (Fin.last b))
+
+theorem eval_liftTerms {σ : Vocabulary} {M : Type*} {n k b : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b → M)
+    (x : M) (terms : Fin n → LocalTerm σ k b) :
+    (fun i => (liftTerms terms i).eval A anchors (Fin.snoc bound x)) =
+      fun i => (terms i).eval A anchors bound := by
+  funext i
+  simp [liftTerms, LocalSyntax.LocalTerm.eval_weakenBound]
+
+theorem eval_extendBoundTerms {σ : Vocabulary} {M : Type*} {n k b : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b → M)
+    (x : M) (terms : Fin n → LocalTerm σ k b) :
+    (fun i => (extendBoundTerms terms i).eval A anchors (Fin.snoc bound x)) =
+      Fin.snoc (fun i => (terms i).eval A anchors bound) x := by
+  funext i
+  refine Fin.lastCases ?_ (fun j => ?_) i
+  · simp [extendBoundTerms, LocalTerm.eval]
+  · simp [extendBoundTerms, liftTerms,
+      LocalSyntax.LocalTerm.eval_weakenBound]
+
+/-- Formula saying that `target` is within distance `d` of one of the
+represented source anchors or of a vocabulary constant. -/
+def nearTerms {σ : Vocabulary} {n k b : ℕ} (S d : ℕ)
+    (anchors : Fin n → LocalTerm σ k b) (target : LocalTerm σ k b) :
+    LocalFormula σ k S b :=
+  LocalFormula.disjunctions (LocalFormula.falsity target)
+    ((List.ofFn fun i : Fin n => localDistance S d (anchors i) target) ++
+      (List.ofFn fun c : σ.Constant => localDistance S d (.const c) target))
+
+theorem sat_nearTerms {σ : Vocabulary} {M : Type*} {n k b S d t : ℕ}
+    (A : Structure σ M) (newAnchors : Fin k → M) (newBound : Fin b → M)
+    (anchors : Fin n → LocalTerm σ k b) (target : LocalTerm σ k b)
+    (hanchors : ∀ i, inBallAround A t newAnchors
+      ((anchors i).eval A newAnchors newBound))
+    (hbudget : t + d ≤ S) :
+    (nearTerms S d anchors target).Sat A newAnchors newBound ↔
+      inBallAround A d
+        (fun i => (anchors i).eval A newAnchors newBound)
+        (target.eval A newAnchors newBound) := by
+  rw [nearTerms, LocalFormula.sat_disjunctions A newAnchors newBound
+    (LocalFormula.falsity target)
+    (LocalFormula.not_sat_falsity A newAnchors newBound target)]
+  simp only [List.mem_append, List.mem_ofFn]
+  constructor
+  · rintro ⟨formula, hmem, hformula⟩
+    rcases hmem with ⟨i, rfl⟩ | ⟨c, rfl⟩
+    · exact Or.inl ⟨i, (sat_localDistance A newAnchors newBound
+        (anchors i) target (hanchors i) hbudget).mp hformula⟩
+    · exact Or.inr ⟨c, (sat_localDistance A newAnchors newBound
+        (.const c) target (s := 0) (Or.inr ⟨c, rfl⟩) (by omega)).mp hformula⟩
+  · rintro (⟨i, hi⟩ | ⟨c, hc⟩)
+    · exact ⟨localDistance S d (anchors i) target, Or.inl ⟨i, rfl⟩,
+        (sat_localDistance A newAnchors newBound (anchors i) target
+          (hanchors i) hbudget).mpr hi⟩
+    · exact ⟨localDistance S d (.const c) target, Or.inr ⟨c, rfl⟩,
+        (sat_localDistance A newAnchors newBound (.const c) target
+          (s := 0) (Or.inr ⟨c, rfl⟩) (by omega)).mpr hc⟩
+
+/-- Re-center a source local formula in a new local context. -/
+def recenter {σ : Vocabulary} {k r b k' b' : ℕ} (S : ℕ)
+    (anchors : Fin k → LocalTerm σ k' b')
+    (bound : Fin b → LocalTerm σ k' b') :
+    LocalFormula σ k r b → LocalFormula σ k' S b'
+  | .rel Q args => .rel Q (fun i => substTerm anchors bound (args i))
+  | .eq left right => .eq (substTerm anchors bound left)
+      (substTerm anchors bound right)
+  | .not φ => .not (recenter S anchors bound φ)
+  | .or φ ψ => .or (recenter S anchors bound φ)
+      (recenter S anchors bound ψ)
+  | .ex φ => .ex (LocalFormula.conjunction
+      (nearTerms S r (liftTerms anchors) (.bound (Fin.last b')))
+      (recenter S (liftTerms anchors) (extendBoundTerms bound) φ))
+
+/-- Correctness of re-centering.  `t` bounds how far the represented source
+anchors lie from the new anchor tuple; `t+r ≤ S` makes every old local witness
+legal in the new ambient ball. -/
+theorem sat_recenter {σ : Vocabulary} {M : Type*}
+    {k r b k' b' S t : ℕ} (A : Structure σ M)
+    (newAnchors : Fin k' → M) (newBound : Fin b' → M)
+    (anchors : Fin k → LocalTerm σ k' b')
+    (bound : Fin b → LocalTerm σ k' b')
+    (φ : LocalFormula σ k r b)
+    (hanchors : ∀ i, inBallAround A t newAnchors
+      ((anchors i).eval A newAnchors newBound))
+    (hbudget : t + r ≤ S) :
+    (recenter S anchors bound φ).Sat A newAnchors newBound ↔
+      φ.Sat A
+        (fun i => (anchors i).eval A newAnchors newBound)
+        (fun i => (bound i).eval A newAnchors newBound) := by
+  induction φ generalizing b' with
+  | rel Q args =>
+      simp only [recenter, LocalFormula.Sat, eval_substTerm]
+  | eq left right =>
+      simp only [recenter, LocalFormula.Sat, eval_substTerm]
+  | not φ ih =>
+      simp only [recenter, LocalFormula.Sat]
+      exact not_congr (ih newBound anchors bound hanchors)
+  | or φ ψ ihφ ihψ =>
+      simp only [recenter, LocalFormula.Sat]
+      exact or_congr (ihφ newBound anchors bound hanchors)
+        (ihψ newBound anchors bound hanchors)
+  | ex φ ih =>
+      simp only [recenter, LocalFormula.Sat, LocalFormula.sat_conjunction]
+      constructor
+      · rintro ⟨x, -, hnear, hφ⟩
+        have hanchors' : ∀ i, inBallAround A t newAnchors
+            ((liftTerms anchors i).eval A newAnchors (Fin.snoc newBound x)) := by
+          intro i
+          simpa [liftTerms, LocalSyntax.LocalTerm.eval_weakenBound] using hanchors i
+        have hOldBall := (sat_nearTerms A newAnchors (Fin.snoc newBound x)
+          (liftTerms anchors) (.bound (Fin.last b')) hanchors' (by omega)).mp hnear
+        have hbody := (ih (Fin.snoc newBound x) (liftTerms anchors)
+          (extendBoundTerms bound) hanchors').mp hφ
+        rw [eval_liftTerms A newAnchors newBound x anchors] at hOldBall hbody
+        have hOldBall' : inBallAround A r
+            (fun i => (anchors i).eval A newAnchors newBound) x := by
+          simpa [LocalTerm.eval] using hOldBall
+        rw [eval_extendBoundTerms A newAnchors newBound x bound] at hbody
+        exact ⟨x, hOldBall', hbody⟩
+      · rintro ⟨x, hOldBall, hφ⟩
+        have hxS : inBallAround A S newAnchors x := by
+          rcases hOldBall with ⟨i, hi⟩ | ⟨c, hc⟩
+          · have hx := inBallAround_of_distance A newAnchors (hanchors i) hi
+            exact inBallAround_mono A hbudget newAnchors hx
+          · exact inBallAround_mono A (by omega) newAnchors
+              (Or.inr ⟨c, hc⟩)
+        have hanchors' : ∀ i, inBallAround A t newAnchors
+            ((liftTerms anchors i).eval A newAnchors (Fin.snoc newBound x)) := by
+          intro i
+          simpa [liftTerms, LocalSyntax.LocalTerm.eval_weakenBound] using hanchors i
+        refine ⟨x, hxS, ?_, ?_⟩
+        · apply (sat_nearTerms A newAnchors (Fin.snoc newBound x)
+            (liftTerms anchors) (.bound (Fin.last b')) hanchors' (by omega)).mpr
+          rw [eval_liftTerms]
+          simpa [LocalTerm.eval] using hOldBall
+        · apply (ih (Fin.snoc newBound x) (liftTerms anchors)
+            (extendBoundTerms bound) hanchors').mpr
+          rw [eval_liftTerms, eval_extendBoundTerms]
+          exact hφ
+
+end
+
+end Lax512892Proofs.Recenter
+import Lax512892Proofs.FormulaUtils
+
+/-!
+Relativization of an arbitrary first-order formula to the fixed Gaifman ball
+of a local formula.  A variable substitution into local terms is carried
+through binders using the level convention (`Fin.snoc`).
+-/
+
+namespace Lax512892Proofs.Relativize
+
+open Lax512892.RelationalStructures Lax512892.FirstOrder
+open Lax512892.Locality Lax512892Proofs.LocalSyntax
+
+namespace LocalTerm
+
+/-- Substitute local terms for all variables of a first-order term. -/
+def ofTermWith {σ : Vocabulary} {n k b : ℕ}
+    (f : Fin n → Lax512892.Locality.LocalTerm σ k b) :
+    Term σ n → Lax512892.Locality.LocalTerm σ k b
+  | .var i => f i
+  | .const c => .const c
+
+@[simp] theorem eval_ofTermWith {σ : Vocabulary} {M : Type*} {n k b : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b → M)
+    (f : Fin n → Lax512892.Locality.LocalTerm σ k b) (t : Term σ n) :
+    (ofTermWith f t).eval A anchors bound =
+      t.eval A (fun i => (f i).eval A anchors bound) := by
+  cases t <;> rfl
+
+/-- Lift a local-term substitution under one new last bound variable. -/
+def liftSubst {σ : Vocabulary} {n k b : ℕ}
+    (f : Fin n → Lax512892.Locality.LocalTerm σ k b) :
+    Fin (n + 1) → Lax512892.Locality.LocalTerm σ k (b + 1) :=
+  Fin.snoc (fun i => LocalSyntax.LocalTerm.weakenBound (f i))
+    (.bound (Fin.last b))
+
+@[simp] theorem eval_liftSubst {σ : Vocabulary} {M : Type*} {n k b : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b → M)
+    (x : M) (f : Fin n → Lax512892.Locality.LocalTerm σ k b) :
+    (fun i => (liftSubst f i).eval A anchors (Fin.snoc bound x)) =
+      Fin.snoc (fun i => (f i).eval A anchors bound) x := by
+  funext i
+  refine Fin.lastCases ?_ (fun j => ?_) i
+  · simp [liftSubst, Lax512892.Locality.LocalTerm.eval]
+  · simp [liftSubst, LocalSyntax.LocalTerm.eval_weakenBound]
+
+end LocalTerm
+
+/-- Satisfaction with every existential quantifier restricted to a fixed
+domain predicate `D`. -/
+def SatRestricted {σ : Vocabulary} {M : Type*} (A : Structure σ M)
+    (D : M → Prop) : {n : ℕ} → Formula σ n → (Fin n → M) → Prop
+  | _, .rel R args, env => A.relation R (fun i => (args i).eval A env)
+  | _, .eq left right, env => left.eval A env = right.eval A env
+  | _, .not φ, env => ¬ SatRestricted A D φ env
+  | _, .or φ ψ, env => SatRestricted A D φ env ∨ SatRestricted A D ψ env
+  | _, .ex φ, env => ∃ x, D x ∧ SatRestricted A D φ (Fin.snoc env x)
+
+theorem satRestricted_rename {σ : Vocabulary} {M : Type*}
+    (A : Structure σ M) (D : M → Prop) {n n' : ℕ}
+    (env : Fin n' → M) (f : Fin n → Fin n') (φ : Formula σ n) :
+    SatRestricted A D (FormulaUtils.Formula.rename f φ) env ↔
+      SatRestricted A D φ (env ∘ f) := by
+  induction φ generalizing n' with
+  | rel R args =>
+      simp only [FormulaUtils.Formula.rename, SatRestricted,
+        FormulaUtils.Term.eval_rename]
+  | eq left right =>
+      simp only [FormulaUtils.Formula.rename, SatRestricted,
+        FormulaUtils.Term.eval_rename]
+  | not φ ih =>
+      simp only [FormulaUtils.Formula.rename, SatRestricted]
+      exact not_congr (ih env f)
+  | or φ ψ ihφ ihψ =>
+      simp only [FormulaUtils.Formula.rename, SatRestricted]
+      exact or_congr (ihφ env f) (ihψ env f)
+  | ex φ ih =>
+      simp only [FormulaUtils.Formula.rename, SatRestricted]
+      apply exists_congr
+      intro x
+      apply and_congr_right
+      intro _
+      rw [ih (Fin.snoc env x) (LocalSyntax.liftFin f)]
+      have henv : Fin.snoc env x ∘ LocalSyntax.liftFin f =
+          Fin.snoc (env ∘ f) x := by
+        funext i
+        refine Fin.lastCases ?_ (fun j => ?_) i <;> simp [LocalSyntax.liftFin]
+      rw [henv]
+
+@[simp] theorem satRestricted_conjunction {σ : Vocabulary} {M : Type*}
+    (A : Structure σ M) (D : M → Prop) {n : ℕ}
+    (φ ψ : Formula σ n) (env : Fin n → M) :
+    SatRestricted A D (FormulaUtils.Formula.conjunction φ ψ) env ↔
+      SatRestricted A D φ env ∧ SatRestricted A D ψ env := by
+  simp only [FormulaUtils.Formula.conjunction, SatRestricted]
+  tauto
+
+theorem satRestricted_disjunctions {σ : Vocabulary} {M : Type*}
+    (A : Structure σ M) (D : M → Prop) {n : ℕ}
+    (env : Fin n → M) (falseFormula : Formula σ n)
+    (hfalse : ¬ SatRestricted A D falseFormula env)
+    (formulas : List (Formula σ n)) :
+    SatRestricted A D
+        (FormulaUtils.Formula.disjunctions falseFormula formulas) env ↔
+      ∃ φ ∈ formulas, SatRestricted A D φ env := by
+  induction formulas with
+  | nil => simp [FormulaUtils.Formula.disjunctions, hfalse]
+  | cons φ formulas ih =>
+      simp only [FormulaUtils.Formula.disjunctions, SatRestricted, ih]
+      aesop
+
+/-- Restricted satisfaction of a block of existential quantifiers. -/
+theorem satRestricted_exN {σ : Vocabulary} {M : Type*}
+    (A : Structure σ M) (D : M → Prop) :
+    ∀ (m : ℕ) {n : ℕ} (φ : Formula σ (n + m)) (env : Fin n → M),
+      SatRestricted A D (FormulaUtils.Formula.exN m φ) env ↔
+        ∃ xs : Fin m → M, (∀ i, D (xs i)) ∧
+          SatRestricted A D φ (FormulaUtils.Formula.appendEnv env xs) := by
+  intro m
+  induction m with
+  | zero =>
+      intro n φ env
+      constructor
+      · intro h
+        exact ⟨Fin.elim0, (fun i => i.elim0), by simpa [FormulaUtils.Formula.exN,
+          FormulaUtils.Formula.appendEnv] using h⟩
+      · rintro ⟨xs, _, h⟩
+        simpa [FormulaUtils.Formula.exN, FormulaUtils.Formula.appendEnv,
+          Subsingleton.elim xs Fin.elim0] using h
+  | succ m ih =>
+      intro n φ env
+      simp only [FormulaUtils.Formula.exN, SatRestricted]
+      rw [ih]
+      constructor
+      · rintro ⟨xs, hxs, x, hx, hφ⟩
+        refine ⟨Fin.snoc xs x, ?_, ?_⟩
+        · intro i
+          refine Fin.lastCases ?_ (fun j => ?_) i
+          · simpa using hx
+          · simpa using hxs j
+        · change SatRestricted A D φ
+            (Fin.append env (Fin.snoc xs x))
+          rw [Fin.append_snoc]
+          exact hφ
+      · rintro ⟨xs, hxs, hφ⟩
+        refine ⟨Fin.init xs, fun i => hxs i.castSucc,
+          xs (Fin.last m), hxs (Fin.last m), ?_⟩
+        change SatRestricted A D φ
+          (Fin.snoc (Fin.append env (Fin.init xs)) (xs (Fin.last m)))
+        rw [← Fin.append_snoc, Fin.snoc_init_self]
+        exact hφ
+
+/-- Relativize every quantifier of a first-order formula to the ball of a local
+formula, while substituting local terms for its free variables. -/
+def relativize {σ : Vocabulary} {n k b : ℕ} (r : ℕ)
+    (f : Fin n → Lax512892.Locality.LocalTerm σ k b) :
+    Formula σ n → Lax512892.Locality.LocalFormula σ k r b
+  | .rel R args => .rel R (fun i => LocalTerm.ofTermWith f (args i))
+  | .eq left right => .eq (LocalTerm.ofTermWith f left)
+      (LocalTerm.ofTermWith f right)
+  | .not φ => .not (relativize r f φ)
+  | .or φ ψ => .or (relativize r f φ) (relativize r f ψ)
+  | .ex φ => .ex (relativize r (LocalTerm.liftSubst f) φ)
+
+/-- Correctness of syntactic relativization. -/
+theorem sat_relativize {σ : Vocabulary} {M : Type*} {n k b r : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin b → M)
+    (f : Fin n → Lax512892.Locality.LocalTerm σ k b) (φ : Formula σ n) :
+    (relativize r f φ).Sat A anchors bound ↔
+      SatRestricted A (inBallAround A r anchors) φ
+        (fun i => (f i).eval A anchors bound) := by
+  induction φ generalizing b with
+  | rel R args =>
+      simp only [relativize, Lax512892.Locality.LocalFormula.Sat,
+        SatRestricted, LocalTerm.eval_ofTermWith]
+  | eq left right =>
+      simp only [relativize, Lax512892.Locality.LocalFormula.Sat,
+        SatRestricted, LocalTerm.eval_ofTermWith]
+  | not φ ih =>
+      simp only [relativize, Lax512892.Locality.LocalFormula.Sat, SatRestricted]
+      exact not_congr (ih bound f)
+  | or φ ψ ihφ ihψ =>
+      simp only [relativize, Lax512892.Locality.LocalFormula.Sat, SatRestricted]
+      exact or_congr (ihφ bound f) (ihψ bound f)
+  | ex φ ih =>
+      simp only [relativize, Lax512892.Locality.LocalFormula.Sat, SatRestricted]
+      apply exists_congr
+      intro x
+      apply and_congr_right
+      intro _
+      rw [ih (Fin.snoc bound x) (LocalTerm.liftSubst f)]
+      rw [LocalTerm.eval_liftSubst]
+
+end Lax512892Proofs.Relativize
+import Lax512892Proofs.Distance
+import Mathlib.Tactic
+
+/-!
+The finite scatter argument at the heart of Gaifman's existential step.  The
+result is stated for an arbitrary unary predicate; later modules instantiate
+it with the semantics of a one-variable local formula.
+-/
+
+namespace Lax512892Proofs.Scatter
+
+open Lax512892.RelationalStructures Lax512892.Locality
+open Lax512892Proofs.Distance
+
+variable {σ : Vocabulary} {M : Type*} (A : Structure σ M)
+
+/-- A point is near a tuple if it lies in the union of the indicated balls. -/
+def NearTuple {k : ℕ} (r : ℕ) (env : Fin k → M) (x : M) : Prop :=
+  ∃ i, distanceAtMost A r (env i) x
+
+/-- A tuple consists of pairwise `2r`-separated points satisfying `p`. -/
+def IsScatter (r : ℕ) (p : M → Prop) {n : ℕ} (w : Fin n → M) : Prop :=
+  (∀ i, p (w i)) ∧
+    ∀ i j, i ≠ j → ¬ distanceAtMost A (2 * r) (w i) (w j)
+
+/-- There is a scatter of the given size. -/
+def HasScatter (r : ℕ) (p : M → Prop) (n : ℕ) : Prop :=
+  ∃ w : Fin n → M, IsScatter A r p w
+
+/-- There is a scatter of the given size entirely near the anchor tuple. -/
+def HasNearScatter {k : ℕ} (r : ℕ) (env : Fin k → M)
+    (p : M → Prop) (n : ℕ) : Prop :=
+  ∃ w : Fin n → M,
+    IsScatter A r p w ∧ ∀ i, NearTuple A r env (w i)
+
+/-- The far existential that the normal-form construction must eliminate. -/
+def HasFarWitness {k : ℕ} (r : ℕ) (env : Fin k → M) (p : M → Prop) : Prop :=
+  ∃ x, ¬ NearTuple A r env x ∧ p x
+
+/-- The local annulus case in the scatter argument. -/
+def HasAnnulusWitness {k : ℕ} (r : ℕ) (env : Fin k → M)
+    (p : M → Prop) : Prop :=
+  ∃ x, NearTuple A (3 * r) env x ∧ ¬ NearTuple A r env x ∧ p x
+
+/-- Successive truth and falsity in a finite sequence have a boundary. -/
+theorem exists_boundary (P : ℕ → Prop) {k : ℕ}
+    (h₁ : P 1) (hstop : ¬ P (k + 1)) :
+    ∃ l, 1 ≤ l ∧ l ≤ k ∧ P l ∧ ¬ P (l + 1) := by
+  induction k with
+  | zero => exact False.elim (hstop h₁)
+  | succ k ih =>
+      by_cases hk : P (k + 1)
+      · exact ⟨k + 1, by omega, by omega, hk, by simpa [Nat.succ_eq_add_one] using hstop⟩
+      · obtain ⟨l, h1l, hlk, hPl, hnPl⟩ := ih hk
+        exact ⟨l, h1l, by omega, hPl, hnPl⟩
+
+/-- A scatter of `k+1` points contains a point outside the union of `k`
+radius-`r` balls. -/
+theorem far_of_large_scatter {k : ℕ} {r : ℕ} {env : Fin k → M}
+    {p : M → Prop} (h : HasScatter A r p (k + 1)) :
+    HasFarWitness A r env p := by
+  rcases h with ⟨w, hp, hsep⟩
+  by_contra hfar
+  simp only [HasFarWitness, not_exists, not_and] at hfar
+  have hnear : ∀ i, NearTuple A r env (w i) := by
+    intro i
+    by_contra hn
+    exact (hfar (w i) hn) (hp i)
+  choose anchor hanchor using hnear
+  have hinj : Function.Injective anchor := by
+    intro i j hij
+    by_contra hne
+    have hdist : distanceAtMost A (2 * r) (w i) (w j) := by
+      have h₁ := distanceAtMost_symm A (hanchor i)
+      have h₂ := distanceAtMost_trans A h₁ (hij ▸ hanchor j)
+      simpa [two_mul] using h₂
+    exact hsep i j hne hdist
+  have hcard := Fintype.card_le_of_injective anchor hinj
+  simp only [Fintype.card_fin] at hcard
+  omega
+
+/-- A far point appends to a near scatter when it lies outside the larger
+`3r`-neighbourhood. -/
+theorem snoc_scatter_of_far {k n r : ℕ} {env : Fin k → M} {p : M → Prop}
+    {w : Fin n → M} {x : M}
+    (hw : IsScatter A r p w) (hwNear : ∀ i, NearTuple A r env (w i))
+    (hx : p x) (hxFar : ¬ NearTuple A (3 * r) env x) :
+    IsScatter A r p (Fin.snoc w x) := by
+  constructor
+  · intro i
+    refine Fin.lastCases ?_ (fun j => ?_) i
+    · simpa using hx
+    · simpa using hw.1 j
+  · intro i j hij
+    induction i using Fin.lastCases with
+    | last =>
+      induction j using Fin.lastCases with
+      | last => exact False.elim (hij rfl)
+      | cast j' =>
+        intro hdist
+        have hdist' : distanceAtMost A (2 * r) (w j') x :=
+          distanceAtMost_symm A (by simpa using hdist)
+        rcases hwNear j' with ⟨a, ha⟩
+        apply hxFar
+        refine ⟨a, ?_⟩
+        have hpath := distanceAtMost_trans A ha hdist'
+        convert hpath using 1 <;> omega
+    | cast i' =>
+      induction j using Fin.lastCases with
+      | last =>
+        intro hdist
+        rcases hwNear i' with ⟨a, ha⟩
+        apply hxFar
+        refine ⟨a, ?_⟩
+        have hpath := distanceAtMost_trans A ha (by simpa using hdist)
+        convert hpath using 1 <;> omega
+      | cast j' =>
+        intro hdist
+        apply hw.2 i' j'
+        · intro h
+          subst j'
+          exact hij rfl
+        · simpa using hdist
+
+/-- Semantic form of the scatter case distinction.  A far witness exists iff
+either there are `k+1` globally scattered witnesses, or the maximum global
+scatter size `l ≤ k` is attained and one of the two local exceptional cases
+occurs. -/
+theorem hasFarWitness_iff {k r : ℕ} (env : Fin k → M) (p : M → Prop) :
+    HasFarWitness A r env p ↔
+      HasScatter A r p (k + 1) ∨
+        ∃ l, 1 ≤ l ∧ l ≤ k ∧
+          HasScatter A r p l ∧ ¬ HasScatter A r p (l + 1) ∧
+            (¬ HasNearScatter A r env p l ∨ HasAnnulusWitness A r env p) := by
+  constructor
+  · intro hfar
+    by_cases hlarge : HasScatter A r p (k + 1)
+    · exact Or.inl hlarge
+    · rcases hfar with ⟨x, hxNear, hpx⟩
+      have hsingle : HasScatter A r p 1 := by
+        refine ⟨fun _ => x, ?_⟩
+        constructor
+        · exact fun _ => hpx
+        · intro i j hij
+          exact False.elim (hij (Subsingleton.elim _ _))
+      obtain ⟨l, h1l, hlk, hscatter, hnext⟩ :=
+        exists_boundary (HasScatter A r p) hsingle hlarge
+      refine Or.inr ⟨l, h1l, hlk, hscatter, hnext, ?_⟩
+      by_cases hnear : HasNearScatter A r env p l
+      · right
+        by_cases hx3 : NearTuple A (3 * r) env x
+        · exact ⟨x, hx3, hxNear, hpx⟩
+        · rcases hnear with ⟨w, hw, hwNear⟩
+          exact False.elim (hnext ⟨Fin.snoc w x,
+            snoc_scatter_of_far A hw hwNear hpx hx3⟩)
+      · exact Or.inl hnear
+  · rintro (hlarge | ⟨l, h1l, hlk, hscatter, hnext, hlocal⟩)
+    · exact far_of_large_scatter A hlarge
+    · rcases hlocal with hnoNear | hannulus
+      · rcases hscatter with ⟨w, hw⟩
+        by_contra hfar
+        simp only [HasFarWitness, not_exists, not_and] at hfar
+        apply hnoNear
+        refine ⟨w, hw, ?_⟩
+        intro i
+        by_contra hn
+        exact (hfar (w i) hn) (hw.1 i)
+      · rcases hannulus with ⟨x, hx3, hxr, hpx⟩
+        exact ⟨x, hxr, hpx⟩
+
+end Lax512892Proofs.Scatter
+import Lax512892Proofs.RadiusChange
+import Mathlib.Tactic
+
+/-!
+Separation of a local formula whose anchors are split as a nonempty tuple
+`x̄` and one far-away point `y`.  Locally bound variables are assigned to the
+side of the anchor (or constant) whose ball supplied them.
+-/
+
+namespace Lax512892Proofs.Separation
+
+noncomputable section
+
+open Lax512892.RelationalStructures Lax512892.Locality
+open Lax512892Proofs.Distance Lax512892Proofs.NormalFormOps
+open Lax512892Proofs.NeighborhoodFormula
+
+local instance (p : Prop) : Decidable p := Classical.propDecidable p
+
+/-- The fixed split of `k+1` anchors into the first `k` anchors and the last
+anchor. -/
+def splitAnchor {k : ℕ} : Fin (k + 1) → Fin k ⊕ Fin 1 :=
+  Fin.lastCases (Sum.inr 0) (fun i => Sum.inl i)
+
+/-- Split a local term according to a chosen split of the locally bound
+variables. Constants belong to the left side. -/
+def splitTerm {σ : Vocabulary} {k B a b : ℕ}
+    (side : Fin B → Fin a ⊕ Fin b) :
+    LocalTerm σ (k + 1) B → LocalTerm σ k a ⊕ LocalTerm σ 1 b
+  | .anchor i =>
+      match splitAnchor i with
+      | .inl j => .inl (.anchor j)
+      | .inr j => .inr (.anchor j)
+  | .bound i =>
+      match side i with
+      | .inl j => .inl (.bound j)
+      | .inr j => .inr (.bound j)
+  | .const c => .inl (.const c)
+
+/-- Reassemble the source bound environment from its two sides. -/
+def combineBound {M : Type*} {B a b : ℕ} (side : Fin B → Fin a ⊕ Fin b)
+    (left : Fin a → M) (right : Fin b → M) : Fin B → M :=
+  fun i => match side i with
+    | .inl j => left j
+    | .inr j => right j
+
+/-- Assign the newest bound variable to the left side. -/
+def extendLeft {B a b : ℕ} (side : Fin B → Fin a ⊕ Fin b) :
+    Fin (B + 1) → Fin (a + 1) ⊕ Fin b :=
+  Fin.lastCases (.inl (Fin.last a)) (fun i =>
+    match side i with
+    | .inl j => .inl j.castSucc
+    | .inr j => .inr j)
+
+/-- Assign the newest bound variable to the right side. -/
+def extendRight {B a b : ℕ} (side : Fin B → Fin a ⊕ Fin b) :
+    Fin (B + 1) → Fin a ⊕ Fin (b + 1) :=
+  Fin.lastCases (.inr (Fin.last b)) (fun i =>
+    match side i with
+    | .inl j => .inl j
+    | .inr j => .inr j.castSucc)
+
+theorem combineBound_extendLeft {M : Type*} {B a b : ℕ}
+    (side : Fin B → Fin a ⊕ Fin b) (left : Fin a → M)
+    (right : Fin b → M) (x : M) :
+    combineBound (extendLeft side) (Fin.snoc left x) right =
+      Fin.snoc (combineBound side left right) x := by
+  funext i
+  refine Fin.lastCases ?_ (fun j => ?_) i
+  · simp [combineBound, extendLeft]
+  · cases h : side j <;> simp [combineBound, extendLeft, h]
+
+theorem combineBound_extendRight {M : Type*} {B a b : ℕ}
+    (side : Fin B → Fin a ⊕ Fin b) (left : Fin a → M)
+    (right : Fin b → M) (x : M) :
+    combineBound (extendRight side) left (Fin.snoc right x) =
+      Fin.snoc (combineBound side left right) x := by
+  funext i
+  refine Fin.lastCases ?_ (fun j => ?_) i
+  · simp [combineBound, extendRight]
+  · cases h : side j <;> simp [combineBound, extendRight, h]
+
+/-- A term classified on the left has the same value in the source and left
+environments. -/
+theorem eval_splitTerm_left {σ : Vocabulary} {M : Type*} {k B a b : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y : M)
+    (left : Fin a → M) (right : Fin b → M)
+    (side : Fin B → Fin a ⊕ Fin b) (t : LocalTerm σ (k + 1) B)
+    (u : LocalTerm σ k a) (h : splitTerm side t = .inl u) :
+    t.eval A (Fin.snoc anchors y) (combineBound side left right) =
+      u.eval A anchors left := by
+  cases t with
+  | anchor i =>
+      induction i using Fin.lastCases with
+      | last => simp [splitTerm, splitAnchor] at h
+      | cast i =>
+          simp [splitTerm, splitAnchor] at h
+          subst u
+          simp [LocalTerm.eval]
+  | bound i =>
+      cases hs : side i with
+      | inl j =>
+          simp [splitTerm, hs] at h
+          subst u
+          simp [LocalTerm.eval, combineBound, hs]
+      | inr j => simp [splitTerm, hs] at h
+  | const c =>
+      simp [splitTerm] at h
+      subst u
+      rfl
+
+/-- A term classified on the right has the same value in the source and right
+environments. -/
+theorem eval_splitTerm_right {σ : Vocabulary} {M : Type*} {k B a b : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y : M)
+    (left : Fin a → M) (right : Fin b → M)
+    (side : Fin B → Fin a ⊕ Fin b) (t : LocalTerm σ (k + 1) B)
+    (u : LocalTerm σ 1 b) (h : splitTerm side t = .inr u) :
+    t.eval A (Fin.snoc anchors y) (combineBound side left right) =
+      u.eval A (fun _ => y) right := by
+  cases t with
+  | anchor i =>
+      induction i using Fin.lastCases with
+      | last =>
+          simp [splitTerm, splitAnchor] at h
+          subst u
+          simp [LocalTerm.eval]
+      | cast i => simp [splitTerm, splitAnchor] at h
+  | bound i =>
+      cases hs : side i with
+      | inl j => simp [splitTerm, hs] at h
+      | inr j =>
+          simp [splitTerm, hs] at h
+          subst u
+          simp [LocalTerm.eval, combineBound, hs]
+  | const c => simp [splitTerm] at h
+
+/-- Values of left-classified terms stay in the left radius-`R` ball. -/
+theorem value_left_inBall {σ : Vocabulary} {M : Type*} {k B a b R : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y : M)
+    (left : Fin a → M) (right : Fin b → M)
+    (side : Fin B → Fin a ⊕ Fin b)
+    (hleft : ∀ i j, side i = .inl j → inBallAround A R anchors (left j))
+    (t : LocalTerm σ (k + 1) B) (u : LocalTerm σ k a)
+    (h : splitTerm side t = .inl u) :
+    inBallAround A R anchors
+      (t.eval A (Fin.snoc anchors y) (combineBound side left right)) := by
+  rw [eval_splitTerm_left A anchors y left right side t u h]
+  cases u with
+  | anchor i => exact anchor_inBallAround A anchors i
+  | bound j =>
+      cases t with
+      | anchor i =>
+          induction i using Fin.lastCases <;> simp [splitTerm, splitAnchor] at h
+      | bound i =>
+          cases hs : side i with
+          | inl j' =>
+              simp [splitTerm, hs] at h
+              subst j'
+              exact hleft i j hs
+          | inr j' => simp [splitTerm, hs] at h
+      | const c => simp [splitTerm] at h
+  | const c => exact constant_inBallAround A anchors c
+
+/-- Values of right-classified terms stay in the radius-`R` ball of `y`. -/
+theorem value_right_near {σ : Vocabulary} {M : Type*} {k B a b R : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y : M)
+    (left : Fin a → M) (right : Fin b → M)
+    (side : Fin B → Fin a ⊕ Fin b)
+    (hright : ∀ i j, side i = .inr j → distanceAtMost A R y (right j))
+    (t : LocalTerm σ (k + 1) B) (u : LocalTerm σ 1 b)
+    (h : splitTerm side t = .inr u) :
+    distanceAtMost A R y
+      (t.eval A (Fin.snoc anchors y) (combineBound side left right)) := by
+  rw [eval_splitTerm_right A anchors y left right side t u h]
+  cases u with
+  | anchor i =>
+      exact distanceAtMost_refl A R y
+  | bound j =>
+      cases t with
+      | anchor i =>
+          induction i using Fin.lastCases <;> simp [splitTerm, splitAnchor] at h
+      | bound i =>
+          cases hs : side i with
+          | inl j' => simp [splitTerm, hs] at h
+          | inr j' =>
+              simp [splitTerm, hs] at h
+              subst j'
+              exact hright i j hs
+      | const c => simp [splitTerm] at h
+  | const c =>
+      cases t with
+      | anchor i =>
+          induction i using Fin.lastCases <;> simp [splitTerm, splitAnchor] at h
+      | bound i =>
+          cases hs : side i <;> simp [splitTerm, hs] at h
+      | const c' => simp [splitTerm] at h
+
+/-- A left value and a right value cannot be at distance one when `y` is
+outside the radius-`2R+1` left neighborhood. -/
+theorem not_distance_one_cross {σ : Vocabulary} {M : Type*} {k R : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y left right : M)
+    (hy : ¬ inBallAround A (2 * R + 1) anchors y)
+    (hl : inBallAround A R anchors left)
+    (hr : distanceAtMost A R y right) :
+    ¬ distanceAtMost A 1 left right := by
+  intro hlr
+  apply hy
+  have hlefty : distanceAtMost A (1 + R) left y :=
+    distanceAtMost_trans A hlr (distanceAtMost_symm A hr)
+  have hball := inBallAround_of_distance A anchors hl hlefty
+  exact inBallAround_mono A (by omega) anchors hball
+
+/-- Split membership in the source ball into the left ball and the ball of
+the last anchor. -/
+theorem inBall_snoc_iff {σ : Vocabulary} {M : Type*} {k R : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y x : M) :
+    inBallAround A R (Fin.snoc anchors y) x ↔
+      inBallAround A R anchors x ∨ distanceAtMost A R y x := by
+  constructor
+  · rintro (⟨i, hi⟩ | ⟨c, hc⟩)
+    · induction i using Fin.lastCases with
+      | last => exact Or.inr (by simpa using hi)
+      | cast i => exact Or.inl (Or.inl ⟨i, by simpa using hi⟩)
+    · exact Or.inl (Or.inr ⟨c, hc⟩)
+  · rintro ((⟨i, hi⟩ | ⟨c, hc⟩) | hy)
+    · exact Or.inl ⟨i.castSucc, by simpa using hi⟩
+    · exact Or.inr ⟨c, hc⟩
+    · exact Or.inl ⟨Fin.last k, by simpa using hy⟩
+
+/-! ### The separating syntax -/
+
+/-- True formulas used as neutral factors on the two nonempty sides. -/
+def trueLeft {σ : Vocabulary} {k R a : ℕ} (i : Fin k) :
+    LocalFormula σ k R a := .eq (.anchor i) (.anchor i)
+
+def trueRight {σ : Vocabulary} {R b : ℕ} :
+    LocalFormula σ 1 R b := .eq (.anchor 0) (.anchor 0)
+
+@[simp] theorem sat_trueLeft {σ : Vocabulary} {M : Type*} {k R a : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (bound : Fin a → M)
+    (i : Fin k) : (trueLeft (σ := σ) (R := R) (a := a) i).Sat A anchors bound := rfl
+
+@[simp] theorem sat_trueRight {σ : Vocabulary} {M : Type*} {R b : ℕ}
+    (A : Structure σ M) (y : M) (bound : Fin b → M) :
+    (trueRight (σ := σ) (R := R) (b := b)).Sat A (fun _ => y) bound := rfl
+
+/-- Negation of a disjunction of separated pairs, in disjunctive normal
+form. -/
+def negPairs {σ : Vocabulary} {k R a b : ℕ} (i : Fin k) :
+    List (LocalFormula σ k R a × LocalFormula σ 1 R b) →
+      List (LocalFormula σ k R a × LocalFormula σ 1 R b)
+  | [] => [(trueLeft i, trueRight)]
+  | p :: ps =>
+      (negPairs i ps).flatMap fun q =>
+        [(LocalFormula.conjunction (.not p.1) q.1, q.2),
+          (q.1, LocalFormula.conjunction (.not p.2) q.2)]
+
+theorem sat_negPairs {σ : Vocabulary} {M : Type*} {k R a b : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y : M)
+    (left : Fin a → M) (right : Fin b → M) (i : Fin k)
+    (ps : List (LocalFormula σ k R a × LocalFormula σ 1 R b)) :
+    (∃ p ∈ negPairs i ps,
+      p.1.Sat A anchors left ∧ p.2.Sat A (fun _ => y) right) ↔
+      ∀ p ∈ ps, ¬ (p.1.Sat A anchors left ∧
+        p.2.Sat A (fun _ => y) right) := by
+  induction ps with
+  | nil =>
+      constructor
+      · intro _ p hp
+        simp at hp
+      · intro _
+        exact ⟨(trueLeft i, trueRight), by simp [negPairs],
+          sat_trueLeft A anchors left i, sat_trueRight A y right⟩
+  | cons p ps ih =>
+      constructor
+      · rintro ⟨q, hq, hq1, hq2⟩ p' hp'
+        simp only [negPairs, List.mem_flatMap, List.mem_cons,
+          List.not_mem_nil, or_false] at hq
+        obtain ⟨d, hd, hqd⟩ := hq
+        have hkey :
+            (d.1.Sat A anchors left ∧ d.2.Sat A (fun _ => y) right) ∧
+            ¬ (p.1.Sat A anchors left ∧ p.2.Sat A (fun _ => y) right) := by
+          rcases hqd with rfl | rfl
+          · have hq1' := (LocalFormula.sat_conjunction A anchors left
+              (.not p.1) d.1).mp hq1
+            exact ⟨⟨hq1'.2, hq2⟩, fun hp => hq1'.1 hp.1⟩
+          · have hq2' := (LocalFormula.sat_conjunction A (fun _ => y) right
+              (.not p.2) d.2).mp hq2
+            exact ⟨⟨hq1, hq2'.2⟩, fun hp => hq2'.1 hp.2⟩
+        rcases List.mem_cons.mp hp' with rfl | hp''
+        · exact hkey.2
+        · exact ih.mp ⟨d, hd, hkey.1⟩ p' hp''
+      · intro h
+        obtain ⟨d, hd, hd1, hd2⟩ :=
+          ih.mpr fun p' hp' => h p' (List.mem_cons.mpr (Or.inr hp'))
+        have hp := h p (List.mem_cons.mpr (Or.inl rfl))
+        by_cases h1 : p.1.Sat A anchors left
+        · refine ⟨(d.1, LocalFormula.conjunction (.not p.2) d.2), ?_,
+            hd1, ?_⟩
+          · simp only [negPairs, List.mem_flatMap, List.mem_cons]
+            exact ⟨d, hd, Or.inr (Or.inl rfl)⟩
+          · apply (LocalFormula.sat_conjunction A (fun _ => y) right
+              (.not p.2) d.2).mpr
+            exact ⟨(fun h2 => hp ⟨h1, h2⟩), hd2⟩
+        · refine ⟨(LocalFormula.conjunction (.not p.1) d.1, d.2), ?_,
+            ?_, hd2⟩
+          · simp only [negPairs, List.mem_flatMap, List.mem_cons]
+            exact ⟨d, hd, Or.inl rfl⟩
+          · apply (LocalFormula.sat_conjunction A anchors left
+              (.not p.1) d.1).mpr
+            exact ⟨h1, hd1⟩
+
+/-- Extract left arguments when every argument term is left-classified. -/
+noncomputable def leftArgs {σ : Vocabulary} {k B a b : ℕ}
+    (side : Fin B → Fin a ⊕ Fin b) {Q : σ.Relation}
+    (args : Fin (σ.arity Q) → LocalTerm σ (k + 1) B)
+    (h : ∀ i, ∃ t, splitTerm side (args i) = .inl t) :
+    Fin (σ.arity Q) → LocalTerm σ k a :=
+  fun i => Classical.choose (h i)
+
+theorem splitTerm_leftArgs {σ : Vocabulary} {k B a b : ℕ}
+    (side : Fin B → Fin a ⊕ Fin b) {Q : σ.Relation}
+    (args : Fin (σ.arity Q) → LocalTerm σ (k + 1) B)
+    (h : ∀ i, ∃ t, splitTerm side (args i) = .inl t) (i : Fin (σ.arity Q)) :
+    splitTerm side (args i) = .inl (leftArgs side args h i) :=
+  Classical.choose_spec (h i)
+
+/-- Extract right arguments when every argument term is right-classified. -/
+noncomputable def rightArgs {σ : Vocabulary} {k B a b : ℕ}
+    (side : Fin B → Fin a ⊕ Fin b) {Q : σ.Relation}
+    (args : Fin (σ.arity Q) → LocalTerm σ (k + 1) B)
+    (h : ∀ i, ∃ t, splitTerm side (args i) = .inr t) :
+    Fin (σ.arity Q) → LocalTerm σ 1 b :=
+  fun i => Classical.choose (h i)
+
+theorem splitTerm_rightArgs {σ : Vocabulary} {k B a b : ℕ}
+    (side : Fin B → Fin a ⊕ Fin b) {Q : σ.Relation}
+    (args : Fin (σ.arity Q) → LocalTerm σ (k + 1) B)
+    (h : ∀ i, ∃ t, splitTerm side (args i) = .inr t) (i : Fin (σ.arity Q)) :
+    splitTerm side (args i) = .inr (rightArgs side args h i) :=
+  Classical.choose_spec (h i)
+
+/-- Wrap the left member of every pair in a local existential. -/
+def wrapLeft {σ : Vocabulary} {k R a b : ℕ} :
+    List (LocalFormula σ k R (a + 1) × LocalFormula σ 1 R b) →
+      List (LocalFormula σ k R a × LocalFormula σ 1 R b) :=
+  List.map fun p => (.ex p.1, p.2)
+
+/-- Wrap the right member in an existential explicitly guarded from the one
+right anchor (excluding the constants, which belong to the left side). -/
+noncomputable def wrapRight {σ : Vocabulary} {k R a b : ℕ} :
+    List (LocalFormula σ k R a × LocalFormula σ 1 R (b + 1)) →
+      List (LocalFormula σ k R a × LocalFormula σ 1 R b) :=
+  List.map fun p => (p.1, .ex (LocalFormula.conjunction
+    (nearAnchors R R (.bound (Fin.last b))) p.2))
+
+/-- The finite separated disjunction associated to a local formula. -/
+noncomputable def separate {σ : Vocabulary} {k R B a b : ℕ}
+    (i0 : Fin k) (side : Fin B → Fin a ⊕ Fin b) :
+    LocalFormula σ (k + 1) R B →
+      List (LocalFormula σ k R a × LocalFormula σ 1 R b)
+  | .rel Q args =>
+      if hl : ∀ i, ∃ t, splitTerm side (args i) = .inl t then
+        [(.rel Q (leftArgs side args hl), trueRight)]
+      else if hr : ∀ i, ∃ t, splitTerm side (args i) = .inr t then
+        [(trueLeft i0, .rel Q (rightArgs side args hr))]
+      else []
+  | .eq left right =>
+      match splitTerm side left, splitTerm side right with
+      | .inl l, .inl r => [(.eq l r, trueRight)]
+      | .inr l, .inr r => [(trueLeft i0, .eq l r)]
+      | _, _ => []
+  | .not φ => negPairs i0 (separate i0 side φ)
+  | .or φ ψ => separate i0 side φ ++ separate i0 side ψ
+  | .ex φ =>
+      wrapLeft (separate i0 (extendLeft side) φ) ++
+        wrapRight (separate i0 (extendRight side) φ)
+
+/-- Separation specialized to a closed local formula: there are no locally
+bound variables to assign initially. -/
+noncomputable def separateClosed {σ : Vocabulary} {k R : ℕ} (i0 : Fin k)
+    (φ : LocalFormula σ (k + 1) R 0) :
+    List (LocalFormula σ k R 0 × LocalFormula σ 1 R 0) :=
+  separate i0 Fin.elim0 φ
+
+theorem exists_cross_args {σ : Vocabulary} {k B a b : ℕ}
+    (side : Fin B → Fin a ⊕ Fin b) {Q : σ.Relation}
+    (args : Fin (σ.arity Q) → LocalTerm σ (k + 1) B)
+    (hnl : ¬ ∀ i, ∃ t, splitTerm side (args i) = .inl t)
+    (hnr : ¬ ∀ i, ∃ t, splitTerm side (args i) = .inr t) :
+    ∃ i li j rj,
+      splitTerm side (args i) = .inl li ∧
+      splitTerm side (args j) = .inr rj := by
+  push_neg at hnl hnr
+  obtain ⟨j, hj⟩ := hnl
+  obtain ⟨i, hi⟩ := hnr
+  cases his : splitTerm side (args i) with
+  | inl li =>
+      cases hjs : splitTerm side (args j) with
+      | inl lj => exact False.elim (hj lj hjs)
+      | inr rj => exact ⟨i, li, j, rj, his, hjs⟩
+  | inr ri => exact False.elim (hi ri his)
+
+/-- Semantics of the explicitly right-guarded existential used by
+`wrapRight`. -/
+theorem sat_rightEx {σ : Vocabulary} {M : Type*} {R b : ℕ}
+    (A : Structure σ M) (y : M) (bound : Fin b → M)
+    (φ : LocalFormula σ 1 R (b + 1)) :
+    (.ex (LocalFormula.conjunction
+      (nearAnchors R R (.bound (Fin.last b))) φ) :
+        LocalFormula σ 1 R b).Sat A (fun _ => y) bound ↔
+      ∃ x, distanceAtMost A R y x ∧
+        φ.Sat A (fun _ => y) (Fin.snoc bound x) := by
+  simp only [LocalFormula.Sat, LocalFormula.sat_conjunction]
+  constructor
+  · rintro ⟨x, -, hnear, hφ⟩
+    have hn := (sat_nearAnchors A (fun _ : Fin 1 => y)
+      (Fin.snoc bound x) (.bound (Fin.last b)) (by omega)).mp hnear
+    rcases hn with ⟨i, hi⟩
+    exact ⟨x, by simpa [LocalTerm.eval] using hi, hφ⟩
+  · rintro ⟨x, hxy, hφ⟩
+    have hxBall : inBallAround A R (fun _ : Fin 1 => y) x :=
+      Or.inl ⟨0, hxy⟩
+    refine ⟨x, hxBall, ?_, hφ⟩
+    apply (sat_nearAnchors A (fun _ : Fin 1 => y)
+      (Fin.snoc bound x) (.bound (Fin.last b)) (by omega)).mpr
+    exact ⟨0, by simpa [LocalTerm.eval] using hxy⟩
+
+theorem sat_rel_left {σ : Vocabulary} {M : Type*} {k B a b R : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y : M)
+    (left : Fin a → M) (right : Fin b → M)
+    (side : Fin B → Fin a ⊕ Fin b) (Q : σ.Relation)
+    (args : Fin (σ.arity Q) → LocalTerm σ (k + 1) B)
+    (hl : ∀ i, ∃ t, splitTerm side (args i) = .inl t) :
+    (LocalFormula.rel Q args : LocalFormula σ (k + 1) R B).Sat A
+        (Fin.snoc anchors y) (combineBound side left right) ↔
+      (LocalFormula.rel Q (leftArgs side args hl) :
+        LocalFormula σ k R a).Sat A anchors left := by
+  change A.relation Q _ ↔ A.relation Q _
+  have htuple :
+      (fun i => (args i).eval A (Fin.snoc anchors y)
+        (combineBound side left right)) =
+      (fun i => (leftArgs side args hl i).eval A anchors left) := by
+    funext i
+    exact eval_splitTerm_left A anchors y left right side (args i)
+      (leftArgs side args hl i) (splitTerm_leftArgs side args hl i)
+  rw [htuple]
+
+theorem sat_rel_right {σ : Vocabulary} {M : Type*} {k B a b R : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y : M)
+    (left : Fin a → M) (right : Fin b → M)
+    (side : Fin B → Fin a ⊕ Fin b) (Q : σ.Relation)
+    (args : Fin (σ.arity Q) → LocalTerm σ (k + 1) B)
+    (hr : ∀ i, ∃ t, splitTerm side (args i) = .inr t) :
+    (LocalFormula.rel Q args : LocalFormula σ (k + 1) R B).Sat A
+        (Fin.snoc anchors y) (combineBound side left right) ↔
+      (LocalFormula.rel Q (rightArgs side args hr) :
+        LocalFormula σ 1 R b).Sat A (fun _ => y) right := by
+  change A.relation Q _ ↔ A.relation Q _
+  have htuple :
+      (fun i => (args i).eval A (Fin.snoc anchors y)
+        (combineBound side left right)) =
+      (fun i => (rightArgs side args hr i).eval A (fun _ => y) right) := by
+    funext i
+    exact eval_splitTerm_right A anchors y left right side (args i)
+      (rightArgs side args hr i) (splitTerm_rightArgs side args hr i)
+  rw [htuple]
+
+theorem not_sat_rel_cross {σ : Vocabulary} {M : Type*} {k B a b R : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y : M)
+    (left : Fin a → M) (right : Fin b → M)
+    (side : Fin B → Fin a ⊕ Fin b) (Q : σ.Relation)
+    (args : Fin (σ.arity Q) → LocalTerm σ (k + 1) B)
+    (hy : ¬ inBallAround A (2 * R + 1) anchors y)
+    (hleft : ∀ i j, side i = .inl j → inBallAround A R anchors (left j))
+    (hright : ∀ i j, side i = .inr j → distanceAtMost A R y (right j))
+    (hnl : ¬ ∀ i, ∃ t, splitTerm side (args i) = .inl t)
+    (hnr : ¬ ∀ i, ∃ t, splitTerm side (args i) = .inr t) :
+    ¬ (LocalFormula.rel Q args : LocalFormula σ (k + 1) R B).Sat A
+      (Fin.snoc anchors y) (combineBound side left right) := by
+  intro hsat
+  obtain ⟨i, li, j, rj, hi, hj⟩ := exists_cross_args side args hnl hnr
+  have hli := value_left_inBall A anchors y left right side hleft
+    (args i) li hi
+  have hrj := value_right_near A anchors y left right side hright
+    (args j) rj hj
+  apply not_distance_one_cross A anchors y _ _ hy hli hrj
+  exact relation_tuple_distance_one A hsat i j
+
+theorem not_sat_eq_cross {σ : Vocabulary} {M : Type*} {k B a b R : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y : M)
+    (leftEnv : Fin a → M) (rightEnv : Fin b → M)
+    (side : Fin B → Fin a ⊕ Fin b)
+    (hy : ¬ inBallAround A (2 * R + 1) anchors y)
+    (hleft : ∀ i j, side i = .inl j → inBallAround A R anchors (leftEnv j))
+    (hright : ∀ i j, side i = .inr j → distanceAtMost A R y (rightEnv j))
+    (left right : LocalTerm σ (k + 1) B)
+    (l : LocalTerm σ k a) (r : LocalTerm σ 1 b)
+    (hl : splitTerm side left = .inl l)
+    (hr : splitTerm side right = .inr r) :
+    ¬ (LocalFormula.eq left right : LocalFormula σ (k + 1) R B).Sat A
+      (Fin.snoc anchors y) (combineBound side leftEnv rightEnv) := by
+  intro heq
+  change left.eval A (Fin.snoc anchors y) (combineBound side leftEnv rightEnv) =
+    right.eval A (Fin.snoc anchors y) (combineBound side leftEnv rightEnv) at heq
+  have hlBall := value_left_inBall A anchors y leftEnv rightEnv side hleft left l hl
+  have hrNear := value_right_near A anchors y leftEnv rightEnv side hright right r hr
+  apply not_distance_one_cross A anchors y _ _ hy hlBall hrNear
+  exact distanceAtMost_mono A (r := 0) (s := 1) (by omega) heq
+
+theorem sat_eq_left {σ : Vocabulary} {M : Type*} {k B a b R : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y : M)
+    (leftEnv : Fin a → M) (rightEnv : Fin b → M)
+    (side : Fin B → Fin a ⊕ Fin b)
+    (left right : LocalTerm σ (k + 1) B)
+    (l r : LocalTerm σ k a)
+    (hl : splitTerm side left = .inl l)
+    (hr : splitTerm side right = .inl r) :
+    (LocalFormula.eq left right : LocalFormula σ (k + 1) R B).Sat A
+        (Fin.snoc anchors y) (combineBound side leftEnv rightEnv) ↔
+      (LocalFormula.eq l r : LocalFormula σ k R a).Sat A anchors leftEnv := by
+  change left.eval A (Fin.snoc anchors y) (combineBound side leftEnv rightEnv) =
+      right.eval A (Fin.snoc anchors y) (combineBound side leftEnv rightEnv) ↔
+    l.eval A anchors leftEnv = r.eval A anchors leftEnv
+  rw [eval_splitTerm_left A anchors y leftEnv rightEnv side left l hl,
+    eval_splitTerm_left A anchors y leftEnv rightEnv side right r hr]
+
+theorem sat_eq_right {σ : Vocabulary} {M : Type*} {k B a b R : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y : M)
+    (leftEnv : Fin a → M) (rightEnv : Fin b → M)
+    (side : Fin B → Fin a ⊕ Fin b)
+    (left right : LocalTerm σ (k + 1) B)
+    (l r : LocalTerm σ 1 b)
+    (hl : splitTerm side left = .inr l)
+    (hr : splitTerm side right = .inr r) :
+    (LocalFormula.eq left right : LocalFormula σ (k + 1) R B).Sat A
+        (Fin.snoc anchors y) (combineBound side leftEnv rightEnv) ↔
+      (LocalFormula.eq l r : LocalFormula σ 1 R b).Sat A
+        (fun _ => y) rightEnv := by
+  change left.eval A (Fin.snoc anchors y) (combineBound side leftEnv rightEnv) =
+      right.eval A (Fin.snoc anchors y) (combineBound side leftEnv rightEnv) ↔
+    l.eval A (fun _ => y) rightEnv = r.eval A (fun _ => y) rightEnv
+  rw [eval_splitTerm_right A anchors y leftEnv rightEnv side left l hl,
+    eval_splitTerm_right A anchors y leftEnv rightEnv side right r hr]
+
+/-- Correctness of the structural separation procedure. -/
+theorem sat_separate {σ : Vocabulary} {M : Type*} {k R B : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y : M)
+    (i0 : Fin k) (φ : LocalFormula σ (k + 1) R B) :
+    ∀ {a b : ℕ} (side : Fin B → Fin a ⊕ Fin b)
+      (left : Fin a → M) (right : Fin b → M),
+      (¬ inBallAround A (2 * R + 1) anchors y) →
+      (∀ i j, side i = .inl j → inBallAround A R anchors (left j)) →
+      (∀ i j, side i = .inr j → distanceAtMost A R y (right j)) →
+      (φ.Sat A (Fin.snoc anchors y) (combineBound side left right) ↔
+        ∃ p ∈ separate i0 side φ,
+          p.1.Sat A anchors left ∧ p.2.Sat A (fun _ => y) right) := by
+  induction φ with
+  | rel Q args =>
+      intro a b side left right hy hleft hright
+      by_cases hl : ∀ i, ∃ t, splitTerm side (args i) = .inl t
+      · rw [sat_rel_left A anchors y left right side Q args hl]
+        simp [separate, hl]
+      · by_cases hr : ∀ i, ∃ t, splitTerm side (args i) = .inr t
+        · rw [sat_rel_right A anchors y left right side Q args hr]
+          simp [separate, hl, hr]
+        · have hn := not_sat_rel_cross A anchors y left right side Q args
+            hy hleft hright hl hr
+          simp [separate, hl, hr, hn]
+  | eq sourceLeft sourceRight =>
+      intro a b side left right hy hleft hright
+      cases hl : splitTerm side sourceLeft with
+      | inl l =>
+          cases hr : splitTerm side sourceRight with
+          | inl r =>
+              rw [sat_eq_left A anchors y left right side sourceLeft sourceRight l r hl hr]
+              simp [separate, hl, hr]
+          | inr r =>
+              have hn := not_sat_eq_cross A anchors y left right side hy
+                hleft hright sourceLeft sourceRight l r hl hr
+              simp [separate, hl, hr, hn]
+      | inr l =>
+          cases hr : splitTerm side sourceRight with
+          | inl r =>
+              have hnrev := not_sat_eq_cross A anchors y left right side hy
+                hleft hright sourceRight sourceLeft r l hr hl
+              have hn : ¬ (LocalFormula.eq sourceLeft sourceRight :
+                  LocalFormula σ (k + 1) R _).Sat A (Fin.snoc anchors y)
+                    (combineBound side left right) := by
+                intro hsat
+                exact hnrev hsat.symm
+              simp [separate, hl, hr, hn]
+          | inr r =>
+              rw [sat_eq_right A anchors y left right side sourceLeft sourceRight l r hl hr]
+              simp [separate, hl, hr]
+  | not ψ ih =>
+      intro a b side left right hy hleft hright
+      rw [show (LocalFormula.not ψ).Sat A (Fin.snoc anchors y)
+          (combineBound side left right) ↔
+          ¬ ψ.Sat A (Fin.snoc anchors y) (combineBound side left right) from Iff.rfl]
+      rw [ih side left right hy hleft hright]
+      rw [show separate i0 side (.not ψ) = negPairs i0 (separate i0 side ψ) from rfl]
+      rw [sat_negPairs A anchors y left right i0 (separate i0 side ψ)]
+      constructor
+      · intro hn p hp hs
+        exact hn ⟨p, hp, hs⟩
+      · rintro h ⟨p, hp, hs⟩
+        exact h p hp hs
+  | or ψ χ ihψ ihχ =>
+      intro a b side left right hy hleft hright
+      rw [show (LocalFormula.or ψ χ).Sat A (Fin.snoc anchors y)
+          (combineBound side left right) ↔
+          ψ.Sat A (Fin.snoc anchors y) (combineBound side left right) ∨
+          χ.Sat A (Fin.snoc anchors y) (combineBound side left right) from Iff.rfl]
+      rw [ihψ side left right hy hleft hright,
+        ihχ side left right hy hleft hright]
+      simp only [separate, List.mem_append]
+      constructor
+      · rintro (⟨p, hp, hp1, hp2⟩ | ⟨p, hp, hp1, hp2⟩)
+        · exact ⟨p, Or.inl hp, hp1, hp2⟩
+        · exact ⟨p, Or.inr hp, hp1, hp2⟩
+      · rintro ⟨p, hp, hp1, hp2⟩
+        rcases hp with hp | hp
+        · exact Or.inl ⟨p, hp, hp1, hp2⟩
+        · exact Or.inr ⟨p, hp, hp1, hp2⟩
+  | ex ψ ih =>
+      intro a b side left right hy hleft hright
+      -- The local witness belongs either to the left ball (including the
+      -- constants) or to the radius-`R` ball of `y`.
+      simp only [LocalFormula.Sat, inBall_snoc_iff]
+      constructor
+      · rintro ⟨x, hxLeft | hxRight, hxψ⟩
+        · have hleft' : ∀ i j, extendLeft side i = .inl j →
+              inBallAround A R anchors
+                ((Fin.snoc left x : Fin (a + 1) → M) j) := by
+            intro i j hij
+            induction i using Fin.lastCases with
+            | last =>
+                simp [extendLeft] at hij
+                subst j
+                simpa using hxLeft
+            | cast i =>
+                cases hs : side i with
+                | inl j' =>
+                    simp [extendLeft, hs] at hij
+                    subst j
+                    simpa using hleft i j' hs
+                | inr j' => simp [extendLeft, hs] at hij
+          have hright' : ∀ i j, extendLeft side i = .inr j →
+              distanceAtMost A R y (right j) := by
+            intro i j hij
+            induction i using Fin.lastCases with
+            | last => simp [extendLeft] at hij
+            | cast i =>
+                cases hs : side i with
+                | inl j' => simp [extendLeft, hs] at hij
+                | inr j' =>
+                    simp [extendLeft, hs] at hij
+                    subst j
+                    exact hright i j' hs
+          have hbody := (ih (extendLeft side) (Fin.snoc left x) right
+            hy hleft' hright').mp ?_
+          · obtain ⟨p, hp, hp1, hp2⟩ := hbody
+            refine ⟨(.ex p.1, p.2), ?_, ⟨x, hxLeft, hp1⟩, hp2⟩
+            simp only [separate, List.mem_append, wrapLeft, List.mem_map]
+            exact Or.inl ⟨p, hp, rfl⟩
+          · rw [combineBound_extendLeft]
+            exact hxψ
+        · have hleft' : ∀ i j, extendRight side i = .inl j →
+              inBallAround A R anchors (left j) := by
+            intro i j hij
+            induction i using Fin.lastCases with
+            | last => simp [extendRight] at hij
+            | cast i =>
+                cases hs : side i with
+                | inl j' =>
+                    simp [extendRight, hs] at hij
+                    subst j
+                    exact hleft i j' hs
+                | inr j' => simp [extendRight, hs] at hij
+          have hright' : ∀ i j, extendRight side i = .inr j →
+              distanceAtMost A R y
+                ((Fin.snoc right x : Fin (b + 1) → M) j) := by
+            intro i j hij
+            induction i using Fin.lastCases with
+            | last =>
+                simp [extendRight] at hij
+                subst j
+                simpa using hxRight
+            | cast i =>
+                cases hs : side i with
+                | inl j' => simp [extendRight, hs] at hij
+                | inr j' =>
+                    simp [extendRight, hs] at hij
+                    subst j
+                    simpa using hright i j' hs
+          have hbody := (ih (extendRight side) left (Fin.snoc right x)
+            hy hleft' hright').mp ?_
+          · obtain ⟨p, hp, hp1, hp2⟩ := hbody
+            refine ⟨(p.1, .ex (LocalFormula.conjunction
+              (nearAnchors R R (.bound (Fin.last b))) p.2)), ?_, hp1, ?_⟩
+            · simp only [separate, List.mem_append, wrapRight, List.mem_map]
+              exact Or.inr ⟨p, hp, rfl⟩
+            · apply (sat_rightEx A y right p.2).mpr
+              exact ⟨x, hxRight, hp2⟩
+          · rw [combineBound_extendRight]
+            exact hxψ
+      · rintro ⟨p, hp, hp1, hp2⟩
+        simp only [separate, List.mem_append] at hp
+        rcases hp with hp | hp
+        · simp only [wrapLeft, List.mem_map] at hp
+          obtain ⟨q, hq, rfl⟩ := hp
+          rcases hp1 with ⟨x, hxLeft, hq1⟩
+          refine ⟨x, Or.inl hxLeft, ?_⟩
+          rw [← combineBound_extendLeft]
+          apply (ih (extendLeft side) (Fin.snoc left x) right hy ?_ ?_).mpr
+          · exact ⟨q, hq, hq1, hp2⟩
+          · intro i j hij
+            induction i using Fin.lastCases with
+            | last =>
+                simp [extendLeft] at hij
+                subst j
+                simpa using hxLeft
+            | cast i =>
+                cases hs : side i with
+                | inl j' =>
+                    simp [extendLeft, hs] at hij
+                    subst j
+                    simpa using hleft i j' hs
+                | inr j' => simp [extendLeft, hs] at hij
+          · intro i j hij
+            induction i using Fin.lastCases with
+            | last => simp [extendLeft] at hij
+            | cast i =>
+                cases hs : side i with
+                | inl j' => simp [extendLeft, hs] at hij
+                | inr j' =>
+                    simp [extendLeft, hs] at hij
+                    subst j
+                    exact hright i j' hs
+        · simp only [wrapRight, List.mem_map] at hp
+          obtain ⟨q, hq, rfl⟩ := hp
+          obtain ⟨x, hxRight, hq2⟩ := (sat_rightEx A y right q.2).mp hp2
+          refine ⟨x, Or.inr hxRight, ?_⟩
+          rw [← combineBound_extendRight]
+          apply (ih (extendRight side) left (Fin.snoc right x) hy ?_ ?_).mpr
+          · exact ⟨q, hq, hp1, hq2⟩
+          · intro i j hij
+            induction i using Fin.lastCases with
+            | last => simp [extendRight] at hij
+            | cast i =>
+                cases hs : side i with
+                | inl j' =>
+                    simp [extendRight, hs] at hij
+                    subst j
+                    exact hleft i j' hs
+                | inr j' => simp [extendRight, hs] at hij
+          · intro i j hij
+            induction i using Fin.lastCases with
+            | last =>
+                simp [extendRight] at hij
+                subst j
+                simpa using hxRight
+            | cast i =>
+                cases hs : side i with
+                | inl j' => simp [extendRight, hs] at hij
+                | inr j' =>
+                    simp [extendRight, hs] at hij
+                    subst j
+                    simpa using hright i j' hs
+
+theorem sat_separateClosed {σ : Vocabulary} {M : Type*} {k R : ℕ}
+    (A : Structure σ M) (anchors : Fin k → M) (y : M) (i0 : Fin k)
+    (φ : LocalFormula σ (k + 1) R 0)
+    (hy : ¬ inBallAround A (2 * R + 1) anchors y) :
+    φ.Sat A (Fin.snoc anchors y) Fin.elim0 ↔
+      ∃ p ∈ separateClosed i0 φ,
+        p.1.Sat A anchors Fin.elim0 ∧
+          p.2.Sat A (fun _ => y) Fin.elim0 := by
+  have h := sat_separate A anchors y i0 φ
+    (a := 0) (b := 0) Fin.elim0 Fin.elim0 Fin.elim0 hy
+    (fun i => Fin.elim0 i) (fun i => Fin.elim0 i)
+  simpa [separateClosed, combineBound, Subsingleton.elim
+    (combineBound (M := M) Fin.elim0 Fin.elim0 Fin.elim0) Fin.elim0] using h
+
+end
+
+end Lax512892Proofs.Separation

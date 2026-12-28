@@ -1,0 +1,50 @@
+-- Lax dependency cone
+-- Lean: v4.30.0
+-- Mathlib: c5ea00351c28e24afc9f0f84379aa41082b1188f
+
+import Mathlib.Data.Nat.Pairing
+
+-- Lax58.StructuralPresentation
+section
+namespace Lax58.StructuralPresentation
+
+universe u
+
+/-- The universal shape of structurally finite data. -/
+inductive Raw where
+  | nat : Nat → Raw
+  | pair : Raw → Raw → Raw
+  deriving DecidableEq
+
+namespace Raw
+
+end Raw
+
+namespace Presentation
+
+end Presentation
+
+end Lax58.StructuralPresentation
+end
+
+-- Lax58.StructuralCombinators
+section
+namespace Lax58.StructuralCombinators
+
+open Lax58.StructuralPresentation
+
+open Lax58.StructuralPresentation.Presentation
+
+universe u v
+
+namespace Raw
+
+/-- Structural representation of an ordered list of already represented fields. -/
+def fields : List StructuralPresentation.Raw → StructuralPresentation.Raw
+  | [] => .nat 0
+  | x :: xs => .pair x (fields xs)
+
+end Raw
+
+end Lax58.StructuralCombinators
+end

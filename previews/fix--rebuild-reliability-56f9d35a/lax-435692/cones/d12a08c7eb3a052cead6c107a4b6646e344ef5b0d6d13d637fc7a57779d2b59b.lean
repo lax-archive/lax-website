@@ -1,0 +1,39 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.MvPolynomial.Degrees
+import Mathlib.Algebra.MvPolynomial.PDeriv
+import Mathlib.Data.Complex.Basic
+import Mathlib.RingTheory.Ideal.Colon
+import Mathlib.RingTheory.Ideal.IsPrimary
+import Mathlib.RingTheory.Ideal.Operations
+import Mathlib.RingTheory.KrullDimension.Field
+import Mathlib.RingTheory.KrullDimension.Polynomial
+import Mathlib.RingTheory.Length
+import Mathlib.RingTheory.Localization.AtPrime.Basic
+import Mathlib.RingTheory.Noetherian.Defs
+import Mathlib.RingTheory.Polynomial.Basic
+
+-- Lax435692.Dimension
+section
+namespace Lax435692.Dimension
+end Lax435692.Dimension
+end
+
+-- Lax435692.Multiplicity
+section
+namespace Lax435692.Multiplicity
+end Lax435692.Multiplicity
+end
+
+-- Lax435692.EffectiveDecomposition
+section
+namespace Lax435692.EffectiveDecomposition
+
+open Dimension Multiplicity
+
+def budget (c n D : ℕ) : ℕ := (D + 2) ^ ((n + 2) ^ (c * (n + 1)))
+
+end Lax435692.EffectiveDecomposition
+end

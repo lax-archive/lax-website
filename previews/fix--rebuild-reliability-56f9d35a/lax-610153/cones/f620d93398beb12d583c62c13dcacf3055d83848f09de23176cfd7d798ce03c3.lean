@@ -1,0 +1,65 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.Order.Field.Rat
+import Mathlib.Combinatorics.SimpleGraph.Clique
+import Mathlib.Data.Finset.Card
+import Mathlib.Data.Fintype.Basic
+import Mathlib.Data.Prod.Lex
+import Mathlib.Data.Rat.Cast.Order
+import Mathlib.Data.Rat.Floor
+import Mathlib.Data.Real.Basic
+import Mathlib.Data.Set.Card
+import Mathlib.Logic.Relation
+import Mathlib.Order.Interval.Set.Disjoint
+import Mathlib.Topology.Connected.Basic
+import Mathlib.Topology.Instances.Real.Lemmas
+import Mathlib.Topology.Order.DenselyOrdered
+
+-- Lax610153.Ranking
+section
+namespace Lax610153.Ranking
+end Lax610153.Ranking
+end
+
+-- Lax610153.Definitions
+section
+namespace Lax610153.Definitions
+end Lax610153.Definitions
+end
+
+-- Lax610153.Extensions
+section
+namespace Lax610153.Extensions
+end Lax610153.Extensions
+end
+
+-- Lax610153.Mixed
+section
+namespace Lax610153.Mixed
+end Lax610153.Mixed
+end
+
+-- Lax610153.Sectors
+section
+namespace Lax610153.Sectors
+end Lax610153.Sectors
+end
+
+-- Lax610153.Groups
+section
+namespace Lax610153.Groups
+
+open Lax610153.Definitions Lax610153.Ranking Lax610153.Extensions
+
+open Lax610153.Sectors Lax610153.Mixed
+
+def chain {α : Type} (G : Set α) (A : α → α → Prop) (R : α) : Set α :=
+  {Q | Q ∈ G ∧ Relation.ReflTransGen (fun x y => x ∈ G ∧ y ∈ G ∧ A x y) R Q}
+
+def chains {α : Type} (G : Set α) (A : α → α → Prop) : Set (Set α) :=
+  chain G A '' G
+
+end Lax610153.Groups
+end

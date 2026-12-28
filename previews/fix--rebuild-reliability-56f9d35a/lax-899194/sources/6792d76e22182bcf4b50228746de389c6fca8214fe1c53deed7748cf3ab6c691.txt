@@ -1,0 +1,767 @@
+import Lax899194.SocialCost
+
+/-!
+---
+title: Inefficiency relative to the social optimum
+type: definition
+---
+For fixed $n$ and edge price $\alpha$, the social optimum is the minimum
+social cost over all strategy profiles. The inefficiency of a profile is
+$\rho(s)=C(s)/\operatorname{OPT}(n,\alpha)$.
+
+# Formalization notes
+
+The optimum is encoded as an infimum. There are finitely many profiles and
+the set of profiles is nonempty. For $n\ge2$, a connected profile exists and
+every profile has social cost at least $n(n-1)>0$. Thus the infimum is an
+attained finite minimum with a positive denominator in the theorem's domain.
+
+The optimum ranges over all profiles, including networks with cycles. This
+uses the actual social optimum for every edge price rather than prescribing
+a star. The paper uses $\rho(G)$ for the ratio of an individual equilibrium;
+the worst ratio over all equilibria is the price of anarchy.
+-/
+
+namespace Lax899194.InefficiencyRatio
+
+open Lax899194.NetworkCreationGame Lax899194.SocialCost
+open scoped NNReal ENNReal
+
+/-- The least social cost among all strategy profiles with `n` players. -/
+noncomputable def optimalCost (n : ℕ) (α : ℝ≥0) : ℝ≥0∞ :=
+  ⨅ s : Profile n, socialCost α s
+
+/-- The social cost of a profile divided by the social optimum for the same game. -/
+noncomputable def inefficiencyRatio {n : ℕ} (α : ℝ≥0) (s : Profile n) : ℝ≥0∞ :=
+  socialCost α s / optimalCost n α
+
+end Lax899194.InefficiencyRatio
+import Lax899194.PlayerCost
+
+/-!
+---
+title: Pure Nash equilibrium
+type: definition
+---
+A strategy profile is a pure Nash equilibrium when no player can reduce its
+individual cost by changing its own strategy while all other players keep
+their strategies. A deviation may replace the entire set of purchased edges.
+
+# Formalization notes
+
+The comparison is between costs in the two resulting networks, including
+deviations that disconnect the network. Equality is allowed, so weak and
+transient equilibria are included.
+
+The displayed equilibrium inequality on p. 348 of the paper has its direction
+reversed. We use cost minimization, as specified by the surrounding discussion
+and explicitly by footnote 4 on p. 350: the current cost is at most the cost
+after any unilateral deviation.
+-/
+
+namespace Lax899194.NashEquilibrium
+
+open Lax899194.NetworkCreationGame Lax899194.PlayerCost
+open scoped NNReal
+
+/-- No unilateral replacement of a player's strategy lowers that player's cost. -/
+def IsNashEquilibrium {n : ℕ} (α : ℝ≥0) (s : Profile n) : Prop :=
+  ∀ (i : Fin n) (t : Profile n),
+    (∀ j : Fin n, j ≠ i → t j = s j) →
+      playerCost α s i ≤ playerCost α t i
+
+end Lax899194.NashEquilibrium
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Data.Set.Card
+
+/-!
+---
+title: Network creation game
+type: definition
+---
+There are $n$ players, indexed by $\{0,\ldots,n-1\}$. A strategy of player
+$i$ is a set $s_i$ of other players: player $i$ purchases an edge to each member
+of $s_i$. A strategy profile specifies one strategy for every player.
+
+The resulting network $G[s]$ is undirected. Distinct players $i$ and $j$ are
+adjacent when $j\in s_i$ or $i\in s_j$. Either endpoint may purchase an edge,
+and both endpoints may purchase the same edge.
+
+# Formalization notes
+
+Strategies are subsets of `Fin n`, with self-purchases excluded by their type.
+Every such subset is finite. Edge ownership remains part of the profile even
+though the resulting graph is a simple graph.
+-/
+
+namespace Lax899194.NetworkCreationGame
+
+/-- The other players to which player `i` purchases edges. -/
+def Strategy (n : ℕ) (i : Fin n) := { S : Set (Fin n) // i ∉ S }
+
+/-- A choice of strategy for every player. -/
+abbrev Profile (n : ℕ) := (i : Fin n) → Strategy n i
+
+/-- The undirected network formed by all purchased edges. -/
+def graph {n : ℕ} (s : Profile n) : SimpleGraph (Fin n) where
+  Adj i j := j ∈ (s i).val ∨ i ∈ (s j).val
+  symm := ⟨fun _ _ h => h.elim Or.inr Or.inl⟩
+  loopless := ⟨fun i h => h.elim (s i).property (s i).property⟩
+
+end Lax899194.NetworkCreationGame
+import Lax899194.NetworkCreationGame
+import Mathlib.Combinatorics.SimpleGraph.Metric
+import Mathlib.Data.Real.ENatENNReal
+import Mathlib.Algebra.BigOperators.Group.Finset.Defs
+
+/-!
+---
+title: Individual cost in the network creation game
+type: definition
+---
+For an edge price $\alpha>0$, player $i$ has cost
+$c_i(s)=\alpha|s_i|+\sum_j d_{G[s]}(i,j)$.
+The distance is the length of a shortest path, and is infinite if there is no
+path. A player pays for every edge it purchases, including an edge also
+purchased by its other endpoint.
+
+# Formalization notes
+
+Costs take values in the extended nonnegative reals so that disconnected
+networks retain the infinite penalty. `SimpleGraph.edist` supplies the graph
+distance, and `ENat.toENNReal` preserves both finite distances and infinity.
+The edge price is a finite nonnegative real; the theorem assumes it is positive.
+-/
+
+namespace Lax899194.PlayerCost
+
+open Lax899194.NetworkCreationGame
+open scoped BigOperators NNReal ENNReal
+
+/-- Edge expenditure plus the sum of distances from player `i` to all players. -/
+noncomputable def playerCost {n : ℕ} (α : ℝ≥0) (s : Profile n)
+    (i : Fin n) : ℝ≥0∞ :=
+  (α : ℝ≥0∞) * (s i).val.ncard +
+    ∑ j : Fin n, ((graph s).edist i j).toENNReal
+
+end Lax899194.PlayerCost
+import Lax899194.PlayerCost
+
+/-!
+---
+title: Social cost
+type: definition
+---
+The social cost of a strategy profile is the sum of all players' individual
+costs: $C(s)=\sum_i c_i(s)$. Distances are counted over ordered pairs of
+players. An edge purchased by both endpoints is charged twice.
+
+# Formalization notes
+
+Social cost is defined on profiles so that it accounts for who purchases each
+edge. The graph alone does not determine the expenditure when both endpoints
+purchase an edge. No absence of double purchases is assumed in this definition.
+-/
+
+namespace Lax899194.SocialCost
+
+open Lax899194.NetworkCreationGame Lax899194.PlayerCost
+open scoped BigOperators NNReal ENNReal
+
+/-- The sum of all players' individual costs, with distances counted in both directions. -/
+noncomputable def socialCost {n : ℕ} (α : ℝ≥0) (s : Profile n) : ℝ≥0∞ :=
+  ∑ i : Fin n, playerCost α s i
+
+end Lax899194.SocialCost
+import Lax899194.NashEquilibrium
+import Lax899194.InefficiencyRatio
+import Mathlib.Combinatorics.SimpleGraph.Acyclic
+
+/-!
+---
+title: Tree Nash equilibria have inefficiency below five
+type: theorem
+---
+For every positive edge price $\alpha$ and every tree Nash equilibrium $T$,
+$\rho(T)<5$: its social cost is strictly less than five times the social
+optimum.
+
+# Formalization notes
+
+There are at least two players, making the cost ratio well-defined with a
+positive denominator. `SimpleGraph.IsTree` means connected and acyclic.
+The equilibrium is a strategy profile whose resulting undirected network is
+a tree; the profile retains edge ownership and the costs of deviations.
+No non-transience assumption or lower bound such as $\alpha\ge2$ is imposed.
+
+# Reference
+
+Theorem 3, p. 350, in Fabrikant, Luthra, Maneva, Papadimitriou, and Shenker,
+[*On a Network Creation Game*](https://people.eecs.berkeley.edu/~kubitron/courses/cs294-4-F03/papers/p347-fabrikant.pdf),
+PODC 2003, pp. 347-351, DOI: 10.1145/872035.872088.
+-/
+
+namespace Lax899194.TreeNashEfficiency
+
+open Lax899194.NetworkCreationGame Lax899194.NashEquilibrium
+open Lax899194.InefficiencyRatio
+open scoped NNReal
+
+/-- Theorem 3: every tree Nash equilibrium has inefficiency strictly below five. -/
+axiom statement (n : ℕ) (hn : 2 ≤ n) (α : ℝ≥0) (hα : 0 < α)
+    (s : Profile n) (hNash : IsNashEquilibrium α s) (hTree : (graph s).IsTree) :
+    inefficiencyRatio α s < 5
+
+end Lax899194.TreeNashEfficiency
+import Lax899194.TreeNashEfficiency
+import Mathlib.Data.ENNReal.BigOperators
+import Mathlib.Logic.Function.Basic
+import Mathlib.Tactic
+
+namespace Lax899194Proofs
+
+open Lax899194.NetworkCreationGame Lax899194.PlayerCost Lax899194.SocialCost
+open Lax899194.NashEquilibrium Lax899194.InefficiencyRatio
+open scoped NNReal ENNReal BigOperators
+
+variable {n : ℕ}
+
+noncomputable def distanceSum (G : SimpleGraph (Fin n)) (i : Fin n) : ℝ :=
+  ∑ j : Fin n, (G.dist i j : ℝ)
+
+noncomputable def finiteCost (α : ℝ≥0) (s : Profile n) (i : Fin n) : ℝ :=
+  (α : ℝ) * (s i).val.ncard + distanceSum (graph s) i
+
+lemma distance_coe (G : SimpleGraph (Fin n)) (hG : G.Connected) (i j : Fin n) :
+    (G.edist i j).toENNReal = (G.dist i j : ℝ≥0∞) := by
+  rw [← (hG i j).coe_dist_eq_edist]
+  simp
+
+lemma playerCost_ne_top (α : ℝ≥0) (s : Profile n) (hs : (graph s).Connected)
+    (i : Fin n) : playerCost α s i ≠ ⊤ := by
+  unfold playerCost
+  simp only [distance_coe _ hs, ENNReal.add_ne_top, ENNReal.sum_ne_top]
+  constructor
+  · exact ENNReal.mul_ne_top ENNReal.coe_ne_top (by simp)
+  · simp
+
+lemma playerCost_toReal (α : ℝ≥0) (s : Profile n) (hs : (graph s).Connected)
+    (i : Fin n) : (playerCost α s i).toReal = finiteCost α s i := by
+  unfold playerCost finiteCost distanceSum
+  simp only [distance_coe _ hs]
+  rw [ENNReal.toReal_add (ENNReal.mul_ne_top ENNReal.coe_ne_top (by simp))
+    (ENNReal.sum_ne_top.mpr (by simp))]
+  rw [ENNReal.toReal_sum (by simp)]
+  simp
+
+lemma socialCost_ne_top (α : ℝ≥0) (s : Profile n) (hs : (graph s).Connected) :
+    socialCost α s ≠ ⊤ := by
+  exact ENNReal.sum_ne_top.mpr (fun i _ => playerCost_ne_top α s hs i)
+
+lemma socialCost_toReal (α : ℝ≥0) (s : Profile n) (hs : (graph s).Connected) :
+    (socialCost α s).toReal = ∑ i : Fin n, finiteCost α s i := by
+  unfold socialCost
+  rw [ENNReal.toReal_sum (fun i _ => playerCost_ne_top α s hs i)]
+  simp_rw [playerCost_toReal α s hs]
+
+noncomputable def insertLink (s : Profile n) (i r : Fin n) (hir : i ≠ r) : Profile n :=
+  fun j => ⟨if j = i then insert r (s j).val else (s j).val, by
+    split_ifs with hj
+    · subst j; simp [hir, (s i).property]
+    · exact (s j).property⟩
+
+noncomputable def eraseLink (s : Profile n) (i r : Fin n) : Profile n :=
+  fun j => ⟨if j = i then (s j).val \ {r} else (s j).val, by
+    split_ifs
+    · exact fun h => (s j).property h.1
+    · exact (s j).property⟩
+
+lemma insertLink_other (s : Profile n) (i r j : Fin n) (hir : i ≠ r) (hji : j ≠ i) :
+    insertLink s i r hir j = s j := by
+  apply Subtype.ext
+  simp [insertLink, hji]
+
+lemma graph_insertLink_ge (s : Profile n) (i r : Fin n) (hir : i ≠ r) :
+    graph s ≤ graph (insertLink s i r hir) := by
+  intro a b hab
+  change b ∈ (s a).val ∨ a ∈ (s b).val at hab
+  change b ∈ (insertLink s i r hir a).val ∨ a ∈ (insertLink s i r hir b).val
+  by_cases ha : a = i <;> by_cases hb : b = i <;>
+    subst_vars <;> simp [insertLink, *] at * <;> tauto
+
+lemma graph_insertLink_adj (s : Profile n) (i r : Fin n) (hir : i ≠ r) :
+    (graph (insertLink s i r hir)).Adj i r := by
+  left
+  simp [insertLink]
+
+lemma graph_insertLink_connected (s : Profile n) (hs : (graph s).Connected)
+    (i r : Fin n) (hir : i ≠ r) : (graph (insertLink s i r hir)).Connected :=
+  hs.mono (graph_insertLink_ge s i r hir)
+
+lemma insertLink_card_le (s : Profile n) (i r : Fin n) (hir : i ≠ r) :
+    (insertLink s i r hir i).val.ncard ≤ (s i).val.ncard + 1 := by
+  simp only [insertLink, Subtype.coe_mk]
+  exact Set.ncard_insert_le _ _
+
+lemma nash_finiteCost_le (α : ℝ≥0) (s t : Profile n) (hs : (graph s).Connected)
+    (ht : (graph t).Connected) (hNash : IsNashEquilibrium α s) (i : Fin n)
+    (hother : ∀ j : Fin n, j ≠ i → t j = s j) :
+    finiteCost α s i ≤ finiteCost α t i := by
+  rw [← playerCost_toReal α s hs, ← playerCost_toReal α t ht]
+  exact (ENNReal.toReal_le_toReal (playerCost_ne_top α s hs i)
+    (playerCost_ne_top α t ht i)).mpr (hNash i t hother)
+
+end Lax899194Proofs
+import Lax899194Proofs.Costs
+import Lax899194Proofs.TreeGeometry
+
+namespace Lax899194Proofs
+
+open Lax899194.NetworkCreationGame Lax899194.NashEquilibrium
+open scoped NNReal ENNReal BigOperators
+
+variable {n : ℕ}
+
+lemma insertLink_dist_le (s : Profile n) (hs : (graph s).Connected)
+    (i r : Fin n) (hir : i ≠ r) (v : Fin n) :
+    (graph (insertLink s i r hir)).dist i v ≤
+      min ((graph s).dist i v) (1 + (graph s).dist r v) := by
+  apply le_min
+  · exact (hs i v).dist_anti (graph_insertLink_ge s i r hir)
+  · have hc := graph_insertLink_connected s hs i r hir
+    have h := hc.dist_triangle (u := i) (v := r) (w := v)
+    have he : (graph (insertLink s i r hir)).dist i r = 1 :=
+      SimpleGraph.dist_eq_one_iff_adj.mpr (graph_insertLink_adj s i r hir)
+    have hrv := (hs r v).dist_anti (graph_insertLink_ge s i r hir)
+    omega
+
+noncomputable def linkSaving (G : SimpleGraph (Fin n)) (i r v : Fin n) : ℝ :=
+  (G.dist i v : ℝ) - min (G.dist i v : ℝ) (1 + (G.dist r v : ℝ))
+
+lemma linkSaving_nonneg (G : SimpleGraph (Fin n)) (i r v : Fin n) :
+    0 ≤ linkSaving G i r v := by
+  exact sub_nonneg.mpr (min_le_left _ _)
+
+lemma nash_linkSaving_sum_le (α : ℝ≥0) (s : Profile n) (hs : (graph s).Connected)
+    (hNash : IsNashEquilibrium α s) (i r : Fin n) (hir : i ≠ r) :
+    (∑ v : Fin n, linkSaving (graph s) i r v) ≤ (α : ℝ) := by
+  have h := nash_finiteCost_le α s (insertLink s i r hir) hs
+    (graph_insertLink_connected s hs i r hir) hNash i
+    (fun j hj => insertLink_other s i r j hir hj)
+  have hcard : ((insertLink s i r hir i).val.ncard : ℝ) ≤ (s i).val.ncard + 1 :=
+    by exact_mod_cast insertLink_card_le s i r hir
+  have hdist : distanceSum (graph (insertLink s i r hir)) i ≤
+      ∑ v : Fin n, min ((graph s).dist i v : ℝ) (1 + ((graph s).dist r v : ℝ)) := by
+    apply Finset.sum_le_sum
+    intro v _
+    exact_mod_cast insertLink_dist_le s hs i r hir v
+  have hmul := mul_le_mul_of_nonneg_left hcard α.coe_nonneg
+  unfold finiteCost at h
+  unfold linkSaving
+  rw [Finset.sum_sub_distrib]
+  change distanceSum (graph s) i - _ ≤ _
+  nlinarith
+
+lemma tree_nash_dist_bound (n : ℕ) (hn : 2 ≤ n) (α : ℝ≥0) (s : Profile n)
+    (hNash : IsNashEquilibrium α s) (hTree : (graph s).IsTree) (a b : Fin n) :
+    ((graph s).dist a b : ℝ) ≤ 3 + 4 * (α : ℝ) / n := by
+  have hnpos : (0 : ℝ) < n := by exact_mod_cast (by omega : 0 < n)
+  by_cases hsmall : (graph s).dist a b ≤ 3
+  · have hsmallR : ((graph s).dist a b : ℝ) ≤ 3 := by exact_mod_cast hsmall
+    have hnonneg : 0 ≤ 4 * (α : ℝ) / n := by positivity
+    linarith
+  obtain ⟨r, hleft, hright, hsep⟩ := tree_midpoint hTree a b
+  let k := (graph s).dist a b / 2
+  have hk : 2 ≤ k := by dsimp [k]; omega
+  have har : a ≠ r := by
+    intro h; subst r
+    simp only [SimpleGraph.dist_self] at hleft
+    dsimp [k] at hk; omega
+  have hbr : b ≠ r := by
+    intro h; subst r
+    simp only [SimpleGraph.dist_self] at hright
+    dsimp [k] at hk; omega
+  have ha := nash_linkSaving_sum_le α s hTree.connected hNash a r har
+  have hb := nash_linkSaving_sum_le α s hTree.connected hNash b r hbr
+  have hpoint (v : Fin n) : (k : ℝ) - 1 ≤
+      linkSaving (graph s) a r v + linkSaving (graph s) b r v := by
+    have hna := linkSaving_nonneg (graph s) a r v
+    have hnb := linkSaving_nonneg (graph s) b r v
+    rcases hsep v with hv | hv
+    · have hvR : ((graph s).dist a v : ℝ) =
+          (k : ℝ) + ((graph s).dist r v : ℝ) := by
+        rw [hleft] at hv
+        exact_mod_cast hv
+      have hm := min_le_right ((graph s).dist a v : ℝ)
+        (1 + ((graph s).dist r v : ℝ))
+      unfold linkSaving at *
+      linarith
+    · have hvR : ((graph s).dist b v : ℝ) =
+          ((graph s).dist b r : ℝ) + ((graph s).dist r v : ℝ) := by exact_mod_cast hv
+      have hrR : (k : ℝ) ≤ (graph s).dist b r := by exact_mod_cast hright
+      have hm := min_le_right ((graph s).dist b v : ℝ)
+        (1 + ((graph s).dist r v : ℝ))
+      unfold linkSaving at *
+      linarith
+  have hsum := Finset.sum_le_sum (fun v (_ : v ∈ (Finset.univ : Finset (Fin n))) => hpoint v)
+  simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+    Finset.sum_add_distrib] at hsum
+  have hD : (graph s).dist a b ≤ 2 * k + 1 := by dsimp [k]; omega
+  have hDR : ((graph s).dist a b : ℝ) ≤ 2 * (k : ℝ) + 1 := by exact_mod_cast hD
+  have hcalc : ((graph s).dist a b : ℝ) - 3 ≤ 4 * (α : ℝ) / n :=
+    (le_div_iff₀ hnpos).mpr (by nlinarith)
+  linarith
+
+end Lax899194Proofs
+import Lax899194Proofs.Costs
+import Mathlib.Combinatorics.SimpleGraph.Acyclic
+
+namespace Lax899194Proofs
+
+open Lax899194.NetworkCreationGame Lax899194.NashEquilibrium
+open scoped NNReal ENNReal BigOperators
+
+variable {n : ℕ}
+
+lemma eraseLink_other (s : Profile n) (i r j : Fin n) (hji : j ≠ i) :
+    eraseLink s i r j = s j := by
+  apply Subtype.ext
+  simp [eraseLink, hji]
+
+lemma graph_eraseLink_eq (s : Profile n) (i r : Fin n)
+    (hr : i ∈ (s r).val) : graph (eraseLink s i r) = graph s := by
+  have hir : i ≠ r := by
+    intro h; subst r; exact (s i).property hr
+  apply SimpleGraph.ext
+  funext a b
+  apply propext
+  change (b ∈ (eraseLink s i r a).val ∨ a ∈ (eraseLink s i r b).val) ↔
+    (b ∈ (s a).val ∨ a ∈ (s b).val)
+  by_cases ha : a = i
+  · subst a
+    by_cases hb : b = i
+    · subst b; simp [eraseLink, (s i).property]
+    · by_cases hbr : b = r
+      · subst b; simp [eraseLink, hir.symm, hr]
+      · simp [eraseLink, hb, hbr]
+  · by_cases hb : b = i
+    · subst b
+      by_cases har : a = r
+      · subst a; simp [eraseLink, hir.symm, hr]
+      · simp [eraseLink, ha, har]
+    · simp [eraseLink, ha, hb]
+
+lemma nash_no_double_purchase (α : ℝ≥0) (hα : 0 < α) (s : Profile n)
+    (hs : (graph s).Connected) (hNash : IsNashEquilibrium α s)
+    (i r : Fin n) (hr : r ∈ (s i).val) : i ∉ (s r).val := by
+  intro hi
+  have he := graph_eraseLink_eq s i r hi
+  have ht : (graph (eraseLink s i r)).Connected := by rw [he]; exact hs
+  have hc := nash_finiteCost_le α s (eraseLink s i r) hs ht hNash i
+    (fun j hj => eraseLink_other s i r j hj)
+  have hcard : (eraseLink s i r i).val.ncard + 1 = (s i).val.ncard := by
+    simp only [eraseLink, Subtype.coe_mk]
+    exact Set.ncard_sdiff_singleton_add_one hr
+  have hcardR : ((eraseLink s i r i).val.ncard : ℝ) + 1 = (s i).val.ncard :=
+    by exact_mod_cast hcard
+  have hαR : (0 : ℝ) < α := by exact_mod_cast hα
+  unfold finiteCost at hc
+  rw [he] at hc
+  nlinarith
+
+abbrev Purchase (s : Profile n) := Σ i : Fin n, {j : Fin n // j ∈ (s i).val}
+
+def purchaseEdge (s : Profile n) (p : Purchase s) : (graph s).edgeSet :=
+  ⟨s(p.1, p.2.val), (SimpleGraph.mem_edgeSet (graph s)).mpr (Or.inl p.2.property)⟩
+
+lemma purchaseEdge_surjective (s : Profile n) : Function.Surjective (purchaseEdge s) := by
+  intro e
+  obtain ⟨e, he⟩ := e
+  induction e using Sym2.inductionOn with
+  | hf i j =>
+    rcases (SimpleGraph.mem_edgeSet (graph s)).mp he with h | h
+    · exact ⟨⟨i, j, h⟩, rfl⟩
+    · refine ⟨⟨j, i, h⟩, ?_⟩
+      apply Subtype.ext
+      exact Sym2.eq_swap
+
+lemma purchase_card (s : Profile n) : Nat.card (Purchase s) = ∑ i : Fin n, (s i).val.ncard := by
+  classical
+  rw [Nat.card_sigma]
+  apply Finset.sum_congr rfl
+  intro i _
+  rw [Nat.card_eq_fintype_card, Set.fintypeCard_eq_ncard]
+
+lemma purchaseEdge_injective (s : Profile n)
+    (hno : ∀ i r, r ∈ (s i).val → i ∉ (s r).val) :
+    Function.Injective (purchaseEdge s) := by
+  rintro ⟨i, j, hj⟩ ⟨a, b, hb⟩ he
+  have h : s(i, j) = s(a, b) := congrArg Subtype.val he
+  rcases Sym2.eq_iff.mp h with ⟨rfl, rfl⟩ | ⟨hia, hjb⟩
+  · rfl
+  · subst a; subst b
+    exact False.elim (hno i j hj hb)
+
+lemma connected_purchase_count (s : Profile n) (hs : (graph s).Connected) :
+    n - 1 ≤ ∑ i : Fin n, (s i).val.ncard := by
+  have he := hs.card_vert_le_card_edgeSet_add_one
+  have hp := Nat.card_le_card_of_surjective (purchaseEdge s) (purchaseEdge_surjective s)
+  rw [purchase_card] at hp
+  simp only [Nat.card_eq_fintype_card, Fintype.card_fin] at he
+  omega
+
+lemma tree_nash_purchase_count (α : ℝ≥0) (hα : 0 < α) (s : Profile n)
+    (hNash : IsNashEquilibrium α s) (hTree : (graph s).IsTree) :
+    ∑ i : Fin n, (s i).val.ncard = n - 1 := by
+  have hp := Nat.card_congr (Equiv.ofBijective (purchaseEdge s)
+    ⟨purchaseEdge_injective s (nash_no_double_purchase α hα s hTree.connected hNash),
+      purchaseEdge_surjective s⟩)
+  rw [purchase_card] at hp
+  have he := (SimpleGraph.isTree_iff_connected_and_card.mp hTree).2
+  simp only [Nat.card_eq_fintype_card, Fintype.card_fin] at he
+  omega
+
+end Lax899194Proofs
+import Lax899194Proofs.Ownership
+import Lax899194Proofs.NashDistance
+
+namespace Lax899194Proofs
+
+open Lax899194.NetworkCreationGame Lax899194.PlayerCost Lax899194.SocialCost
+open Lax899194.NashEquilibrium Lax899194.InefficiencyRatio
+open scoped NNReal ENNReal BigOperators
+
+variable {n : ℕ}
+
+lemma socialCost_eq_top_of_not_connected (hn : 0 < n) (α : ℝ≥0) (s : Profile n)
+    (hs : ¬(graph s).Connected) : socialCost α s = ⊤ := by
+  classical
+  let : Nonempty (Fin n) := ⟨⟨0, hn⟩⟩
+  have h : ¬∀ i j : Fin n, (graph s).Reachable i j := fun h => hs ⟨h⟩
+  push Not at h
+  obtain ⟨i, j, hij⟩ := h
+  have hd : ((graph s).edist i j).toENNReal = ⊤ := by
+    simp [(graph s).edist_eq_top_of_not_reachable hij]
+  have hp : playerCost α s i = ⊤ := by
+    unfold playerCost
+    rw [ENNReal.sum_eq_top.mpr ⟨j, Finset.mem_univ j, hd⟩, add_top]
+  exact ENNReal.sum_eq_top.mpr ⟨i, Finset.mem_univ i, hp⟩
+
+lemma distanceSum_erase (G : SimpleGraph (Fin n)) (i : Fin n) :
+    distanceSum G i = ∑ j ∈ Finset.univ.erase i, (G.dist i j : ℝ) := by
+  classical
+  have h := Finset.sum_erase_add (Finset.univ : Finset (Fin n))
+    (fun j => (G.dist i j : ℝ)) (Finset.mem_univ i)
+  simp_all [distanceSum]
+
+lemma connected_distanceSum_lower (G : SimpleGraph (Fin n)) (hG : G.Connected) (i : Fin n) :
+    (n - 1 : ℕ) ≤ distanceSum G i := by
+  classical
+  rw [distanceSum_erase]
+  have h : (∑ _j ∈ (Finset.univ : Finset (Fin n)).erase i, (1 : ℝ)) ≤
+      ∑ j ∈ Finset.univ.erase i, (G.dist i j : ℝ) := by
+    apply Finset.sum_le_sum
+    intro j hj
+    have hji := (Finset.mem_erase.mp hj).1
+    exact_mod_cast hG.pos_dist_of_ne hji.symm
+  simpa using h
+
+lemma finiteCost_sum (α : ℝ≥0) (s : Profile n) :
+    (∑ i : Fin n, finiteCost α s i) =
+      (α : ℝ) * (∑ i : Fin n, (s i).val.ncard : ℕ) +
+        ∑ i : Fin n, distanceSum (graph s) i := by
+  simp [finiteCost, Finset.sum_add_distrib, ← Finset.mul_sum]
+
+lemma connected_socialCost_lower_real (α : ℝ≥0) (s : Profile n)
+    (hs : (graph s).Connected) :
+    (α : ℝ) * (n - 1 : ℕ) + (n : ℝ) * (n - 1 : ℕ) ≤ (socialCost α s).toReal := by
+  rw [socialCost_toReal α s hs, finiteCost_sum]
+  have hp : (n - 1 : ℕ) ≤ (∑ i : Fin n, (s i).val.ncard : ℕ) :=
+    connected_purchase_count s hs
+  have hpR : ((n - 1 : ℕ) : ℝ) ≤ (∑ i : Fin n, (s i).val.ncard : ℕ) :=
+    by exact_mod_cast hp
+  have hd := Finset.sum_le_sum (fun i (_ : i ∈ (Finset.univ : Finset (Fin n))) =>
+    connected_distanceSum_lower (graph s) hs i)
+  simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at hd
+  exact add_le_add (mul_le_mul_of_nonneg_left hpR α.coe_nonneg) hd
+
+noncomputable def costLowerBound (n : ℕ) (α : ℝ≥0) : ℝ≥0∞ :=
+  (α : ℝ≥0∞) * (n - 1 : ℕ) + (n : ℝ≥0∞) * (n - 1 : ℕ)
+
+lemma costLowerBound_ne_top (n : ℕ) (α : ℝ≥0) : costLowerBound n α ≠ ⊤ := by
+  unfold costLowerBound
+  finiteness
+
+lemma costLowerBound_toReal (n : ℕ) (α : ℝ≥0) :
+    (costLowerBound n α).toReal =
+      (α : ℝ) * (n - 1 : ℕ) + (n : ℝ) * (n - 1 : ℕ) := by
+  unfold costLowerBound
+  rw [ENNReal.toReal_add (by finiteness) (by finiteness)]
+  simp only [ENNReal.toReal_mul, ENNReal.coe_toReal, ENNReal.toReal_natCast]
+
+lemma socialCost_lower (hn : 0 < n) (α : ℝ≥0) (s : Profile n) :
+    costLowerBound n α ≤ socialCost α s := by
+  by_cases hs : (graph s).Connected
+  · apply (ENNReal.toReal_le_toReal (costLowerBound_ne_top n α)
+      (socialCost_ne_top α s hs)).mp
+    rw [costLowerBound_toReal]
+    exact connected_socialCost_lower_real α s hs
+  · rw [socialCost_eq_top_of_not_connected hn α s hs]
+    exact le_top
+
+lemma optimalCost_lower (hn : 0 < n) (α : ℝ≥0) :
+    costLowerBound n α ≤ optimalCost n α := by
+  exact le_iInf (socialCost_lower hn α)
+
+lemma tree_nash_distanceSum_upper (n : ℕ) (hn : 2 ≤ n) (α : ℝ≥0) (s : Profile n)
+    (hNash : IsNashEquilibrium α s) (hTree : (graph s).IsTree) (i : Fin n) :
+    distanceSum (graph s) i ≤ (n - 1 : ℕ) * (3 + 4 * (α : ℝ) / n) := by
+  classical
+  rw [distanceSum_erase]
+  have h := Finset.sum_le_sum (fun j (_ : j ∈ (Finset.univ : Finset (Fin n)).erase i) =>
+    tree_nash_dist_bound n hn α s hNash hTree i j)
+  simpa only [Finset.sum_const, Finset.card_erase_of_mem (Finset.mem_univ i),
+    Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] using h
+
+lemma tree_nash_socialCost_upper (n : ℕ) (hn : 2 ≤ n) (α : ℝ≥0) (hα : 0 < α)
+    (s : Profile n) (hNash : IsNashEquilibrium α s) (hTree : (graph s).IsTree) :
+    (socialCost α s).toReal ≤
+      5 * (α : ℝ) * (n - 1 : ℕ) + 3 * (n : ℝ) * (n - 1 : ℕ) := by
+  rw [socialCost_toReal α s hTree.connected, finiteCost_sum,
+    tree_nash_purchase_count α hα s hNash hTree]
+  have h := Finset.sum_le_sum (fun i (_ : i ∈ (Finset.univ : Finset (Fin n))) =>
+    tree_nash_distanceSum_upper n hn α s hNash hTree i)
+  simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at h
+  have hn0 : (n : ℝ) ≠ 0 := by exact_mod_cast (by omega : n ≠ 0)
+  have he : (n : ℝ) * ((n - 1 : ℕ) * (3 + 4 * (α : ℝ) / n)) =
+      3 * (n : ℝ) * (n - 1 : ℕ) + 4 * (α : ℝ) * (n - 1 : ℕ) := by
+    field_simp
+  rw [he] at h
+  linarith
+
+end Lax899194Proofs
+import Mathlib.Combinatorics.SimpleGraph.Acyclic
+import Mathlib.Tactic
+
+namespace Lax899194Proofs
+
+open SimpleGraph
+
+variable {V : Type*} {G : SimpleGraph V}
+
+lemma tree_path_length (hG : G.IsTree) {a b : V} {p : G.Walk a b}
+    (hp : p.IsPath) : p.length = G.dist a b := by
+  obtain ⟨q, hq, hlen⟩ := hG.connected.exists_path_of_dist a b
+  have heq : p = q := Subtype.mk.inj
+    (hG.isAcyclic.subsingleton_path a b |>.elim ⟨p, hp⟩ ⟨q, hq⟩)
+  simpa [heq] using hlen
+
+lemma tree_dist_split (hG : G.IsTree) {a b r : V} {p : G.Walk a b}
+    (hp : p.IsPath) (hr : r ∈ p.support) :
+    G.dist a b = G.dist a r + G.dist r b := by
+  obtain ⟨q, t, hq, ht, rfl⟩ := hp.mem_support_iff_exists_append.mp hr
+  rw [← tree_path_length hG hp, Walk.length_append,
+    tree_path_length hG hq, tree_path_length hG ht]
+
+lemma tree_path_separation (hG : G.IsTree) {a b r : V} {p : G.Walk a b}
+    (hp : p.IsPath) (hr : r ∈ p.support) (v : V) :
+    G.dist a v = G.dist a r + G.dist r v ∨
+      G.dist b v = G.dist b r + G.dist r v := by
+  classical
+  obtain ⟨q, hq, _⟩ := hG.connected.exists_path_of_dist a v
+  obtain ⟨t, ht, _⟩ := hG.connected.exists_path_of_dist b v
+  have hmem : r ∈ q.support ∨ r ∈ t.support := by
+    let w := q.append t.reverse
+    have heq : p = w.bypass := Subtype.mk.inj
+      (hG.isAcyclic.subsingleton_path a b |>.elim ⟨p, hp⟩ ⟨w.bypass, w.bypass_isPath⟩)
+    have hw : r ∈ w.support := w.support_bypass_subset_support (heq ▸ hr)
+    simpa [w, Walk.mem_support_append_iff] using hw
+  exact hmem.elim (fun h => Or.inl (tree_dist_split hG hq h))
+    (fun h => Or.inr (tree_dist_split hG ht h))
+
+lemma tree_midpoint (hG : G.IsTree) (a b : V) :
+    ∃ r : V, G.dist a r = G.dist a b / 2 ∧
+      G.dist a b / 2 ≤ G.dist b r ∧
+      (∀ v : V, G.dist a v = G.dist a r + G.dist r v ∨
+        G.dist b v = G.dist b r + G.dist r v) := by
+  obtain ⟨p, hp, hlen⟩ := hG.connected.exists_path_of_dist a b
+  let k := G.dist a b / 2
+  let r := p.getVert k
+  have hk : k ≤ p.length := by dsimp [k]; omega
+  have hleft : G.dist a r = k := by
+    have h := length_eq_dist_of_subwalk hlen (p.isSubwalk_take k)
+    simpa [r, Walk.take_length, Nat.min_eq_left hk] using h.symm
+  have hsplit := tree_dist_split hG hp (p.getVert_mem_support k)
+  refine ⟨r, hleft, ?_, tree_path_separation hG hp (p.getVert_mem_support k)⟩
+  change G.dist a b = G.dist a r + G.dist r b at hsplit
+  rw [SimpleGraph.dist_comm (u := r) (v := b)] at hsplit
+  dsimp [k] at hleft
+  omega
+
+end Lax899194Proofs
+import Lax899194Proofs.SocialBounds
+
+namespace Lax899194Proofs
+
+open Lax899194.NetworkCreationGame Lax899194.PlayerCost Lax899194.SocialCost
+open Lax899194.NashEquilibrium Lax899194.InefficiencyRatio
+open scoped NNReal ENNReal BigOperators
+
+/--
+---
+conclusion: Lax899194.TreeNashEfficiency.statement
+---
+Every tree Nash equilibrium has inefficiency strictly below five.
+
+# Proof strategy
+
+For a path of length $D$, let $r$ be its integer midpoint. Every vertex lies
+beyond $r$ from at least one endpoint. If both endpoints buy a link to $r$,
+their combined distance savings are at least $n(\lfloor D/2\rfloor-1)$.
+The two Nash inequalities bound this by $2\alpha$, giving
+$D\le 3+4\alpha/n$.
+
+Positive edge price rules out duplicate purchases at equilibrium. A tree
+therefore has $n-1$ purchases, and its social cost is at most
+$5\alpha(n-1)+3n(n-1)$. Every connected profile has social cost at least
+$\alpha(n-1)+n(n-1)$; disconnected profiles have infinite cost. Since
+$n\ge2$, the former upper bound is strictly less than five times the latter
+lower bound. The optimum is positive and finite, so division proves the claim.
+
+# Attribution
+
+The conclusion is Theorem 3 of Fabrikant, Luthra, Maneva, Papadimitriou,
+and Shenker, *On a Network Creation Game* (PODC 2003, p. 350).
+This proof uses a midpoint argument instead of the paper's centroid argument.
+Tree paths, distances, and finite edge counting use mathlib.
+-/
+theorem tree_nash_efficiency (n : ℕ) (hn : 2 ≤ n) (α : ℝ≥0) (hα : 0 < α)
+    (s : Profile n) (hNash : IsNashEquilibrium α s) (hTree : (graph s).IsTree) :
+    inefficiencyRatio α s < 5 := by
+  have hnpos : 0 < n := by omega
+  have hnR : (0 : ℝ) < n := by exact_mod_cast hnpos
+  have hn1R : (0 : ℝ) < (n - 1 : ℕ) := by exact_mod_cast (by omega : 0 < n - 1)
+  have hfinite := socialCost_ne_top α s hTree.connected
+  have hoptfinite : optimalCost n α ≠ ⊤ :=
+    ne_top_of_le_ne_top hfinite (iInf_le (fun t : Profile n => socialCost α t) s)
+  have hlower := ENNReal.toReal_mono hoptfinite (optimalCost_lower hnpos α)
+  rw [costLowerBound_toReal] at hlower
+  have hbasepos : (0 : ℝ) < (α : ℝ) * (n - 1 : ℕ) + (n : ℝ) * (n - 1 : ℕ) := by
+    have h₁ := mul_nonneg α.coe_nonneg hn1R.le
+    have h₂ := mul_pos hnR hn1R
+    linarith
+  have hoptzero : optimalCost n α ≠ 0 := by
+    intro h
+    simp only [h, ENNReal.toReal_zero] at hlower
+    linarith
+  have hupper := tree_nash_socialCost_upper n hn α hα s hNash hTree
+  have hstrict : (socialCost α s).toReal < 5 * (optimalCost n α).toReal := by
+    have hgap := mul_pos hnR hn1R
+    nlinarith
+  unfold inefficiencyRatio
+  apply (ENNReal.div_lt_iff (Or.inl hoptzero) (Or.inl hoptfinite)).mpr
+  apply (ENNReal.toReal_lt_toReal hfinite
+    (ENNReal.mul_ne_top (by norm_num) hoptfinite)).mp
+  simpa only [ENNReal.toReal_mul, ENNReal.toReal_ofNat] using hstrict
+
+end Lax899194Proofs

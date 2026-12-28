@@ -1,0 +1,3889 @@
+import Lax544225.SemimetricSpace
+import Mathlib.Data.Set.Lattice
+
+/-!
+---
+title: ε-Ball
+type: definition
+---
+A closed ball consists of all inputs within a chosen distance of its center, including inputs exactly at that distance.
+
+**Definition from the paper.**
+
+Let $(S,d)$ be a semimetric space. Then
+
+$$B(x^*,\epsilon):=\{x\in S\mid d(x,x^*)\leq\epsilon\}$$
+
+is an **$\epsilon$-ball** around $x^*$.
+
+# Formalization notes
+
+Closed inequalities are essential: an input at distance exactly ε must have the same label. Ball membership uses d(x,x*), matching the paper; Lean spells the center `x_star`.
+
+The union of balls with centers in a set $A$ is $\bigcup_{x\in A}B(x,r)$.
+-/
+
+universe u
+
+namespace Lax544225.Balls
+
+open scoped NNReal
+
+open SemimetricSpace
+/-- The closed ε-ball centered at the paper’s point x*. -/
+def ball {S : Type u} (d : Distance S) (_hd : IsSemimetricSpace d)
+    (x_star : S) (ε : ℝ≥0) : Set S :=
+  {x | d x x_star ≤ ε}
+
+/-- The union of closed r-balls with centers in A. -/
+def unionOfBalls {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    (A : Set S) (r : ℝ≥0) : Set S :=
+  {y | ∃ x ∈ A, y ∈ ball d hd x r}
+
+end Lax544225.Balls
+import Lax544225.OrderedSemimetric
+import Mathlib.Data.Real.Basic
+import Mathlib.Data.Int.Cast.Lemmas
+
+/-!
+---
+title: Binary Floating Point Format
+type: definition
+---
+A binary floating-point format specifies a precision and a range of exponents. Its finite values are supplemented by signed zeros, signed infinities, and one NaN. A real-valued embedding assigns distinct positions to these special values.
+
+**Definition from the paper.**
+
+Let $\mathcal F$ be a binary floating point format with $p\in\mathbb N$
+mantissa bits. Its finite nonzero values are triples $(s,c,m)$ representing
+$(-1)^s2^cm$, where $s\in\{0,1\}$,
+$c\in\{c_{\min},\dots,c_{\max}\}\subset\mathbb Z$, and
+
+$$m\in\{k2^{-p}\mid k\in\{1,\dots,2^{p+1}-1\}\}.$$
+
+Each triple satisfies either $m\geq1$ (normal) or $c=c_{\min}$ (subnormal).
+The format also contains $\pm0$, $\mathrm{NaN}$ and $\pm\mathrm{Inf}$.
+Define $\phi:\mathcal F\rightarrow\mathbb R$ by
+
+- $\phi((s,c,m))=(-1)^s2^cm$;
+- $\phi(+0)=0$ and $\phi(-0)=-2^{c_{\min}-p-1}$;
+- $\phi(\mathrm{NaN})=2^{c_{\max}+1}+1$;
+- $\phi(\pm\mathrm{Inf})=\pm2^{c_{\max}+1}$.
+
+# Formalization notes
+
+This is the paper’s single-NaN abstraction, matching the supplied Flocq BinarySingleNaN examples, not the full set of IEEE NaN payloads. A finite mantissa is stored as the integer k with m=k·2^(−p); normality means k≥2^p. The independent order puts −∞ first, then negative finite values, −0, +0, positive finite values, +∞, and NaN. It is not defined by φ.
+-/
+
+universe u
+
+namespace Lax544225.BinaryFloats
+
+open scoped NNReal
+
+/-- The precision and nonempty exponent interval of a binary format. -/
+structure Format where
+  /-- Number of fractional bits in the significand. -/
+  precision : ℕ
+  /-- Least allowed exponent. -/
+  minExponent : ℤ
+  /-- Greatest allowed exponent. -/
+  maxExponent : ℤ
+  /-- The exponent interval is nonempty. -/
+  exponent_le : minExponent ≤ maxExponent
+
+/-- Canonical data for a nonzero finite number in a format. -/
+structure FiniteValue (F : Format) where
+  /-- Sign bit: 0 is positive and 1 is negative. -/
+  sign : Fin 2
+  /-- The exponent of the value. -/
+  exponent : ℤ
+  /-- The integer significand before scaling by 2^(−p). -/
+  mantissa : ℕ
+  /-- The exponent is allowed by the format. -/
+  exponent_mem : F.minExponent ≤ exponent ∧ exponent ≤ F.maxExponent
+  /-- The significand is nonzero and less than 2^(p+1). -/
+  mantissa_mem : 0 < mantissa ∧ mantissa < 2 ^ (F.precision + 1)
+  /-- A significand below the normal range occurs only at the minimum exponent. -/
+  canonical : 2 ^ F.precision ≤ mantissa ∨ exponent = F.minExponent
+
+/-- Canonical finite data and the four signed special values together with one NaN. -/
+inductive Value (F : Format)
+  /-- A nonzero finite floating-point value. -/
+  | finite : FiniteValue F → Value F
+  /-- A signed zero. -/
+  | zero : Fin 2 → Value F
+  /-- A signed infinity. -/
+  | infinity : Fin 2 → Value F
+  /-- The single, greatest NaN value. -/
+  | nan : Value F
+
+/-- The exact ordinary real value of canonical finite data. -/
+noncomputable def finiteReal {F : Format} (f : FiniteValue F) : ℝ :=
+  (-1 : ℝ) ^ f.sign.val * (2 : ℝ) ^ f.exponent *
+    ((f.mantissa : ℝ) * (2 : ℝ) ^ (-(F.precision : ℤ)))
+
+/-- The real embedding including separated signed zeros and bounded special values. -/
+noncomputable def phi (F : Format) : Value F → ℝ
+  | .finite f => finiteReal f
+  | .zero s => if s.val = 0 then 0 else -(2 : ℝ) ^ (F.minExponent - (F.precision : ℤ) - 1)
+  | .infinity s => if s.val = 0 then (2 : ℝ) ^ (F.maxExponent + 1)
+    else -(2 : ℝ) ^ (F.maxExponent + 1)
+  | .nan => (2 : ℝ) ^ (F.maxExponent + 1) + 1
+
+/-- The position of each sign and special-value category in the total order. -/
+def category {F : Format} : Value F → ℕ
+  | .finite f => if f.sign.val = 0 then 4 else 1
+  | .zero s => if s.val = 0 then 3 else 2
+  | .infinity s => if s.val = 0 then 5 else 0
+  | .nan => 6
+
+/-- The ordinary finite value used to order members within a finite category. -/
+noncomputable def withinCategory {F : Format} : Value F → ℝ
+  | .finite f => finiteReal f
+  | _ => 0
+
+/-- IEEE category order with one positive NaN and exact comparison of finite values. -/
+def ieeeLe (F : Format) (x y : Value F) : Prop :=
+  category x < category y ∨
+    (category x = category y ∧ withinCategory x ≤ withinCategory y)
+
+end Lax544225.BinaryFloats
+import Lax544225.Balls
+import Mathlib.Order.Cover
+
+/-!
+---
+title: Successor and Boundary
+type: definition
+---
+An immediate successor is the next point in the order, with no point in between. The boundary of a subset consists of its points adjacent to points outside it; the complement has its own boundary.
+
+**Definition from the paper.**
+
+In a totally ordered semimetric space $(S,<,d)$, $Succ(x,y)$ holds if
+$x<y$ and there is no $z$ with $x<z<y$.
+For each subset $S'\subseteq S$, its **boundary** is
+
+$$\partial S':=\{x\in S'\mid\exists y\notin S',\ Succ(x,y)\lor Succ(y,x)\},$$
+
+and its **complement boundary** is
+
+$$\overline{\partial}S':=\{x\notin S'\mid\exists y\in S',\ Succ(x,y)\lor Succ(y,x)\}.$$
+
+# Formalization notes
+
+Successor is the standard mathlib cover relation `CovBy`, with the paper's name retained as an alias. The complement boundary is written directly as `boundary S'ᶜ`.
+
+-/
+
+universe u
+
+namespace Lax544225.Boundary
+
+open scoped NNReal
+
+open SemimetricSpace Balls
+/-- Consecutive points in a linear order. -/
+abbrev Successor {S : Type u} [LinearOrder S] (x y : S) : Prop :=
+  CovBy x y
+
+/-- Points of S' adjacent to its complement in the ambient order. -/
+def boundary {S : Type u} [LinearOrder S] (S' : Set S) : Set S :=
+  {x | x ∈ S' ∧ ∃ y ∈ S'ᶜ, Successor x y ∨ Successor y x}
+
+end Lax544225.Boundary
+import Lax544225.Boundary
+import Lax544225.OrderedSemimetric
+
+/-!
+---
+title: Theorem 3 — Boundary covering characterization
+type: theorem
+---
+In a finite ordered space, the covering criterion can be expressed using the boundaries of the two sides of each cut.
+
+**Statement from the paper.**
+
+Let $(S,<,d)$ be a finite totally ordered semimetric space and
+$\mu\geq0$, $\epsilon>0$. The following statements are equivalent:
+
+1. For every nonempty proper subset $S'\subset S$, there exists $x\in S$
+   such that either
+
+   $$x\in S'\quad\text{and}\quad B(x,\mu)\subseteq\bigcup_{x'\in S\setminus S'}B(x',\epsilon),$$
+
+   or
+
+   $$x\in S\setminus S'\quad\text{and}\quad B(x,\mu)\subseteq\bigcup_{x'\in S'}B(x',\epsilon).$$
+
+2. For every nonempty proper subset $S'\subset S$, there exists $x\in S$
+   such that either
+
+   $$x\in S'\quad\text{and}\quad B(x,\mu)\cap S'\subseteq\bigcup_{x'\in\overline{\partial}S'}B(x',\epsilon),$$
+
+   or
+
+   $$x\in S\setminus S'\quad\text{and}\quad B(x,\mu)\cap(S\setminus S')\subseteq\bigcup_{x'\in\partial S'}B(x',\epsilon).$$
+
+# Formalization notes
+
+Both directions are stated together as in the paper. Their separate arguments
+remain supporting lemmas in the proof package.
+-/
+
+universe u
+
+namespace Lax544225.BoundaryCoveringCharacterization
+
+open scoped NNReal
+open SemimetricSpace OrderedSemimetric Balls Boundary
+
+/-- In a finite totally ordered semimetric space, covering every proper cut is equivalent to covering its within-side μ-ball from the opposite boundary. -/
+axiom theorem3 {S : Type u} [Finite S] [LinearOrder S] (d : Distance S)
+    (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (μ : ℝ≥0) (ε : ℝ>0) :
+    (∀ S' : Set S, S'.Nonempty → S'ᶜ.Nonempty →
+      ∃ x, (x ∈ S' ∧ ball d hd.1 x μ ⊆ unionOfBalls d hd.1 S'ᶜ ε) ∨
+        (x ∈ S'ᶜ ∧ ball d hd.1 x μ ⊆ unionOfBalls d hd.1 S' ε)) ↔ (∀ S' : Set S, S'.Nonempty → S'ᶜ.Nonempty →
+      ∃ x, (x ∈ S' ∧ ball d hd.1 x μ ∩ S' ⊆ unionOfBalls d hd.1 (boundary S'ᶜ) ε) ∨
+        (x ∈ S'ᶜ ∧ ball d hd.1 x μ ∩ S'ᶜ ⊆ unionOfBalls d hd.1 (boundary S') ε))
+
+end Lax544225.BoundaryCoveringCharacterization
+import Lax544225.Boundary
+import Lax544225.PartitionRobustness
+import Lax544225.OrderedSemimetric
+
+/-!
+---
+title: Corollary 1 — Boundary criterion for triviality
+type: corollary
+---
+In a finite totally ordered semimetric space, only-trivial robustness is equivalent to opposite-boundary covering of every nonempty proper cut.
+
+# Formalization notes
+
+Both directions are stated together as in the paper. Their separate arguments
+remain supporting lemmas in the proof package.
+-/
+
+universe u
+
+namespace Lax544225.BoundaryExistence
+
+open scoped NNReal
+open SemimetricSpace OrderedSemimetric PartitionRobustness Boundary Balls
+
+/-- In a finite totally ordered semimetric space, only-trivial robustness is equivalent to opposite-boundary covering of every nonempty proper cut. -/
+axiom corollary1 {S : Type u} [Finite S] [LinearOrder S] (d : Distance S)
+    (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (μ : ℝ≥0) (ε : ℝ>0) :
+    OnlyTrivial d hd.1 μ ε ↔ (∀ S' : Set S, S'.Nonempty → S'ᶜ.Nonempty →
+      ∃ x, (x ∈ S' ∧ ball d hd.1 x μ ∩ S' ⊆ unionOfBalls d hd.1 (boundary S'ᶜ) ε) ∨
+        (x ∈ S'ᶜ ∧ ball d hd.1 x μ ∩ S'ᶜ ⊆ unionOfBalls d hd.1 (boundary S') ε))
+
+end Lax544225.BoundaryExistence
+import Mathlib.Data.Fin.Basic
+
+/-!
+---
+title: Classifier
+type: definition
+---
+A classifier assigns a class to every input, and every class occurs for at least one input.
+
+**Definition from the paper.**
+
+Let $S$ be a set of inputs and $[n]$ a set of classes. A **classifier** is a
+total, surjective function $c:S\rightarrow[n]$.
+
+# Formalization notes
+
+Fin n labels the classes from 0 to n−1; adding 1 recovers the paper’s labels 1 to n. Surjectivity is retained. Existence of a classifier on a nonempty carrier implies n > 0.
+-/
+
+universe u
+
+namespace Lax544225.Classifier
+
+/-- A total classifier in which every label occurs. -/
+structure Classifier (S : Type u) (n : ℕ) where
+  /-- The label assigned to each input. -/
+  label : S → Fin n
+  /-- Every class has a representative. -/
+  surjective : Function.Surjective label
+
+end Lax544225.Classifier
+import Lax544225.EpsilonRobustness
+import Lax544225.PartitionRobustness
+
+/-!
+---
+title: Classifier–Partition Robustness Equivalence
+type: theorem
+---
+Every classifier induces a valid finite partition into its label classes.
+A classifier is $(\mu,\epsilon)$-robust if and only if its induced partition is
+$(\mu,\epsilon)$-robust, for $\mu\geq0$ and $\epsilon>0$.
+
+These statements connect the classifier definitions to the partition results,
+including Corollaries 2 and 3. Surjectivity of the classifier ensures that every
+class is nonempty.
+
+# Formalization notes
+
+The equivalence accepts a validity certificate `hP` for the induced partition;
+the first statement supplies this certificate for every classifier. The result
+holds for any such certificate. These are supplementary statements derived from
+the paper's definitions, without additional PDF markers.
+-/
+
+universe u
+
+namespace Lax544225.ClassifierPartitionEquivalence
+
+open scoped NNReal
+open Classifier SemimetricSpace Partitions EpsilonRobustness PartitionRobustness
+
+/-- The label classes of every classifier form a valid finite partition. -/
+axiom classifierInducedPartition_isPartition {S : Type u} {n : ℕ}
+    (c : Classifier S n) : IsPartition (classifierInducedPartition c)
+
+/-- Classifier robustness is equivalent to robustness of the induced partition. -/
+axiom muEpsilonRobust_iff {S : Type u} {n : ℕ} (d : Distance S)
+    (hd : IsSemimetricSpace d) (c : Classifier S n)
+    (hP : IsPartition (classifierInducedPartition c)) (μ : ℝ≥0) (ε : ℝ>0) :
+    MuEpsilonRobustClassifier d hd c μ ε ↔
+      MuEpsilonRobustPartition d hd (classifierInducedPartition c) hP μ ε
+
+end Lax544225.ClassifierPartitionEquivalence
+import Lax544225.PartitionRobustness
+
+/-!
+---
+title: Theorem 1 — Covering characterization of robustness
+type: theorem
+---
+A partition is robust exactly when every input has a nearby point that stays beyond the robustness radius of all points outside its part.
+
+**Statement from the paper.**
+
+Let $(S,d)$ be a semimetric space, $P:=\{S_1,\dots,S_n\}$ a partition of $S$,
+and $\mu\geq0$, $\epsilon>0$. The following are equivalent:
+
+1. $P$ is $(\mu,\epsilon)$-robust.
+2. For all $S_i\in P$ and all $x\in S_i$,
+
+   $$B(x,\mu)\not\subseteq\bigcup_{x^*\in S\setminus S_i}B(x^*,\epsilon).$$
+
+# Formalization notes
+
+Both directions are stated together as in the paper. Their separate arguments
+remain supporting lemmas in the proof package.
+-/
+
+universe u
+
+namespace Lax544225.CoveringCharacterization
+
+open scoped NNReal
+open SemimetricSpace Partitions PartitionRobustness Balls
+
+/-- A finite partition is (μ,ε)-robust exactly when no μ-ball centered in a part is covered by ε-balls from its complement. -/
+axiom theorem1 {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d) (P : Set (Set S))
+    (hP : IsPartition P) (μ : ℝ≥0) (ε : ℝ>0) :
+    MuEpsilonRobustPartition d hd P hP μ ε ↔ (∀ Sᵢ ∈ P, ∀ x ∈ Sᵢ, ¬ ball d hd x μ ⊆ unionOfBalls d hd Sᵢᶜ ε)
+
+end Lax544225.CoveringCharacterization
+import Lax544225.Balls
+import Mathlib.Logic.Relation
+import Mathlib.Data.Set.Finite.Basic
+
+/-!
+---
+title: μ-Decomposition
+type: definition
+---
+A decomposition covers the space by pieces that contain every sufficiently nearby point of each of their members. Overlapping pieces form chains connecting any two inputs.
+
+**Definition from the paper.**
+
+A collection of nonempty sets $D:=\{D_1,\dots,D_p\}$ is a
+**$\mu$-decomposition** of a semimetric space $(S,d)$ if and only if
+
+1. For each $x\in D_i$, $B(x,\mu)\subseteq D_i$.
+2. For each $x_1,x_2\in S$, there is a sequence of sets
+   $D_{i_1},\dots,D_{i_n}\in D$ such that
+   $D_{i_j}\cap D_{i_{j+1}}\neq\emptyset$ for consecutive members,
+   $x_1\in D_{i_1}$, and $x_2\in D_{i_n}$.
+
+# Formalization notes
+
+The definition depends only on μ; ε appears in the applications. `Chain D A B` names a finite overlap chain, including a chain consisting of a single member. Membership of each endpoint member and each link is explicit. Finiteness concerns the family, not the sizes of its members.
+-/
+
+universe u
+
+namespace Lax544225.Decomposition
+
+open scoped NNReal
+
+open SemimetricSpace Balls
+/-- A finite chain of overlap steps between members of D, allowing zero steps. -/
+def Chain {S : Type u} (D : Set (Set S)) (A B : Set S) : Prop :=
+  A ∈ D ∧ B ∈ D ∧
+    Relation.ReflTransGen (fun C E => C ∈ D ∧ E ∈ D ∧ (C ∩ E).Nonempty) A B
+
+/-- A finite family of nonempty μ-closed pieces connected by overlaps. -/
+def IsDecomposition {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    (D : Set (Set S)) (μ : ℝ≥0) : Prop :=
+  D.Finite ∧ (∀ A ∈ D, A.Nonempty) ∧
+    (∀ A ∈ D, ∀ x ∈ A, ball d hd x μ ⊆ A) ∧
+    (∀ x y, ∃ A ∈ D, ∃ B ∈ D, x ∈ A ∧ y ∈ B ∧
+      Chain D A B)
+
+end Lax544225.Decomposition
+import Lax544225.Decomposition
+import Lax544225.PartitionRobustness
+
+/-!
+---
+title: Theorem 5 — Decomposition transfers triviality
+type: theorem
+---
+If every piece of a closed, overlapping decomposition admits only a trivial robust partition, then so does the whole space.
+
+**Statement from the paper.**
+
+Let $(S,d)$ be a semimetric space with $\mu\geq0$, $\epsilon>0$, and let
+$D$ be a $\mu$-decomposition of $S$. If each $D_i\in D$ has the
+trivial partition as its only $(\mu,\epsilon)$-robust partition, then the only
+$(\mu,\epsilon)$-robust partition on $S$ is trivial.
+-/
+
+universe u
+
+namespace Lax544225.DecompositionObstruction
+
+open scoped NNReal
+
+open SemimetricSpace Decomposition PartitionRobustness
+
+/-- Triviality of robust partitions on each decomposition piece implies global triviality. -/
+axiom theorem5 {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    (D : Set (Set S)) (μ : ℝ≥0) (ε : ℝ>0)
+    (hD : IsDecomposition d hd D μ)
+    (hlocal : ∀ Dᵢ ∈ D,
+      let dᵢ : Distance Dᵢ := fun x y => d x.val y.val
+      ∀ hDᵢ : IsSemimetricSpace dᵢ, OnlyTrivial dᵢ hDᵢ μ ε) :
+    OnlyTrivial d hd μ ε
+
+end Lax544225.DecompositionObstruction
+import Lax544225.Classifier
+import Lax544225.SemimetricSpace
+
+/-!
+---
+title: ε-Robustness
+type: definition
+---
+Local robustness means that all inputs sufficiently close to a given input have the same label. Global robustness requires this at every input. Relaxed robustness allows each input to move a short distance to a locally robust input with the same label.
+
+**Definition from the paper.**
+
+Let $(S,d)$ be a semimetric space. A classifier $c:S\rightarrow[n]$ is
+**locally robust** at a point $x^*\in S$ for $\epsilon>0$ if
+
+$$\forall x\in S\;[d(x,x^*)\leq\epsilon\rightarrow c(x)=c(x^*)].$$
+
+The classifier is **globally $\epsilon$-robust** if it is locally
+$\epsilon$-robust at every point.
+
+The classifier is **$(\mu,\epsilon)$-robust**, for
+$\mu\in\mathbb{R}_{\geq0}$ and $\epsilon\in\mathbb{R}_{>0}$, if for every
+$x\in S$ there exists $x'\in S$ with $d(x,x')\leq\mu$ such that
+$c(x)=c(x')$ and $c$ is locally $\epsilon$-robust at $x'$.
+
+# Formalization notes
+
+Each predicate requires evidence that the distance defines a semimetric space. The parameter types encode μ ≥ 0 and ε > 0 directly: `μ : ℝ≥0` and `ε : ℝ>0`. The latter is the subtype of strictly positive real numbers; no separate positivity hypothesis is needed. No robustness predicate can be applied at ε=0. The same-label requirement is present even when μ>ε. In Lean, `x_star` denotes the paper’s reference point $x^*$ and `x` the quantified input. Both robustness definitions use the paper’s distance inequalities directly; their ball characterizations are proved in the proof package.
+-/
+
+universe u
+
+namespace Lax544225.EpsilonRobustness
+
+open scoped NNReal
+
+open Classifier SemimetricSpace
+/-- Local robustness at the paper’s reference point x*. -/
+def LocallyEpsilonRobust {S : Type u} {n : ℕ} (d : Distance S) (_hd : IsSemimetricSpace d)
+    (c : Classifier S n) (ε : ℝ>0) (x_star : S) : Prop :=
+  ∀ x, d x x_star ≤ ε → c.label x = c.label x_star
+
+/-- Local robustness at every input. -/
+def GloballyEpsilonRobust {S : Type u} {n : ℕ} (d : Distance S) (hd : IsSemimetricSpace d)
+    (c : Classifier S n) (ε : ℝ>0) : Prop :=
+  ∀ x, LocallyEpsilonRobust d hd c ε x
+
+/-- (μ,ε)-robustness: each input is μ-close to a same-label locally ε-robust input. -/
+def MuEpsilonRobustClassifier {S : Type u} {n : ℕ} (d : Distance S) (hd : IsSemimetricSpace d)
+    (c : Classifier S n) (μ : ℝ≥0) (ε : ℝ>0) : Prop :=
+  ∀ x, ∃ x', d x x' ≤ μ ∧ c.label x = c.label x' ∧ LocallyEpsilonRobust d hd c ε x'
+
+end Lax544225.EpsilonRobustness
+import Lax544225.BinaryFloats
+
+/-!
+---
+title: Absolute Floating-Point Distance
+type: definition
+---
+The distance between two floating-point values is the absolute difference of their real embeddings. Together with the IEEE total order, it forms an ordered semimetric space.
+
+**Definition from the paper.**
+
+Let $\mathcal F$ and $\phi$ be the binary floating-point format and embedding defined above. Set
+
+$$d_1(f_1,f_2):=|\phi(f_1)-\phi(f_2)|.$$
+
+Then $(\mathcal F,<_{IEEE},d_1)$ is an ordered semimetric space, where $<_{IEEE}$ is the IEEE total order.
+
+# Formalization notes
+
+The format uses the paper’s single-NaN abstraction and independently defined IEEE category order.
+-/
+
+universe u
+
+namespace Lax544225.FloatAbsoluteSpace
+
+open BinaryFloats OrderedSemimetric
+open scoped NNReal
+
+/-- Absolute embedded distance d₁. -/
+noncomputable def absDistance (F : Format) (f₁ f₂ : Value F) : ℝ≥0 :=
+  Real.toNNReal (|phi F f₁ - phi F f₂|)
+
+/-- The absolute-distance construction is an ordered semimetric space. -/
+axiom proposition1_absolute (F : Format) : IsOrderedSemimetricSpace (absDistance F) (ieeeLe F)
+
+end Lax544225.FloatAbsoluteSpace
+import Lax544225.FloatAbsoluteSpace
+
+/-!
+---
+title: Squared Floating-Point Distance
+type: definition
+---
+Squaring the difference of the real embeddings gives another floating-point distance. It satisfies the ordered semimetric laws with the same IEEE total order.
+
+**Definition from the paper.**
+
+Let $\mathcal F$ and $\phi$ be the binary floating-point format and embedding defined above. Set
+
+$$d_2(f_1,f_2):=(\phi(f_1)-\phi(f_2))^2.$$
+
+Then $(\mathcal F,<_{IEEE},d_2)$ is an ordered semimetric space.
+-/
+
+universe u
+
+namespace Lax544225.FloatSquaredSpace
+
+open BinaryFloats OrderedSemimetric
+open scoped NNReal
+
+/-- Squared embedded distance d₂. -/
+noncomputable def squareDistance (F : Format) (f₁ f₂ : Value F) : ℝ≥0 :=
+  Real.toNNReal ((phi F f₁ - phi F f₂) ^ 2)
+
+/-- The squared-distance construction is an ordered semimetric space. -/
+axiom proposition1_squared (F : Format) : IsOrderedSemimetricSpace (squareDistance F) (ieeeLe F)
+
+end Lax544225.FloatSquaredSpace
+import Lax544225.PartitionRobustness
+
+/-!
+---
+title: Theorem 2 — General existence criterion
+type: theorem
+---
+The possibility of a nontrivial robust partition is determined by how balls on opposite sides of a cut cover one another.
+
+**Statement from the paper.**
+
+Let $(S,d)$ be a semimetric space and $\mu\geq0$, $\epsilon>0$.
+The following statements are equivalent:
+
+1. The only $(\mu,\epsilon)$-robust partition on $S$ is trivial.
+2. For every nonempty proper subset $S'\subset S$, there exists $x\in S$
+   such that either
+
+   $$x\in S'\quad\text{and}\quad B(x,\mu)\subseteq\bigcup_{x'\in S\setminus S'}B(x',\epsilon),$$
+
+   or
+
+   $$x\in S\setminus S'\quad\text{and}\quad B(x,\mu)\subseteq\bigcup_{x'\in S'}B(x',\epsilon).$$
+
+# Formalization notes
+
+Both directions are stated together as in the paper. Their separate arguments
+remain supporting lemmas in the proof package.
+-/
+
+universe u
+
+namespace Lax544225.GeneralExistence
+
+open scoped NNReal
+open SemimetricSpace PartitionRobustness Balls
+
+/-- The trivial partition is the only robust partition exactly when every nonempty proper cut admits a covering point on one side from ε-balls centered on the other side. -/
+axiom theorem2 {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    (μ : ℝ≥0) (ε : ℝ>0) :
+    OnlyTrivial d hd μ ε ↔ (∀ S' : Set S, S'.Nonempty → S'ᶜ.Nonempty →
+      ∃ x, (x ∈ S' ∧ ball d hd x μ ⊆ unionOfBalls d hd S'ᶜ ε) ∨
+        (x ∈ S'ᶜ ∧ ball d hd x μ ⊆ unionOfBalls d hd S' ε))
+
+end Lax544225.GeneralExistence
+import Lax544225.MaximumProductSpace
+import Mathlib.Data.List.GetD
+
+/-!
+---
+title: Finite List Distances and Orders
+type: definition
+---
+For lists of different lengths, missing entries are filled with a padding value before comparing coordinates, and a unit penalty distinguishes different lengths. The orders compare only lists of equal length.
+
+**Definition from the paper.**
+
+The sum and maximum product distances extend to arbitrary finite lists of
+floating-point numbers. For distance computation, the shorter list is padded
+with $\mathrm{NaN}$, and a penalty equal to $1$ is added whenever the list
+lengths differ. The partial orders compare only lists of the same length;
+lists of different lengths are incomparable.
+Both extensions are ordered semimetric spaces: the sum extension assumes an
+ordered semimetric base, and the maximum extension additionally assumes
+additivity along ordered chains.
+
+# Formalization notes
+
+The floating-point instance chooses NaN as padding. Without the length penalty, appending NaN would give distance zero between different lists. The list maximum construction uses an additive base distance just as the fixed-length construction does.
+
+The definitions allow an arbitrary base space and padding point, specializing to the paper by choosing floating-point values and NaN.
+-/
+
+universe u
+
+namespace Lax544225.ListSpaces
+
+open scoped NNReal
+
+open SemimetricSpace OrderedSemimetric
+open scoped BigOperators
+/-- Equal-length lists ordered coordinatewise; other lengths are incomparable. -/
+def listLe {S : Type u} (le : S → S → Prop) (pad : S) (f g : List S) : Prop :=
+  f.length = g.length ∧ ∀ i < f.length, le (f.getD i pad) (g.getD i pad)
+
+/-- Equal-length coordinatewise order with equal base distances across coordinates. -/
+def synchronizedListLe {S : Type u} (d : Distance S) (le : S → S → Prop)
+    (pad : S) (f g : List S) : Prop :=
+  listLe le pad f g ∧ ∀ i < f.length, ∀ j < f.length,
+    d (f.getD i pad) (g.getD i pad) = d (f.getD j pad) (g.getD j pad)
+
+/-- A positive penalty that distinguishes different list lengths. -/
+def lengthPenalty {S : Type u} (f g : List S) : ℝ≥0 :=
+  if f.length = g.length then 0 else 1
+
+/-- Sum of padded coordinate distances, plus the length penalty. -/
+noncomputable def sumDistance {S : Type u} (d : Distance S) (pad : S) : Distance (List S) :=
+  fun f g => lengthPenalty f g +
+    ∑ i ∈ Finset.range (max f.length g.length), d (f.getD i pad) (g.getD i pad)
+
+/-- Maximum padded coordinate distance, plus the length penalty. -/
+noncomputable def maxDistance {S : Type u} (d : Distance S) (pad : S) : Distance (List S) :=
+  fun f g => lengthPenalty f g +
+    (Finset.range (max f.length g.length)).sup (fun i => d (f.getD i pad) (g.getD i pad))
+
+/-- The sum-distance list extension is an ordered semimetric space. -/
+axiom proposition1_sumList {S : Type u} (d : Distance S)
+    (le : S → S → Prop) (hd : IsOrderedSemimetricSpace d le) (pad : S) :
+    IsOrderedSemimetricSpace (sumDistance d pad) (listLe le pad)
+
+/-- The maximum-distance list extension is ordered when the base is additive. -/
+axiom proposition1_maximumList {S : Type u} (d : Distance S)
+    (le : S → S → Prop) (hd : IsOrderedSemimetricSpace d le)
+    (hadd : Additive d le) (pad : S) :
+    IsOrderedSemimetricSpace (maxDistance d pad) (synchronizedListLe d le pad)
+
+end Lax544225.ListSpaces
+import Lax544225.SumProductSpace
+import Mathlib.Data.Finset.Lattice.Fold
+
+/-!
+---
+title: Synchronized Maximum Product Distance
+type: definition
+---
+For tuples, take the greatest coordinate distance. Compare tuples only when each coordinate moves in order by the same distance. The base distance must be additive along ordered chains.
+
+**Definition from the paper.**
+
+Suppose $(\mathcal F,<,d)$ is an ordered semimetric space and
+$d(a,c)=d(a,b)+d(b,c)$ whenever $a\leq b\leq c$. Define
+
+$$d_4(f,g):=\max_{i\in[n]}d(f_i,g_i),$$
+
+$$<^n_*:=\{(f,g)\in\mathcal F^n\times\mathcal F^n\mid f<^n g\ \land
+\forall i,j\in[n],\ d(f_i,g_i)=d(f_j,g_j)\}.$$
+
+Then $(\mathcal F^n,<^n_*,d_4)$ is an ordered semimetric space.
+
+# Formalization notes
+
+The construction is proved for any base carrier. Coordinates are Fin n; the maximum over no coordinates is zero. The formal relation includes equality, with the paper’s strict notation denoting its strict part.
+-/
+
+universe u
+
+namespace Lax544225.MaximumProductSpace
+
+open SemimetricSpace OrderedSemimetric SumProductSpace
+
+/-- Coordinatewise order restricted to equal distances in every coordinate. -/
+def synchronizedLe {S : Type u} (d : Distance S) (le : S → S → Prop) (n : ℕ)
+    (f g : Fin n → S) : Prop :=
+  productLe le n f g ∧ ∀ i j, d (f i) (g i) = d (f j) (g j)
+
+/-- Maximum of the base distances between corresponding coordinates. -/
+noncomputable def maxDistance {S : Type u} (d : Distance S) (n : ℕ) : Distance (Fin n → S) :=
+  fun f g => Finset.univ.sup (fun i => d (f i) (g i))
+
+/-- Synchronized maximum products preserve ordered semimetric spaces. -/
+axiom proposition1_maximumProduct {S : Type u} (d : Distance S) (le : S → S → Prop)
+    (hd : IsOrderedSemimetricSpace d le) (hadd : Additive d le) (n : ℕ) :
+    IsOrderedSemimetricSpace (maxDistance d n) (synchronizedLe d le n)
+
+end Lax544225.MaximumProductSpace
+import Lax544225.PartitionRobustness
+
+/-!
+---
+title: Lemma 1 — Noncompositionality of robustness
+type: lemma
+---
+For a semimetric space $(S,d)$, overlapping proper subsets $S_1,S_2$, and
+$\mu\geq 0$, $\epsilon>0$, the following implications are false in general:
+
+1. If only the trivial partition on $S_1$ is $(\mu,\epsilon)$-robust, then every
+   $(\mu,\epsilon)$-robust partition of $S$ contains a part including $S_1$.
+2. If only the trivial partitions on $S_1$ and $S_2$ are $(\mu,\epsilon)$-robust,
+   then only the trivial partition on $S_1\cup S_2$ is $(\mu,\epsilon)$-robust.
+
+# Formalization notes
+
+The two proposed universal implications are named `RestrictionPrinciple` and
+`UnionPrinciple`. Lemma 1 states that both are false. For the union principle,
+the ambient carrier is the union of the two subsets. `OnlyTrivialOn d hd A μ ε`
+says that the nonempty subset `A`, with the distance inherited from `d`, admits
+only trivial robust partitions. It packages the inherited semimetric certificate
+with local triviality; in particular, it is false for an empty subset. Concrete
+spaces, radii, and partitions belong to the proof.
+-/
+
+namespace Lax544225.Noncompositionality
+
+open scoped NNReal
+
+open SemimetricSpace Partitions PartitionRobustness
+
+/-- The nonempty subspace A admits only trivial (μ,ε)-robust partitions. -/
+def OnlyTrivialOn {S : Type} (d : Distance S) (_hd : IsSemimetricSpace d)
+    (A : Set S) (μ : ℝ≥0) (ε : ℝ>0) : Prop :=
+  let dA : Distance A := fun x y => d x.val y.val
+  ∃ hA : IsSemimetricSpace dA, OnlyTrivial dA hA μ ε
+
+/-- Proposed restriction principle: local triviality forces every robust ambient
+partition to contain the subset in a single part. Lemma 1 refutes this principle. -/
+def RestrictionPrinciple : Prop :=
+  ∀ (S : Type) (d : Distance S) (hd : IsSemimetricSpace d)
+    (μ : ℝ≥0) (ε : ℝ>0) (S₁ : Set S)
+    (_proper : S₁ᶜ.Nonempty)
+    (_local : OnlyTrivialOn d hd S₁ μ ε)
+    (P : Set (Set S)) (hP : IsPartition P)
+    (_robust : MuEpsilonRobustPartition d hd P hP μ ε),
+    ∃ Sᵢ ∈ P, S₁ ⊆ Sᵢ
+
+/-- Proposed union principle: local triviality on two overlapping proper subsets
+forces triviality on their union. Lemma 1 refutes this principle. -/
+def UnionPrinciple : Prop :=
+  ∀ (S : Type) (d : Distance S) (hd : IsSemimetricSpace d)
+    (μ : ℝ≥0) (ε : ℝ>0) (S₁ S₂ : Set S)
+    (_proper₁ : S₁ᶜ.Nonempty) (_proper₂ : S₂ᶜ.Nonempty)
+    (_overlap : (S₁ ∩ S₂).Nonempty)
+    (_cover : S₁ ∪ S₂ = Set.univ)
+    (_local₁ : OnlyTrivialOn d hd S₁ μ ε)
+    (_local₂ : OnlyTrivialOn d hd S₂ μ ε),
+    OnlyTrivial d hd μ ε
+
+/-- Neither the restriction principle nor the union principle holds in general. -/
+axiom lemma1 : ¬ RestrictionPrinciple ∧ ¬ UnionPrinciple
+
+end Lax544225.Noncompositionality
+import Lax544225.SemimetricSpace
+import Mathlib.Order.Defs.PartialOrder
+
+/-!
+---
+title: Ordered Semimetric Space
+type: definition
+---
+An ordered semimetric space relates its order to its distance: moving through an intermediate point in the order cannot cost more than the direct distance between the endpoints.
+
+**Definition from the paper.**
+
+A tuple $(S,<,d)$ with a set $S$, a partial order $<$ on $S$, and
+$d:S\times S\rightarrow\mathbb{R}_{\geq0}$ is an **ordered semimetric space**
+if $(S,d)$ is a semimetric space and, for all $a,b,c\in S$,
+
+$$a\leq b\leq c\quad\Longrightarrow\quad d(a,c)\geq d(a,b)+d(b,c).$$
+
+# Formalization notes
+
+The order is an explicit non-strict relation. Mathlib’s `IsPartialOrder` provides reflexivity, transitivity, and antisymmetry. The reverse triangle inequality is imposed only on ordered chains. Additivity is an additional property needed for synchronized maximum distances.
+
+The auxiliary `Additive` predicate replaces the chain inequality by equality.
+-/
+
+universe u
+
+namespace Lax544225.OrderedSemimetric
+
+open SemimetricSpace
+/-- The semimetric, partial-order, and ordered-chain distance laws. -/
+def IsOrderedSemimetricSpace {S : Type u} (d : Distance S) (le : S → S → Prop) : Prop :=
+  IsSemimetricSpace d ∧ IsPartialOrder S le ∧
+    (∀ a b c, le a b → le b c → d a b + d b c ≤ d a c)
+
+/-- Exact additivity of distance along the given ordered chains. -/
+def Additive {S : Type u} (d : Distance S) (le : S → S → Prop) : Prop :=
+  ∀ a b c, le a b → le b c → d a c = d a b + d b c
+
+end Lax544225.OrderedSemimetric
+import Lax544225.Decomposition
+import Lax544225.PartitionRobustness
+import Lax544225.PrecisionGaps
+import Lax544225.OrderedSemimetric
+import Mathlib.Order.Preorder.Chain
+
+/-!
+---
+title: Corollary 3 — Precision bound on ordered pieces
+type: corollary
+---
+In a finite partially ordered semimetric space, a μ-decomposition into totally ordered pieces admits only trivial robust partitions if ε≥Δᵢδᵢμ+Δᵢ for every piece.
+
+# Formalization notes
+
+`hD` assumes a decomposition, `hchain` says each piece is totally ordered, and `hbound` gives the precision bound on each piece with at least two elements.
+
+The revised paper assigns Δᵢ = δᵢ = 0 to singleton pieces. Their threshold is therefore zero, and its bound is automatic because ε > 0. Accordingly, `hbound` is required only for nontrivial pieces; singleton pieces are allowed and handled separately in the proof. The general precision-gap definitions retain their domain of finite total orders with at least two elements. For the finite family, these piecewise bounds are equivalent to the paper’s maximum bound. Each piece uses its inherited order and interval cardinalities. The ambient space has at least two elements, as stated in the corollary.
+-/
+
+universe u
+
+namespace Lax544225.PartialOrderPrecisionBound
+
+open scoped NNReal
+
+open SemimetricSpace OrderedSemimetric Decomposition PartitionRobustness PrecisionGaps
+
+/-- In a finite partially ordered semimetric space, a μ-decomposition into totally ordered pieces admits only trivial robust partitions if ε≥Δᵢδᵢμ+Δᵢ for every piece. -/
+axiom corollary3 {S : Type u} [Finite S] [PartialOrder S] [Nontrivial S] (d : Distance S)
+    (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (D : Set (Set S)) (μ : ℝ≥0) (ε : ℝ>0)
+    (hD : IsDecomposition d hd.1 D μ)
+    (hchain : ∀ Dᵢ ∈ D, IsChain (· ≤ ·) Dᵢ)
+    (hbound : ∀ (Dᵢ : Set S) (_hmem : Dᵢ ∈ D)
+      [Std.Total (α := Dᵢ) (· ≤ ·)] [Nontrivial Dᵢ]
+      (hDᵢ : IsOrderedSemimetricSpace (fun x y : Dᵢ => d x.val y.val) (· ≤ ·)),
+      threshold (fun x y : Dᵢ => d x.val y.val) hDᵢ μ ≤ ε) : OnlyTrivial d hd.1 μ ε
+
+end Lax544225.PartialOrderPrecisionBound
+import Lax544225.Partitions
+import Lax544225.Balls
+
+/-!
+---
+title: (μ,ε)-Robustness of a Partition
+type: definition
+---
+A partition is robust when each input has a nearby center whose entire robustness ball lies in the same part as that input.
+
+**Definition from the paper.**
+
+Let $(S,d)$ be a semimetric space. A partition $P:=\{S_1,\dots,S_p\}$ of $S$
+is **globally robust** for $\mu\geq0$, $\epsilon>0$ if and only if
+
+$$\forall x\in S\;\exists x'\in B(x,\mu)\;
+\left[\bigvee_{i\in[p]}\bigl(\{x\}\cup B(x',\epsilon)\subseteq S_i\bigr)\right].$$
+
+# Formalization notes
+
+The parameter types encode μ ≥ 0 and ε > 0 directly: `μ : ℝ≥0` and `ε : ℝ>0`. Robustness and its only-trivial criterion take ε in this strictly positive subtype, without a separate positivity hypothesis. The robustness and separation predicates take explicit semimetric and partition evidence. Triviality of every robust partition quantifies over finite valid partitions. Separation uses a strict inequality because balls are closed.
+
+The auxiliary separation predicate requires $\epsilon<d(x,y)$ for points in distinct parts.
+-/
+
+universe u
+
+namespace Lax544225.PartitionRobustness
+
+open scoped NNReal
+
+open SemimetricSpace Partitions Balls
+/-- Coverage by monochromatic balls whose centers are μ-close to the input. -/
+def MuEpsilonRobustPartition {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    (P : Set (Set S)) (_hP : IsPartition P) (μ : ℝ≥0) (ε : ℝ>0) : Prop :=
+  ∀ x, ∃ x', x' ∈ ball d hd x μ ∧ ∃ A ∈ P, x ∈ A ∧ ball d hd x' ε ⊆ A
+
+/-- Distinct parts are separated by distance strictly greater than ε. -/
+def Separated {S : Type u} (d : Distance S) (_hd : IsSemimetricSpace d)
+    (P : Set (Set S)) (_hP : IsPartition P) (ε : ℝ≥0) : Prop :=
+  ∀ A ∈ P, ∀ B ∈ P, A ≠ B → ∀ x ∈ A, ∀ y ∈ B, ε < d x y
+
+/-- Every robust finite partition of the carrier has only the whole carrier as a part. -/
+def OnlyTrivial {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d) (μ : ℝ≥0) (ε : ℝ>0) : Prop :=
+  ∀ P (hP : IsPartition P), MuEpsilonRobustPartition d hd P hP μ ε → IsTrivial P
+
+end Lax544225.PartitionRobustness
+import Lax544225.Classifier
+import Mathlib.Data.Set.Finite.Basic
+import Mathlib.Data.Setoid.Partition
+
+/-!
+---
+title: Partition and Classifier Induced Partition
+type: definition
+---
+A partition divides a set into finitely many nonempty, disjoint parts. The trivial partition has just one part containing everything. A classifier induces a partition by grouping inputs with the same label.
+
+**Definition from the paper.**
+
+A collection of nonempty sets $\{P_1,\dots,P_p\}$ is a **partition** of a set
+$S$ if and only if
+
+1. $\bigcup_{i\in[p]}P_i=S$, and
+2. $P_i\cap P_j=\emptyset$ for all $i\neq j$.
+
+The partition $\{S\}$ on the set $S$ is called **trivial**.
+
+A classifier $c:S\rightarrow[n]$ induces a partition
+$P^c:=\{S^c_1,S^c_2,\dots,S^c_n\}$ with
+
+$$S^c_i:=\{x\in S\mid c(x)=i\}.$$
+
+# Formalization notes
+
+The family is a set of sets, so enumeration and duplicate parts are absent. Mathlib's `Setoid.IsPartition` supplies nonempty parts and unique membership. Finite families are required even when S is infinite.
+-/
+
+universe u
+
+namespace Lax544225.Partitions
+
+open Classifier
+/-- A finite partition into nonempty parts with unique membership for every input. -/
+def IsPartition {S : Type u} (P : Set (Set S)) : Prop :=
+  P.Finite ∧ Setoid.IsPartition P
+
+/-- The partition consisting of the whole carrier as its only part. -/
+def IsTrivial {S : Type u} (P : Set (Set S)) : Prop := P = {Set.univ}
+
+/-- The part assigned a particular classifier label. -/
+def classSet {S : Type u} {n : ℕ} (c : Classifier S n) (i : Fin n) : Set S :=
+  {x | c.label x = i}
+
+/-- The partition formed by all classes of the classifier. -/
+def classifierInducedPartition {S : Type u} {n : ℕ} (c : Classifier S n) : Set (Set S) :=
+  Set.range (classSet c)
+
+end Lax544225.Partitions
+import Lax544225.PartitionRobustness
+
+/-!
+---
+title: Separability and Zero-Relaxation Robustness
+type: lemma
+---
+A partition is ε-separated exactly when it is (0,ε)-robust.
+
+Let $(S,d)$ be a semimetric space, $P$ a finite partition of $S$, and
+$\epsilon>0$. Then
+
+$$\operatorname{Separated}(P,\epsilon)\iff
+\operatorname{MuEpsilonRobustPartition}(P,0,\epsilon).$$
+
+Separation means that points in different parts have distance strictly greater
+than ε. This corresponds to robustness on closed ε-balls. The equivalence follows
+directly from the definitions and the partition assumptions.
+-/
+
+universe u
+
+namespace Lax544225.PartitionSeparability
+
+open scoped NNReal
+open SemimetricSpace Partitions PartitionRobustness
+
+/-- A partition is ε-separated if and only if it is (0,ε)-robust. -/
+axiom separated_iff_robust_zero {S : Type u} (d : Distance S)
+    (hd : IsSemimetricSpace d) (P : Set (Set S)) (hP : IsPartition P) (ε : ℝ>0) :
+    Separated d hd P hP (ε : ℝ≥0) ↔ MuEpsilonRobustPartition d hd P hP 0 ε
+
+end Lax544225.PartitionSeparability
+import Lax544225.OrderedSemimetric
+import Mathlib.Data.Set.Card
+import Mathlib.Data.NNReal.Defs
+import Mathlib.Order.Interval.Set.Basic
+
+/-!
+---
+title: Precision Gap Metrics
+type: definition
+---
+The precision gap measures compare distance with the number of ordered steps between two points. One measures the largest average distance per step; the other measures the largest number of steps per unit distance.
+
+**Definition from the paper.**
+
+Let $(S,<,d)$ be a finite totally ordered semimetric space with $|S|\geq2$.
+For $a\leq b$, write $[a,b]:=\{x\in S\mid a\leq x\leq b\}$.
+Define $\Delta$ and $\delta$ by
+
+$$\Delta:=\max\left\{\frac{d(x,y)}{|[x,y]|-1}\;\middle|\;x,y\in S,\ x<y\right\},$$
+
+$$\delta:=\max\left\{\frac{|[x,y]|-1}{d(x,y)}\;\middle|\;x,y\in S,\ x<y\right\},$$
+
+where $|\cdot|$ denotes set cardinality.
+
+# Formalization notes
+
+The formulas require a finite totally ordered carrier with at least two elements, as in the paper. `PartialOrder` together with `Std.Total` expresses a total order; `Nontrivial` expresses the existence of two distinct elements. The interval uses the inherited order of the carrier or piece. Natural cardinalities are cast into ℝ≥0 before division. The ratio sets are finite and nonempty, so their suprema are maxima. Δ equals the largest adjacent gap only for an additive distance; no such equality is presumed for general semimetrics.
+-/
+
+universe u
+
+namespace Lax544225.PrecisionGaps
+
+open scoped NNReal
+
+open SemimetricSpace OrderedSemimetric
+/-- The number of consecutive steps between the endpoints of a closed interval. -/
+noncomputable def steps {S : Type u} [Finite S] [PartialOrder S]
+    [Std.Total (α := S) (· ≤ ·)] (x y : S) : ℕ :=
+  (Set.Icc x y).ncard - 1
+
+/-- The largest average distance per ordered step. -/
+noncomputable def deltaUpper {S : Type u} [Finite S] [PartialOrder S]
+    [Std.Total (α := S) (· ≤ ·)] [Nontrivial S] (d : Distance S)
+    (_hd : IsOrderedSemimetricSpace d (· ≤ ·)) : ℝ≥0 :=
+  sSup {r | ∃ x y, x < y ∧ r = d x y / (steps x y : ℝ≥0)}
+
+/-- The largest number of ordered steps per unit distance. -/
+noncomputable def deltaInverse {S : Type u} [Finite S] [PartialOrder S]
+    [Std.Total (α := S) (· ≤ ·)] [Nontrivial S] (d : Distance S)
+    (_hd : IsOrderedSemimetricSpace d (· ≤ ·)) : ℝ≥0 :=
+  sSup {r | ∃ x y, x < y ∧ r = (steps x y : ℝ≥0) / d x y}
+
+/-- The paper’s precision-dependent obstruction threshold Δδμ+Δ. -/
+noncomputable def threshold {S : Type u} [Finite S] [PartialOrder S]
+    [Std.Total (α := S) (· ≤ ·)] [Nontrivial S] (d : Distance S)
+    (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (μ : ℝ≥0) : ℝ≥0 := deltaUpper d hd * deltaInverse d hd * μ + deltaUpper d hd
+
+end Lax544225.PrecisionGaps
+import Lax544225.PartitionRobustness
+import Lax544225.PrecisionGaps
+import Lax544225.OrderedSemimetric
+
+/-!
+---
+title: Corollary 2 — Precision obstruction
+type: corollary
+---
+In a finite totally ordered semimetric space, ε≥Δδμ+Δ forces every (μ,ε)-robust partition to be trivial.
+
+-/
+
+universe u
+
+namespace Lax544225.PrecisionObstruction
+
+open scoped NNReal
+
+open SemimetricSpace OrderedSemimetric PartitionRobustness PrecisionGaps
+
+/-- In a finite totally ordered semimetric space, ε≥Δδμ+Δ forces every (μ,ε)-robust partition to be trivial. -/
+axiom corollary2 {S : Type u} [Finite S] [LinearOrder S] [Nontrivial S] (d : Distance S)
+    (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (μ : ℝ≥0) (ε : ℝ>0)
+    (hbound : threshold d hd μ ≤ ε) : OnlyTrivial d hd.1 μ ε
+
+end Lax544225.PrecisionObstruction
+import Mathlib.Data.NNReal.Basic
+
+/-!
+---
+title: Semimetric Space
+type: definition
+---
+A semimetric space is a nonempty set equipped with a symmetric, nonnegative real distance that is zero exactly on equal inputs. No triangle inequality is imposed.
+
+**Definition from the paper.**
+
+Let $(S,d)$ be a pair of a nonempty set and a function
+$d:S\times S\rightarrow\mathbb{R}_{\geq 0}$ such that, for all $x,y\in S$,
+
+$$d(x,y)=0\iff x=y$$
+
+(identity of indiscernibles) and
+
+$$d(x,y)=d(y,x)$$
+
+(symmetry). Then $(S,d)$ is a **semimetric space** and $d$ is a **distance**
+function on $S$.
+
+# Formalization notes
+
+The codomain ℝ≥0 supplies nonnegativity. The carrier is a type; nonemptiness is part of the predicate. Subspaces carry the restriction of the same distance.
+-/
+
+universe u
+
+namespace Lax544225.SemimetricSpace
+
+open scoped NNReal
+
+/-- Strictly positive real numbers, used for robustness radii. -/
+scoped notation "ℝ>0" => {r : ℝ≥0 // 0 < r}
+
+/-- A nonnegative real-valued distance on a carrier. -/
+abbrev Distance (S : Type u) := S → S → ℝ≥0
+
+/-- The defining properties of a semimetric space, including a nonempty carrier. -/
+def IsSemimetricSpace {S : Type u} (d : Distance S) : Prop :=
+  Nonempty S ∧ (∀ x y, d x y = 0 ↔ x = y) ∧ (∀ x y, d x y = d y x)
+
+end Lax544225.SemimetricSpace
+import Lax544225.Boundary
+import Lax544225.PrecisionGaps
+import Lax544225.OrderedSemimetric
+
+/-!
+---
+title: Theorem 4 — Successor covering at the precision bound
+type: theorem
+---
+Above the precision-dependent bound, the robustness ball of an immediate successor covers the smaller ball around the preceding point.
+
+**Statement from the paper.**
+
+Let $(S,<,d)$ be a finite totally ordered semimetric space with $|S|\geq2$ and
+$\mu\geq0$, $\epsilon>0$. If
+
+$$\epsilon\geq\Delta\cdot\delta\cdot\mu+\Delta,$$
+
+then for all $x,x'\in S$ with $Succ(x,x')$,
+
+$$B(x,\mu)\subseteq B(x',\epsilon).$$
+-/
+
+universe u
+
+namespace Lax544225.SuccessorCovering
+
+open scoped NNReal
+
+open SemimetricSpace OrderedSemimetric Balls Boundary PrecisionGaps
+
+/-- In a finite totally ordered semimetric space, ε≥Δδμ+Δ implies B(x,μ)⊆B(x',ε) whenever x' is the immediate successor of x. -/
+axiom theorem4 {S : Type u} [Finite S] [LinearOrder S] [Nontrivial S] (d : Distance S)
+    (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (μ : ℝ≥0) (ε : ℝ>0)
+    (hbound : threshold d hd μ ≤ ε) (x x' : S) (hsucc : Successor x x') :
+    ball d hd.1 x μ ⊆ ball d hd.1 x' ε
+
+end Lax544225.SuccessorCovering
+import Lax544225.OrderedSemimetric
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+
+/-!
+---
+title: Sum Product Distance
+type: definition
+---
+For tuples, add the distances between corresponding coordinates and compare tuples coordinate by coordinate. This preserves the ordered semimetric laws.
+
+**Definition from the paper.**
+
+If $(\mathcal F,<,d)$ is an ordered semimetric space, define
+
+$$d_3(f,g):=\sum_{i\in[n]}d(f_i,g_i)$$
+
+on $\mathcal F^n$, with the $n$-wise product partial order $<^n$.
+Then $(\mathcal F^n,<^n,d_3)$ is an ordered semimetric space.
+
+# Formalization notes
+
+The construction is proved for any base carrier, including floating-point values. Coordinates are Fin n; the empty tuple has distance zero. The non-strict product relation includes equality; the paper’s strict notation denotes its strict part.
+-/
+
+universe u
+
+namespace Lax544225.SumProductSpace
+
+open SemimetricSpace OrderedSemimetric
+open scoped BigOperators
+
+/-- Coordinatewise order on finite tuples. -/
+def productLe {S : Type u} (le : S → S → Prop) (n : ℕ) (f g : Fin n → S) : Prop :=
+  ∀ i, le (f i) (g i)
+
+/-- Sum of the base distances between corresponding coordinates. -/
+noncomputable def sumDistance {S : Type u} (d : Distance S) (n : ℕ) : Distance (Fin n → S) :=
+  fun f g => ∑ i, d (f i) (g i)
+
+/-- Sum products preserve ordered semimetric spaces. -/
+axiom proposition1_sumProduct {S : Type u} (d : Distance S) (le : S → S → Prop)
+    (hd : IsOrderedSemimetricSpace d le) (n : ℕ) : IsOrderedSemimetricSpace (sumDistance d n) (productLe le n)
+
+end Lax544225.SumProductSpace
+import Lax544225.EpsilonRobustness
+import Lax544225.PartitionRobustness
+import Lax544225Proofs.CoveringConditions
+
+/-! Foundational proofs for classifier fibers, coverings, and zero relaxation. -/
+
+universe u
+
+namespace Lax544225Proofs.Basic
+
+open scoped NNReal
+open Lax544225
+open Lax544225.SemimetricSpace Lax544225.Classifier Lax544225.EpsilonRobustness
+open Lax544225.Partitions Lax544225.PartitionRobustness Lax544225.Balls Lax544225Proofs.CoveringConditions
+
+/-- The paper's distance formulation is equivalent to constancy on its closed ball. -/
+lemma locallyEpsilonRobust_iff_ball {S : Type u} {n : ℕ} (d : Distance S)
+    (hd : IsSemimetricSpace d) (c : Classifier S n) (ε : ℝ>0) (x_star : S) :
+    LocallyEpsilonRobust d hd c ε x_star ↔
+      ∀ x ∈ ball d hd x_star ε, c.label x = c.label x_star := Iff.rfl
+
+/-- Symmetry connects the paper's d(x,x') bound to membership of x' in B(x,μ). -/
+lemma muEpsilonRobust_iff_ball {S : Type u} {n : ℕ} (d : Distance S)
+    (hd : IsSemimetricSpace d) (c : Classifier S n) (μ : ℝ≥0) (ε : ℝ>0) :
+    EpsilonRobustness.MuEpsilonRobustClassifier d hd c μ ε ↔
+      ∀ x, ∃ x', x' ∈ ball d hd x μ ∧ c.label x = c.label x' ∧
+        LocallyEpsilonRobust d hd c ε x' := by
+  simp only [EpsilonRobustness.MuEpsilonRobustClassifier, ball, Set.mem_setOf_eq, hd.2.2]
+
+/-- The mathlib partition predicate preserves the finite-family formulation. -/
+lemma isPartition_iff {S : Type u} (P : Set (Set S)) :
+    IsPartition P ↔
+      P.Finite ∧ (∀ A ∈ P, A.Nonempty) ∧ (∀ x, ∃! A, A ∈ P ∧ x ∈ A) := by
+  constructor
+  · rintro ⟨hfinite, hpartition⟩
+    exact ⟨hfinite, fun _ hA => Setoid.nonempty_of_mem_partition hpartition hA,
+      hpartition.2⟩
+  · rintro ⟨hfinite, hnonempty, hunique⟩
+    exact ⟨hfinite, fun h => Set.nonempty_iff_ne_empty.mp (hnonempty ∅ h) rfl, hunique⟩
+
+lemma distance_self {S : Type u} {d : Distance S} (hd : IsSemimetricSpace d) (x : S) :
+    d x x = 0 := (hd.2.1 x x).2 rfl
+
+lemma mem_ball_self {S : Type u} {d : Distance S} (hd : IsSemimetricSpace d)
+    (x : S) (r : ℝ≥0) : x ∈ ball d hd x r := by
+  change d x x ≤ r
+  rw [distance_self hd x]
+  exact zero_le
+
+lemma part_eq_of_mem {S : Type u} {P : Set (Set S)} (hP : IsPartition P)
+    {A B : Set S} (hA : A ∈ P) (hB : B ∈ P) {x : S}
+    (hxA : x ∈ A) (hxB : x ∈ B) : A = B :=
+  Setoid.eq_of_mem_eqv_class hP.2.2 hA hxA hB hxB
+
+lemma ball_subset_iff_not_mem_unionOfBalls {S : Type u} {d : Distance S}
+    (hd : IsSemimetricSpace d) (A : Set S) (x : S) (ε : ℝ≥0) :
+    ball d hd x ε ⊆ A ↔ x ∉ unionOfBalls d hd Aᶜ ε := by
+  classical
+  constructor
+  · intro hball hneigh
+    rcases hneigh with ⟨y, hy, hxy⟩
+    apply hy
+    apply hball
+    change d y x ≤ ε
+    change d x y ≤ ε at hxy
+    rw [hd.2.2 y x]
+    exact hxy
+  · intro hneigh y hy
+    by_contra hyA
+    apply hneigh
+    refine ⟨y, hyA, ?_⟩
+    change d x y ≤ ε
+    change d y x ≤ ε at hy
+    rw [hd.2.2 x y]
+    exact hy
+
+/--
+Surjective classifier fibers form a finite partition.
+
+# Proof strategy
+
+The range of the finite label type is finite. Surjectivity supplies a point in
+each fiber, and the label of an input determines its unique fiber.
+
+# Attribution
+
+Definitions 5–6 of *Relaxing Global Classifier Robustness on Semimetric Spaces*.
+-/
+lemma inducedPartition {S : Type u} {n : ℕ} (c : Classifier S n) :
+    IsPartition (classifierInducedPartition c) := by
+  classical
+  apply (isPartition_iff _).mpr
+  refine ⟨Set.finite_range (classSet c), ?_, ?_⟩
+  · intro A hA
+    rcases hA with ⟨i, rfl⟩
+    rcases c.surjective i with ⟨x, hx⟩
+    exact ⟨x, hx⟩
+  · intro x
+    refine ⟨classSet c (c.label x), ⟨⟨c.label x, rfl⟩, rfl⟩, ?_⟩
+    intro A hA
+    rcases hA.1 with ⟨i, rfl⟩
+    have hx : c.label x = i := hA.2
+    rw [hx]
+
+/--
+Relaxed classifier robustness induces robustness of its fiber partition.
+
+# Proof strategy
+
+Choose the same robust center and the fiber of the input. Symmetry gives ball
+membership with the partition convention, and equal labels put its ε-ball in
+the same fiber.
+
+# Attribution
+
+Definitions 4 and 8 of the source paper.
+-/
+lemma classifierToPartition {S : Type u} {n : ℕ} (d : Distance S)
+    (hd : IsSemimetricSpace d) (c : Classifier S n) (μ : ℝ≥0) (ε : ℝ>0) :
+    EpsilonRobustness.MuEpsilonRobustClassifier d hd c μ ε → PartitionRobustness.MuEpsilonRobustPartition d hd (classifierInducedPartition c) (inducedPartition c) μ ε := by
+  intro hc x
+  rcases (muEpsilonRobust_iff_ball d hd c μ ε).mp hc x with ⟨x', hdist, hlabel, hlocal⟩
+  refine ⟨x', ?_, classSet c (c.label x), ⟨c.label x, rfl⟩, rfl, ?_⟩
+  · exact hdist
+  · intro y hy
+    exact ((locallyEpsilonRobust_iff_ball d hd c ε x').mp hlocal y hy).trans hlabel.symm
+
+/--
+Robustness of the fiber partition gives relaxed classifier robustness.
+
+# Proof strategy
+
+Choose the partition's center and fiber. The center belongs to its own closed
+ball, so it has the input's label; every point of the ball has that label too.
+
+# Attribution
+
+Definitions 4 and 8 of the source paper.
+-/
+lemma partitionToClassifier {S : Type u} {n : ℕ} (d : Distance S)
+    (hd : IsSemimetricSpace d) (c : Classifier S n) (μ : ℝ≥0) (ε : ℝ>0) :
+    PartitionRobustness.MuEpsilonRobustPartition d hd (classifierInducedPartition c) (inducedPartition c) μ ε → EpsilonRobustness.MuEpsilonRobustClassifier d hd c μ ε := by
+  intro hP
+  apply (muEpsilonRobust_iff_ball d hd c μ ε).mpr
+  intro x
+  rcases hP x with ⟨x', hdist, A, hA, hx, hball⟩
+  rcases hA with ⟨i, rfl⟩
+  have hx' : c.label x' = i := hball (mem_ball_self hd x' ε)
+  refine ⟨x', ?_, hx.trans hx'.symm, ?_⟩
+  · exact hdist
+  · intro y hy
+    exact (hball hy).trans hx'.symm
+
+/--
+Zero relaxation implies global classifier robustness.
+
+# Proof strategy
+
+The center's distance is zero, so semimetric separation identifies it with the
+input. Its local robustness is therefore the required local robustness.
+
+# Attribution
+
+The zero-relaxation observation in Section 2 of the source paper.
+-/
+lemma zeroToGlobal {S : Type u} {n : ℕ} (d : Distance S)
+    (hd : IsSemimetricSpace d) (c : Classifier S n) (ε : ℝ>0) :
+    EpsilonRobustness.MuEpsilonRobustClassifier d hd c 0 ε → GloballyEpsilonRobust d hd c ε := by
+  intro h x
+  rcases h x with ⟨x', hdist, _, hlocal⟩
+  have heq : x = x' := (hd.2.1 x x').1 (le_antisymm hdist zero_le)
+  simpa only [heq] using hlocal
+
+/--
+Global classifier robustness implies zero relaxation.
+
+# Proof strategy
+
+Use the input itself as the robust center, whose self-distance is zero.
+
+# Attribution
+
+The zero-relaxation observation in Section 2 of the source paper.
+-/
+lemma globalToZero {S : Type u} {n : ℕ} (d : Distance S)
+    (hd : IsSemimetricSpace d) (c : Classifier S n) (ε : ℝ>0) :
+    GloballyEpsilonRobust d hd c ε → EpsilonRobustness.MuEpsilonRobustClassifier d hd c 0 ε := by
+  intro h x
+  exact ⟨x, (distance_self hd x).le, rfl, h x⟩
+
+/--
+Robust partitions have uncovered neighborhoods.
+
+# Proof strategy
+
+Unique part membership identifies the input's part with the chosen robust
+part. The robust center avoids the opposite part's ε-neighborhood and witnesses
+failure of coverage of the input's μ-ball.
+
+# Attribution
+
+The forward implication of Theorem 1 in the source paper.
+-/
+lemma robustToUncovered {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    (P : Set (Set S)) (hP : IsPartition P) (μ : ℝ≥0) (ε : ℝ>0) :
+    PartitionRobustness.MuEpsilonRobustPartition d hd P hP μ ε → Uncovered d hd P μ ε := by
+  intro hrob A hA x hx hcovered
+  rcases hrob x with ⟨x', hx', B, hB, hxB, hball⟩
+  have hAB : A = B := part_eq_of_mem hP hA hB hx hxB
+  subst B
+  exact (ball_subset_iff_not_mem_unionOfBalls hd A x' ε).1 hball (hcovered hx')
+
+/--
+Uncovered neighborhoods yield a robust partition.
+
+# Proof strategy
+
+Select the input's unique part. Failure of μ-ball coverage supplies a nearby
+center avoiding the opposite part's ε-neighborhood. Symmetry turns this
+avoidance into containment of its ε-ball in the selected part.
+
+# Attribution
+
+The reverse implication of Theorem 1 in the source paper.
+-/
+lemma uncoveredToRobust {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    (P : Set (Set S)) (hP : IsPartition P) (μ : ℝ≥0) (ε : ℝ>0) :
+    Uncovered d hd P μ ε → PartitionRobustness.MuEpsilonRobustPartition d hd P hP μ ε := by
+  classical
+  intro hunc x
+  rcases hP.2.2 x with ⟨A, ⟨hA, hxA⟩, _⟩
+  rcases Set.not_subset.1 (hunc A hA x hxA) with ⟨x', hx', havoid⟩
+  exact ⟨x', hx', A, hA, hxA,
+    (ball_subset_iff_not_mem_unionOfBalls hd A x' ε).2 havoid⟩
+
+/--
+Zero-relaxation partition robustness separates distinct parts.
+
+# Proof strategy
+
+The nearby center must equal the input. Uniqueness identifies its robust part;
+a point in a different part cannot lie in the resulting ε-ball. Closed balls
+give the strict separation bound.
+
+# Attribution
+
+The μ=0 consequence of Theorem 1 in the source paper.
+-/
+lemma zeroRobustToSeparated {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    (P : Set (Set S)) (hP : IsPartition P) (ε : ℝ>0) :
+    PartitionRobustness.MuEpsilonRobustPartition d hd P hP 0 ε → Separated d hd P hP ε := by
+  intro hrob A hA B hB hAB x hx y hy
+  apply lt_of_not_ge
+  intro hdist
+  rcases hrob x with ⟨x', hx', C, hC, hxC, hball⟩
+  have heq : x' = x := (hd.2.1 x' x).1 (le_antisymm hx' zero_le)
+  subst x'
+  have hyC : y ∈ C := by
+    apply hball
+    change d y x ≤ ε
+    rw [hd.2.2 y x]
+    exact hdist
+  exact hAB ((part_eq_of_mem hP hA hC hx hxC).trans
+    (part_eq_of_mem hP hB hC hy hyC).symm)
+
+/--
+Separation gives zero-relaxation partition robustness.
+
+# Proof strategy
+
+Use the input as its own center. Each point of its ε-ball belongs to some part;
+the separation bound excludes every part different from the input's part.
+
+# Attribution
+
+The μ=0 consequence of Theorem 1 in the source paper.
+-/
+lemma separatedToZeroRobust {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    (P : Set (Set S)) (hP : IsPartition P) (ε : ℝ>0) :
+    Separated d hd P hP ε → PartitionRobustness.MuEpsilonRobustPartition d hd P hP 0 ε := by
+  classical
+  intro hsep x
+  rcases hP.2.2 x with ⟨A, ⟨hA, hxA⟩, _⟩
+  refine ⟨x, mem_ball_self hd x 0, A, hA, hxA, ?_⟩
+  intro y hy
+  rcases hP.2.2 y with ⟨B, ⟨hB, hyB⟩, _⟩
+  by_cases hBA : B = A
+  · simpa only [hBA] using hyB
+  · exact False.elim ((not_lt_of_ge hy) (hsep B hB A hA hBA y hyB x hxA))
+
+end Lax544225Proofs.Basic
+import Lax544225.ClassifierPartitionEquivalence
+import Lax544225Proofs.Basic
+
+universe u
+
+namespace Lax544225Proofs.ClassifierPartitionEquivalence
+
+open scoped NNReal
+open Lax544225 Classifier SemimetricSpace Partitions EpsilonRobustness PartitionRobustness
+
+/--
+---
+conclusion: Lax544225.ClassifierPartitionEquivalence.classifierInducedPartition_isPartition
+---
+Every classifier induces a valid finite partition.
+
+# Proof strategy
+
+Reuse the finite-label partition lemma: surjectivity makes the classes nonempty,
+and each input's label determines its unique class.
+
+# Attribution
+
+The classifier and induced-partition definitions in Aleksandrov, Kuske and
+Völlinger, *(μ,ε)-Robustness: Characterization, Existence, and Precision-Dependent Bounds*.
+-/
+theorem classifierInducedPartition_isPartition {S : Type u} {n : ℕ}
+    (c : Classifier S n) : IsPartition (classifierInducedPartition c) :=
+  Basic.inducedPartition c
+
+/--
+---
+conclusion: Lax544225.ClassifierPartitionEquivalence.muEpsilonRobust_iff
+---
+Classifier robustness is equivalent to robustness of its induced partition.
+
+# Proof strategy
+
+Combine the existing two implications. A classifier's robust center gives a
+monochromatic ball in its label class. Conversely, the partition's center lies
+in its own ball, so it has the input's label and is locally robust.
+
+# Attribution
+
+The classifier and partition robustness definitions in Aleksandrov, Kuske and
+Völlinger, *(μ,ε)-Robustness: Characterization, Existence, and Precision-Dependent Bounds*.
+-/
+theorem muEpsilonRobust_iff {S : Type u} {n : ℕ} (d : Distance S)
+    (hd : IsSemimetricSpace d) (c : Classifier S n)
+    (hP : IsPartition (classifierInducedPartition c)) (μ : ℝ≥0) (ε : ℝ>0) :
+    MuEpsilonRobustClassifier d hd c μ ε ↔
+      MuEpsilonRobustPartition d hd (classifierInducedPartition c) hP μ ε :=
+  ⟨Basic.classifierToPartition d hd c μ ε, Basic.partitionToClassifier d hd c μ ε⟩
+
+end Lax544225Proofs.ClassifierPartitionEquivalence
+import Lax544225Proofs.SubspaceDistance
+import Lax544225.Noncompositionality
+import Lax544225Proofs.Basic
+import Lax544225Proofs.Existence
+import Mathlib.Data.Nat.Dist
+import Mathlib.Tactic.FinCases
+import Mathlib.Tactic.NormNum
+
+namespace Lax544225Proofs.Counterexamples
+open scoped NNReal
+open Lax544225 SemimetricSpace Partitions PartitionRobustness Balls
+
+private def line (x y : Fin 4) : ℝ≥0 := Nat.dist x.val y.val
+private def low : Set (Fin 4) := {x | x.val < 2}
+private def split : Set (Set (Fin 4)) := {low, lowᶜ}
+
+private lemma line_semimetric : IsSemimetricSpace line := by
+  refine ⟨inferInstance, ?_, ?_⟩
+  · intro x y
+    fin_cases x <;> fin_cases y <;> norm_num [line, Nat.dist, Fin.ext_iff]
+  · intro x y
+    simp [line, Nat.dist_comm]
+
+private lemma split_partition : IsPartition split := by
+  apply Existence.cut_partition low
+  · exact ⟨0, by norm_num [low]⟩
+  · exact ⟨3, by norm_num [low]⟩
+
+private lemma split_robust (hd : IsSemimetricSpace line) (hP : IsPartition split) :
+    MuEpsilonRobustPartition line hd split hP 1 ⟨1, zero_lt_one⟩ := by
+  intro x
+  by_cases hx : x.val < 2
+  · refine ⟨0, ?_, low, by simp [split], hx, ?_⟩
+    · fin_cases x <;> norm_num [ball, line, Nat.dist, NNReal.sub_def, Real.toNNReal_of_nonpos] at *
+    · intro y hy
+      fin_cases y <;> norm_num [ball, line, Nat.dist, low, NNReal.sub_def, Real.toNNReal_of_nonpos] at *
+  · refine ⟨3, ?_, lowᶜ, by simp [split], hx, ?_⟩
+    · fin_cases x <;> norm_num [ball, line, Nat.dist, NNReal.sub_def, Real.toNNReal_of_nonpos] at *
+    · intro y hy
+      fin_cases y <;> norm_num [ball, line, Nat.dist, low, NNReal.sub_def, Real.toNNReal_of_nonpos] at *
+
+private lemma split_nontrivial : ¬ IsTrivial split := by
+  intro h
+  have : low ∈ split := by simp [split]
+  rw [h] at this
+  have heq : low = Set.univ := Set.mem_singleton_iff.mp this
+  have : (3 : Fin 4) ∈ low := heq ▸ Set.mem_univ _
+  norm_num [low] at this
+
+/-- If every ε-ball contains a common point, robustness forces a trivial partition. -/
+private lemma common_ball_trivial {S : Type*} (d : Distance S) (hd : IsSemimetricSpace d)
+    (pivot : S) (μ : ℝ≥0) (ε : ℝ>0) (hcommon : ∀ x, d pivot x ≤ ε) :
+    OnlyTrivial d hd μ ε := by
+  intro P hP hrob
+  have hpart : ∀ B ∈ P, pivot ∈ B := by
+    intro B hB
+    obtain ⟨x, hx⟩ := Setoid.nonempty_of_mem_partition hP.2 hB
+    obtain ⟨y, _, A, hA, hxA, hball⟩ := hrob x
+    have heq := Basic.part_eq_of_mem hP hA hB hxA hx
+    exact heq ▸ hball (hcommon y)
+  have hall : ∀ B ∈ P, B = Set.univ := by
+    intro B hB
+    apply Set.eq_univ_of_forall
+    intro x
+    obtain ⟨A, ⟨hA, hxA⟩, _⟩ := hP.2.2 x
+    have heq := Basic.part_eq_of_mem hP hA hB (hpart A hA) (hpart B hB)
+    exact heq ▸ hxA
+  change P = {Set.univ}
+  apply Set.ext
+  intro B
+  constructor
+  · intro hB
+    exact Set.mem_singleton_iff.mpr (hall B hB)
+  · intro hB
+    have hBu := Set.mem_singleton_iff.mp hB
+    obtain ⟨A, ⟨hA, _⟩, _⟩ := hP.2.2 pivot
+    simpa [hBu, hall A hA] using hA
+
+/--
+The four-point line has a robust two-part partition, while its middle pair is
+locally trivial and crosses both global parts.
+
+# Proof strategy
+
+Use ordinary integer distance on {0,1,2,3} and the cut at 2. Centers 0 and 3
+witness robustness. In the restricted middle pair, every unit ball contains 1,
+so the common-ball lemma forces triviality. The pair is in neither global part.
+
+# Attribution
+
+Lemma 1.1 of Aleksandrov, Kuske and Völlinger, *(μ,ε)-Robustness: Characterization, Existence, and Precision-Dependent Bounds*, revised FSEN 2027 manuscript (9 November 2026).
+-/
+lemma restrictionCounterexample : ∃ (d : Distance (Fin 4)) (hd : IsSemimetricSpace d)
+    (P : Set (Set (Fin 4))) (hP : IsPartition P) (A : Set (Fin 4)),
+    MuEpsilonRobustPartition d hd P hP 1 ⟨1, zero_lt_one⟩ ∧ A.Nonempty ∧ Aᶜ.Nonempty ∧
+    (∀ hA : IsSemimetricSpace (fun x y : A => d x.val y.val),
+      OnlyTrivial (fun x y : A => d x.val y.val) hA 1 ⟨1, zero_lt_one⟩) ∧
+    ¬ ∃ B ∈ P, A ⊆ B := by
+  let A : Set (Fin 4) := {x | x.val = 1 ∨ x.val = 2}
+  refine ⟨line, line_semimetric, split, split_partition, A,
+    split_robust line_semimetric split_partition,
+    ⟨1, by simp [A]⟩, ⟨0, by simp [A]⟩, ?_, ?_⟩
+  · intro hA
+    apply common_ball_trivial (restrict line A) hA ⟨1, by simp [A]⟩ 1 ⟨1, zero_lt_one⟩
+    intro x
+    obtain ⟨x, hx⟩ := x
+    change x.val = 1 ∨ x.val = 2 at hx
+    fin_cases x
+    all_goals norm_num [restrict, line, Nat.dist] at *
+    all_goals simp_all
+  · rintro ⟨B, hB, hsub⟩
+    rcases Set.mem_insert_iff.mp hB with rfl | hB
+    · have := hsub (show (2 : Fin 4) ∈ A by simp [A])
+      norm_num [low] at this
+    · have hB' : B = lowᶜ := Set.mem_singleton_iff.mp hB
+      subst B
+      have := hsub (show (1 : Fin 4) ∈ A by simp [A])
+      norm_num [low] at this
+
+/--
+The overlapping triples of the four-point line are locally trivial, although
+their union has a nontrivial robust partition.
+
+# Proof strategy
+
+Reuse the four-point line and split. Every unit ball in {0,1,2} contains 1,
+and every unit ball in {1,2,3} contains 2. Apply the common-ball lemma on each
+triple and verify their overlap and union directly.
+
+# Attribution
+
+Lemma 1.2 of Aleksandrov, Kuske and Völlinger, *(μ,ε)-Robustness: Characterization, Existence, and Precision-Dependent Bounds*, revised FSEN 2027 manuscript (9 November 2026).
+-/
+lemma unionCounterexample : ∃ (d : Distance (Fin 4)) (hd : IsSemimetricSpace d)
+    (A B : Set (Fin 4)) (P : Set (Set (Fin 4))) (hP : IsPartition P),
+    Aᶜ.Nonempty ∧ Bᶜ.Nonempty ∧ (A ∩ B).Nonempty ∧ A ∪ B = Set.univ ∧
+    (∀ hA : IsSemimetricSpace (fun x y : A => d x.val y.val),
+      OnlyTrivial (fun x y : A => d x.val y.val) hA 1 ⟨1, zero_lt_one⟩) ∧
+    (∀ hB : IsSemimetricSpace (fun x y : B => d x.val y.val),
+      OnlyTrivial (fun x y : B => d x.val y.val) hB 1 ⟨1, zero_lt_one⟩) ∧
+    MuEpsilonRobustPartition d hd P hP 1 ⟨1, zero_lt_one⟩ ∧ ¬ IsTrivial P := by
+  let A : Set (Fin 4) := {x | x.val < 3}
+  let B : Set (Fin 4) := {x | 0 < x.val}
+  refine ⟨line, line_semimetric, A, B, split, split_partition,
+    ⟨3, by simp [A]⟩, ⟨0, by simp [B]⟩, ⟨1, by simp [A, B]⟩,
+    ?_, ?_, ?_, split_robust line_semimetric split_partition, split_nontrivial⟩
+  · apply Set.eq_univ_of_forall
+    intro x
+    change x.val < 3 ∨ 0 < x.val
+    fin_cases x <;> norm_num
+  · intro hA
+    apply common_ball_trivial (restrict line A) hA ⟨1, by simp [A]⟩ 1 ⟨1, zero_lt_one⟩
+    intro x
+    obtain ⟨x, hx⟩ := x
+    change x.val < 3 at hx
+    fin_cases x
+    all_goals norm_num [restrict, line, Nat.dist] at *
+    all_goals simp_all
+  · intro hB
+    apply common_ball_trivial (restrict line B) hB ⟨2, by simp [B]⟩ 1 ⟨1, zero_lt_one⟩
+    intro x
+    obtain ⟨x, hx⟩ := x
+    change 0 < x.val at hx
+    fin_cases x
+    all_goals norm_num [restrict, line, Nat.dist] at *
+    all_goals simp_all
+
+/--
+---
+conclusion: Lax544225.Noncompositionality.lemma1
+---
+Both compositionality implications fail.
+
+# Proof strategy
+
+Combine the restriction and union counterexample lemmas. Both reuse the same
+four-point semimetric, robust two-part partition, and common-ball triviality
+criterion; their subsets witness the two failures separately.
+
+# Attribution
+
+Lemma 1 of Aleksandrov, Kuske and Völlinger's revised FSEN 2027 manuscript (9 November 2026).
+-/
+lemma noncompositionality :
+    ¬ Noncompositionality.RestrictionPrinciple ∧ ¬ Noncompositionality.UnionPrinciple := by
+  constructor
+  · intro h
+    obtain ⟨d, hd, P, hP, A, hrob, hA, hAc, hlocal, hno⟩ := restrictionCounterexample
+    have hsm := restrict_isSemimetric d hd A hA
+    exact hno (h (Fin 4) d hd 1 ⟨1, zero_lt_one⟩ A hAc ⟨hsm, hlocal hsm⟩ P hP hrob)
+  · intro h
+    obtain ⟨d, hd, A, B, P, hP, hAc, hBc, hoverlap, hcover, hlocalA, hlocalB,
+      hrob, hnontrivial⟩ := unionCounterexample
+    have hsmA := restrict_isSemimetric d hd A (hoverlap.mono Set.inter_subset_left)
+    have hsmB := restrict_isSemimetric d hd B (hoverlap.mono Set.inter_subset_right)
+    have htrivial := h (Fin 4) d hd 1 ⟨1, zero_lt_one⟩ A B
+      hAc hBc hoverlap hcover ⟨hsmA, hlocalA hsmA⟩ ⟨hsmB, hlocalB hsmB⟩
+    exact hnontrivial (htrivial P hP hrob)
+
+end Lax544225Proofs.Counterexamples
+import Lax544225.Balls
+import Lax544225.Boundary
+
+/-! Proof-side abbreviations for the covering conditions stated in Theorems 1–3. -/
+
+universe u
+
+namespace Lax544225Proofs.CoveringConditions
+
+open scoped NNReal
+open Lax544225.SemimetricSpace Lax544225.Balls Lax544225.Boundary
+
+/-- No μ-ball centered in a part is covered by ε-balls from its complement. -/
+def Uncovered {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d) (P : Set (Set S)) (μ ε : ℝ≥0) : Prop :=
+  ∀ A ∈ P, ∀ x ∈ A, ¬ ball d hd x μ ⊆ unionOfBalls d hd Aᶜ ε
+
+/-- Every nontrivial cut admits an opposite-side covering obstruction. -/
+def EveryCutCovered {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d) (μ ε : ℝ≥0) : Prop :=
+  ∀ A : Set S, A.Nonempty → Aᶜ.Nonempty →
+    ∃ x, (x ∈ A ∧ ball d hd x μ ⊆ unionOfBalls d hd Aᶜ ε) ∨
+      (x ∈ Aᶜ ∧ ball d hd x μ ⊆ unionOfBalls d hd A ε)
+
+/-- Every nontrivial cut has a side-restricted μ-ball covered by the opposite boundary. -/
+def EveryCutBoundaryCovered {S : Type u} [LinearOrder S] (d : Distance S) (hd : IsSemimetricSpace d)
+    (μ ε : ℝ≥0) : Prop :=
+  ∀ A : Set S, A.Nonempty → Aᶜ.Nonempty →
+    ∃ x, (x ∈ A ∧ ball d hd x μ ∩ A ⊆ unionOfBalls d hd (boundary Aᶜ) ε) ∨
+      (x ∈ Aᶜ ∧ ball d hd x μ ∩ Aᶜ ⊆ unionOfBalls d hd (boundary A) ε)
+
+end Lax544225Proofs.CoveringConditions
+import Lax544225Proofs.SubspaceDistance
+import Lax544225.DecompositionObstruction
+import Lax544225.PartialOrderPrecisionBound
+import Lax544225.PrecisionObstruction
+import Lax544225.GeneralExistence
+import Lax544225Proofs.Basic
+import Mathlib.Data.Set.Finite.Basic
+
+universe u
+namespace Lax544225Proofs.Decomposition
+open scoped NNReal
+open Lax544225 SemimetricSpace Partitions PartitionRobustness Balls Decomposition OrderedSemimetric PrecisionGaps
+
+private def trace {S : Type u} (A B : Set S) : Set A := {x | x.val ∈ B}
+private def traceFamily {S : Type u} (A : Set S) (P : Set (Set S)) : Set (Set A) :=
+  trace A '' {B | B ∈ P ∧ (trace A B).Nonempty}
+
+private lemma trace_partition {S : Type u} (A : Set S) {P : Set (Set S)}
+    (hP : IsPartition P) : IsPartition (traceFamily A P) := by
+  classical
+  apply (Basic.isPartition_iff _).mpr
+  refine ⟨(hP.1.subset (by intro B hB; exact hB.1)).image (trace A), ?_, ?_⟩
+  · rintro C ⟨B, hB, rfl⟩
+    exact hB.2
+  · intro x
+    obtain ⟨B, hB, hu⟩ := hP.2.2 x.val
+    refine ⟨trace A B, ⟨⟨B, ⟨hB.1, x, hB.2⟩, rfl⟩, hB.2⟩, ?_⟩
+    rintro C ⟨⟨E, hE, rfl⟩, hxE⟩
+    have hEB : E = B := hu E ⟨hE.1, hxE⟩
+    rw [hEB]
+
+private lemma trace_robust {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    {P : Set (Set S)} (hP : IsPartition P) (A : Set S) (hA : IsSemimetricSpace (restrict d A))
+    (μ : ℝ≥0) (ε : ℝ>0) (hrob : MuEpsilonRobustPartition d hd P hP μ ε)
+    (hclosed : ∀ x ∈ A, ball d hd x μ ⊆ A) :
+    MuEpsilonRobustPartition (restrict d A) hA (traceFamily A P) (trace_partition A hP) μ ε := by
+  intro x
+  obtain ⟨y, hxy, B, hB, hxB, hball⟩ := hrob x.val
+  have hyA := hclosed x.val x.property hxy
+  refine ⟨⟨y, hyA⟩, hxy, trace A B, ?_, hxB, ?_⟩
+  · exact ⟨B, ⟨hB, x, hxB⟩, rfl⟩
+  · intro z hz
+    exact hball hz
+
+private lemma piece_monochromatic {S : Type u} (d : Distance S)
+    (hd : IsSemimetricSpace d) {P : Set (Set S)} (hP : IsPartition P) (μ : ℝ≥0) (ε : ℝ>0)
+    (hrob : MuEpsilonRobustPartition d hd P hP μ ε) (A : Set S) (hA : IsSemimetricSpace (restrict d A))
+    (hclosed : ∀ x ∈ A, ball d hd x μ ⊆ A)
+    (hlocal : OnlyTrivial (restrict d A) hA μ ε) :
+    ∀ B ∈ P, (A ∩ B).Nonempty → A ⊆ B := by
+  intro B hB hAB
+  have heq := hlocal (traceFamily A P) (trace_partition A hP)
+    (trace_robust d hd hP A hA μ ε hrob hclosed)
+  obtain ⟨x, hxA, hxB⟩ := hAB
+  have hmem : trace A B ∈ traceFamily A P :=
+    ⟨B, ⟨hB, ⟨⟨x, hxA⟩, hxB⟩⟩, rfl⟩
+  rw [heq] at hmem
+  have ht : trace A B = Set.univ := Set.mem_singleton_iff.mp hmem
+  intro y hy
+  have : (⟨y, hy⟩ : A) ∈ trace A B := ht ▸ Set.mem_univ _
+  exact this
+
+/--
+---
+conclusion: Lax544225.DecompositionObstruction.theorem5
+---
+Local triviality propagates through a closed overlap decomposition.
+
+# Proof strategy
+
+Intersect a robust partition with a μ-closed piece and discard empty traces.
+The traces form a robust partition of the induced subspace, hence are trivial.
+Each piece is therefore monochromatic. A finite overlap chain propagates its
+part to any input, forcing that part to be the whole carrier.
+
+# Attribution
+
+Theorem 5 of Aleksandrov, Kuske and Völlinger, *(μ,ε)-Robustness: Characterization, Existence, and Precision-Dependent Bounds*, revised FSEN 2027 manuscript (9 November 2026).
+-/
+theorem decompositionObstruction {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    (D : Set (Set S)) (μ : ℝ≥0) (ε : ℝ>0)
+    (hD : IsDecomposition d hd D μ)
+    (hlocal : ∀ A ∈ D, ∀ hA : IsSemimetricSpace (restrict d A),
+      OnlyTrivial (restrict d A) hA μ ε) : OnlyTrivial d hd μ ε := by
+  classical
+  intro P hP hrob
+  have hmono : ∀ A ∈ D, ∀ B ∈ P, (A ∩ B).Nonempty → A ⊆ B := by
+    intro A hA
+    have hsm : IsSemimetricSpace (restrict d A) :=
+      restrict_isSemimetric d hd A (hD.2.1 A hA)
+    exact piece_monochromatic d hd hP μ ε hrob A hsm (hD.2.2.1 A hA)
+      (hlocal A hA hsm)
+  have hall : ∀ B ∈ P, B = Set.univ := by
+    intro B hB
+    obtain ⟨x, hx⟩ := Setoid.nonempty_of_mem_partition hP.2 hB
+    apply Set.eq_univ_of_forall
+    intro y
+    obtain ⟨A, hA, E, hE, hxA, hyE, hpath⟩ := hD.2.2.2 x y
+    have hstart : A ⊆ B := hmono A hA B hB ⟨x, hxA, hx⟩
+    have hend : E ⊆ B := by
+      clear hyE hE
+      unfold Chain at hpath
+      rcases hpath with ⟨_, _, hpath⟩
+      induction hpath with
+      | refl => exact hstart
+      | @tail C E hpath hCE ih =>
+          obtain ⟨z, hzC, hzE⟩ := hCE.2.2
+          exact hmono E hCE.2.1 B hB ⟨z, hzE, ih hCE.1 hzC⟩
+    exact hend hyE
+  change P = {Set.univ}
+  apply Set.ext
+  intro B
+  constructor
+  · intro hB
+    exact Set.mem_singleton_iff.mpr (hall B hB)
+  · intro hB
+    have hBu := Set.mem_singleton_iff.mp hB
+    obtain ⟨x⟩ := hd.1
+    obtain ⟨A, ⟨hA, _⟩, _⟩ := hP.2.2 x
+    simpa [hBu, hall A hA] using hA
+
+/--
+---
+conclusion: Lax544225.PartialOrderPrecisionBound.corollary3
+---
+Precision bounds on totally ordered decomposition pieces imply global triviality.
+
+# Proof strategy
+
+Give each piece its inherited linear order, preserving the interval steps in
+its precision measures. A singleton has no nonempty proper cut, so the general
+existence criterion gives triviality. Apply the total-order precision obstruction
+on every nontrivial piece, then use the closed overlap decomposition theorem.
+
+# Attribution
+
+Corollary 3 of Aleksandrov, Kuske and Völlinger, *(μ,ε)-Robustness: Characterization, Existence, and Precision-Dependent Bounds*, revised FSEN 2027 manuscript (TeX update received 11 November 2026).
+-/
+lemma partialOrderPrecisionBound {S : Type u} [Finite S] [PartialOrder S] [Nontrivial S]
+    (d : Distance S) (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (D : Set (Set S))
+    (μ : ℝ≥0) (ε : ℝ>0) (hD : IsDecomposition d hd.1 D μ)
+    (hchain : ∀ A ∈ D, IsChain (· ≤ ·) A)
+    (hbound : ∀ A ∈ D, ∀ [Std.Total (α := A) (· ≤ ·)] [Nontrivial A], ∀ hA : IsOrderedSemimetricSpace (restrict d A) (· ≤ ·),
+      threshold (restrict d A) hA μ ≤ ε) : OnlyTrivial d hd.1 μ ε := by
+  classical
+  apply DecompositionObstruction.theorem5 d hd.1 D μ ε hD
+  intro A hA
+  dsimp only
+  intro hsm
+  let : LinearOrder A := {
+    (inferInstance : PartialOrder A) with
+    le_total := fun x y => (hchain A hA).total x.property y.property
+    toDecidableLE := Classical.decRel _ }
+  have ho : IsOrderedSemimetricSpace (restrict d A) (· ≤ ·) := by
+    refine ⟨hsm, inferInstance, ?_⟩
+    intro x y z hxy hyz
+    exact hd.2.2 x.val y.val z.val hxy hyz
+  rcases subsingleton_or_nontrivial A with hsub | hnontrivial
+  · let : Subsingleton A := hsub
+    apply (GeneralExistence.theorem2 (restrict d A) hsm μ ε).mpr
+    intro B hB hBc
+    obtain ⟨x, hx⟩ := hB
+    obtain ⟨y, hy⟩ := hBc
+    exact False.elim (hy ((Subsingleton.elim x y) ▸ hx))
+  · let : Nontrivial A := hnontrivial
+    exact PrecisionObstruction.corollary2 (restrict d A) ho μ ε (hbound A hA ho)
+
+end Lax544225Proofs.Decomposition
+import Lax544225.GeneralExistence
+import Lax544225.CoveringCharacterization
+import Lax544225Proofs.Basic
+
+universe u
+namespace Lax544225Proofs.Existence
+open scoped NNReal
+open Lax544225 SemimetricSpace Partitions PartitionRobustness Balls CoveringConditions
+
+lemma cut_partition {S : Type u} (A : Set S) (hA : A.Nonempty)
+    (hAc : Aᶜ.Nonempty) : IsPartition ({A, Aᶜ} : Set (Set S)) := by
+  classical
+  apply (Basic.isPartition_iff _).mpr
+  refine ⟨Set.toFinite _, ?_, ?_⟩
+  · intro B hB
+    rcases Set.mem_insert_iff.mp hB with rfl | hB
+    · exact hA
+    · simpa only [Set.mem_singleton_iff] using hB ▸ hAc
+  · intro x
+    by_cases hx : x ∈ A
+    · refine ⟨A, ⟨by simp, hx⟩, ?_⟩
+      intro B hB
+      rcases Set.mem_insert_iff.mp hB.1 with rfl | hB'
+      · rfl
+      · have : B = Aᶜ := Set.mem_singleton_iff.mp hB'
+        exact False.elim ((this ▸ hB.2) hx)
+    · refine ⟨Aᶜ, ⟨by simp, hx⟩, ?_⟩
+      intro B hB
+      rcases Set.mem_insert_iff.mp hB.1 with rfl | hB'
+      · exact False.elim (hx hB.2)
+      · exact Set.mem_singleton_iff.mp hB'
+
+lemma part_disjoint {S : Type u} {P : Set (Set S)} (hP : IsPartition P)
+    {A B : Set S} (hA : A ∈ P) (hB : B ∈ P) (hne : A ≠ B) : A ⊆ Bᶜ := by
+  intro x hx hxb
+  exact (hP.2.pairwiseDisjoint hA hB hne).le_bot ⟨hx, hxb⟩
+
+lemma unionOfBalls_mono {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d) (r : ℝ≥0)
+    {A B : Set S} (h : A ⊆ B) : unionOfBalls d hd A r ⊆ unionOfBalls d hd B r := by
+  rintro x ⟨y, hy, hxy⟩
+  exact ⟨y, h hy, hxy⟩
+
+/--
+Every proper cut admits a covering point if all robust partitions are trivial.
+
+# Proof strategy
+
+An uncovered cut and its complement form a valid two-part partition. Apply the
+uncovered-to-robust characterization and contradict its forced triviality.
+
+# Attribution
+
+Theorem 2 of Aleksandrov, Kuske and Völlinger, *(μ,ε)-Robustness: Characterization, Existence, and Precision-Dependent Bounds*, revised FSEN 2027 manuscript (9 November 2026).
+-/
+lemma trivialityToCutCovering {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    (μ : ℝ≥0) (ε : ℝ>0) :
+    OnlyTrivial d hd μ ε → EveryCutCovered d hd μ ε := by
+  classical
+  intro htr A hA hAc
+  by_contra hn
+  have hP := cut_partition A hA hAc
+  have hun : Uncovered d hd ({A, Aᶜ} : Set (Set S)) μ ε := by
+    intro B hB x hx hcov
+    rcases Set.mem_insert_iff.mp hB with rfl | hB
+    · exact hn ⟨x, Or.inl ⟨hx, hcov⟩⟩
+    · have hB' : B = Aᶜ := Set.mem_singleton_iff.mp hB
+      subst B
+      exact hn ⟨x, Or.inr ⟨hx, by simpa using hcov⟩⟩
+  have hrob := (CoveringCharacterization.theorem1 d hd _ hP μ ε).mpr hun
+  have heq := htr _ hP hrob
+  have hAu : A = Set.univ := by
+    have hmem : A ∈ ({A, Aᶜ} : Set (Set S)) := by simp
+    rw [heq] at hmem
+    exact Set.mem_singleton_iff.mp hmem
+  obtain ⟨x, hx⟩ := hAc
+  exact hx (hAu ▸ Set.mem_univ x)
+
+/--
+Covered proper cuts exclude nontrivial robust partitions.
+
+# Proof strategy
+
+Use robust-to-uncovered for every part. A proper part defines a cut. A covering
+on that side contradicts its uncoveredness; a covering from that part on the
+other side contradicts the uncoveredness of the unique part containing the
+covering point. Thus every part is the whole carrier.
+
+# Attribution
+
+Theorem 2 of Aleksandrov, Kuske and Völlinger, *(μ,ε)-Robustness: Characterization, Existence, and Precision-Dependent Bounds*, revised FSEN 2027 manuscript (9 November 2026).
+-/
+lemma cutCoveringToTriviality {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    (μ : ℝ≥0) (ε : ℝ>0) :
+    EveryCutCovered d hd μ ε → OnlyTrivial d hd μ ε := by
+  classical
+  intro hcut P hP hrob
+  have hun := (CoveringCharacterization.theorem1 d hd P hP μ ε).mp hrob
+  have hall : ∀ A ∈ P, A = Set.univ := by
+    intro A hA
+    by_contra hne
+    have hAc : Aᶜ.Nonempty := Set.nonempty_compl.mpr hne
+    obtain ⟨x, hx⟩ := hcut A (Setoid.nonempty_of_mem_partition hP.2 hA) hAc
+    rcases hx with ⟨hx, hcov⟩ | ⟨hx, hcov⟩
+    · exact hun A hA x hx hcov
+    · obtain ⟨B, ⟨hB, hxB⟩, _⟩ := hP.2.2 x
+      have hAB : A ≠ B := by
+        intro heq
+        exact hx (heq ▸ hxB)
+      exact hun B hB x hxB
+        (hcov.trans (unionOfBalls_mono d hd ε (part_disjoint hP hA hB hAB)))
+  change P = {Set.univ}
+  apply Set.ext
+  intro A
+  constructor
+  · intro hA
+    exact Set.mem_singleton_iff.mpr (hall A hA)
+  · intro hA
+    have hAu : A = Set.univ := Set.mem_singleton_iff.mp hA
+    obtain ⟨x⟩ := hd.1
+    obtain ⟨B, ⟨hB, _⟩, _⟩ := hP.2.2 x
+    simpa [hAu, hall B hB] using hB
+
+end Lax544225Proofs.Existence
+import Lax544225.FloatAbsoluteSpace
+import Lax544225.FloatSquaredSpace
+import Mathlib.Algebra.Order.GroupWithZero.Basic
+import Mathlib.Tactic
+
+/-! Canonical finite values and the independent category order embed in the reals. -/
+
+universe u
+
+namespace Lax544225Proofs.FloatEmbedding
+
+open scoped NNReal
+open Lax544225.FloatAbsoluteSpace Lax544225.FloatSquaredSpace
+open Lax544225.BinaryFloats Lax544225.SemimetricSpace Lax544225.OrderedSemimetric
+
+noncomputable def magnitude {F : Format} (f : FiniteValue F) : ℝ :=
+  (f.mantissa : ℝ) * (2 : ℝ) ^ (f.exponent - (F.precision : ℤ))
+
+lemma two_zpow_pos (e : ℤ) : 0 < (2 : ℝ) ^ e := zpow_pos (by norm_num) e
+
+lemma magnitude_pos {F : Format} (f : FiniteValue F) : 0 < magnitude f := by
+  exact mul_pos (by exact_mod_cast f.mantissa_mem.1) (two_zpow_pos _)
+
+lemma finiteReal_eq {F : Format} (f : FiniteValue F) :
+    finiteReal f = (-1 : ℝ) ^ f.sign.val * magnitude f := by
+  unfold finiteReal magnitude
+  rw [sub_eq_add_neg, zpow_add₀ (by norm_num)]
+  ring
+
+lemma finiteReal_positive {F : Format} (f : FiniteValue F) (h : f.sign.val = 0) :
+    finiteReal f = magnitude f := by simp [finiteReal_eq, h]
+
+lemma finiteReal_negative {F : Format} (f : FiniteValue F) (h : f.sign.val ≠ 0) :
+    finiteReal f = -magnitude f := by
+  have hsign : f.sign.val = 1 := by have := f.sign.isLt; omega
+  simp [finiteReal_eq, hsign]
+
+lemma magnitude_upper {F : Format} (f : FiniteValue F) :
+    magnitude f < (2 : ℝ) ^ (f.exponent + 1) := by
+  have hm : (f.mantissa : ℝ) < (2 : ℝ) ^ (F.precision + 1) := by
+    exact_mod_cast f.mantissa_mem.2
+  calc
+    magnitude f < (2 : ℝ) ^ (F.precision + 1) *
+        (2 : ℝ) ^ (f.exponent - (F.precision : ℤ)) :=
+      mul_lt_mul_of_pos_right hm (two_zpow_pos _)
+    _ = (2 : ℝ) ^ (f.exponent + 1) := by
+      rw [← zpow_natCast, ← zpow_add₀ (by norm_num)]
+      congr 1
+      omega
+
+lemma magnitude_normal_lower {F : Format} (f : FiniteValue F)
+    (h : F.minExponent < f.exponent) : (2 : ℝ) ^ f.exponent ≤ magnitude f := by
+  have hm : 2 ^ F.precision ≤ f.mantissa := f.canonical.resolve_right (ne_of_gt h)
+  have hmr : (2 : ℝ) ^ F.precision ≤ (f.mantissa : ℝ) := by exact_mod_cast hm
+  calc
+    (2 : ℝ) ^ f.exponent = (2 : ℝ) ^ F.precision *
+        (2 : ℝ) ^ (f.exponent - (F.precision : ℤ)) := by
+      rw [← zpow_natCast, ← zpow_add₀ (by norm_num)]
+      congr 1
+      omega
+    _ ≤ magnitude f := mul_le_mul_of_nonneg_right hmr (two_zpow_pos _).le
+
+lemma magnitude_lt_of_exponent_lt {F : Format} (f g : FiniteValue F)
+    (h : f.exponent < g.exponent) : magnitude f < magnitude g := by
+  calc
+    magnitude f < (2 : ℝ) ^ (f.exponent + 1) := magnitude_upper f
+    _ ≤ (2 : ℝ) ^ g.exponent := zpow_le_zpow_right₀ (by norm_num) (by omega)
+    _ ≤ magnitude g := magnitude_normal_lower g (lt_of_le_of_lt f.exponent_mem.1 h)
+
+lemma magnitude_injective {F : Format} (f g : FiniteValue F)
+    (h : magnitude f = magnitude g) :
+    f.exponent = g.exponent ∧ f.mantissa = g.mantissa := by
+  have he : f.exponent = g.exponent := by
+    rcases lt_trichotomy f.exponent g.exponent with hlt | heq | hgt
+    · exact False.elim ((ne_of_lt (magnitude_lt_of_exponent_lt f g hlt)) h)
+    · exact heq
+    · exact False.elim ((ne_of_lt (magnitude_lt_of_exponent_lt g f hgt)) h.symm)
+  refine ⟨he, ?_⟩
+  unfold magnitude at h
+  rw [he] at h
+  have hm : (f.mantissa : ℝ) = (g.mantissa : ℝ) :=
+    (mul_right_cancel₀ (ne_of_gt (two_zpow_pos _))) h
+  exact_mod_cast hm
+
+lemma finiteReal_injective {F : Format} : Function.Injective (@finiteReal F) := by
+  intro f g h
+  have hf := magnitude_pos f
+  have hg := magnitude_pos g
+  have hs : f.sign = g.sign := by
+    apply Fin.ext
+    by_cases hfs : f.sign.val = 0 <;> by_cases hgs : g.sign.val = 0
+    · exact hfs.trans hgs.symm
+    · rw [finiteReal_positive f hfs, finiteReal_negative g hgs] at h
+      linarith
+    · rw [finiteReal_negative f hfs, finiteReal_positive g hgs] at h
+      linarith
+    · have := f.sign.isLt; have := g.sign.isLt; omega
+  have hm : magnitude f = magnitude g := by
+    by_cases hfs : f.sign.val = 0
+    · have hgs : g.sign.val = 0 := hs ▸ hfs
+      simpa only [finiteReal_positive f hfs, finiteReal_positive g hgs] using h
+    · have hgs : g.sign.val ≠ 0 := hs ▸ hfs
+      simpa only [finiteReal_negative f hfs, finiteReal_negative g hgs, neg_inj] using h
+  rcases magnitude_injective f g hm with ⟨he, hm⟩
+  cases f
+  cases g
+  cases hs
+  cases he
+  cases hm
+  rfl
+
+lemma magnitude_bounds {F : Format} (f : FiniteValue F) :
+    (2 : ℝ) ^ (F.minExponent - (F.precision : ℤ)) ≤ magnitude f ∧
+      magnitude f < (2 : ℝ) ^ (F.maxExponent + 1) := by
+  constructor
+  · calc
+      (2 : ℝ) ^ (F.minExponent - (F.precision : ℤ)) ≤
+          (2 : ℝ) ^ (f.exponent - (F.precision : ℤ)) :=
+        zpow_le_zpow_right₀ (by norm_num) (sub_le_sub_right f.exponent_mem.1 _)
+      _ ≤ magnitude f := by
+        have hm : (1 : ℝ) ≤ (f.mantissa : ℝ) := by exact_mod_cast f.mantissa_mem.1
+        simpa only [one_mul, magnitude] using mul_le_mul_of_nonneg_right hm (two_zpow_pos _).le
+  · exact (magnitude_upper f).trans_le
+      (zpow_le_zpow_right₀ (by norm_num) (by have := f.exponent_mem.2; omega))
+
+noncomputable def upper (F : Format) : ℝ := (2 : ℝ) ^ (F.maxExponent + 1)
+noncomputable def lower (F : Format) : ℝ := (2 : ℝ) ^ (F.minExponent - (F.precision : ℤ))
+noncomputable def halfLower (F : Format) : ℝ :=
+  (2 : ℝ) ^ (F.minExponent - (F.precision : ℤ) - 1)
+
+lemma format_bounds (F : Format) :
+    0 < halfLower F ∧ halfLower F < lower F ∧ lower F ≤ upper F := by
+  refine ⟨two_zpow_pos _, ?_, ?_⟩
+  · exact zpow_lt_zpow_right₀ (by norm_num) (by omega)
+  · exact zpow_le_zpow_right₀ (by norm_num)
+      (by have := F.exponent_le; have := F.precision; omega)
+
+lemma category_bounds {F : Format} (x : Value F) :
+    category x ≤ 6 ∧
+      (category x = 0 → phi F x = -upper F) ∧
+      (category x = 1 → -upper F < phi F x ∧ phi F x ≤ -lower F) ∧
+      (category x = 2 → phi F x = -halfLower F) ∧
+      (category x = 3 → phi F x = 0) ∧
+      (category x = 4 → lower F ≤ phi F x ∧ phi F x < upper F) ∧
+      (category x = 5 → phi F x = upper F) ∧
+      (category x = 6 → phi F x = upper F + 1) := by
+  cases x with
+  | finite f =>
+      have hb := magnitude_bounds f
+      by_cases hs : f.sign.val = 0
+      · simpa [category, phi, hs, finiteReal_positive f hs, lower, upper] using hb
+      · have hn : finiteReal f = -magnitude f := finiteReal_negative f hs
+        simpa [category, phi, hs, hn, lower, upper] using And.intro hb.2 hb.1
+  | zero s =>
+      by_cases hs : s.val = 0 <;> simp [category, phi, hs, halfLower]
+  | infinity s =>
+      by_cases hs : s.val = 0 <;> simp [category, phi, hs, upper]
+  | nan => simp [category, phi, upper]
+
+lemma phi_category_strict {F : Format} {x y : Value F}
+    (hcat : category x < category y) : phi F x < phi F y := by
+  rcases category_bounds x with ⟨hxl, hx0, hx1, hx2, hx3, hx4, hx5, hx6⟩
+  rcases category_bounds y with ⟨hyl, hy0, hy1, hy2, hy3, hy4, hy5, hy6⟩
+  rcases format_bounds F with ⟨hp, hl, hu⟩
+  interval_cases hcx : category x <;> interval_cases hcy : category y <;>
+    norm_num [hcx, hcy] at hcat hx0 hx1 hx2 hx3 hx4 hx5 hx6 hy0 hy1 hy2 hy3 hy4 hy5 hy6 ⊢ <;>
+    linarith
+
+noncomputable def categoryOffset (F : Format) : ℕ → ℝ
+  | 0 => -upper F
+  | 2 => -halfLower F
+  | 5 => upper F
+  | 6 => upper F + 1
+  | _ => 0
+
+lemma phi_eq_within_add_offset {F : Format} (x : Value F) :
+    phi F x = withinCategory x + categoryOffset F (category x) := by
+  cases x with
+  | finite f => by_cases hs : f.sign.val = 0 <;> simp [phi, withinCategory, category, hs, categoryOffset]
+  | zero s => by_cases hs : s.val = 0 <;> simp [phi, withinCategory, category, hs, categoryOffset, halfLower]
+  | infinity s => by_cases hs : s.val = 0 <;> simp [phi, withinCategory, category, hs, categoryOffset, upper]
+  | nan => simp [phi, withinCategory, category, categoryOffset, upper]
+
+lemma same_category_compare {F : Format} {x y : Value F}
+    (hcat : category x = category y) :
+    phi F x ≤ phi F y ↔ withinCategory x ≤ withinCategory y := by
+  rw [phi_eq_within_add_offset x, phi_eq_within_add_offset y, hcat]
+  exact add_le_add_iff_right _
+
+lemma ieeeLe_iff_phi_le (F : Format) (x y : Value F) :
+    ieeeLe F x y ↔ phi F x ≤ phi F y := by
+  constructor
+  · rintro (hcat | ⟨hcat, hwithin⟩)
+    · exact (phi_category_strict hcat).le
+    · exact (same_category_compare hcat).2 hwithin
+  · intro hphi
+    rcases lt_trichotomy (category x) (category y) with hlt | heq | hgt
+    · exact Or.inl hlt
+    · exact Or.inr ⟨heq, (same_category_compare heq).1 hphi⟩
+    · exact False.elim ((not_lt_of_ge hphi) (phi_category_strict hgt))
+
+lemma category_within_injective {F : Format} {x y : Value F}
+    (hcat : category x = category y) (hwithin : withinCategory x = withinCategory y) : x = y := by
+  cases x with
+  | finite f =>
+      cases y with
+      | finite g => exact congrArg Value.finite (finiteReal_injective hwithin)
+      | zero s => simp only [category] at hcat; split_ifs at hcat <;> omega
+      | infinity s => simp only [category] at hcat; split_ifs at hcat <;> omega
+      | nan => simp only [category] at hcat; split_ifs at hcat <;> omega
+  | zero s =>
+      cases y with
+      | finite g => simp only [category] at hcat; split_ifs at hcat <;> omega
+      | zero t => fin_cases s <;> fin_cases t <;> simp_all [category]
+      | infinity t => simp only [category] at hcat; split_ifs at hcat <;> omega
+      | nan => simp only [category] at hcat; split_ifs at hcat <;> omega
+  | infinity s =>
+      cases y with
+      | finite g => simp only [category] at hcat; split_ifs at hcat <;> omega
+      | zero t => simp only [category] at hcat; split_ifs at hcat <;> omega
+      | infinity t => fin_cases s <;> fin_cases t <;> simp_all [category]
+      | nan => simp only [category] at hcat; split_ifs at hcat; omega
+  | nan =>
+      cases y with
+      | finite g => simp only [category] at hcat; split_ifs at hcat <;> omega
+      | zero t => simp only [category] at hcat; split_ifs at hcat <;> omega
+      | infinity t => simp only [category] at hcat; split_ifs at hcat; omega
+      | nan => rfl
+
+lemma phi_injective (F : Format) : Function.Injective (phi F) := by
+  intro x y hphi
+  have hcat : category x = category y := by
+    rcases lt_trichotomy (category x) (category y) with hlt | heq | hgt
+    · exact False.elim ((ne_of_lt (phi_category_strict hlt)) hphi)
+    · exact heq
+    · exact False.elim ((ne_of_lt (phi_category_strict hgt)) hphi.symm)
+  apply category_within_injective hcat
+  rw [phi_eq_within_add_offset x, phi_eq_within_add_offset y, hcat] at hphi
+  exact add_right_cancel hphi
+
+/--
+The independent IEEE category relation is a linear order.
+
+# Proof strategy
+
+Prove uniqueness of canonical finite representations from their sign and
+exponent magnitude intervals. Separate the seven categories by their embedded
+real ranges, obtaining an injective φ and equivalence between IEEE order and
+ordinary real order. Pull back the real order laws through that bridge.
+
+# Attribution
+
+Proposition 1 of the source paper. The binary-float embedding argument in
+`flocq_ordered_spaces/semimetrics.v` of verinncoq/mueps-robustness-proofs supplied
+mathematical guidance; the canonical exponent-interval proof here is in Lean.
+-/
+lemma floatLinearOrder (F : Format) : IsLinearOrder (Value F) (ieeeLe F) where
+  refl x := (ieeeLe_iff_phi_le F x x).2 le_rfl
+  trans x y z hxy hyz := (ieeeLe_iff_phi_le F x z).2
+    ((ieeeLe_iff_phi_le F x y).1 hxy |>.trans ((ieeeLe_iff_phi_le F y z).1 hyz))
+  antisymm x y hxy hyx := phi_injective F
+    (le_antisymm ((ieeeLe_iff_phi_le F x y).1 hxy) ((ieeeLe_iff_phi_le F y x).1 hyx))
+  total x y := by
+    rcases le_total (phi F x) (phi F y) with hxy | hyx
+    · exact Or.inl ((ieeeLe_iff_phi_le F x y).2 hxy)
+    · exact Or.inr ((ieeeLe_iff_phi_le F y x).2 hyx)
+
+/--
+Absolute embedded distance is additive along IEEE chains.
+
+# Proof strategy
+
+Use the proved order bridge to obtain an increasing chain of real values.
+Each absolute difference equals the difference in increasing direction; the
+two adjacent differences telescope. Nonnegativity makes NNReal conversion exact.
+
+# Attribution
+
+Proposition 1.4 of the source paper and its scalar absolute-difference identity.
+-/
+lemma floatAbsoluteAdditivity (F : Format) : Additive (absDistance F) (ieeeLe F) := by
+  intro a b c hab hbc
+  have hab' := (ieeeLe_iff_phi_le F a b).1 hab
+  have hbc' := (ieeeLe_iff_phi_le F b c).1 hbc
+  apply NNReal.coe_injective
+  simp only [absDistance, NNReal.coe_add, Real.coe_toNNReal _ (abs_nonneg _)]
+  rw [abs_of_nonpos (sub_nonpos.2 (hab'.trans hbc')),
+    abs_of_nonpos (sub_nonpos.2 hab'), abs_of_nonpos (sub_nonpos.2 hbc')]
+  ring
+
+/--
+---
+conclusion: Lax544225.FloatAbsoluteSpace.proposition1_absolute
+---
+Absolute embedded distance forms an ordered semimetric.
+
+**Lean statements for Model Validation**
+
+The Lean counterparts of the supplied Rocq/Flocq model include:
+
+- [`format_finite_value`](https://github.com/clemenskuske/semimetric-robustness-lax-submission/blob/6a0ab4b1b173c95435637d859b8fb1c698647781/proofs/Lax544225Proofs/FlocqBridge.lean#L114): the Flocq parameter conversion preserves finite values.
+- [`phiQ_cast`](https://github.com/clemenskuske/semimetric-robustness-lax-submission/blob/6a0ab4b1b173c95435637d859b8fb1c698647781/proofs/Lax544225Proofs/FlocqBridge.lean#L79): the rational embedding agrees with the real embedding.
+- [`ieeeLe_iff_phiQ_le`](https://github.com/clemenskuske/semimetric-robustness-lax-submission/blob/6a0ab4b1b173c95435637d859b8fb1c698647781/proofs/Lax544225Proofs/FlocqBridge.lean#L95): IEEE order agrees with rational comparison.
+- [`squareDistQ_strict_antitriangle`](https://github.com/clemenskuske/semimetric-robustness-lax-submission/blob/6a0ab4b1b173c95435637d859b8fb1c698647781/proofs/Lax544225Proofs/FlocqBridge.lean#L150): squared distance is strictly superadditive along nondegenerate increasing chains.
+
+# Proof strategy
+
+Injectivity of φ gives distance-zero separation, and absolute differences are
+symmetric. Reuse the proved IEEE linear order and scalar chain additivity,
+whose equality implies the required antitriangle inequality.
+
+# Attribution
+
+Proposition 1.1 of the source paper.
+
+
+-/
+lemma floatAbsoluteSpace (F : Format) : IsOrderedSemimetricSpace (absDistance F) (ieeeLe F) := by
+  refine ⟨⟨⟨Value.nan⟩, ?_, ?_⟩, (floatLinearOrder F).toIsPartialOrder, ?_⟩
+  · intro x y
+    simp only [absDistance, Real.toNNReal_eq_zero, abs_nonpos_iff, sub_eq_zero]
+    exact ⟨fun h => phi_injective F h, fun h => congrArg (phi F) h⟩
+  · intro x y
+    simp only [absDistance, abs_sub_comm]
+  · intro a b c hab hbc
+    exact (floatAbsoluteAdditivity F a b c hab hbc).symm.le
+
+private lemma square_ordered {S : Type u} (d : Distance S) (le : S → S → Prop)
+    (hd : IsOrderedSemimetricSpace d le) : IsOrderedSemimetricSpace (fun x y => d x y ^ 2) le := by
+  refine ⟨⟨hd.1.1, ?_, ?_⟩, hd.2.1, ?_⟩
+  · intro x y
+    simpa only [sq_eq_zero_iff] using hd.1.2.1 x y
+  · intro x y
+    exact congrArg (fun r : ℝ≥0 => r ^ 2) (hd.1.2.2 x y)
+  · intro a b c hab hbc
+    have h := NNReal.coe_le_coe.2 (hd.2.2 a b c hab hbc)
+    apply NNReal.coe_le_coe.1
+    simp only [NNReal.coe_add, NNReal.coe_pow] at h ⊢
+    nlinarith [NNReal.coe_nonneg (d a b), NNReal.coe_nonneg (d b c)]
+
+private lemma squareDistance_eq_absDistance_sq (F : Format) (x y : Value F) :
+    squareDistance F x y = absDistance F x y ^ 2 := by
+  apply NNReal.coe_injective
+  simp only [squareDistance, absDistance, NNReal.coe_pow,
+    Real.coe_toNNReal _ (sq_nonneg _), Real.coe_toNNReal _ (abs_nonneg _)]
+  rw [sq_abs]
+
+/--
+---
+conclusion: Lax544225.FloatSquaredSpace.proposition1_squared
+---
+Squared embedded distance forms an ordered semimetric.
+
+# Proof strategy
+
+Use the absolute-distance proposition and closure of ordered semimetrics under
+squaring. Squaring preserves symmetry, separation and the partial order. The
+base antitriangle inequality bounds the sum of adjacent distances; its square
+dominates the sum of their squares because both distances are nonnegative.
+
+# Attribution
+
+Proposition 1.2 of the source paper and the squared-distance construction in
+`flocq_ordered_spaces/semimetrics.v` of verinncoq/mueps-robustness-proofs.
+-/
+lemma floatSquaredSpace (F : Format) : IsOrderedSemimetricSpace (squareDistance F) (ieeeLe F) := by
+  have hdist : squareDistance F = fun x y => absDistance F x y ^ 2 := by
+    funext x y
+    exact squareDistance_eq_absDistance_sq F x y
+  rw [hdist]
+  exact square_ordered (absDistance F) (ieeeLe F) (Lax544225.FloatAbsoluteSpace.proposition1_absolute F)
+
+end Lax544225Proofs.FloatEmbedding
+import Lax544225Proofs.FloatEmbedding
+import Lax544225Proofs.FlocqStrict
+import Mathlib.Data.Rat.Cast.Order
+import Mathlib.Data.Rat.Cast.CharZero
+
+/-!
+A rational implementation of the single-NaN embedding from
+`verinncoq/mueps-robustness-proofs/flocq_ordered_spaces/semimetrics.v`.
+The cast lemmas connect exact rational computations to the paper's existing
+real-valued definitions. This is a Lean translation of the mathematical model,
+not an import of Rocq's Flocq datatype or its kernel proofs.
+-/
+
+namespace Lax544225Proofs.FlocqBridge
+
+open scoped NNReal
+open Lax544225 BinaryFloats FloatAbsoluteSpace FloatSquaredSpace OrderedSemimetric
+
+/-- Translate Flocq's total precision and upper exponent parameter to the paper's format. -/
+def format (prec : ℕ) (emax : ℤ) (hp : 0 < prec) (he : (prec : ℤ) < emax) : Format where
+  precision := prec - 1
+  minExponent := 2 - emax
+  maxExponent := emax - 1
+  exponent_le := by omega
+
+/-- Flocq's binary32 parameters: total precision 24, emax 128. -/
+def binary32 : Format := format 24 128 (by decide) (by decide)
+
+/-- Flocq's binary64 parameters: total precision 53, emax 1024. -/
+def binary64 : Format := format 53 1024 (by decide) (by decide)
+
+/-- A Flocq integer-significand exponent e is represented by c=e+(prec-1). -/
+lemma format_finite_exponent (prec : ℕ) (emax : ℤ) (hp : 0 < prec)
+    (he : (prec : ℤ) < emax) (e : ℤ) :
+    (format prec emax hp he).minExponent ≤ e + (prec - 1 : ℕ) ∧
+      e + (prec - 1 : ℕ) ≤ (format prec emax hp he).maxExponent ↔
+    3 - emax - prec ≤ e ∧ e ≤ emax - prec := by
+  simp only [format]
+  omega
+
+/-- The signed-zero offset is Flocq's 2^(emin-1), where emin=3-emax-prec. -/
+lemma format_zero_exponent (prec : ℕ) (emax : ℤ) (hp : 0 < prec)
+    (he : (prec : ℤ) < emax) :
+    (format prec emax hp he).minExponent -
+      ((format prec emax hp he).precision : ℤ) - 1 = 2 - emax - prec := by
+  simp only [format]
+  omega
+
+/-- The mantissa upper bound uses Flocq's total precision. -/
+lemma format_mantissa_bound (prec : ℕ) (emax : ℤ) (hp : 0 < prec)
+    (he : (prec : ℤ) < emax) :
+    2 ^ ((format prec emax hp he).precision + 1) = (2 : ℕ) ^ prec := by
+  congr 1
+  simp only [format]
+  omega
+
+/-- Exact rational finite value; no machine floating-point arithmetic is used. -/
+def finiteQ {F : Format} (f : FiniteValue F) : ℚ :=
+  (-1 : ℚ) ^ f.sign.val * (2 : ℚ) ^ f.exponent *
+    ((f.mantissa : ℚ) * (2 : ℚ) ^ (-(F.precision : ℤ)))
+
+/-- Rational version of the paper's embedding, including NaN, infinities and signed zeros. -/
+def phiQ (F : Format) : Value F → ℚ
+  | .finite f => finiteQ f
+  | .zero s => if s.val = 0 then 0 else -(2 : ℚ) ^ (F.minExponent - (F.precision : ℤ) - 1)
+  | .infinity s => if s.val = 0 then (2 : ℚ) ^ (F.maxExponent + 1)
+    else -(2 : ℚ) ^ (F.maxExponent + 1)
+  | .nan => (2 : ℚ) ^ (F.maxExponent + 1) + 1
+
+/-- Rational absolute distance from the Flocq development. -/
+def distQ (F : Format) (x y : Value F) : ℚ := |phiQ F x - phiQ F y|
+
+/-- Rational squared distance from the Flocq development. -/
+def squareDistQ (F : Format) (x y : Value F) : ℚ := (phiQ F x - phiQ F y) ^ 2
+
+lemma finiteQ_cast {F : Format} (f : FiniteValue F) : (finiteQ f : ℝ) = finiteReal f := by
+  simp [finiteQ, finiteReal]
+
+lemma phiQ_cast (F : Format) (x : Value F) : (phiQ F x : ℝ) = phi F x := by
+  cases x with
+  | finite f => exact finiteQ_cast f
+  | zero s => by_cases h : s.val = 0 <;> simp [phiQ, phi, h]
+  | infinity s => by_cases h : s.val = 0 <;> simp [phiQ, phi, h]
+  | nan => simp [phiQ, phi]
+
+lemma distQ_cast (F : Format) (x y : Value F) :
+    (distQ F x y : ℝ) = (absDistance F x y : ℝ) := by
+  simp [distQ, absDistance, phiQ_cast]
+
+lemma squareDistQ_cast (F : Format) (x y : Value F) :
+    (squareDistQ F x y : ℝ) = (squareDistance F x y : ℝ) := by
+  simp [squareDistQ, squareDistance, phiQ_cast, Real.coe_toNNReal _ (sq_nonneg _)]
+
+/-- Rational comparison agrees with the independently defined IEEE category order. -/
+lemma ieeeLe_iff_phiQ_le (F : Format) (x y : Value F) :
+    ieeeLe F x y ↔ phiQ F x ≤ phiQ F y := by
+  rw [FloatEmbedding.ieeeLe_iff_phi_le]
+  rw [← phiQ_cast F x, ← phiQ_cast F y]
+  exact Rat.cast_le
+
+lemma phiQ_injective (F : Format) : Function.Injective (phiQ F) := by
+  intro x y h
+  apply FloatEmbedding.phi_injective F
+  simpa only [phiQ_cast] using congrArg (fun q : ℚ => (q : ℝ)) h
+
+/-- Combine the stored exponent and fractional-bit scale into Flocq's exponent. -/
+lemma finiteQ_eq {F : Format} (f : FiniteValue F) :
+    finiteQ f = (-1 : ℚ) ^ f.sign.val * f.mantissa *
+      (2 : ℚ) ^ (f.exponent - (F.precision : ℤ)) := by
+  unfold finiteQ
+  rw [sub_eq_add_neg, zpow_add₀ (by norm_num)]
+  ring
+
+lemma format_finite_value (prec : ℕ) (emax : ℤ) (hp : 0 < prec)
+    (he : (prec : ℤ) < emax) (f : FiniteValue (format prec emax hp he))
+    (e : ℤ) (hc : f.exponent = e + (prec - 1 : ℕ)) :
+    finiteQ f = (-1 : ℚ) ^ f.sign.val * f.mantissa * (2 : ℚ) ^ e := by
+  rw [finiteQ_eq, hc]
+  simp [format]
+
+lemma distQ_nonneg (F : Format) (x y : Value F) : 0 ≤ distQ F x y := abs_nonneg _
+
+lemma distQ_eq_zero_iff (F : Format) (x y : Value F) : distQ F x y = 0 ↔ x = y := by
+  simp [distQ, sub_eq_zero, (phiQ_injective F).eq_iff]
+
+lemma distQ_symm (F : Format) (x y : Value F) : distQ F x y = distQ F y x := by
+  exact abs_sub_comm _ _
+
+/-- The exact rational distance inherits the already proved scalar chain additivity. -/
+lemma distQ_add (F : Format) (a b c : Value F)
+    (hab : ieeeLe F a b) (hbc : ieeeLe F b c) :
+    distQ F a c = distQ F a b + distQ F b c := by
+  have h := congrArg (fun r : ℝ≥0 => (r : ℝ))
+    (FloatEmbedding.floatAbsoluteAdditivity F a b c hab hbc)
+  simp only [NNReal.coe_add, ← distQ_cast] at h
+  exact_mod_cast h
+
+lemma squareDistQ_nonneg (F : Format) (x y : Value F) :
+    0 ≤ squareDistQ F x y := sq_nonneg _
+
+lemma squareDistQ_eq_zero_iff (F : Format) (x y : Value F) :
+    squareDistQ F x y = 0 ↔ x = y := by
+  simp [squareDistQ, sub_eq_zero, (phiQ_injective F).eq_iff]
+
+lemma squareDistQ_symm (F : Format) (x y : Value F) :
+    squareDistQ F x y = squareDistQ F y x := by
+  unfold squareDistQ
+  ring
+
+lemma squareDistQ_strict_antitriangle (F : Format) (a b c : Value F)
+    (hab : ieeeLe F a b) (hbc : ieeeLe F b c) (habne : a ≠ b) (hbcne : b ≠ c) :
+    squareDistQ F a b + squareDistQ F b c < squareDistQ F a c := by
+  have h := NNReal.coe_lt_coe.mpr
+    (FlocqStrict.squareDistance_strict_antitriangle F a b c hab hbc habne hbcne)
+  simp only [NNReal.coe_add, ← squareDistQ_cast] at h
+  exact_mod_cast h
+
+end Lax544225Proofs.FlocqBridge
+import Lax544225Proofs.FlocqBridge
+import Lax544225Proofs.Lists
+
+/-!
+Concrete proof-side examples translated from the vector and special-value
+examples in `mueps-robustness-proofs/flocq_ordered_spaces/semimetrics.v`
+(verinncoq). The generic constructions remain the existing LAX results;
+these declarations are illustrations and do not add concepts.
+-/
+
+namespace Lax544225Proofs.FlocqExamples
+
+open Lax544225.SemimetricSpace Lax544225.OrderedSemimetric
+open Lax544225.BinaryFloats Lax544225.FloatAbsoluteSpace Lax544225.FloatSquaredSpace
+open Lax544225.SumProductSpace Lax544225.MaximumProductSpace Lax544225.ListSpaces
+open Lax544225Proofs.FlocqBridge
+open scoped NNReal BigOperators
+
+private def one64 : Value binary64 := .finite {
+  sign := 0
+  exponent := 0
+  mantissa := 2 ^ 52
+  exponent_mem := by norm_num [binary64, format]
+  mantissa_mem := by norm_num [binary64, format]
+  canonical := Or.inl (by norm_num [binary64, format])
+}
+
+private def two64 : Value binary64 := .finite {
+  sign := 0
+  exponent := 1
+  mantissa := 2 ^ 52
+  exponent_mem := by norm_num [binary64, format]
+  mantissa_mem := by norm_num [binary64, format]
+  canonical := Or.inl (by norm_num [binary64, format])
+}
+
+private def three64 : Value binary64 := .finite {
+  sign := 0
+  exponent := 1
+  mantissa := 3 * 2 ^ 51
+  exponent_mem := by norm_num [binary64, format]
+  mantissa_mem := by norm_num [binary64, format]
+  canonical := Or.inl (by norm_num [binary64, format])
+}
+
+private def eight64 : Value binary64 := .finite {
+  sign := 0
+  exponent := 3
+  mantissa := 2 ^ 52
+  exponent_mem := by norm_num [binary64, format]
+  mantissa_mem := by norm_num [binary64, format]
+  canonical := Or.inl (by norm_num [binary64, format])
+}
+
+private def eleven64 : Value binary64 := .finite {
+  sign := 0
+  exponent := 3
+  mantissa := 11 * 2 ^ 49
+  exponent_mem := by norm_num [binary64, format]
+  mantissa_mem := by norm_num [binary64, format]
+  canonical := Or.inl (by norm_num [binary64, format])
+}
+
+private lemma phi_one64 : phiQ binary64 one64 = 1 := by
+  norm_num [phiQ, finiteQ, one64, binary64, format]
+
+private lemma phi_two64 : phiQ binary64 two64 = 2 := by
+  norm_num [phiQ, finiteQ, two64, binary64, format]
+
+private lemma phi_three64 : phiQ binary64 three64 = 3 := by
+  norm_num [phiQ, finiteQ, three64, binary64, format]
+
+private lemma phi_eight64 : phiQ binary64 eight64 = 8 := by
+  norm_num [phiQ, finiteQ, eight64, binary64, format]
+
+private lemma phi_eleven64 : phiQ binary64 eleven64 = 11 := by
+  norm_num [phiQ, finiteQ, eleven64, binary64, format]
+
+lemma binary64NaNInfinityDistanceQ :
+    distQ binary64 Value.nan (.infinity 0) = 1 := by
+  norm_num [distQ, phiQ, binary64, format]
+
+lemma binary64SignedZeroDistanceQ :
+    distQ binary64 (.zero 1) (.zero 0) = (2 : ℚ) ^ (-1075 : ℤ) := by
+  norm_num [distQ, phiQ, binary64, format]
+
+lemma binary64SignedZeroSquaredDistanceQ :
+    squareDistQ binary64 (.zero 1) (.zero 0) = (2 : ℚ) ^ (-2150 : ℤ) := by
+  norm_num [squareDistQ, phiQ, binary64, format]
+  rw [show (2150 : ℕ) = 1075 * 2 by norm_num, pow_mul]
+
+lemma squaredStrictAntitriangleOneTwoThree :
+    squareDistQ binary64 one64 two64 + squareDistQ binary64 two64 three64 <
+    squareDistQ binary64 one64 three64 := by
+  norm_num [squareDistQ, phi_one64, phi_two64, phi_three64]
+
+private lemma distance_eq_nat_of_distQ {x y : Value binary64} {n : ℕ}
+    (h : distQ binary64 x y = n) :
+    absDistance binary64 x y = n := by
+  apply NNReal.coe_injective
+  have hcast : (distQ binary64 x y : ℝ) = (n : ℝ) := by exact_mod_cast h
+  rw [← distQ_cast]
+  exact hcast
+
+private lemma d_one_eleven : absDistance binary64 one64 eleven64 = 10 := by
+  apply distance_eq_nat_of_distQ
+  rw [distQ, phi_one64, phi_eleven64]
+  norm_num [distQ]
+
+private lemma d_one_eight : absDistance binary64 one64 eight64 = 7 := by
+  apply distance_eq_nat_of_distQ
+  rw [distQ, phi_one64, phi_eight64]
+  norm_num [distQ]
+
+private lemma d_one_one : absDistance binary64 one64 one64 = 0 := by
+  apply NNReal.coe_injective
+  simp [absDistance]
+
+private lemma d_eleven_eleven : absDistance binary64 eleven64 eleven64 = 0 := by
+  apply NNReal.coe_injective
+  simp [absDistance]
+
+private lemma ieee_one_le_eleven : ieeeLe binary64 one64 eleven64 := by
+  rw [ieeeLe_iff_phiQ_le, phi_one64, phi_eleven64]
+  norm_num
+
+private lemma ieee_one_le_eight : ieeeLe binary64 one64 eight64 := by
+  rw [ieeeLe_iff_phiQ_le, phi_one64, phi_eight64]
+  norm_num
+
+private lemma ieee_refl (x : Value binary64) : ieeeLe binary64 x x :=
+  (ieeeLe_iff_phiQ_le binary64 x x).2 le_rfl
+
+private lemma sup_range_two {α : Type} [SemilatticeSup α] [OrderBot α]
+    (f : ℕ → α) : (Finset.range 2).sup f = f 0 ⊔ f 1 := by
+  apply le_antisymm
+  · apply Finset.sup_le
+    intro i hi
+    have hi' : i = 0 ∨ i = 1 := by
+      have : i < 2 := Finset.mem_range.mp hi
+      omega
+    rcases hi' with rfl | rfl
+    · exact le_sup_of_le_left le_rfl
+    · exact le_sup_of_le_right le_rfl
+  · apply sup_le
+    · exact Finset.le_sup (f := f) (by norm_num : 0 ∈ Finset.range 2)
+    · exact Finset.le_sup (f := f) (by norm_num : 1 ∈ Finset.range 2)
+
+private lemma d_nan_nan : absDistance binary64 Value.nan Value.nan = 0 := by
+  apply NNReal.coe_injective
+  simp [absDistance]
+
+private lemma pointwise_1_1_le_11_1 :
+    listLe (ieeeLe binary64) Value.nan [one64, one64] [eleven64, one64] := by
+  refine ⟨rfl, ?_⟩
+  intro i hi
+  have hi2 : i < 2 := by simpa using hi
+  have hi' : i = 0 ∨ i = 1 := by omega
+  rcases hi' with rfl | rfl
+  · simpa [List.getD] using ieee_one_le_eleven
+  · simpa [List.getD] using ieee_refl one64
+
+private lemma pointwise_11_1_le_11_8 :
+    listLe (ieeeLe binary64) Value.nan [eleven64, one64] [eleven64, eight64] := by
+  refine ⟨rfl, ?_⟩
+  intro i hi
+  have hi2 : i < 2 := by simpa using hi
+  have hi' : i = 0 ∨ i = 1 := by omega
+  rcases hi' with rfl | rfl
+  · simpa [List.getD] using ieee_refl eleven64
+  · simpa [List.getD] using ieee_one_le_eight
+
+private lemma linf_start_end :
+    Lax544225.ListSpaces.maxDistance (absDistance binary64) Value.nan
+      [one64, one64] [eleven64, eight64] = 10 := by
+  norm_num [Lax544225.ListSpaces.maxDistance, Lax544225.ListSpaces.lengthPenalty,
+    sup_range_two, List.getD,
+    d_one_eleven, d_one_eight]
+
+private lemma linf_start_middle :
+    Lax544225.ListSpaces.maxDistance (absDistance binary64) Value.nan
+      [one64, one64] [eleven64, one64] = 10 := by
+  norm_num [Lax544225.ListSpaces.maxDistance, Lax544225.ListSpaces.lengthPenalty,
+    sup_range_two, List.getD,
+    d_one_eleven, d_one_one]
+
+private lemma linf_middle_end :
+    Lax544225.ListSpaces.maxDistance (absDistance binary64) Value.nan
+      [eleven64, one64] [eleven64, eight64] = 7 := by
+  norm_num [Lax544225.ListSpaces.maxDistance, Lax544225.ListSpaces.lengthPenalty,
+    sup_range_two, List.getD,
+    d_eleven_eleven, d_one_eight]
+
+lemma binary64PointwiseMaximumFailure :
+    listLe (ieeeLe binary64) Value.nan [one64, one64] [eleven64, one64] ∧
+    listLe (ieeeLe binary64) Value.nan [eleven64, one64] [eleven64, eight64] ∧
+    Lax544225.ListSpaces.maxDistance (absDistance binary64) Value.nan [one64, one64]
+        [eleven64, eight64] <
+      Lax544225.ListSpaces.maxDistance (absDistance binary64) Value.nan [one64, one64]
+        [eleven64, one64] +
+        Lax544225.ListSpaces.maxDistance (absDistance binary64) Value.nan [eleven64, one64]
+          [eleven64, eight64] := by
+  refine ⟨pointwise_1_1_le_11_1, pointwise_11_1_le_11_8, ?_⟩
+  rw [linf_start_end, linf_start_middle, linf_middle_end]
+  norm_num
+
+lemma binary64NaNListLengthPenalty :
+    Lax544225.ListSpaces.maxDistance (absDistance binary64) Value.nan [Value.nan]
+      [Value.nan, Value.nan] = 1 := by
+  simp [Lax544225.ListSpaces.maxDistance, Lax544225.ListSpaces.lengthPenalty,
+    sup_range_two, List.getD, d_nan_nan]
+
+lemma binary64SumProductOrdered (n : ℕ) :
+    IsOrderedSemimetricSpace (sumDistance (absDistance binary64) n) (productLe (ieeeLe binary64) n) := by
+  exact Lax544225Proofs.sumProductSpace (absDistance binary64) (ieeeLe binary64)
+    (FloatEmbedding.floatAbsoluteSpace binary64) n
+
+lemma binary64MaximumProductOrdered (n : ℕ) :
+    IsOrderedSemimetricSpace (Lax544225.MaximumProductSpace.maxDistance (absDistance binary64) n)
+      (Lax544225.MaximumProductSpace.synchronizedLe (absDistance binary64) (ieeeLe binary64) n) := by
+  exact Lax544225Proofs.maximumProductSpace (absDistance binary64) (ieeeLe binary64)
+    (FloatEmbedding.floatAbsoluteSpace binary64)
+    (FloatEmbedding.floatAbsoluteAdditivity binary64) n
+
+lemma binary64SumListOrdered :
+    IsOrderedSemimetricSpace (Lax544225.ListSpaces.sumDistance (absDistance binary64) Value.nan)
+      (Lax544225.ListSpaces.listLe (ieeeLe binary64) Value.nan) := by
+  exact Lax544225Proofs.sumListSpace (absDistance binary64) (ieeeLe binary64)
+    (FloatEmbedding.floatAbsoluteSpace binary64) Value.nan
+
+lemma binary64MaximumListOrdered :
+    IsOrderedSemimetricSpace (Lax544225.ListSpaces.maxDistance (absDistance binary64) Value.nan)
+      (Lax544225.ListSpaces.synchronizedListLe (absDistance binary64) (ieeeLe binary64) Value.nan) := by
+  exact Lax544225Proofs.maximumListSpace (absDistance binary64) (ieeeLe binary64)
+    (FloatEmbedding.floatAbsoluteSpace binary64)
+    (FloatEmbedding.floatAbsoluteAdditivity binary64) Value.nan
+
+end Lax544225Proofs.FlocqExamples
+import Lax544225Proofs.FloatEmbedding
+
+/-! Strict squared-distance antitriangle fact, kept in the proof package. -/
+
+universe u
+
+namespace Lax544225Proofs.FlocqStrict
+
+open scoped NNReal
+open Lax544225.BinaryFloats Lax544225.FloatAbsoluteSpace Lax544225.FloatSquaredSpace
+
+private lemma squareDistance_coe (F : Format) (x y : Value F) :
+    (squareDistance F x y : ℝ) = (phi F x - phi F y) ^ 2 := by
+  exact Real.coe_toNNReal _ (sq_nonneg _)
+
+/-- The squared embedded distance has a strict antitriangle inequality on
+every nondegenerate increasing chain.
+
+# Attribution
+
+The strict squared-distance antitriangle argument in
+`flocq_ordered_spaces/semimetrics.v`, theorem `float_sq_antitriangle_strict`.
+-/
+lemma squareDistance_strict_antitriangle (F : Format) (a b c : Value F)
+    (hab : ieeeLe F a b) (hbc : ieeeLe F b c) (habne : a ≠ b) (hbcne : b ≠ c) :
+    squareDistance F a b + squareDistance F b c < squareDistance F a c := by
+  have habLe : phi F a ≤ phi F b :=
+    (Lax544225Proofs.FloatEmbedding.ieeeLe_iff_phi_le F a b).1 hab
+  have hbcLe : phi F b ≤ phi F c :=
+    (Lax544225Proofs.FloatEmbedding.ieeeLe_iff_phi_le F b c).1 hbc
+  have habLt : phi F a < phi F b := by
+    rcases lt_or_eq_of_le habLe with h | h
+    · exact h
+    · exact False.elim (habne (Lax544225Proofs.FloatEmbedding.phi_injective F h))
+  have hbcLt : phi F b < phi F c := by
+    rcases lt_or_eq_of_le hbcLe with h | h
+    · exact h
+    · exact False.elim (hbcne (Lax544225Proofs.FloatEmbedding.phi_injective F h))
+  have hp : 0 < phi F b - phi F a := sub_pos.mpr habLt
+  have hq : 0 < phi F c - phi F b := sub_pos.mpr hbcLt
+  apply NNReal.coe_lt_coe.1
+  simp only [NNReal.coe_add]
+  rw [squareDistance_coe, squareDistance_coe, squareDistance_coe]
+  nlinarith [mul_pos hp hq]
+
+end Lax544225Proofs.FlocqStrict
+import Lax544225.ListSpaces
+import Lax544225Proofs.Products
+import Mathlib.Algebra.BigOperators.Fin
+
+universe u
+
+namespace Lax544225Proofs
+
+open Lax544225.SemimetricSpace Lax544225.OrderedSemimetric
+open scoped NNReal BigOperators
+
+private def coordinates {S : Type u} (pad : S) (n : ℕ) (f : List S) : Fin n → S :=
+  fun i => f.getD i pad
+
+private lemma list_eq_of_coordinates {S : Type u} (pad : S) (f g : List S)
+    (hlen : f.length = g.length)
+    (h : coordinates pad f.length f = coordinates pad f.length g) : f = g := by
+  apply List.ext_getElem hlen
+  intro i hi hj
+  have hv := congrFun h (⟨i, hi⟩ : Fin f.length)
+  change f.getD i pad = g.getD i pad at hv
+  rw [List.getD_eq_getElem f pad hi, List.getD_eq_getElem g pad hj] at hv
+  exact hv
+
+private lemma range_sup_eq_univ_sup (n : ℕ) (h : ℕ → ℝ≥0) :
+    (Finset.range n).sup h = Finset.univ.sup (fun i : Fin n => h i) := by
+  classical
+  apply le_antisymm
+  · apply Finset.sup_le
+    intro i hi
+    exact Finset.le_sup (f := fun j : Fin n => h j) (Finset.mem_univ ⟨i, Finset.mem_range.1 hi⟩)
+  · apply Finset.sup_le
+    intro i _
+    exact Finset.le_sup (f := h) (Finset.mem_range.2 i.isLt)
+
+private lemma sum_list_as_product {S : Type u} (d : Distance S) (pad : S) (f g : List S) :
+    Lax544225.ListSpaces.sumDistance d pad f g = Lax544225.ListSpaces.lengthPenalty f g +
+      Lax544225.SumProductSpace.sumDistance d (max f.length g.length)
+        (coordinates pad _ f) (coordinates pad _ g) := by
+  unfold Lax544225.ListSpaces.sumDistance Lax544225.SumProductSpace.sumDistance coordinates
+  congr 1
+  exact (Fin.sum_univ_eq_sum_range (fun i => d (f.getD i pad) (g.getD i pad)) _).symm
+
+private lemma max_list_as_product {S : Type u} (d : Distance S) (pad : S) (f g : List S) :
+    Lax544225.ListSpaces.maxDistance d pad f g = Lax544225.ListSpaces.lengthPenalty f g +
+      Lax544225.MaximumProductSpace.maxDistance d (max f.length g.length)
+        (coordinates pad _ f) (coordinates pad _ g) := by
+  simp only [Lax544225.ListSpaces.maxDistance, Lax544225.MaximumProductSpace.maxDistance,
+    coordinates, range_sup_eq_univ_sup]
+
+private lemma lengthPenalty_symm {S : Type u} (f g : List S) :
+    Lax544225.ListSpaces.lengthPenalty f g = Lax544225.ListSpaces.lengthPenalty g f := by
+  simp only [Lax544225.ListSpaces.lengthPenalty, eq_comm]
+
+private lemma padded_semimetric {S : Type u} (pad : S)
+    (D : (n : ℕ) → Distance (Fin n → S)) (hD : ∀ n, IsSemimetricSpace (D n))
+    (dlist : Distance (List S))
+    (hformula : ∀ f g, dlist f g = Lax544225.ListSpaces.lengthPenalty f g +
+      D (max f.length g.length) (coordinates pad _ f) (coordinates pad _ g)) :
+    IsSemimetricSpace dlist := by
+  refine ⟨⟨[]⟩, ?_, ?_⟩
+  · intro f g
+    rw [hformula]
+    constructor
+    · intro hzero
+      have hz := add_eq_zero.1 hzero
+      have hlen : f.length = g.length := by
+        by_contra hne
+        have : (1 : ℝ≥0) = 0 := by
+          simpa [Lax544225.ListSpaces.lengthPenalty, hne] using hz.1
+        exact one_ne_zero this
+      apply list_eq_of_coordinates pad f g hlen
+      have hcoords := (hD (max f.length g.length)).2.1 _ _ |>.1 hz.2
+      have hm : max f.length g.length = f.length := by rw [← hlen, max_self]
+      exact Eq.mp (congrArg (fun n => coordinates pad n f = coordinates pad n g) hm) hcoords
+    · intro hfg
+      subst g
+      have hz := (hD (max f.length f.length)).2.1
+        (coordinates pad _ f) (coordinates pad _ f) |>.2 rfl
+      rw [hz]
+      simp [Lax544225.ListSpaces.lengthPenalty]
+  · intro f g
+    rw [hformula, hformula, lengthPenalty_symm, max_comm g.length f.length]
+    congr 1
+    exact (hD (max f.length g.length)).2.2 _ _
+
+private lemma listLe_to_product {S : Type u} (le : S → S → Prop) (pad : S)
+    (n : ℕ) (f g : List S) (hf : f.length = n)
+    (hfg : Lax544225.ListSpaces.listLe le pad f g) :
+    Lax544225.SumProductSpace.productLe le n (coordinates pad n f) (coordinates pad n g) := by
+  intro i
+  exact hfg.2 i (hf ▸ i.isLt)
+
+private lemma synchronizedListLe_to_product {S : Type u} (d : Distance S)
+    (le : S → S → Prop) (pad : S) (n : ℕ) (f g : List S) (hf : f.length = n)
+    (hfg : Lax544225.ListSpaces.synchronizedListLe d le pad f g) :
+    Lax544225.MaximumProductSpace.synchronizedLe d le n (coordinates pad n f) (coordinates pad n g) := by
+  refine ⟨listLe_to_product le pad n f g hf hfg.1, ?_⟩
+  intro i j
+  exact hfg.2 i (hf ▸ i.isLt) j (hf ▸ j.isLt)
+
+private lemma list_partialOrder {S : Type u} (le : S → S → Prop) (pad : S)
+    (h : ∀ n, IsPartialOrder (Fin n → S) (Lax544225.SumProductSpace.productLe le n)) :
+    IsPartialOrder (List S) (Lax544225.ListSpaces.listLe le pad) := by
+  refine { refl := ?_, trans := ?_, antisymm := ?_ }
+  · intro f
+    refine ⟨rfl, ?_⟩
+    intro i hi
+    exact (h f.length).refl (coordinates pad f.length f) ⟨i, hi⟩
+  · intro f g k hfg hgk
+    refine ⟨hfg.1.trans hgk.1, ?_⟩
+    have hfk := (h f.length).trans _ _ _
+      (listLe_to_product le pad f.length f g rfl hfg)
+      (listLe_to_product le pad f.length g k hfg.1.symm hgk)
+    intro i hi
+    exact hfk ⟨i, hi⟩
+  · intro f g hfg hgf
+    apply list_eq_of_coordinates pad f g hfg.1
+    exact (h f.length).antisymm _ _
+      (listLe_to_product le pad f.length f g rfl hfg)
+      (listLe_to_product le pad f.length g f hfg.1.symm hgf)
+
+private lemma synchronized_list_partialOrder {S : Type u} (d : Distance S)
+    (le : S → S → Prop) (pad : S)
+    (h : ∀ n, IsPartialOrder (Fin n → S) (Lax544225.MaximumProductSpace.synchronizedLe d le n)) :
+    IsPartialOrder (List S) (Lax544225.ListSpaces.synchronizedListLe d le pad) := by
+  refine { refl := ?_, trans := ?_, antisymm := ?_ }
+  · intro f
+    have hf := (h f.length).refl (coordinates pad f.length f)
+    refine ⟨⟨rfl, ?_⟩, ?_⟩
+    · intro i hi
+      exact hf.1 ⟨i, hi⟩
+    · intro i hi j hj
+      exact hf.2 ⟨i, hi⟩ ⟨j, hj⟩
+  · intro f g k hfg hgk
+    have hfk := (h f.length).trans _ _ _
+      (synchronizedListLe_to_product d le pad f.length f g rfl hfg)
+      (synchronizedListLe_to_product d le pad f.length g k hfg.1.1.symm hgk)
+    refine ⟨⟨hfg.1.1.trans hgk.1.1, ?_⟩, ?_⟩
+    · intro i hi
+      exact hfk.1 ⟨i, hi⟩
+    · intro i hi j hj
+      exact hfk.2 ⟨i, hi⟩ ⟨j, hj⟩
+  · intro f g hfg hgf
+    apply list_eq_of_coordinates pad f g hfg.1.1
+    exact (h f.length).antisymm _ _
+      (synchronizedListLe_to_product d le pad f.length f g rfl hfg)
+      (synchronizedListLe_to_product d le pad f.length g f hfg.1.1.symm hgf)
+
+private lemma sum_list_equal_length {S : Type u} (d : Distance S) (pad : S)
+    (n : ℕ) (f g : List S) (hf : f.length = n) (hg : g.length = n) :
+    Lax544225.ListSpaces.sumDistance d pad f g =
+      Lax544225.SumProductSpace.sumDistance d n (coordinates pad n f) (coordinates pad n g) := by
+  rw [sum_list_as_product]
+  have hp : Lax544225.ListSpaces.lengthPenalty f g = 0 := by
+    simp [Lax544225.ListSpaces.lengthPenalty, hf, hg]
+  rw [hp, zero_add]
+  have hm : max f.length g.length = n := by rw [hf, hg, max_self]
+  exact congrArg (fun m => Lax544225.SumProductSpace.sumDistance d m
+    (coordinates pad m f) (coordinates pad m g)) hm
+
+private lemma max_list_equal_length {S : Type u} (d : Distance S) (pad : S)
+    (n : ℕ) (f g : List S) (hf : f.length = n) (hg : g.length = n) :
+    Lax544225.ListSpaces.maxDistance d pad f g =
+      Lax544225.MaximumProductSpace.maxDistance d n (coordinates pad n f) (coordinates pad n g) := by
+  rw [max_list_as_product]
+  have hp : Lax544225.ListSpaces.lengthPenalty f g = 0 := by
+    simp [Lax544225.ListSpaces.lengthPenalty, hf, hg]
+  rw [hp, zero_add]
+  have hm : max f.length g.length = n := by rw [hf, hg, max_self]
+  exact congrArg (fun m => Lax544225.MaximumProductSpace.maxDistance d m
+    (coordinates pad m f) (coordinates pad m g)) hm
+
+/--
+---
+conclusion: Lax544225.ListSpaces.proposition1_sumList
+---
+Padded finite sums with a length penalty form an ordered semimetric space.
+
+**Lean statements for Model Validation**
+
+- [`binary64SumListOrdered`](https://github.com/clemenskuske/semimetric-robustness-lax-submission/blob/6a0ab4b1b173c95435637d859b8fb1c698647781/proofs/Lax544225Proofs/FlocqExamples.lean#L225): the sum-distance list instance is an ordered semimetric space.
+- [`binary64NaNListLengthPenalty`](https://github.com/clemenskuske/semimetric-robustness-lax-submission/blob/6a0ab4b1b173c95435637d859b8fb1c698647781/proofs/Lax544225Proofs/FlocqExamples.lean#L207): appending the NaN padding value still incurs distance one.
+
+# Proof strategy
+
+Transfer the tuple semimetric and partial-order laws through padded coordinate
+vectors. A vanishing length penalty forces equal lengths, and tuple separation
+then forces list equality. On comparable lists the penalty is zero and all
+lengths coincide, so the sum-product antitriangle result applies directly.
+
+# Attribution
+
+Proposition 1.5 of Aleksandrov, Kuske and Völlinger's supplied FSEN 2027 manuscript.
+-/
+lemma sumListSpace {S : Type u} (d : Distance S) (le : S → S → Prop)
+    (hd : IsOrderedSemimetricSpace d le) (pad : S) :
+    IsOrderedSemimetricSpace (Lax544225.ListSpaces.sumDistance d pad) (Lax544225.ListSpaces.listLe le pad) := by
+  have htuple := Lax544225.SumProductSpace.proposition1_sumProduct d le hd
+  refine ⟨padded_semimetric pad (Lax544225.SumProductSpace.sumDistance d)
+      (fun n => (htuple n).1) _ (sum_list_as_product d pad),
+    list_partialOrder le pad (fun n => (htuple n).2.1), ?_⟩
+  intro f g k hfg hgk
+  have hgf := hfg.1.symm
+  have hkf := (hfg.1.trans hgk.1).symm
+  rw [sum_list_equal_length d pad f.length f g rfl hgf,
+    sum_list_equal_length d pad f.length g k hgf hkf,
+    sum_list_equal_length d pad f.length f k rfl hkf]
+  exact (htuple f.length).2.2 _ _ _
+    (listLe_to_product le pad f.length f g rfl hfg)
+    (listLe_to_product le pad f.length g k hgf hgk)
+
+/--
+---
+conclusion: Lax544225.ListSpaces.proposition1_maximumList
+---
+Padded synchronized maxima with a length penalty form an ordered semimetric space.
+
+**Lean statements for Model Validation**
+
+- [`binary64MaximumListOrdered`](https://github.com/clemenskuske/semimetric-robustness-lax-submission/blob/6a0ab4b1b173c95435637d859b8fb1c698647781/proofs/Lax544225Proofs/FlocqExamples.lean#L231): the maximum-distance list instance is ordered under the synchronized order.
+- [`binary64PointwiseMaximumFailure`](https://github.com/clemenskuske/semimetric-robustness-lax-submission/blob/6a0ab4b1b173c95435637d859b8fb1c698647781/proofs/Lax544225Proofs/FlocqExamples.lean#L194): ordinary pointwise order fails the maximum-distance antitriangle law.
+
+# Proof strategy
+
+Use the synchronized maximum-product result on the padded coordinate vectors.
+The length penalty and tuple separation distinguish lists. Equal-length
+comparison transfers the synchronized partial order, including its transitivity,
+and the chain distance bound from the corresponding tuple construction.
+
+# Attribution
+
+Proposition 1.5 of Aleksandrov, Kuske and Völlinger's supplied FSEN 2027 manuscript;
+the padded length-penalty construction is also present in the cited Rocq reference.
+-/
+lemma maximumListSpace {S : Type u} (d : Distance S) (le : S → S → Prop)
+    (hd : IsOrderedSemimetricSpace d le) (hadd : Additive d le) (pad : S) :
+    IsOrderedSemimetricSpace (Lax544225.ListSpaces.maxDistance d pad)
+      (Lax544225.ListSpaces.synchronizedListLe d le pad) := by
+  have htuple := Lax544225.MaximumProductSpace.proposition1_maximumProduct d le hd hadd
+  refine ⟨padded_semimetric pad (Lax544225.MaximumProductSpace.maxDistance d)
+      (fun n => (htuple n).1) _ (max_list_as_product d pad),
+    synchronized_list_partialOrder d le pad (fun n => (htuple n).2.1), ?_⟩
+  intro f g k hfg hgk
+  have hgf := hfg.1.1.symm
+  have hkf := (hfg.1.1.trans hgk.1.1).symm
+  rw [max_list_equal_length d pad f.length f g rfl hgf,
+    max_list_equal_length d pad f.length g k hgf hkf,
+    max_list_equal_length d pad f.length f k rfl hkf]
+  exact (htuple f.length).2.2 _ _ _
+    (synchronizedListLe_to_product d le pad f.length f g rfl hfg)
+    (synchronizedListLe_to_product d le pad f.length g k hgf hgk)
+
+end Lax544225Proofs
+import Lax544225.CoveringCharacterization
+import Lax544225.GeneralExistence
+import Lax544225.BoundaryCoveringCharacterization
+import Lax544225.BoundaryExistence
+import Lax544225Proofs.Basic
+import Lax544225Proofs.Existence
+import Lax544225Proofs.OrderedBounds
+
+universe u
+
+namespace Lax544225Proofs.MainResults
+
+open scoped NNReal
+open Lax544225 SemimetricSpace Partitions PartitionRobustness CoveringConditions
+  OrderedSemimetric Boundary
+
+/--
+---
+conclusion: Lax544225.CoveringCharacterization.theorem1
+---
+Theorem 1: robustness is equivalent to failure of opposite-part coverage.
+
+# Proof strategy
+
+Combine the two supporting implications. A robust center avoids the
+ε-neighborhood of the complement of its part. Conversely, an uncovered μ-ball
+supplies a center whose ε-ball stays within the selected part.
+
+# Attribution
+
+Theorem 1 of Aleksandrov, Kuske and Völlinger, *(μ,ε)-Robustness: Characterization, Existence, and Precision-Dependent Bounds*, revised FSEN 2027 manuscript (9 November 2026).
+-/
+theorem coveringCharacterization {S : Type u} (d : Distance S)
+    (hd : IsSemimetricSpace d) (P : Set (Set S)) (hP : IsPartition P)
+    (μ : ℝ≥0) (ε : ℝ>0) :
+    MuEpsilonRobustPartition d hd P hP μ ε ↔ Uncovered d hd P μ ε :=
+  ⟨Basic.robustToUncovered d hd P hP μ ε,
+    Basic.uncoveredToRobust d hd P hP μ ε⟩
+
+/--
+---
+conclusion: Lax544225.GeneralExistence.theorem2
+---
+Theorem 2: only-trivial robustness is equivalent to coverage of every proper cut.
+
+# Proof strategy
+
+Combine the two cut arguments, using Theorem 1. An uncovered proper cut and its
+complement give a nontrivial robust partition. In the converse direction, a
+proper part of a robust partition contradicts coverage of that cut.
+
+# Attribution
+
+Theorem 2 of Aleksandrov, Kuske and Völlinger, *(μ,ε)-Robustness: Characterization, Existence, and Precision-Dependent Bounds*, revised FSEN 2027 manuscript (9 November 2026).
+-/
+theorem generalExistence {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    (μ : ℝ≥0) (ε : ℝ>0) :
+    OnlyTrivial d hd μ ε ↔ EveryCutCovered d hd μ ε :=
+  ⟨Existence.trivialityToCutCovering d hd μ ε,
+    Existence.cutCoveringToTriviality d hd μ ε⟩
+
+/--
+---
+conclusion: Lax544225.BoundaryCoveringCharacterization.theorem3
+---
+Theorem 3: cut covering is equivalent to covering from opposite boundaries.
+
+# Proof strategy
+
+Combine the two supporting implications. Between a covered within-side point
+and an opposite-side center, choose a consecutive boundary crossing. The ordered
+antitriangle law bounds distance to that boundary. To recover whole-ball
+coverage, opposite-side points cover themselves with their own ε-balls.
+
+# Attribution
+
+Theorem 3 of Aleksandrov, Kuske and Völlinger, *(μ,ε)-Robustness: Characterization, Existence, and Precision-Dependent Bounds*, revised FSEN 2027 manuscript (9 November 2026).
+-/
+theorem boundaryCoveringCharacterization {S : Type u} [Finite S] [LinearOrder S]
+    (d : Distance S) (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (μ : ℝ≥0) (ε : ℝ>0) :
+    EveryCutCovered d hd.1 μ ε ↔ EveryCutBoundaryCovered d hd.1 μ ε :=
+  ⟨OrderedBounds.cutToBoundaryCovering d hd μ ε,
+    OrderedBounds.boundaryToCutCovering d hd μ ε⟩
+
+/--
+---
+conclusion: Lax544225.BoundaryExistence.corollary1
+---
+Corollary 1: only-trivial robustness is equivalent to opposite-boundary covering.
+
+# Proof strategy
+
+Combine the two supporting compositions of Theorem 2 with Theorem 3. The
+general existence criterion converts triviality to cut covering, and the
+boundary characterization converts cut covering to boundary covering.
+
+# Attribution
+
+Corollary 1 of Aleksandrov, Kuske and Völlinger, *(μ,ε)-Robustness: Characterization, Existence, and Precision-Dependent Bounds*, revised FSEN 2027 manuscript (9 November 2026).
+-/
+lemma boundaryExistence {S : Type u} [Finite S] [LinearOrder S]
+    (d : Distance S) (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (μ : ℝ≥0) (ε : ℝ>0) :
+    OnlyTrivial d hd.1 μ ε ↔ EveryCutBoundaryCovered d hd.1 μ ε :=
+  ⟨OrderedBounds.trivialityToBoundaryCovering d hd μ ε,
+    OrderedBounds.boundaryCoveringToTriviality d hd μ ε⟩
+
+end Lax544225Proofs.MainResults
+import Lax544225Proofs.CoveringConditions
+import Lax544225Proofs.Basic
+import Lax544225.GeneralExistence
+import Lax544225.BoundaryCoveringCharacterization
+import Lax544225.BoundaryExistence
+import Lax544225.SuccessorCovering
+import Lax544225.PrecisionObstruction
+import Mathlib.Data.Set.Finite.Lemmas
+import Mathlib.Tactic
+
+universe u
+
+namespace Lax544225Proofs.OrderedBounds
+
+open scoped NNReal
+open Lax544225 SemimetricSpace OrderedSemimetric Balls CoveringConditions Boundary PrecisionGaps
+
+/-- The standard cover relation is the paper's strict no-between successor relation. -/
+lemma successor_iff {S : Type u} [LinearOrder S] (x y : S) :
+    Successor x y ↔ x < y ∧ ¬ ∃ z, x < z ∧ z < y := by
+  simp only [Successor, CovBy, not_exists, not_and]
+
+/-- A finite ordered interval whose endpoints lie on opposite sides contains a crossing pair. -/
+lemma crossing_pair {S : Type u} [Finite S] [LinearOrder S] (A : Set S)
+    {a b : S} (hab : a < b) (ha : a ∈ A) (hb : b ∉ A) :
+    ∃ p q, a ≤ p ∧ q ≤ b ∧ p ∈ A ∧ q ∉ A ∧ Successor p q := by
+  classical
+  let T : Set S := {z | a ≤ z ∧ z ≤ b ∧ z ∉ A}
+  obtain ⟨q, hq, hmin⟩ := Set.exists_min_image T id T.toFinite ⟨b, hab.le, le_rfl, hb⟩
+  have haq : a < q := lt_of_le_of_ne hq.1 (by intro h; exact hq.2.2 (h ▸ ha))
+  let U : Set S := {z | a ≤ z ∧ z < q}
+  obtain ⟨p, hp, hmax⟩ := Set.exists_max_image U id U.toFinite ⟨a, le_rfl, haq⟩
+  have hpA : p ∈ A := by
+    by_contra hn
+    have hqp := hmin p ⟨hp.1, hp.2.le.trans hq.2.1, hn⟩
+    exact (not_le_of_gt hp.2) hqp
+  refine ⟨p, q, hp.1, hq.2.1, hpA, hq.2.2, (successor_iff p q).2 ⟨hp.2, ?_⟩⟩
+  rintro ⟨z, hpz, hzq⟩
+  exact (not_le_of_gt hpz) (hmax z ⟨hp.1.trans hpz.le, hzq⟩)
+
+/-- Moving an opposite-side center towards the point gives a boundary center no farther away. -/
+lemma boundary_center {S : Type u} [Finite S] [LinearOrder S] {d : Distance S}
+    (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (A : Set S) {a b : S} (ha : a ∈ A) (hb : b ∉ A) :
+    ∃ z ∈ boundary Aᶜ, d a z ≤ d a b := by
+  classical
+  have hne : a ≠ b := by rintro rfl; exact hb ha
+  rcases lt_or_gt_of_ne hne with hab | hba
+  · obtain ⟨p, q, hap, hqb, hpA, hqA, hpq⟩ := crossing_pair A hab ha hb
+    refine ⟨q, ⟨hqA, p, ?_, Or.inr hpq⟩, ?_⟩
+    · simpa only [Set.mem_compl_iff, not_not] using hpA
+    · exact (le_add_of_nonneg_right (show 0 ≤ d q b from zero_le)).trans
+        (hd.2.2 a q b (hap.trans hpq.le) hqb)
+  · obtain ⟨p, q, hbp, hqa, hpA, hqA, hpq⟩ := crossing_pair Aᶜ hba hb (by simpa using ha)
+    refine ⟨p, ⟨hpA, q, hqA, Or.inl hpq⟩, ?_⟩
+    rw [hd.1.2.2 a p, hd.1.2.2 a b]
+    exact (le_add_of_nonneg_left (show 0 ≤ d b p from zero_le)).trans
+      (hd.2.2 b p a hbp (hpq.le.trans hqa))
+
+/--
+Reduce opposite-side covering to opposite-boundary covering.
+
+# Proof strategy
+Find a consecutive crossing between each covered point and its opposite-side center.
+The ordered antitriangle inequality makes the boundary center no farther away.
+
+# Attribution
+Aleksandrov, Kuske and Völlinger, Theorem 3, forward direction.
+-/
+lemma cutToBoundaryCovering {S : Type u} [Finite S] [LinearOrder S] (d : Distance S)
+    (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (μ : ℝ≥0) (ε : ℝ>0) :
+    EveryCutCovered d hd.1 μ ε → EveryCutBoundaryCovered d hd.1 μ ε := by
+  intro h A hA hAc
+  obtain ⟨x, hx | hx⟩ := h A hA hAc
+  · refine ⟨x, Or.inl ⟨hx.1, ?_⟩⟩
+    intro y hy
+    obtain ⟨z, hz, hyz⟩ := hx.2 hy.1
+    obtain ⟨b, hb, hyb⟩ := boundary_center hd A hy.2 hz
+    exact ⟨b, hb, hyb.trans hyz⟩
+  · refine ⟨x, Or.inr ⟨hx.1, ?_⟩⟩
+    intro y hy
+    obtain ⟨z, hz, hyz⟩ := hx.2 hy.1
+    obtain ⟨b, hb, hyb⟩ := boundary_center hd Aᶜ hy.2 (by simpa using hz)
+    exact ⟨b, by simpa only [compl_compl] using hb, hyb.trans hyz⟩
+
+/--
+Extend the side-restricted covering to the whole ball.
+
+# Proof strategy
+Points on the center's side use the given boundary covering. Opposite-side points
+belong to their own closed epsilon-ball because their self-distance is zero.
+
+# Attribution
+Aleksandrov, Kuske and Völlinger, Theorem 3, reverse direction.
+-/
+lemma boundaryToCutCovering {S : Type u} [Finite S] [LinearOrder S] (d : Distance S)
+    (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (μ : ℝ≥0) (ε : ℝ>0) :
+    EveryCutBoundaryCovered d hd.1 μ ε → EveryCutCovered d hd.1 μ ε := by
+  classical
+  intro h A hA hAc
+  obtain ⟨x, hx | hx⟩ := h A hA hAc
+  · refine ⟨x, Or.inl ⟨hx.1, ?_⟩⟩
+    intro y hy
+    by_cases hyA : y ∈ A
+    · obtain ⟨z, hz, hyz⟩ := hx.2 ⟨hy, hyA⟩
+      exact ⟨z, hz.1, hyz⟩
+    · exact ⟨y, hyA, by simp [ball, Basic.distance_self hd.1]⟩
+  · refine ⟨x, Or.inr ⟨hx.1, ?_⟩⟩
+    intro y hy
+    by_cases hyA : y ∈ A
+    · exact ⟨y, hyA, by simp [ball, Basic.distance_self hd.1]⟩
+    · obtain ⟨z, hz, hyz⟩ := hx.2 ⟨hy, hyA⟩
+      exact ⟨z, hz.1, hyz⟩
+
+lemma steps_pos {S : Type u} [Finite S] [LinearOrder S] {x y : S} (hxy : x < y) :
+    0 < steps x y := by
+  have hcard : 1 < (Set.Icc x y).ncard :=
+    (Set.one_lt_ncard_iff).2 ⟨x, y, ⟨le_rfl, hxy.le⟩, ⟨hxy.le, le_rfl⟩, hxy.ne⟩
+  unfold steps
+  omega
+
+lemma interval_successor {S : Type u} [LinearOrder S] {a x y : S}
+    (hax : a ≤ x) (hxy : Successor x y) :
+    Set.Icc a y = insert y (Set.Icc a x) := by
+  ext z
+  constructor
+  · intro hz
+    by_cases hzy : z = y
+    · exact Or.inl hzy
+    · exact Or.inr ⟨hz.1, hxy.le_of_lt (lt_of_le_of_ne hz.2 hzy)⟩
+  · rintro (rfl | hz)
+    · exact ⟨hax.trans hxy.le, le_rfl⟩
+    · exact ⟨hz.1, hz.2.trans hxy.le⟩
+
+lemma steps_successor_add {S : Type u} [Finite S] [LinearOrder S] {a x y : S}
+    (hax : a ≤ x) (hxy : Successor x y) : steps a y = steps a x + 1 := by
+  have hn : y ∉ Set.Icc a x := by intro h; exact (not_le_of_gt hxy.lt) h.2
+  have hcard : (Set.Icc a y).ncard = (Set.Icc a x).ncard + 1 := by
+    rw [interval_successor hax hxy, Set.ncard_insert_of_notMem hn]
+  have hp : 0 < (Set.Icc a x).ncard := (Set.ncard_pos).2 ⟨a, le_rfl, hax⟩
+  unfold steps
+  omega
+
+lemma steps_successor {S : Type u} [Finite S] [LinearOrder S] {x y : S}
+    (hxy : Successor x y) : steps x y = 1 := by
+  rw [steps, hxy.Icc_eq, Set.ncard_pair hxy.ne]
+
+lemma upper_ratios_bounded {S : Type u} [Finite S] [LinearOrder S] (d : Distance S) :
+    BddAbove {r | ∃ x y, x < y ∧ r = d x y / (steps x y : ℝ≥0)} := by
+  apply Set.Finite.bddAbove
+  refine (Set.finite_range (fun p : S × S => d p.1 p.2 / (steps p.1 p.2 : ℝ≥0))).subset ?_
+  rintro r ⟨x, y, _, rfl⟩
+  exact ⟨(x, y), rfl⟩
+
+lemma inverse_ratios_bounded {S : Type u} [Finite S] [LinearOrder S] (d : Distance S) :
+    BddAbove {r | ∃ x y, x < y ∧ r = (steps x y : ℝ≥0) / d x y} := by
+  apply Set.Finite.bddAbove
+  refine (Set.finite_range (fun p : S × S => (steps p.1 p.2 : ℝ≥0) / d p.1 p.2)).subset ?_
+  rintro r ⟨x, y, _, rfl⟩
+  exact ⟨(x, y), rfl⟩
+
+lemma distance_upper {S : Type u} [Finite S] [LinearOrder S] [Nontrivial S] (d : Distance S)
+    (hd : IsOrderedSemimetricSpace d (· ≤ ·)) {x y : S} (hxy : x < y) :
+    d x y ≤ deltaUpper d hd * (steps x y : ℝ≥0) := by
+  have hratio : d x y / (steps x y : ℝ≥0) ≤ deltaUpper d hd :=
+    le_csSup (upper_ratios_bounded d) ⟨x, y, hxy, rfl⟩
+  exact (div_le_iff₀ (by exact_mod_cast steps_pos hxy)).1 hratio
+
+lemma steps_inverse {S : Type u} [Finite S] [LinearOrder S] [Nontrivial S] (d : Distance S)
+    (hd : IsOrderedSemimetricSpace d (· ≤ ·)) {x y : S} (hxy : x < y) :
+    (steps x y : ℝ≥0) ≤ deltaInverse d hd * d x y := by
+  have hdpos : 0 < d x y := pos_iff_ne_zero.2 (by
+    intro hz
+    exact hxy.ne ((hd.1.2.1 x y).1 hz))
+  have hratio : (steps x y : ℝ≥0) / d x y ≤ deltaInverse d hd :=
+    le_csSup (inverse_ratios_bounded d) ⟨x, y, hxy, rfl⟩
+  exact (div_le_iff₀ hdpos).1 hratio
+
+lemma precision_product_ge_one {S : Type u} [Finite S] [LinearOrder S] [Nontrivial S] (d : Distance S)
+    (hd : IsOrderedSemimetricSpace d (· ≤ ·)) {x y : S} (hxy : Successor x y) :
+    1 ≤ deltaUpper d hd * deltaInverse d hd := by
+  have hu := distance_upper d hd hxy.lt
+  have hi := steps_inverse d hd hxy.lt
+  rw [steps_successor hxy] at hu hi
+  simp only [Nat.cast_one, mul_one] at hu hi
+  calc
+    1 ≤ deltaInverse d hd * d x y := hi
+    _ ≤ deltaInverse d hd * deltaUpper d hd := mul_le_mul_of_nonneg_left hu zero_le
+    _ = deltaUpper d hd * deltaInverse d hd := mul_comm _ _
+
+/--
+---
+conclusion: Lax544225.SuccessorCovering.theorem4
+---
+The precision threshold covers a ball from the next ordered point.
+
+# Proof strategy
+Use the finite ratio suprema to bound distance by Delta times interval steps and
+steps by delta times distance. A successor adds exactly one interval step. On the
+other side of the successor, the ordered antitriangle inequality gives monotonicity.
+
+# Attribution
+Aleksandrov, Kuske and Völlinger, Theorem 4.
+-/
+theorem successorCovering {S : Type u} [Finite S] [LinearOrder S] [Nontrivial S] (d : Distance S)
+    (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (μ : ℝ≥0) (ε : ℝ>0)
+    (hbound : threshold d hd μ ≤ ε) (x y : S) (hxy : Successor x y) :
+    ball d hd.1 x μ ⊆ ball d hd.1 y ε := by
+  intro z hz
+  change d z x ≤ μ at hz
+  change d z y ≤ ε
+  rcases lt_trichotomy z x with hzx | rfl | hxz
+  · calc
+      d z y ≤ deltaUpper d hd * (steps z y : ℝ≥0) := distance_upper d hd (hzx.trans hxy.lt)
+      _ = deltaUpper d hd * (steps z x : ℝ≥0) + deltaUpper d hd := by
+        rw [steps_successor_add hzx.le hxy, Nat.cast_add, Nat.cast_one]
+        ring
+      _ ≤ deltaUpper d hd * (deltaInverse d hd * d z x) + deltaUpper d hd := by
+        gcongr
+        exact steps_inverse d hd hzx
+      _ = deltaUpper d hd * deltaInverse d hd * d z x + deltaUpper d hd := by ring
+      _ ≤ threshold d hd μ := by
+        unfold threshold
+        gcongr
+      _ ≤ ε := hbound
+  · have hu := distance_upper d hd hxy.lt
+    rw [steps_successor hxy, Nat.cast_one, mul_one] at hu
+    exact hu.trans ((le_add_of_nonneg_left (show 0 ≤ deltaUpper d hd * deltaInverse d hd * μ
+      from zero_le)).trans hbound)
+  · have hyz : y ≤ z := hxy.ge_of_gt hxz
+    have hμ : μ ≤ threshold d hd μ := by
+      calc
+        μ = 1 * μ := (one_mul μ).symm
+        _ ≤ (deltaUpper d hd * deltaInverse d hd) * μ :=
+          mul_le_mul_of_nonneg_right (precision_product_ge_one d hd hxy) zero_le
+        _ ≤ threshold d hd μ := le_add_of_nonneg_right zero_le
+    rw [hd.1.2.2 z y, hd.1.2.2 z x] at *
+    exact ((le_add_of_nonneg_left (show 0 ≤ d x y from zero_le)).trans
+      (hd.2.2 x y z hxy.le hyz)).trans (hz.trans (hμ.trans hbound))
+
+/--
+---
+conclusion: Lax544225.PrecisionObstruction.corollary2
+---
+The precision threshold excludes every nontrivial robust partition.
+
+# Proof strategy
+Each proper cut has a consecutive crossing pair. SuccessorCovering places the
+ball at the lower point inside an epsilon-ball centered on the opposite boundary.
+Restrict this covering to the lower point's side and apply BoundaryExistence.
+
+# Attribution
+Aleksandrov, Kuske and Völlinger, Corollary 2.
+-/
+lemma precisionObstruction {S : Type u} [Finite S] [LinearOrder S] [Nontrivial S] (d : Distance S)
+    (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (μ : ℝ≥0) (ε : ℝ>0)
+    (hbound : threshold d hd μ ≤ ε) : Lax544225.PartitionRobustness.OnlyTrivial d hd.1 μ ε := by
+  apply (Lax544225.BoundaryExistence.corollary1 d hd μ ε).mpr
+  intro A hA hAc
+  obtain ⟨a, ha⟩ := hA
+  obtain ⟨b, hb⟩ := hAc
+  have hne : a ≠ b := by rintro rfl; exact hb ha
+  rcases lt_or_gt_of_ne hne with hab | hba
+  · obtain ⟨p, q, _, _, hpA, hqA, hpq⟩ := crossing_pair A hab ha hb
+    refine ⟨p, Or.inl ⟨hpA, ?_⟩⟩
+    intro z hz
+    exact ⟨q, ⟨hqA, p, by simpa using hpA, Or.inr hpq⟩,
+      Lax544225.SuccessorCovering.theorem4 d hd μ ε hbound p q hpq hz.1⟩
+  · obtain ⟨p, q, _, _, hpA, hqA, hpq⟩ := crossing_pair Aᶜ hba hb (by simpa using ha)
+    refine ⟨p, Or.inr ⟨hpA, ?_⟩⟩
+    intro z hz
+    exact ⟨q, ⟨by simpa using hqA, p, hpA, Or.inr hpq⟩,
+      Lax544225.SuccessorCovering.theorem4 d hd μ ε hbound p q hpq hz.1⟩
+
+/--
+Only-trivial robustness gives opposite-boundary covering.
+
+# Proof strategy
+Compose the general existence criterion with its finite-order boundary reduction.
+
+# Attribution
+Aleksandrov, Kuske and Völlinger, Corollary 1, forward direction.
+-/
+lemma trivialityToBoundaryCovering {S : Type u} [Finite S] [LinearOrder S]
+    (d : Distance S) (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (μ : ℝ≥0) (ε : ℝ>0) :
+    Lax544225.PartitionRobustness.OnlyTrivial d hd.1 μ ε → EveryCutBoundaryCovered d hd.1 μ ε := by
+  intro h
+  exact (Lax544225.BoundaryCoveringCharacterization.theorem3 d hd μ ε).mp
+    ((Lax544225.GeneralExistence.theorem2 d hd.1 μ ε).mp h)
+
+/--
+Opposite-boundary covering excludes nontrivial robust partitions.
+
+# Proof strategy
+Compose the boundary extension with the previously established general cut criterion.
+
+# Attribution
+Aleksandrov, Kuske and Völlinger, Corollary 1, reverse direction.
+-/
+lemma boundaryCoveringToTriviality {S : Type u} [Finite S] [LinearOrder S]
+    (d : Distance S) (hd : IsOrderedSemimetricSpace d (· ≤ ·)) (μ : ℝ≥0) (ε : ℝ>0) :
+    EveryCutBoundaryCovered d hd.1 μ ε → Lax544225.PartitionRobustness.OnlyTrivial d hd.1 μ ε := by
+  intro h
+  exact (Lax544225.GeneralExistence.theorem2 d hd.1 μ ε).mpr
+    ((Lax544225.BoundaryCoveringCharacterization.theorem3 d hd μ ε).mpr h)
+
+end Lax544225Proofs.OrderedBounds
+import Lax544225.OrderedSemimetric
+
+/-! Ordinary proof helpers for the revised paper's real-line examples (p. 8). -/
+
+namespace Lax544225Proofs.PaperExamples
+
+open scoped NNReal
+open Lax544225.SemimetricSpace Lax544225.OrderedSemimetric
+
+/-- The ordinary absolute distance on the real line. -/
+def realAbsDistance (x y : ℝ) : ℝ≥0 := Real.toNNReal |x - y|
+
+/-- The squared distance on the real line. -/
+def realSquaredDistance (x y : ℝ) : ℝ≥0 := Real.toNNReal ((x - y) ^ 2)
+
+lemma realAbsDistance_coe (x y : ℝ) : (realAbsDistance x y : ℝ) = |x-y| := by
+  exact Real.coe_toNNReal _ (abs_nonneg _)
+
+lemma realSquaredDistance_coe (x y : ℝ) : (realSquaredDistance x y : ℝ) = (x-y)^2 := by
+  exact Real.coe_toNNReal _ (sq_nonneg _)
+
+/-- Absolute distance on ℝ is an ordered semimetric space. -/
+lemma realAbsDistance_isOrdered : IsOrderedSemimetricSpace realAbsDistance (· ≤ ·) := by
+  refine ⟨?_, inferInstance, ?_⟩
+  · refine ⟨⟨⟨0⟩⟩, ?_, ?_⟩
+    · intro x y
+      change |x-y|.toNNReal = 0 ↔ x = y
+      rw [Real.toNNReal_eq_zero]
+      constructor
+      · intro h
+        have hz : |x-y| = 0 := le_antisymm h (abs_nonneg _)
+        exact sub_eq_zero.mp (abs_eq_zero.mp hz)
+      · rintro rfl
+        simp
+    · intro x y
+      apply congrArg Real.toNNReal
+      exact abs_sub_comm x y
+  · intro a b c hab hbc
+    change (↑(realAbsDistance a b) + ↑(realAbsDistance b c) : ℝ) ≤ ↑(realAbsDistance a c)
+    rw [realAbsDistance_coe, realAbsDistance_coe, realAbsDistance_coe]
+    rw [abs_of_nonpos (sub_nonpos.mpr hab), abs_of_nonpos (sub_nonpos.mpr hbc), abs_of_nonpos (sub_nonpos.mpr (le_trans hab hbc))]
+    nlinarith
+
+/-- Squared distance on ℝ is an ordered semimetric space. -/
+lemma realSquaredDistance_isOrdered : IsOrderedSemimetricSpace realSquaredDistance (· ≤ ·) := by
+  refine ⟨?_, inferInstance, ?_⟩
+  · refine ⟨⟨⟨0⟩⟩, ?_, ?_⟩
+    · intro x y
+      change ((x-y)^2).toNNReal = 0 ↔ x = y
+      rw [Real.toNNReal_eq_zero]
+      constructor
+      · intro h
+        have hz : (x-y)^2 = 0 := le_antisymm h (sq_nonneg _)
+        exact sub_eq_zero.mp (sq_eq_zero_iff.mp hz)
+      · rintro rfl
+        simp
+    · intro x y
+      apply congrArg Real.toNNReal
+      ring
+  · intro a b c hab hbc
+    change (↑(realSquaredDistance a b) + ↑(realSquaredDistance b c) : ℝ) ≤ ↑(realSquaredDistance a c)
+    rw [realSquaredDistance_coe, realSquaredDistance_coe, realSquaredDistance_coe]
+    have hab' : 0 ≤ b-a := sub_nonneg.mpr hab
+    have hbc' : 0 ≤ c-b := sub_nonneg.mpr hbc
+    nlinarith [mul_nonneg hab' hbc']
+
+/-- Squared distance violates the metric triangle inequality at 0, 1, 2. -/
+lemma realSquaredDistance_not_triangle :
+    ¬ realSquaredDistance 0 2 ≤ realSquaredDistance 0 1 + realSquaredDistance 1 2 := by
+  norm_num [realSquaredDistance, Real.toNNReal_of_nonneg, sq_nonneg]
+
+end Lax544225Proofs.PaperExamples
+import Lax544225.PartitionSeparability
+import Lax544225Proofs.Basic
+
+universe u
+
+namespace Lax544225Proofs.PartitionSeparability
+
+open scoped NNReal
+open Lax544225 SemimetricSpace Partitions PartitionRobustness
+
+/--
+---
+conclusion: Lax544225.PartitionSeparability.separated_iff_robust_zero
+---
+Separation of the parts is equivalent to robustness with zero relaxation.
+
+# Proof strategy
+
+Reuse the two direct implications. Under separation, each input is its own
+robust center because its closed ε-ball stays in its unique part. Conversely,
+zero distance forces the robust center to equal the input. A point in another
+part cannot lie in that ball, so its distance is strictly greater than ε.
+Neither direction uses Theorem 1.
+
+# Attribution
+
+The separability observation after Theorem 1 in Aleksandrov, Kuske and
+Völlinger, *(μ,ε)-Robustness: Characterization, Existence, and Precision-Dependent Bounds*.
+-/
+theorem separated_iff_robust_zero {S : Type u} (d : Distance S)
+    (hd : IsSemimetricSpace d) (P : Set (Set S)) (hP : IsPartition P) (ε : ℝ>0) :
+    Separated d hd P hP (ε : ℝ≥0) ↔ MuEpsilonRobustPartition d hd P hP 0 ε :=
+  ⟨Basic.separatedToZeroRobust d hd P hP ε,
+    Basic.zeroRobustToSeparated d hd P hP ε⟩
+
+end Lax544225Proofs.PartitionSeparability
+import Lax544225.SumProductSpace
+import Lax544225.MaximumProductSpace
+
+universe u
+
+namespace Lax544225Proofs
+
+open Lax544225.SemimetricSpace Lax544225.OrderedSemimetric Lax544225.SumProductSpace Lax544225.MaximumProductSpace
+open scoped NNReal BigOperators
+
+lemma product_partialOrder {S : Type u} (le : S → S → Prop)
+    (h : IsPartialOrder S le) (n : ℕ) : IsPartialOrder (Fin n → S) (productLe le n) := by
+  refine { refl := ?_, trans := ?_, antisymm := ?_ }
+  · intro f i
+    exact h.refl (f i)
+  · intro f g k hfg hgk i
+    exact h.trans (f i) (g i) (k i) (hfg i) (hgk i)
+  · intro f g hfg hgf
+    funext i
+    exact h.antisymm (f i) (g i) (hfg i) (hgf i)
+
+lemma sum_product_semimetric {S : Type u} (d : Distance S)
+    (hd : IsSemimetricSpace d) (n : ℕ) : IsSemimetricSpace (sumDistance d n) := by
+  classical
+  rcases hd.1 with ⟨s⟩
+  refine ⟨⟨fun _ => s⟩, ?_, ?_⟩
+  · intro f g
+    constructor
+    · intro hzero
+      funext i
+      apply (hd.2.1 (f i) (g i)).1
+      have hle : d (f i) (g i) ≤ sumDistance d n f g := by
+        change d (f i) (g i) ≤ ∑ j, d (f j) (g j)
+        exact Finset.single_le_sum (fun j _ => (show 0 ≤ d (f j) (g j) from zero_le)) (Finset.mem_univ i)
+      exact le_antisymm (hzero ▸ hle) bot_le
+    · intro hfg
+      subst g
+      simp [sumDistance, fun x => (hd.2.1 x x).2 rfl]
+  · intro f g
+    exact Finset.sum_congr rfl (fun i _ => hd.2.2 (f i) (g i))
+
+lemma max_product_semimetric {S : Type u} (d : Distance S)
+    (hd : IsSemimetricSpace d) (n : ℕ) : IsSemimetricSpace (maxDistance d n) := by
+  classical
+  rcases hd.1 with ⟨s⟩
+  refine ⟨⟨fun _ => s⟩, ?_, ?_⟩
+  · intro f g
+    constructor
+    · intro hzero
+      funext i
+      apply (hd.2.1 (f i) (g i)).1
+      have hle : d (f i) (g i) ≤ maxDistance d n f g := by
+        unfold maxDistance
+        exact Finset.le_sup (f := fun j => d (f j) (g j)) (Finset.mem_univ i)
+      exact le_antisymm (hzero ▸ hle) bot_le
+    · intro hfg
+      subst g
+      simp [maxDistance, fun x => (hd.2.1 x x).2 rfl]
+  · intro f g
+    unfold maxDistance
+    congr 1
+    funext i
+    exact hd.2.2 (f i) (g i)
+
+/--
+---
+conclusion: Lax544225.SumProductSpace.proposition1_sumProduct
+---
+Finite sums preserve the ordered semimetric laws.
+
+# Proof strategy
+
+Zero sums force coordinate equality; symmetry and the antitriangle law follow
+coordinatewise. The empty product is included by the same finite-sum laws.
+
+# Attribution
+
+Proposition 1.3 of Aleksandrov, Kuske and Völlinger's supplied FSEN 2027 manuscript.
+-/
+lemma sumProductSpace {S : Type u} (d : Distance S) (le : S → S → Prop)
+    (hd : IsOrderedSemimetricSpace d le) (n : ℕ) : IsOrderedSemimetricSpace (sumDistance d n) (productLe le n) := by
+  refine ⟨sum_product_semimetric d hd.1 n, product_partialOrder le hd.2.1 n, ?_⟩
+  intro f g k hfg hgk
+  unfold sumDistance
+  rw [← Finset.sum_add_distrib]
+  exact Finset.sum_le_sum (fun i _ => hd.2.2 (f i) (g i) (k i) (hfg i) (hgk i))
+
+lemma synchronized_partialOrder {S : Type u} (d : Distance S) (le : S → S → Prop)
+    (hd : IsOrderedSemimetricSpace d le) (hadd : Additive d le) (n : ℕ) :
+    IsPartialOrder (Fin n → S) (synchronizedLe d le n) := by
+  refine { refl := ?_, trans := ?_, antisymm := ?_ }
+  · intro f
+    refine ⟨(product_partialOrder le hd.2.1 n).refl f, ?_⟩
+    intro i j
+    rw [(hd.1.2.1 (f i) (f i)).2 rfl, (hd.1.2.1 (f j) (f j)).2 rfl]
+  · intro f g k hfg hgk
+    refine ⟨(product_partialOrder le hd.2.1 n).trans f g k hfg.1 hgk.1, ?_⟩
+    intro i j
+    rw [hadd (f i) (g i) (k i) (hfg.1 i) (hgk.1 i),
+      hadd (f j) (g j) (k j) (hfg.1 j) (hgk.1 j), hfg.2 i j, hgk.2 i j]
+  · intro f g hfg hgf
+    exact (product_partialOrder le hd.2.1 n).antisymm f g hfg.1 hgf.1
+
+lemma synchronized_max_eq_coordinate {S : Type u} (d : Distance S) (le : S → S → Prop)
+    (n : ℕ) (f g : Fin n → S) (hfg : synchronizedLe d le n f g) (i : Fin n) :
+    maxDistance d n f g = d (f i) (g i) := by
+  classical
+  unfold maxDistance
+  apply le_antisymm
+  · exact Finset.sup_le (f := fun j => d (f j) (g j)) (fun j _ => le_of_eq (hfg.2 j i))
+  · exact Finset.le_sup (f := fun j => d (f j) (g j)) (Finset.mem_univ i)
+
+lemma synchronized_max_additive {S : Type u} (d : Distance S) (le : S → S → Prop)
+    (hd : IsOrderedSemimetricSpace d le) (hadd : Additive d le) (n : ℕ) :
+    Additive (maxDistance d n) (synchronizedLe d le n) := by
+  intro f g k hfg hgk
+  cases n with
+  | zero => simp [maxDistance]
+  | succ n =>
+    let i : Fin (n + 1) := ⟨0, Nat.zero_lt_succ n⟩
+    have hfk := (synchronized_partialOrder d le hd hadd (n + 1)).trans f g k hfg hgk
+    rw [synchronized_max_eq_coordinate d le (n + 1) f k hfk i,
+      synchronized_max_eq_coordinate d le (n + 1) f g hfg i,
+      synchronized_max_eq_coordinate d le (n + 1) g k hgk i]
+    exact hadd (f i) (g i) (k i) (hfg.1 i) (hgk.1 i)
+
+/--
+---
+conclusion: Lax544225.MaximumProductSpace.proposition1_maximumProduct
+---
+Synchronized finite maxima preserve the ordered semimetric laws.
+
+# Proof strategy
+
+A maximum vanishes exactly when every coordinate distance vanishes. Exact
+base additivity makes synchronization transitive. On a nonempty synchronized
+product the maximum equals any coordinate distance, giving exact chain
+additivity; the empty product has distance zero.
+
+# Attribution
+
+Proposition 1.4 of Aleksandrov, Kuske and Völlinger's supplied FSEN 2027 manuscript;
+the synchronized construction is also described in the cited Rocq reference.
+-/
+lemma maximumProductSpace {S : Type u} (d : Distance S) (le : S → S → Prop)
+    (hd : IsOrderedSemimetricSpace d le) (hadd : Additive d le) (n : ℕ) :
+    IsOrderedSemimetricSpace (maxDistance d n) (synchronizedLe d le n) := by
+  refine ⟨max_product_semimetric d hd.1 n, synchronized_partialOrder d le hd hadd n, ?_⟩
+  intro f g k hfg hgk
+  exact le_of_eq (synchronized_max_additive d le hd hadd n f g k hfg hgk).symm
+
+end Lax544225Proofs
+import Lax544225.SemimetricSpace
+
+/-! Proof-side notation for the distance inherited by a subset. -/
+
+universe u
+
+namespace Lax544225Proofs
+
+open Lax544225.SemimetricSpace
+
+/-- The distance inherited by a subset. -/
+def restrict {S : Type u} (d : Distance S) (A : Set S) : Distance A :=
+  fun x y => d x.val y.val
+
+/-- A nonempty subset inherits the semimetric laws. -/
+lemma restrict_isSemimetric {S : Type u} (d : Distance S) (hd : IsSemimetricSpace d)
+    (A : Set S) (hA : A.Nonempty) : IsSemimetricSpace (restrict d A) := by
+  refine ⟨hA.to_subtype, ?_, ?_⟩
+  · intro x y
+    exact (hd.2.1 x.val y.val).trans Subtype.val_inj
+  · intro x y
+    exact hd.2.2 x.val y.val
+
+end Lax544225Proofs

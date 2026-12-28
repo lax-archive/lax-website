@@ -1,0 +1,28 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Data.List.Basic
+
+-- Lax808846.Ram
+section
+namespace Lax808846.Ram
+
+/-- A machine state: the program counter, the contents of every memory
+cell, the immutable original input array, the remaining sequential input
+tape, and the output tape written so far. -/
+structure State where
+  /-- The number of the instruction to be executed next. -/
+  pc : ℕ
+  /-- The contents of the memory cells; only the cells with number below
+  `2 ^ w` are ever addressed. -/
+  mem : ℕ → ℕ
+  /-- The original read-only input, unchanged by every instruction. -/
+  input : List ℕ
+  /-- The numbers still to be read from the input tape. -/
+  inp : List ℕ
+  /-- The numbers written to the output tape so far. -/
+  out : List ℕ
+
+end Lax808846.Ram
+end
