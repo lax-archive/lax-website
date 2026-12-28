@@ -6975,8 +6975,8 @@ import Lax552819Proofs.FiniteLoops
 namespace Lax552819Proofs.AlphabetWriter
 
 open Lax552819Proofs.TableWriter Directory CertificateConversion.Checks
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
-open Lax253009Proofs.RegisteredBridge Lax429075.Encoding
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.RegisteredBridge Lax429075.Encoding
 open scoped Classical
 noncomputable section
 
@@ -7050,7 +7050,7 @@ open Lax552819.MatchingTables Lax552819.MatchingRounds Lax552819.Algorithms
 open Lax552819.ArmCatalogue Lax552819.Directory Lax429075.Encoding Lax434930.PolynomialTime
 open Lax552819Proofs.Directory Lax552819Proofs.TableWriter Lax552819Proofs.GameAccess
 open Lax552819Proofs.CertificateConversion.Checks
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 
 variable {X : Type} {enc : X → Word} {D : X → Book}
 
@@ -9751,7 +9751,7 @@ structure Printed (enc : X → Bits) (G : X → Graph) (c : Fin r) (z : X → Le
     Check e (fun x => step (data (G (f x)) c (z (f x))) (ops (f x)) (u x) (a x) (i x) (v x) (w x))
 
 theorem idWriter : Writes enc (enc ∘ id) :=
-  ⟨id,Lax253009Proofs.PCPFoundation.Complexity.id_mem_FP,fun _ => rfl⟩
+  ⟨id,Lax323828Proofs.PCPFoundation.Complexity.id_mem_FP,fun _ => rfl⟩
 
 theorem le {a b : X → ℕ} (ha : Counts enc a) (hb : Counts enc b) :
     Check enc (fun x => a x ≤ b x) := (Check.lt hb ha).not.of_iff (fun _ => not_lt)
@@ -10888,7 +10888,7 @@ open Lax185574.ConstructionSequences Lax185574.ConstructionWidth Lax552819Proofs
 namespace Checks
 open Lax552819.Widths Lax552819.Algorithms Lax429075.Encoding Lax228581.TwinWidth
 open Lax552819Proofs.TableWriter Lax552819Proofs.DisjointUnion
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity Lax253009Proofs.RegisteredBridge
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity Lax323828Proofs.RegisteredBridge
 
 def Check {X : Type} (enc : X→Bits) (p : X→Prop) :=
   ∃ test : Bits→Prop, FPPred test ∧ ∀x,test (enc x) ↔ p x
@@ -10980,7 +10980,7 @@ namespace Writer
 open Checks
 open Lax552819.Widths Lax552819.Algorithms Lax429075.Encoding Lax228581.TwinWidth
 open Lax552819Proofs.TableWriter Lax552819Proofs.DisjointUnion
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity Lax253009Proofs.RegisteredBridge
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity Lax323828Proofs.RegisteredBridge
 
 variable {X : Type} {enc : X→Bits}
 
@@ -11588,7 +11588,7 @@ namespace Lax552819Proofs.CircuitOrder
 open Lax552819 Lax552819.MCP Lax552819.Algorithms Lax552819.GridNormal
 open Lax429075.Satisfiability Lax552819Proofs.ListInstance
 open Lax552819Proofs.TableWriter Lax552819Proofs.ListTime
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 
 theorem feasible (C : Circuit) : ∃ X, C.Accepts X := by
   refine ⟨fun _ => Finset.univ,fun _ => True,?_,trivial⟩
@@ -11695,7 +11695,7 @@ import Lax552819Proofs.ListConnections
 namespace Lax552819Proofs.CircuitWriter
 open Lax552819.MCP Lax429075.Encoding Lax552819.Algorithms
 open Lax552819Proofs.TableWriter Lax552819Proofs.ListTime Lax552819Proofs.ListCode
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 
 structure Print (C : Bits → Circuit) : Prop where
   lists : UnaryFn fun x => (C x).lists

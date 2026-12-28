@@ -161,7 +161,7 @@ end Lax552819Proofs.ListCode
 import Lax552819Proofs.ListIndices
 namespace Lax552819Proofs.ListTime
 open Lax552819Proofs.ListCode Lax552819Proofs.TableWriter
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 open Lax552819Proofs.Monotone
 
 set_option maxHeartbeats 1800000
@@ -357,7 +357,7 @@ end Lax552819Proofs.ListTime
 import Lax552819Proofs.FastLabels
 namespace Lax552819Proofs.ListTime
 open Lax552819Proofs.ListCode Lax552819Proofs.TableWriter
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 open Lax552819Proofs.Monotone
 
 set_option maxHeartbeats 1500000
@@ -696,7 +696,7 @@ end Lax552819Proofs.ListCode
 import Lax552819Proofs.ListDimensions
 namespace Lax552819Proofs.ListTime
 open Lax552819Proofs.ListCode Lax552819Proofs.TableWriter
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 open Lax552819Proofs.Monotone
 
 set_option maxHeartbeats 2000000
@@ -1010,7 +1010,7 @@ namespace Lax552819Proofs.ListInstance
 open Lax552819 Lax552819.MCP Lax552819.Algorithms Lax552819.GridNormal
 open Lax429075.Satisfiability
 open Lax552819Proofs.TableWriter Lax552819Proofs.ListTime Lax552819Proofs.ListCode
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 
 theorem large (x : Bits) : 2 ≤ nvars x := by unfold nvars; omega
 
@@ -2534,7 +2534,7 @@ namespace Lax552819Proofs.MatchingTables
 open Lax552819 Lax552819.Widths Lax552819.Algorithms
 open Lax552819.MatchingTables Lax552819.MatchingRounds
 open Lax552819Proofs.TableWriter Lax552819Proofs.GameAccess
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 
 private theorem plate_inj : Function.Injective Table.plate := by
   intro x y eq
@@ -3176,8 +3176,8 @@ namespace Lax552819Proofs.NetworkWriter
 
 open Lax552819 Lax552819.Algorithms Lax552819.ArmCatalogue Lax552819.Directory
 open Lax552819Proofs.SiteNetwork NetworkCode TableWriter Directory CertificateConversion.Checks
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
-open Lax253009Proofs.RegisteredBridge Lax429075.Encoding
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.RegisteredBridge Lax429075.Encoding
 open scoped Classical
 noncomputable section
 
@@ -3352,13 +3352,13 @@ theorem choose (A b p : ℕ) (hp : 0 < p) : Nonempty (Tuning A b p) := by
 end Lax552819Proofs.NoiseThresholds
 import Lax552819.GridNormal
 import Lax552819Proofs.GridCodeWriter
-import Lax253009Proofs.PCPFoundation.Classes.P.Iterate
+import Lax323828Proofs.PCPFoundation.Classes.P.Iterate
 import Mathlib.Tactic
 
 namespace Lax552819Proofs.NormalWriter
 
 open Lax552819 Lax552819.GridNormal Lax552819Proofs.TableWriter
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 
 private def code : Phase → ℕ
   | .outer => 0 | .clause => 1 | .done => 2 | .bad => 3
@@ -6258,8 +6258,8 @@ namespace Lax552819Proofs.PortCatalogTime
 open Lax552819 Lax552819.PortCatalogTime
 open ProjectionGames PortAssembly PortLocal PortIndex Algorithms Lax429075.Encoding Lax434930.PolynomialTime
 open Lax552819Proofs.TableWriter Lax552819Proofs.PortRead Lax552819Proofs.PortIndex Lax552819Proofs.Directory
-open Lax552819Proofs.CertificateConversion.Checks Lax253009Proofs.RegisteredBridge
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax552819Proofs.CertificateConversion.Checks Lax323828Proofs.RegisteredBridge
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 
 /--
 ---
@@ -6976,7 +6976,7 @@ namespace Lax552819Proofs.LabelTape
 open Lax552819 Lax552819.GridStrips Lax552819.ContractionStages Lax228581.TwinWidth
 open Lax552819.Widths Lax552819.Algorithms Lax434930.PolynomialTime Lax429075.Encoding
 open Lax552819Proofs.TableWriter Lax552819Proofs.CertificateConversion.Checks Lax552819Proofs.Directory
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity Lax253009Proofs.RegisteredBridge
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity Lax323828Proofs.RegisteredBridge
 variable {V : Type} [Fintype V] [DecidableEq V]
 
 def different (f g : V→ℕ) := ∃v w,(f v=f w ∧ g v≠g w) ∨ (f v≠f w ∧ g v=g w)
@@ -7422,7 +7422,7 @@ open Lax552819 Lax552819.Widths Lax552819.Algorithms Lax552819.PortProgram Lax55
 open Lax552819.PortAssembly Lax552819.ForestOrder Lax552819.ProjectionGames Lax552819.PortConstruction
 open Lax434930.PolynomialTime Lax429075.Encoding Lax552819Proofs.PortGraphReader Lax552819Proofs.PortNumber
 open Lax552819Proofs.TableWriter Lax552819Proofs.CertificateConversion.Checks Lax552819Proofs.PortRead
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity Lax253009Proofs.RegisteredBridge
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity Lax323828Proofs.RegisteredBridge
 
 private theorem chooseWord {X : Type} {enc : X→Word} {P : X→Prop} [DecidablePred P] {f g : X→Word}
     (test : Check enc P) (hf : Writes enc f) (hg : Writes enc g) : Writes enc (fun x=>if P x then f x else g x) := by
@@ -9470,7 +9470,7 @@ set_option synthInstance.maxSize 2048
 namespace Lax552819Proofs.PortGraphReader.NumericCases
 open Lax434930.PolynomialTime Lax552819 Lax552819.GridInstance Lax552819.Algorithms Lax429075.Encoding
 open TableWriter CertificateConversion.Checks PortCatalogTime Directory PortRead
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity Lax253009Proofs.RegisteredBridge
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity Lax323828Proofs.RegisteredBridge
 variable {X : Type} {enc : X→Word} {U V Z : X→Type}
 abbrev Numbering (U : X→Type) := ∀x,Numbered (U x)
 abbrev value {T : Type} (a : Numbered T) (u : T) := (a.equiv u).val
@@ -9603,8 +9603,8 @@ set_option synthInstance.maxSize 2048
 namespace Lax552819Proofs.PortGraphReader
 open Lax552819 Lax552819.Widths Lax552819.PortNumber Lax434930.PolynomialTime TableWriter
 open Lax552819.ForestOrder Lax552819.ProjectionGames Lax552819.PortAssembly Lax552819.Algorithms Lax429075.Encoding
-open Lax552819Proofs.PortNumber Lax552819Proofs.PortRead Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
-open Lax253009Proofs.RegisteredBridge
+open Lax552819Proofs.PortNumber Lax552819Proofs.PortRead Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.RegisteredBridge
 private theorem outputOfPossible {g : Game} {m : ℕ} (hm : 3≤m) (s : PortSchedules.Layout g m) (yes : Possible g m) :
     PortSchedules.output hm s=PortAssembly.output s.order (by omega) s.length (2^m) s.numbering :=
   if_pos yes
@@ -10239,7 +10239,7 @@ namespace Lax552819Proofs.PortNumber
 open Lax552819 ForestOrder PortNumber PortProgram PortAssembly PortPaths PortPhysical ProjectionGames GridInstance Directory PortRead
 open Lax552819Proofs.ForestOrder Lax552819Proofs.PortCatalogTime Lax552819Proofs.Directory Lax552819Proofs.PortRead
 open Lax552819Proofs.TableWriter Lax552819Proofs.CertificateConversion.Checks
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity Lax253009Proofs.RegisteredBridge
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity Lax323828Proofs.RegisteredBridge
 open Lax434930.PolynomialTime Lax429075.Encoding Lax552819.Algorithms
 variable {X : Type} {enc : X→Word} {games : X→Game} {m A L : ℕ} [Catalogues m A] (hm : 0<m)
   (hl : ∀x,(games x).leftAlphabet≤A) (hr : ∀x,(games x).rightAlphabet≤A) (hg : Writes enc (fun x=>(games x).bits))

@@ -6,7 +6,7 @@ import Mathlib.Tactic
 namespace Lax552819Proofs.PortRead
 open Lax552819 Lax552819.PortRead Lax552819.ProjectionGames Lax552819.GameAccess Lax552819.PortCore Lax552819.Algorithms
 open Lax552819Proofs.GameAccess Lax552819Proofs.TableWriter Lax429075.Encoding
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity Lax253009Proofs.RegisteredBridge
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity Lax323828Proofs.RegisteredBridge
 variable {X : Type} {enc : X→List Bool} {games : X→Game}
 
 theorem countField {i answer : X→ℕ} (hgame : Writes enc fun z=>(games z).bits) (hi : Counts enc i)
@@ -3169,16 +3169,16 @@ end
 end Lax552819Proofs.ProductLaw
 import Lax552819.ProjectionGames
 import Lax429075.SATinNP
-import Lax253009Proofs.RegisteredBridge.ComputableSmallValue
-import Lax253009Proofs.RegisteredBridge.MultitapeTransducer
-import Lax253009Proofs.RegisteredBridge.GraphAlgorithm
+import Lax323828Proofs.RegisteredBridge.ComputableSmallValue
+import Lax323828Proofs.RegisteredBridge.MultitapeTransducer
+import Lax323828Proofs.RegisteredBridge.GraphAlgorithm
 import Mathlib.Tactic
 
 namespace Lax552819Proofs.ProjectionGames
 
 open Lax552819.ProjectionGames Lax552819.Algorithms Lax429075.Encoding
-open Lax253009.CenteredProjection Lax253009.FiniteProbability
-open Lax253009Proofs.PCPFoundation.Complexity Lax253009Proofs.RegisteredBridge
+open Lax323828.CenteredProjection Lax323828.FiniteProbability
+open Lax323828Proofs.PCPFoundation.Complexity Lax323828Proofs.RegisteredBridge
 open ComputableEncoding ComputableNumbering
 open scoped Classical
 
@@ -9730,8 +9730,8 @@ import Lax552819Proofs.SamplerError
 namespace Lax552819Proofs.SamplerWriter
 
 open Lax552819Proofs.TableWriter Directory CertificateConversion.Checks
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
-open Lax253009Proofs.RegisteredBridge Lax429075.Encoding
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.RegisteredBridge Lax429075.Encoding
 open scoped Classical
 noncomputable section
 

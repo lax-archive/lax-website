@@ -726,7 +726,7 @@ namespace Lax552819Proofs.ColoringHardness
 open Lax552819 Lax552819.GridNormal Lax552819.LocalColorings
 open Lax552819.Widths Lax552819.Algorithms Lax429075.Satisfiability
 open Lax552819Proofs.TableWriter Lax552819Proofs.NormalWriter Lax552819Proofs.ColoringGraph
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 
 private theorem dimensions (r : ℕ) {x : Bits → Bits} (hx : x ∈ FP) :
     UnaryFn (fun z => clauses r (x z)) ∧ UnaryFn (fun z => occurrences r (x z)) ∧
@@ -2796,7 +2796,7 @@ namespace Lax552819Proofs.Directory
 open Lax552819.Directory
 open Lax552819.Algorithms Lax434930.PolynomialTime Lax429075.Encoding
 open Lax552819Proofs.TableWriter Lax552819Proofs.CertificateConversion.Checks
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity Lax253009Proofs.RegisteredBridge
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity Lax323828Proofs.RegisteredBridge
 variable {N : ℕ}
 
 /--
@@ -3828,7 +3828,7 @@ import Lax552819Proofs.ListArithmetic
 /-! Polynomial-time manipulation of numbered products and sums. -/
 namespace Lax552819Proofs.ListTime
 open Lax552819Proofs.ListCode Lax552819Proofs.TableWriter
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 open Lax552819Proofs.Monotone Lax552819Proofs.Monotone.Labels
 
 variable {A B : Bits → Type} {l : (z : Bits) → Labels (A z)} {r : (z : Bits) → Labels (B z)}
@@ -4724,8 +4724,8 @@ import Lax552819Proofs.BoxWriter
 namespace Lax552819Proofs.FiniteLoops
 
 open Lax552819Proofs.TableWriter Directory CertificateConversion.Checks
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
-open Lax253009Proofs.RegisteredBridge Lax429075.Encoding
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.RegisteredBridge Lax429075.Encoding
 open scoped Classical
 noncomputable section
 
@@ -4872,13 +4872,13 @@ theorem radius_gap (r : ℕ) (hr : 2 ≤ r) :
 
 end Lax552819Proofs.FiniteRadius
 import Lax552819Proofs.BinaryWriter
-import Lax253009Proofs.PCPFoundation.Classes.P.Iterate
+import Lax323828Proofs.PCPFoundation.Classes.P.Iterate
 
 namespace Lax552819Proofs.FixedIteration
 
 open Lax552819Proofs.TableWriter Directory CertificateConversion.Checks
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
-open Lax253009Proofs.RegisteredBridge Lax429075.Encoding
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.RegisteredBridge Lax429075.Encoding
 open scoped Classical
 noncomputable section
 
@@ -6034,7 +6034,7 @@ namespace Lax552819Proofs.ForestTime
 open Lax552819 Lax552819.ChoiceForest Lax552819.PortRead Lax552819.ProjectionGames
 open Lax552819.Algorithms Lax434930.PolynomialTime Lax429075.Satisfiability
 open Lax552819Proofs.ChoiceForest ForestTests PortRead TableWriter CertificateConversion.Checks
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 open scoped Classical
 noncomputable section
 set_option maxHeartbeats 800000
@@ -6615,14 +6615,14 @@ theorem unbounded (d : ℕ) (hd : 4 ≤ d) (hne : P ≠ NP)
 end Lax552819Proofs.FourGap
 import Lax552819Proofs.TableWriter
 import Lax552819.GameAccess
-import Lax253009Proofs.PCPFoundation.Classes.P.Iterate
+import Lax323828Proofs.PCPFoundation.Classes.P.Iterate
 import Mathlib.Tactic
 
 namespace Lax552819Proofs.GameAccess
 open Lax552819 Lax552819.GameAccess
 open ProjectionGames Lax429075.Encoding Lax434930.PolynomialTime
 open Lax552819Proofs.TableWriter
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity Lax253009Proofs.RegisteredBridge
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity Lax323828Proofs.RegisteredBridge
 
 /--
 ---
@@ -7274,7 +7274,7 @@ open Lax552819.OrderConstruction Lax552819.Algorithms Lax552819.CircuitAccess
 open Lax429075.Satisfiability Lax434930.PolynomialTime
 open Lax552819Proofs.TableWriter (Bits)
 open Lax552819Proofs.ListTime
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 
 variable {C : Circuit} {r A M : ℕ}
 
@@ -7825,8 +7825,8 @@ import Lax552819Proofs.GreedySampler
 namespace Lax552819Proofs.GreedyWriter
 
 open Lax552819Proofs.TableWriter Directory CertificateConversion.Checks
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
-open Lax253009Proofs.RegisteredBridge Lax429075.Encoding
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.RegisteredBridge Lax429075.Encoding
 open scoped Classical
 noncomputable section
 
@@ -7973,13 +7973,13 @@ end
 
 end Lax552819Proofs.GreedyWriter
 import Lax552819Proofs.TableWriter
-import Lax253009Proofs.PCPFoundation.Classes.P.BoundedQuant
-import Lax253009Proofs.PCPFoundation.Classes.P.Iterate
+import Lax323828Proofs.PCPFoundation.Classes.P.BoundedQuant
+import Lax323828Proofs.PCPFoundation.Classes.P.Iterate
 
 namespace Lax552819Proofs.GridCodeWriter
 
 open Lax552819 Lax552819Proofs.TableWriter
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 
 theorem flag {a j : Bits → ℕ} (ha : UnaryFn a) (hj : UnaryFn j) :
     FPPred (fun z => (a z).testBit (j z) = true) := by
@@ -8635,7 +8635,7 @@ namespace Lax552819Proofs.Grouped
 open Lax552819 Lax552819.MCP Lax552819.CircuitAccess Lax552819.GridNormal
 open Lax552819.Algorithms Lax434930.PolynomialTime Lax429075.Satisfiability
 open Lax552819Proofs.TableWriter Lax552819Proofs.ListTime Lax552819Proofs.ListInstance
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 
 theorem fp_iff {x : Bits → Bits} : x ∈ FP ↔ Poly id id x :=
   ⟨fun h => Writes.poly ⟨_,h,fun _ => rfl⟩,fun h => (Writes.ofPoly h).fp⟩
@@ -11095,11 +11095,11 @@ end
 end Lax552819Proofs.LineBits
 import Lax552819Proofs.CircuitSize
 import Lax552819Proofs.NormalWriter
-import Lax253009Proofs.PCPFoundation.Classes.P.BoundedQuant
+import Lax323828Proofs.PCPFoundation.Classes.P.BoundedQuant
 
 namespace Lax552819Proofs.ListTime
 open Lax552819Proofs.ListCode Lax552819Proofs.TableWriter
-open Lax253009Proofs.PCPFoundation Lax253009Proofs.PCPFoundation.Complexity
+open Lax323828Proofs.PCPFoundation Lax323828Proofs.PCPFoundation.Complexity
 
 theorem search {bound f : Bits → ℕ} (h : UnaryFn bound) (lt : ∀ z, f z < bound z)
     {P : Bits → Prop} (check : FPPred P)
