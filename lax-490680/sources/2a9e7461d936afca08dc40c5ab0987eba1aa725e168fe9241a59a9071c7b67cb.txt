@@ -1,0 +1,2835 @@
+/-
+One computation shared by a family of circuits. All gate equations are
+fixed in every predicate. Only the requested output changes. No error
+correcting code for the input word is needed.
+-/
+import Lax490680Proofs.CosetCircuit
+
+namespace Lax490680Proofs
+
+open Finset
+open scoped Classical
+noncomputable section
+namespace ShortClauses.ExactLine
+open MaximumTransversals.Scalar MaximumTransversals.Scalar.Coset
+
+variable {F A B C I : Type} [Field F] {D : Finset F} {S : ℕ}
+
+private theorem network [Fintype B] {p : C → (A → Bool) → Bool}
+    (circuit : ∀ c, Lax490680.Coding.Circuit A (p c) S)
+    (P : Plan B F) (e : A → B) (he : ∀ i, e i ∈ P.used)
+    (T : Finset C) (room : T.card*S + P.used.card ≤ Fintype.card B) :
+    ∃ Q : Plan B F, P.Stable Q ∧ Q.used.card ≤ P.used.card+T.card*S ∧
+      ∀ c ∈ T, ∃ o ∈ Q.used, ∀ w, Q.Model w → ∀ x : A → Bool,
+        (∀ i, w (e i) = bit F (x i)) → w o = bit F (p c x) := by
+  induction T using Finset.induction_on with
+  | empty => exact ⟨P,Plan.Stable.refl _,by simp,by simp⟩
+  | @insert c T h ih =>
+    rw [card_insert_of_notMem h,Nat.succ_mul] at room ⊢
+    obtain ⟨Q,hq,count,ok⟩ := ih (by omega)
+    obtain ⟨R,o,hr,cap,live,out⟩ :=
+      Plan.compile (circuit c) Q e (fun i => hq.1 (he i)) (by omega)
+    refine ⟨R,hq.trans hr,by omega,?_⟩
+    intro z hz
+    rcases mem_insert.mp hz with rfl|a
+    · exact ⟨o,live,out⟩
+    · obtain ⟨j,hj,hj'⟩ := ok z a
+      exact ⟨j,hr.1 hj,fun w hw => hj' w (hr.2.1 w hw)⟩
+
+/-- Assigning all wires at once proves honest acceptance for every
+true output. Conversely, for any wire assignment one common input
+explains all outputs whose equations hold. -/
+theorem wire_grid [Fintype A] [Fintype C] [Fintype I] {p : C → (A → Bool) → Bool}
+    (circuit : ∀ c, Lax490680.Coding.Circuit A (p c) S)
+    (room : Fintype.card C*S + Fintype.card A + 1 ≤ Fintype.card (Address I D)) :
+    ∃ H : C → Data I D,
+      (∀ x, ∃ w, ∀ c, p c x = true → Satisfies (H c) w) ∧
+      (∀ w, ∃ x, ∀ c, Satisfies (H c) w → p c x = true) := by
+  obtain ⟨e⟩ := Function.Embedding.nonempty_of_card_le
+    (show Fintype.card A ≤ Fintype.card (Address I D) by omega)
+  let P := Plan.inputs F e
+  have count : P.used.card = Fintype.card A := by simp [P,Plan.inputs]
+  obtain ⟨Q,stable,space,good⟩ := network circuit P e (Plan.inputs_mem e) univ
+    (by rw [card_univ]; omega)
+  rw [card_univ] at space
+  obtain ⟨u,free⟩ := Q.spare (by omega)
+  choose out live value using fun c => good c (mem_univ _)
+  choose R equation using fun c => Plan.append_require (live c) free
+  let H : C → Data I D := fun c => (R c).grid
+  have link (w : Address I D → F) (c : C) :
+      Satisfies (H c) w ↔ Q.Model w ∧ w (out c) = 1 :=
+    (Plan.grid_iff _ _).trans (equation c w)
+  refine ⟨H,?_,?_⟩
+  · intro x
+    let v := Function.extend e (fun i => bit F (x i)) (fun _ => 0)
+    have hv : ∀ i, v (e i) = bit F (x i) := e.injective.extend_apply _ _
+    obtain ⟨w,hw,ew⟩ := stable.2.2 v ((Plan.inputs_iff e v).mpr ⟨x,hv⟩)
+    have bits : ∀ i, w (e i) = bit F (x i) :=
+      fun i => (ew _ (Plan.inputs_mem e i)).trans (hv i)
+    refine ⟨w,fun c yes => (link w c).mpr ⟨hw,?_⟩⟩
+    rw [value c w hw x bits,yes]
+    rfl
+  · intro w
+    by_cases valid : Q.Model w
+    · obtain ⟨x,bits⟩ := (Plan.inputs_iff e w).mp (stable.2.1 w valid)
+      refine ⟨x,fun c pass => bit_injective F ?_⟩
+      rw [← value c w valid x bits,((link w c).mp pass).2]
+      rfl
+    · exact ⟨fun _ => false, fun c pass => (valid ((link w c).mp pass).1).elim⟩
+
+end ShortClauses.ExactLine
+/-
+A fixed prediction for every base point from full-line success. The
+line choices are uniform and include the zero direction. Directional
+exceptions are bounded with a denominator independent of the field.
+-/
+import Lax490680Proofs.TestExactLine
+
+namespace Lax490680Proofs
+
+open Finset
+open scoped Classical
+noncomputable section
+namespace ShortClauses.ExactLine
+open MaximumTransversals.Scalar MaximumTransversals.Scalar.Coset
+
+variable {F A J : Type} [Field F] [Fintype F] [AddCommGroup A] [Module F A] [Fintype A]
+  {d : ℕ}
+
+def Tested (d : ℕ) (W : J → A → F) : Prop :=
+  4096*miss (Pass d W) ≤ Fintype.card (A × A)
+
+def predict (d : ℕ) (W : J → A → F) (x : A) : J → F :=
+  if h : ∃ p, Cost (Approx d W x p) 2 then h.choose else fun _ => 0
+
+private theorem covers {Y : Type} [Fintype Y] {p q : Y → Prop}
+    (h : ∀ y, p y → q y) : miss q ≤ miss p :=
+  card_le_card fun y hy => mem_filter.mpr ⟨mem_univ _,fun a => (mem_filter.mp hy).2 (h y a)⟩
+
+private theorem vary {Y : Type} [Fintype Y] (p : Y × Y → Prop) :
+    miss p = ∑ y, miss (fun z => p (y,z)) := by
+  simp only [miss_sum,Fintype.sum_prod_type]
+
+private theorem row_mass {W : J → A → F} (x : A) (large : 4096 ≤ Fintype.card F)
+    (test : Tested d W) : Cost (fun z : A × A => Rows d W x z.1 z.2) 1 := by
+  let R (z : A × A) (t : F) := Pass d W (x+t • z.2,z.1)
+  let n (z : A × A) := miss (R z)
+  have bound : 4096 * ∑ z, n z ≤
+      Fintype.card F * Fintype.card (A × A) + 4096 * Fintype.card (A × A) := by
+    have swap : ∑ z, n z = ∑ t : F, miss (fun z => R z t) := by
+      simp only [n,miss_sum]
+      exact sum_comm
+    rw [swap,mul_sum]
+    calc
+      _ ≤ ∑ t : F, (Fintype.card (A × A) +
+          if t = 0 then 4096*Fintype.card (A × A) else 0) := by
+        apply sum_le_sum
+        intro t _
+        by_cases ht : t = 0
+        · rw [if_pos ht]
+          exact (Nat.mul_le_mul_left 4096 (card_le_univ _)).trans (Nat.le_add_left _ _)
+        · rw [if_neg ht,add_zero]
+          let e := (Equiv.prodComm A A).trans (Equiv.prodCongr (rayEquiv x t ht) (Equiv.refl A))
+          exact (Nat.mul_le_mul_left _ (miss_bij e (Pass d W)).le).trans test
+      _ = _ := by simp [sum_add_distrib]
+  let ok (z : A × A) := 16*n z ≤ Fintype.card F
+  have high : Fintype.card F * miss ok ≤ 16 * ∑ z, n z := by
+    rw [miss_sum, mul_sum, mul_sum]
+    apply sum_le_sum
+    intro z _
+    by_cases h : ok z
+    · simp [h]
+    · rw [if_pos h,mul_one]
+      exact le_of_not_ge h
+  change 64 * miss ok ≤ 1 * Fintype.card (A × A)
+  apply Nat.le_of_mul_le_mul_left _ (show 0 < Fintype.card F by omega)
+  nlinarith only [bound,high,Nat.mul_le_mul_right (Fintype.card (A × A)) large,
+    Nat.zero_le (Fintype.card (A × A))]
+
+private theorem fixLeft (p : A × A → Prop) (h : Cost p 2) :
+    ∃ u, Cost (fun v => p (u,v)) 2 := by
+  by_contra! fail
+  have bad : ∑ _u : A, 2 * Fintype.card A <
+      ∑ u, 64 * miss (fun v => p (u,v)) :=
+    sum_lt_sum_of_nonempty univ_nonempty fun u _ => lt_of_not_ge (fail u)
+  rw [sum_const,card_univ,Nat.nsmul_eq_mul,← mul_sum,← vary] at bad
+  unfold Cost at h
+  rw [Fintype.card_prod] at h
+  nlinarith only [bad,h]
+
+/-- At every specified point the same predictor works for all predicates
+that meet the line hypothesis. It is determined by the table alone. -/
+theorem decided {W : J → A → F} (x : A) (large : 4096 ≤ Fintype.card F)
+    (room : 4*d ≤ Fintype.card F) (test : Tested d W) :
+    Cost (Approx d W x (predict d W x)) 2 := by
+  have h₁ := row_mass x large test
+  have h₂ := h₁.bij (Equiv.prodComm A A)
+  obtain ⟨u,ok⟩ := fixLeft _ (h₁.and h₂)
+  have both : Cost (fun v => Joint d W x u (u+v)) 2 := by
+    exact (Nat.mul_le_mul_left _ (covers (p := fun v => Rows d W x u v ∧ Rows d W x v u) fun _ h => plane room h.1 h.2)).trans ok
+  obtain ⟨v,p,a,_⟩ := both.witness (by decide)
+  have enough : Cost (Approx d W x p) 2 := by
+    unfold Cost
+    rw [← miss_bij (Equiv.addLeft u) (Approx d W x p)]
+    refine (Nat.mul_le_mul_left _ (covers ?_)).trans both
+    intro w h
+    obtain ⟨q,b,c⟩ := h
+    rw [unique room a b]
+    exact c
+  have ex : ∃ p, Cost (Approx d W x p) 2 := ⟨p,enough⟩
+  rw [predict,dif_pos ex]
+  exact ex.choose_spec
+
+end ShortClauses.ExactLine
+/-
+Concrete, uniform size bounds. Circuits for all senders together
+take at most S² gates. We use the least m ≥ 10 for this budget,
+a prime between 100m² and 200m², and degree bound 5m².
+-/
+import Mathlib.Algebra.Field.ZMod
+import Mathlib.NumberTheory.Bertrand
+import Mathlib.Data.Nat.Log
+import Mathlib.Data.Nat.Find
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Ring
+
+namespace Lax490680Proofs
+
+namespace ShortClauses.ExactLine
+
+variable {S m q : ℕ}
+
+def L (S : ℕ) := Nat.log 2 S + 2
+
+structure Scale (S m q : ℕ) : Prop where
+  size : 2 ≤ S
+  side : 10 ≤ m
+  room : 10*S^2 ≤ m^m
+  first : ∀ l, 10 ≤ l → l < m → l^l < 10*S^2
+  lower : 100*m^2 < q
+  upper : q ≤ 200*m^2
+
+theorem parameters (hs : 2 ≤ S) :
+    ∃ (m : ℕ) (F : Type) (_ : Field F) (_ : Fintype F), Scale S m (Fintype.card F) := by
+  let ok (m : ℕ) := 10 ≤ m ∧ 10*S^2 ≤ m^m
+  have pick : ∃ m, ok m := by
+    refine ⟨10+10*S^2,Nat.le_add_right _ _,?_⟩
+    exact (Nat.le_add_left _ _).trans (Nat.le_self_pow (by omega) _)
+  let m := Nat.find pick
+  have side : 10 ≤ m := (Nat.find_spec pick).1
+  obtain ⟨q,hq,lo,hi⟩ := Nat.exists_prime_lt_and_le_two_mul (100*m^2) (by positivity)
+  have : Fact (Nat.Prime q) := ⟨hq⟩
+  refine ⟨m,ZMod q,inferInstance,inferInstance,?_⟩
+  rw [ZMod.card]
+  exact ⟨hs,side,(Nat.find_spec pick).2,
+    fun l hl h => lt_of_not_ge (fun e => Nat.find_min pick h ⟨hl,e⟩),lo,by omega⟩
+
+namespace Scale
+
+theorem large (p : Scale S m q) : 4096 ≤ q := by
+  nlinarith only [p.lower,p.side]
+
+private theorem budget (hs : 2 ≤ S) : 10*S^2 ≤ S^6 := by
+  rw [show (6:ℕ) = 4+2 by decide,pow_add]
+  exact Nat.mul_le_mul_right _ ((show 10 ≤ 2^4 by decide).trans (Nat.pow_le_pow_left hs _))
+
+theorem power (p : Scale S m q) : m^m ≤ S^34 := by
+  rcases p.side.eq_or_lt with h|h
+  · rw [← h]
+    exact (show 10^10 ≤ (2:ℕ)^34 by decide).trans (Nat.pow_le_pow_left p.size _)
+  let r := m-1
+  have hr : 10 ≤ r := by omega
+  have prev := (p.first r hr (by omega)).le.trans (budget p.size)
+  have a : m ≤ r*r := by
+    have := Nat.mul_le_mul_left r (show 2 ≤ r by omega)
+    omega
+  have b : m ≤ r*2 := by omega
+  have c : m^m ≤ (r^r)^4 := by
+    apply (Nat.pow_le_pow_left a m).trans
+    apply (Nat.pow_le_pow_right (show 0 < r*r by positivity) b).trans
+    rw [← pow_two,← pow_mul,← pow_mul]
+    ring_nf
+    exact le_rfl
+  refine c.trans ((Nat.pow_le_pow_left prev _).trans ?_)
+  rw [← pow_mul]
+  exact Nat.pow_le_pow_right (by have := p.size; omega) (by decide)
+
+theorem ambient (p : Scale S m q) : q^m ≤ S^170 := by
+  have h : q ≤ m^5 := by
+    rw [show (5:ℕ) = 3+2 by decide,pow_add]
+    exact p.upper.trans (Nat.mul_le_mul_right _
+      ((show 200 ≤ 10^3 by decide).trans (Nat.pow_le_pow_left p.side _)))
+  calc
+    q^m ≤ (m^5)^m := Nat.pow_le_pow_left h _
+    _ = (m^m)^5 := by rw [← pow_mul,mul_comm 5, pow_mul]
+    _ ≤ (S^34)^5 := Nat.pow_le_pow_left p.power _
+    _ = S^170 := by rw [← pow_mul]
+
+theorem field (p : Scale S m q) : q ≤ L S ^ 11 := by
+  have l : 3 ≤ L S := by
+    have := Nat.log_pos (by decide : 1 < 2) p.size
+    unfold L
+    omega
+  have h : m ≤ L S ^ 3 := by
+    have step : 9*L S ≤ L S ^ 3 := by
+      rw [pow_succ]
+      exact Nat.mul_le_mul_right _ (Nat.pow_le_pow_left l 2)
+    apply le_trans _ step
+    rcases p.side.eq_or_lt with e|e
+    · omega
+    let r := m-1
+    have hr : 10 ≤ r := by omega
+    have prev := (p.first r hr (by omega)).le.trans (budget p.size)
+    have h : 2^r ≤ (2:ℕ)^((Nat.log 2 S + 1)*6) := by
+      rw [pow_mul]
+      exact ((Nat.pow_le_pow_left (by omega : 2 ≤ r) _).trans prev).trans
+        (Nat.pow_le_pow_left (Nat.lt_pow_succ_log_self (by decide : 1 < 2) S).le _)
+    have := Nat.le_log_of_pow_le (by decide : 1 < 2) h
+    rw [Nat.log_pow (by decide : 1 < 2)] at this
+    unfold L
+    omega
+  rw [show (11:ℕ) = 5+3*2 by decide,pow_add,pow_mul]
+  exact p.upper.trans (Nat.mul_le_mul
+    ((show 200 ≤ 3^5 by decide).trans (Nat.pow_le_pow_left l _)) (Nat.pow_le_pow_left h _))
+
+theorem gap (p : Scale S m q) : 4096*(4*q^39+1) ≤ L S ^ 451 := by
+  have hq := p.large
+  have big : 1 ≤ q^39 := Nat.one_le_pow _ _ (by omega)
+  calc
+    _ ≤ q*(q*q^39) := Nat.mul_le_mul hq (by
+      have := Nat.mul_le_mul_right (q^39) (show 5 ≤ q by omega)
+      omega)
+    _ = q^41 := by rw [pow_succ' q 40,pow_succ' q 39]
+    _ ≤ (L S^11)^41 := Nat.pow_le_pow_left p.field _
+    _ = _ := by rw [← pow_mul]
+
+end Scale
+end ShortClauses.ExactLine
+/-
+Concrete record version. For t = 2^τ units the uses in the two layouts
+have ambient index bound n = t^6. The reciprocal gap can then be
+chosen to be (144τ+2)^451 and the table bound to be n^69360.
+-/
+import Lax490680Proofs.TestExactCommon
+import Lax490680Proofs.TestRecordAbility
+
+namespace Lax490680Proofs
+
+namespace ShortClauses
+
+theorem Check.raise_limits {C R : Type} {active : R → C → Prop} {g h m n : ℕ}
+    (test : Nonempty (Check C R active g m)) (pos : 0 < g) (gap : g ≤ h) (size : m ≤ n) :
+    Nonempty (Check C R active h n) := by
+  obtain ⟨K⟩ := test
+  let _ := K.fiB
+  let _ := K.fiI
+  refine ⟨{
+    B := K.B
+    I := K.I
+    bits := K.bits.trans size
+    count := K.count.trans size
+    record := K.record
+    μ := K.μ
+    q := K.q
+    mass := K.mass
+    pos := K.pos
+    honest := K.honest
+    reject := ?_
+  }⟩
+  intro m c hc
+  exact (div_le_div_of_nonneg_left (by norm_num) (Nat.cast_pos.mpr pos)
+    (Nat.cast_le.mpr gap)).trans (K.reject m c hc)
+
+/-- The same finite record predicate as in the graph layouts. -/
+theorem record_short {S C H J U : Type} [Fintype S] [Fintype C] [Fintype H] [Fintype J]
+    [Fintype U] [DecidableEq C] (P : RecordData S C H J U) (hne : Nonempty (Record P))
+    {n : ℕ} (hn : 2 ≤ n) (s : Fintype.card S ≤ n) (c : Fintype.card C ≤ n)
+    (h : Fintype.card H ≤ n) (j : Fintype.card J ≤ n) (u : Fintype.card U ≤ n) :
+    Nonempty (Check C (Record P) Record.active ((Nat.log 2 (n^24)+2)^451) (n^69360)) := by
+  have large : n ≤ n^24 := Nat.le_self_pow (by decide) _
+  rw [show (69360:ℕ) = 24*2890 by decide,pow_mul]
+  exact Lax490680.Coding.common (hn.trans large) (c.trans large) (P.testable hne hn s c h j u)
+
+def AtSize (n gap e : ℕ) : Prop :=
+  ∀ (S C H J U : Type) [Fintype S] [Fintype C] [Fintype H] [Fintype J] [Fintype U]
+    [DecidableEq C] (P : RecordData S C H J U), Nonempty (Record P) → 2 ≤ n →
+    Fintype.card S ≤ n → Fintype.card C ≤ n → Fintype.card H ≤ n →
+    Fintype.card J ≤ n → Fintype.card U ≤ n →
+    Nonempty (Check C (Record P) Record.active gap (n^e))
+
+set_option exponentiation.threshold 70000 in
+theorem record_dyadic {n gap e τ : ℕ} (limit : n ≤ (2^τ)^6)
+    (big : (144*τ+2)^451 ≤ gap) (size : 69360 ≤ e) : AtSize n gap e := by
+  intro S C H J U _ _ _ _ _ _ P hne hn s c h j u
+  have power : n^24 ≤ (2^τ)^(6*24) := by
+    rw [pow_mul]
+    exact Nat.pow_le_pow_left limit _
+  have bound : Nat.log 2 (n^24) ≤ 144*τ := by
+    rw [← pow_mul] at power
+    have := Nat.log_mono_right (b := 2) power
+    rw [Nat.log_pow (by decide : 1 < 2)] at this
+    omega
+  exact Check.raise_limits (record_short P hne hn s c h j u)
+    (Nat.pow_pos (Nat.add_pos_right _ (by decide)))
+    ((Nat.pow_le_pow_left (Nat.add_le_add_right bound 2) 451).trans big)
+    (Nat.pow_le_pow_right (n := n) ((by decide : 0 < 2).trans_le hn) size)
+
+end ShortClauses
+/-
+Short addition traces. A sum of at most n contributions costs
+polynomial size even if the addition table is given as a truth table.
+Every prefix, including the two endpoints, is explicitly checked.
+-/
+import Lax490680Proofs.TestExactEntry
+
+namespace Lax490680Proofs
+
+open Finset
+open scoped Classical
+noncomputable section
+namespace ShortClauses.ExactLine
+
+variable {F A J : Type} [Field F] [Fintype F] [Fintype J] {n d : ℕ}
+
+abbrev Steps (J : Type) [Fintype J] := Fin (Fintype.card J + 1)
+
+def trace (u : J → F) (i : Steps J) : F :=
+  ∑ j ∈ univ.filter (fun j => (Fintype.equivFin J j).val < i.val), u j
+
+def Adds (u : J → F) (z : F) (w : Steps J → F) : Prop :=
+  w 0 = 0 ∧ w (Fin.last _) = z ∧ ∀ i : Fin (Fintype.card J),
+    w i.succ = w i.castSucc + u ((Fintype.equivFin J).symm i)
+
+omit [Fintype F] in
+theorem trace_valid (u : J → F) : Adds u (∑ j, u j) (trace u) := by
+  refine ⟨by simp [trace],?_,?_⟩
+  · have eq : univ.filter (fun j => (Fintype.equivFin J j).val < Fintype.card J) =
+        univ := filter_true_of_mem (fun j _ => (Fintype.equivFin J j).isLt)
+    simp only [trace,Fin.val_last,eq]
+  · intro i
+    let e := Fintype.equivFin J
+    have eq : univ.filter (fun j => (e j).val < i.succ.val) =
+        insert (e.symm i) (univ.filter (fun j => (e j).val < i.castSucc.val)) := by
+      ext j
+      simp only [mem_filter,mem_univ,true_and,mem_insert,← Equiv.apply_eq_iff_eq e,
+        Equiv.apply_symm_apply,Fin.ext_iff,Fin.val_succ,Fin.val_castSucc]
+      omega
+    change (∑ j ∈ univ.filter (fun j => (e j).val < i.succ.val), u j) =
+      (∑ j ∈ univ.filter (fun j => (e j).val < i.castSucc.val), u j) + u (e.symm i)
+    rw [eq,sum_insert (by simp),add_comm]
+
+omit [Fintype F] in
+theorem Adds.result {u : J → F} {z : F} {w : Steps J → F} (h : Adds u z w) :
+    z = ∑ j, u j := by
+  have t := trace_valid u
+  have eq (i : Steps J) : w i = trace u i := by
+    induction i using Fin.induction with
+    | zero => exact h.1.trans t.1.symm
+    | succ i ih => rw [h.2.2 i,t.2.2 i,ih]
+  exact h.2.1.symm.trans ((eq _).trans t.2.1)
+
+open Formula
+
+theorem small_trace (hn : 2 ≤ n) (hf : Fintype.card F ≤ n) (hj : Fintype.card J ≤ n)
+    (k : J → F) {v : J → (A → Bool) → F} {w : Steps J → (A → Bool) → F}
+    {z : (A → Bool) → F}
+    (sv : ∀ i, Symbol n (d+4) (v i))
+    (sw : ∀ i l, Symbol n (l+4) (w i))
+    (sz : Symbol n (d+11) z) :
+    Small n (d+15) (fun m => Adds (fun i => k i * v i m) (z m) (fun i => w i m)) := by
+  apply pair hn And
+  · exact sw 0 (d+10) 0
+  · apply pair hn And
+    · exact agree hn hf (sw _ (d+7)) sz
+    · apply Formula.all hn (show Fintype.card (Fin (Fintype.card J)) ≤ n by rw [Fintype.card_fin]; exact hj)
+      intro i
+      exact agree hn hf (sw _ (d+6))
+        (operate hn hf (fun a b _ => a + k ((Fintype.equivFin J).symm i) * b)
+          (sw _ d) (sv _) (sv ((Fintype.equivFin J).symm i)))
+
+end ShortClauses.ExactLine
+/-
+Local tests with their addition traces. A transcript tests every
+coordinate and every parameter on its line. Gate equations need only
+one further trace, at the sampled ambient point.
+-/
+import Lax490680Proofs.TestExactSum
+import Lax490680Proofs.TestExactGate
+
+namespace Lax490680Proofs
+
+open Finset
+open scoped Classical
+noncomputable section
+namespace ShortClauses.ExactLine
+open MaximumTransversals.Scalar MaximumTransversals.Scalar.Coset
+
+variable {F A B I J : Type} [Field F] [Fintype F] [AddCommGroup A] [Module F A]
+    [Fintype I] {D T : Finset F} {d n k : ℕ}
+
+abbrev Transcript (J A : Type) {F : Type} (T : Finset F) :=
+  (A × A) → J → F → Steps T → F
+
+def samples (T : Finset F) (W : J → A → F) (z : A × A) (j : J) (t : F) (i : T) : F :=
+  pick T i t * W j (z.1 + i.val • z.2)
+
+def trial (T : Finset F) (W : J → A → F) : Transcript J A T :=
+  fun z j t => trace (samples T W z j t)
+
+def Audit (T : Finset F) (W : J → A → F) (w : Transcript J A T) (z : A × A) : Prop :=
+  ∀ j t, Adds (samples T W z j t) (W j (z.1 + t • z.2)) (w z j t)
+
+theorem trial_ok (count : T.card = d+1) {W : J → A → F} (z : A × A)
+    (h : Pass d W z) : Audit T W (trial T W) z := by
+  intro j t
+  rw [interpolate count (fun u : F => W j (z.1 + u • z.2)) (h j) t]
+  exact trace_valid (samples T W z j t)
+
+omit [Fintype F] in
+theorem Audit.pass (count : T.card = d+1) {W : J → A → F} {w : Transcript J A T}
+    {z : A × A} (h : Audit T W w z) : Pass d W z := by
+  intro j
+  have eq : (fun t : F => W j (z.1+t • z.2)) = (fun t => ∑ i, samples T W z j t i) :=
+    funext fun t => (h j t).result
+  rw [eq]
+  exact sm_sum univ (fun i t => samples T W z j t i) fun i =>
+    sm_le (sm_mul (basis count i) (sm_const _ 0)) (by omega)
+
+theorem audit_small [Fintype J] (hn : 2 ≤ n) (hf : Fintype.card F ≤ n)
+    (hj : Fintype.card J ≤ n)
+    (W : (B → Bool) → J → A → F) (w : (B → Bool) → Transcript J A T)
+    (a : ∀ j x l, Symbol n (l+4) (fun m => W m j x))
+    (b : ∀ z j t i l, Symbol n (l+4) (fun m => w m z j t i)) (z : A × A) :
+    Formula.Small n (k+17) (fun m => Audit T (W m) (w m) z) := by
+  have ht : Fintype.card T ≤ n := by
+    rw [Fintype.card_coe]
+    exact (card_le_univ _).trans hf
+  apply Formula.all hn hj
+  intro j
+  apply Formula.all hn hf
+  intro t
+  exact small_trace (d := k) hn hf ht (fun i : T => pick T i t)
+    (fun i => a j (z.1 + i.val • z.2) _) (b z j t) (a j (z.1 + t • z.2) (k+7))
+
+abbrev Receipt (I A F : Type) [Fintype I] := Triple A → Steps (Tr I) → F
+
+def terms (a : Axes I A F) (D : Finset F) (G : Tr I → Triple A → F)
+    (X : Triple A) (j : Tr I) : F := Z D (a.three.coord j X) * G j X
+
+def bill (a : Axes I A F) (D : Finset F) (G : Tr I → Triple A → F) : Receipt I A F :=
+  fun X => trace (terms a D G X)
+
+def Confirm (a : Axes I A F) (H : Data I D) (f : Unit → A → F) (G : Tr I → Triple A → F)
+    (w : Receipt I A F) (X : Triple A) : Prop :=
+  Adds (terms a D G X) (inserted a H (f ()) X) (w X)
+
+omit [Fintype F] in
+theorem bill_ok {a : Axes I A F} {H : Data I D} {f : Unit → A → F}
+    {G : Tr I → Triple A → F} {X : Triple A}
+    (h : Gate a H f G X) : Confirm a H f G (bill a D G) X := by
+  unfold Confirm
+  rw [h]
+  exact trace_valid (terms a D G X)
+
+theorem confirm_small (a : Axes I A F) (H : Data I D) (hn : 2 ≤ n)
+    (hf : Fintype.card F ≤ n) (hj : Fintype.card (Tr I) ≤ n)
+    (f : (B → Bool) → Unit → A → F) (G : (B → Bool) → Tr I → Triple A → F)
+    (w : (B → Bool) → Receipt I A F)
+    (fa : ∀ j x l, Symbol n (l+4) (fun m => f m j x))
+    (ga : ∀ j x l, Symbol n (l+4) (fun m => G m j x))
+    (wa : ∀ X i l, Symbol n (l+4) (fun m => w m X i)) (X : Triple A) :
+    Formula.Small n (k+15) (fun m => Confirm a H (f m) (G m) (w m) X) := by
+  exact small_trace (d := k) hn hf hj (fun j => Z D (a.three.coord j X))
+    (fun j => ga j X _) (wa X)
+    (operate hn hf (extend a H X)
+      (fa () X.1 (k+1)) (fa () X.2.1 (k+1)) (fa () X.2.2 (k+1)))
+
+end ShortClauses.ExactLine
+/-
+All symbols, traces, and auxiliary bits contribute to the table size.
+The tape count includes zero directions and all coordinates are tested
+together. The cost estimates below bound the full occurrence space,
+without merging clauses of equal content.
+-/
+import Lax490680Proofs.TestExactBoard
+
+namespace Lax490680Proofs
+
+open Finset
+open scoped Classical
+namespace ShortClauses.ExactLine.Volume
+open MaximumTransversals.Scalar.Coset
+
+variable {N x y d g : ℕ}
+
+private def Fits (N x d : ℕ) : Prop := x ≤ N^d
+
+private theorem unit (h : x ≤ N) : Fits N x 1 := by simpa [Fits] using h
+
+private theorem Fits.mul (h : Fits N x d) (k : Fits N y g) :
+    Fits N (x*y) (d+g) := by
+  unfold Fits
+  rw [pow_add]
+  exact Nat.mul_le_mul h k
+
+private theorem Fits.add (h : Fits N x d) (k : Fits N y g) (b : 2 ≤ N) :
+    Fits N (x+y) (max d g + 1) := by
+  unfold Fits
+  rw [pow_succ]
+  apply le_trans _ (Nat.mul_le_mul_left _ b)
+  rw [mul_two]
+  exact Nat.add_le_add (le_trans h (Nat.pow_le_pow_right (by omega) (le_max_left _ _)))
+    (le_trans k (Nat.pow_le_pow_right (by omega) (le_max_right _ _)))
+
+private theorem Fits.pad (h : Fits N x d) (b : 2 ≤ N) (a : d ≤ g) : Fits N x g :=
+  le_trans h (Nat.pow_le_pow_right (by omega) a)
+
+variable {F A C J I : Type} [Fintype F] [Fintype A] [Fintype C] [Fintype J] [Fintype I]
+
+private theorem steps (b : 2 ≤ N) (j : Fintype.card J ≤ N) :
+    Fits N (Fintype.card (Steps J)) 2 := by
+  rw [Fintype.card_fin]
+  exact (unit j).add (unit (by omega)) b
+
+private theorem sheet (T : Finset F) (b : 2 ≤ N) (q : Fintype.card F ≤ N)
+    (j : Fintype.card J ≤ N) (a : Fits N (Fintype.card A) 3) :
+    Fits N (Fintype.card (Sheet J A T)) 11 := by
+  have t : Fintype.card T ≤ N := by
+    rw [Fintype.card_coe]
+    exact (card_le_univ _).trans q
+  let r := unit j
+  simp only [Sheet,Fintype.card_sum,Fintype.card_prod]
+  exact (r.mul a).add ((a.mul a).mul (r.mul ((unit q).mul (steps b t)))) b
+
+private theorem vault (T : Finset F) (b : 2 ≤ N) (q : Fintype.card F ≤ N)
+    (i : Fintype.card (Tr I) ≤ N) (a : Fintype.card A ≤ N) (c : Fintype.card C ≤ N) :
+    Fits N (Fintype.card (Vault C I A T)) 14 := by
+  have aw := unit a
+  have big : Fits N (Fintype.card (Triple A)) 3 := by
+    rw [Fintype.card_prod,Fintype.card_prod]
+    exact aw.mul (aw.mul aw)
+  have one : Fintype.card Unit ≤ N := by simp; omega
+  rw [Fintype.card_sum,Fintype.card_prod (α := C),
+    Fintype.card_sum (α := Sheet (Tr I) (Triple A) T),
+    Fintype.card_prod (α := Triple A) (β := Steps (Tr I))]
+  exact (sheet T b q one (aw.pad b (by decide : 1 ≤ 3))).add
+    ((unit c).mul ((sheet T b q i big).add (big.mul (steps b i)) b)) b
+
+private theorem tape (a : Fintype.card A ≤ N) : Fits N (Fintype.card (Tape A)) 11 := by
+  let aw := unit a
+  let big := aw.mul (aw.mul aw)
+  simp only [Tape,Triple,Fintype.card_prod]
+  exact (aw.mul aw).mul ((big.mul big).mul big)
+
+theorem totals (T : Finset F) (b : 4 ≤ N) (q : Fintype.card F ≤ N)
+    (i : Fintype.card (Tr I) ≤ N) (a : Fintype.card A ≤ N) (c : Fintype.card C ≤ N)
+    (power : Fintype.card F ^ 39 ≤ N^4) :
+    Fintype.card (Vault C I A T × F) + Fintype.card C *
+      (Fintype.card (Tape A) * Fintype.card F^39) ≤ N^17 ∧
+    Fintype.card (Tape A) * (4 * Fintype.card F^39 + 1) ≤ N^17 := by
+  have large : 2 ≤ N := by omega
+  have u := unit c
+  have t := tape a
+  have n : Fits N (Fintype.card F^39) 4 := power
+  rw [Fintype.card_prod (α := Vault C I A T)]
+  exact ⟨((vault T large q i a c).mul (unit q)).add (u.mul (t.mul n)) large,
+    t.mul (((unit b).mul n).add (unit (by omega)) large)⟩
+
+end ShortClauses.ExactLine.Volume
+/-
+A circuit of cost n gives a gate list of length at most n and at most
+n private wire addresses. Constants are permitted as truth tables
+ignoring both arguments. We prove extension and uniqueness of the
+output directly by induction, including arbitrary sharing.
+-/
+import Lax490680Proofs.TestInterface
+
+namespace Lax490680Proofs
+
+open Finset
+open scoped Classical
+noncomputable section
+namespace ShortClauses.Wiring
+open Frequencies MaximumTransversals.Proximity
+
+variable {A B : Type} {n : ℕ}
+
+structure Net (B : Type) where
+  used : Finset B
+  gs : Finset (Gate B)
+  closed : ∀ g ∈ gs, g.out ∈ used ∧ g.x ∈ used ∧ g.y ∈ used
+
+namespace Net
+
+def Model (P : Net B) (w : B → Bool) : Prop :=
+  ∀ g ∈ P.gs, w g.out = g.op (w g.x) (w g.y)
+
+structure Stable (P Q : Net B) : Prop where
+  sub : P.used ⊆ Q.used
+  valid : ∀ w, Q.Model w → P.Model w
+  extend : ∀ w, P.Model w → ∃ v, Q.Model v ∧ ∀ i ∈ P.used, v i = w i
+  cost : Q.gs.card + P.used.card ≤ Q.used.card + P.gs.card
+
+lemma Stable.refl (P : Net B) : Stable P P :=
+  ⟨Subset.rfl,fun _ h => h,fun w h => ⟨w,h,fun _ _ => rfl⟩,by omega⟩
+
+lemma Stable.trans {P Q R : Net B} (h : Stable P Q) (g : Stable Q R) : Stable P R := by
+  refine ⟨h.sub.trans g.sub,fun w e => h.valid w (g.valid w e),?_,?_⟩
+  · intro w e
+    obtain ⟨v,hv,ev⟩ := h.extend w e
+    obtain ⟨u,hu,eu⟩ := g.extend v hv
+    exact ⟨u,hu,fun i hi => (eu i (h.sub hi)).trans (ev i hi)⟩
+  · have := h.cost
+    have := g.cost
+    omega
+
+lemma Model.agree {P : Net B} {w v : B → Bool} (h : P.Model w)
+    (e : ∀ i ∈ P.used, v i = w i) : P.Model v := by
+  intro g hg
+  obtain ⟨ho,hx,hy⟩ := P.closed g hg
+  rw [e _ ho,e _ hx,e _ hy]
+  exact h g hg
+
+lemma spare [Fintype B] (P : Net B) (h : P.used.card < Fintype.card B) :
+    ∃ i, i ∉ P.used := by
+  rw [← card_univ] at h
+  obtain ⟨i,_,hi⟩ := exists_mem_notMem_of_card_lt_card h
+  exact ⟨i,hi⟩
+
+lemma append (P : Net B) {i x y : B} (op : Bool → Bool → Bool) (hi : i ∉ P.used)
+    (hx : x ∈ insert i P.used) (hy : y ∈ insert i P.used)
+    (ok : ∀ w : B → Bool, ∃ t, t = op (Function.update w i t x) (Function.update w i t y)) :
+    ∃ Q : Net B, Stable P Q ∧ Q.used.card = P.used.card + 1 ∧ i ∈ Q.used ∧
+      ∀ w, Q.Model w → w i = op (w x) (w y) := by
+  let g : Gate B := ⟨x,y,i,op⟩
+  have closed : ∀ r ∈ insert g P.gs,
+      r.out ∈ insert i P.used ∧ r.x ∈ insert i P.used ∧ r.y ∈ insert i P.used := by
+    intro r hr
+    rcases mem_insert.mp hr with rfl|a
+    · exact ⟨mem_insert_self _ _,hx,hy⟩
+    · obtain ⟨ho,hu,hv⟩ := P.closed r a
+      exact ⟨mem_insert_of_mem ho,mem_insert_of_mem hu,mem_insert_of_mem hv⟩
+  let Q : Net B := ⟨insert i P.used, insert g P.gs,closed⟩
+  have spec (w) : Q.Model w ↔ w i = op (w x) (w y) ∧ P.Model w := by
+    simp only [Q,g,Model,forall_mem_insert]
+  refine ⟨Q,⟨subset_insert _ _,fun w hw => ((spec w).mp hw).2,?_,?_⟩,
+    card_insert_of_notMem hi,mem_insert_self _ _,fun w hw => ((spec w).mp hw).1⟩
+  · intro w hw
+    obtain ⟨t,ht⟩ := ok w
+    have e : ∀ j ∈ P.used, Function.update w i t j = w j :=
+      fun j hj => Function.update_of_ne (show j ≠ i from fun h => hi (h ▸ hj)) _ _
+    exact ⟨_,(spec _).mpr ⟨by rw [Function.update_self]; exact ht,hw.agree e⟩,e⟩
+  · simp only [Q,card_insert_of_notMem hi]
+    have := card_insert_le g P.gs
+    omega
+
+/-- Extending an already computed prefix gives the share constructor
+a reusable output address. Inputs may alias, as needed by renaming. -/
+theorem compile [Fintype B] {p : (A → Bool) → Bool} {n : ℕ}
+    (h : Circuit A p n) (P : Net B) (e : A → B)
+    (he : ∀ i, e i ∈ P.used) (room : n + P.used.card ≤ Fintype.card B) :
+    ∃ (Q : Net B) (o : B), Stable P Q ∧ Q.used.card ≤ P.used.card+n ∧ o ∈ Q.used ∧
+      ∀ w, Q.Model w → ∀ x : A → Bool, (∀ i, w (e i) = x i) → w o = p x := by
+  induction h generalizing P with
+  | input i =>
+    exact ⟨P,e i,Stable.refl _,by omega,he i,fun _ _ _ h => h i⟩
+  | const b =>
+    obtain ⟨o,free⟩ := P.spare (by omega)
+    have mem : o ∈ insert o P.used := mem_insert_self _ _
+    obtain ⟨Q,hq,cq,ho,ok⟩ := P.append (fun _ _ => b) free mem mem (fun _ => ⟨b,rfl⟩)
+    exact ⟨Q,o,hq,cq.le,ho,fun w hw _ _ => ok w hw⟩
+  | gate op _ _ il ir =>
+    obtain ⟨Q,u,hq,cq,hu,ok₁⟩ := il P e he (by omega)
+    obtain ⟨R,v,hr,cr,hv,ok₂⟩ := ir Q e (fun i => hq.sub (he i)) (by omega)
+    obtain ⟨o,free⟩ := R.spare (by omega)
+    have eu : u ≠ o := fun e => free (e ▸ hr.sub hu)
+    have ev : v ≠ o := fun e => free (e ▸ hv)
+    obtain ⟨S,hs,cs,ho,ok⟩ := R.append op free
+      (mem_insert_of_mem (hr.sub hu)) (mem_insert_of_mem hv) (fun w =>
+        ⟨op (w u) (w v),by rw [Function.update_of_ne eu,Function.update_of_ne ev]⟩)
+    refine ⟨S,o,(hq.trans hr).trans hs,by omega,ho,?_⟩
+    intro w hw x hx
+    have wr := hs.valid w hw
+    rw [ok w hw,ok₁ w (hr.valid w wr) x hx,ok₂ w wr x hx]
+  | rename f _ ih =>
+    obtain ⟨Q,o,hq,cq,ho,ok⟩ := ih P (fun i => e (f i)) (fun i => he (f i)) room
+    exact ⟨Q,o,hq,cq,ho,fun w hw x hx => ok w hw (fun i => x (f i)) (fun i => hx (f i))⟩
+  | @share A f g m n _ _ ia ib =>
+    obtain ⟨Q,u,hq,cq,hu,ok₁⟩ := ia P e he (by omega)
+    let e' := fun i : Option A => Option.elim i u e
+    have he' : ∀ i, e' i ∈ Q.used := by
+      rintro (_|i)
+      · exact hu
+      · exact hq.sub (he i)
+    obtain ⟨R,o,hr,cr,ho,ok₂⟩ := ib Q e' he' (by omega)
+    refine ⟨R,o,hq.trans hr,by omega,ho,?_⟩
+    intro w hw x hx
+    apply ok₂ w hw (fun i => Option.elim i (f x) x)
+    rintro (_|i)
+    · exact ok₁ w (hr.valid w hw) x hx
+    · exact hx i
+  | weaken _ _ ih =>
+    obtain ⟨Q,o,hq,cq,ho,ok⟩ := ih P e he (by omega)
+    exact ⟨Q,o,hq,by omega,ho,ok⟩
+
+end Net
+end ShortClauses.Wiring
+/-
+Small Boolean circuits for bounded-depth quantified formulas. Each
+quantifier ranges over at most n fixed alternatives. Relations among
+the fixed indices do not depend on the input word and cost at most
+a constant per occurrence. Each level costs a factor of at most n².
+-/
+import Lax490680Proofs.TestInterface
+
+namespace Lax490680Proofs
+
+open Finset
+open scoped Classical
+namespace ShortClauses.Formula
+open MaximumTransversals.Proximity
+
+variable {A I : Type} {n d : ℕ}
+
+def Small (n d : ℕ) (p : (A → Bool) → Prop) : Prop :=
+  Circuit A (fun x => decide (p x)) (n^(2*d+1))
+
+private theorem space (hn : 2 ≤ n) :
+    n * (n^(2*d+1)+1) + 1 ≤ n^(2*(d+1)+1) := by
+  let m := n^(2*d+1)
+  have hm : 2 ≤ m := hn.trans (by
+    simpa using Nat.pow_le_pow_right (n := n) (by omega) (show 1 ≤ 2*d+1 by omega))
+  rw [show 2*(d+1)+1 = 2*d+1+2 by omega, pow_add n (2*d+1) 2, sq, ← mul_assoc]
+  have h : n*(m+1)+1 ≤ m*n*2 := by nlinarith
+  exact h.trans (Nat.mul_le_mul_left _ hn)
+
+theorem atom (hn : 2 ≤ n) (i : A) :
+    Small n d (fun x => x i = true) := by
+  have h := (Lax490680.Coding.Circuit.input i).weaken (Nat.one_le_pow (2*d+1) n (by omega))
+  simpa [Small] using h
+
+theorem fixed (hn : 2 ≤ n) (P : Prop) :
+    Small n d (A := A) (fun _ => P) :=
+  (Lax490680.Coding.Circuit.const (decide P)).weaken (Nat.one_le_pow _ _ (by omega))
+
+theorem pair (hn : 2 ≤ n) (op : Prop → Prop → Prop)
+    {p q : (A → Bool) → Prop} (hp : Small n d p) (hq : Small n d q) :
+    Small n (d+1) (fun x => op (p x) (q x)) := by
+  let f : Bool → Bool → Bool := fun a b => decide (op (a = true) (b = true))
+  have g := Lax490680.Coding.Circuit.gate f hp hq
+  have h : n^(2*d+1)+n^(2*d+1)+1 ≤ n^(2*(d+1)+1) := by
+    apply le_trans _ (space hn)
+    have := Nat.mul_le_mul_right (n^(2*d+1)+1) hn
+    omega
+  unfold Small
+  convert g.weaken h using 1
+  funext x
+  rw [Bool.eq_iff_iff]
+  simp [f]
+
+private theorem allCost (p : I → (A → Bool) → Prop)
+    (h : ∀ i, Small n d (p i)) (s : Finset I) :
+    Circuit A (fun x => decide (∀ i ∈ s, p i x)) (s.card * (n^(2*d+1)+1) + 1) := by
+  induction s using Finset.induction_on with
+  | empty => simpa using (Lax490680.Coding.Circuit.const (A := A) true)
+  | @insert i s hi ih =>
+    rw [card_insert_of_notMem hi, add_mul, one_mul]
+    convert Lax490680.Coding.Circuit.gate Bool.and (h i) ih using 1
+    · funext x
+      simp
+    · omega
+
+private theorem anyCost (p : I → (A → Bool) → Prop)
+    (h : ∀ i, Small n d (p i)) (s : Finset I) :
+    Circuit A (fun x => decide (∃ i ∈ s, p i x)) (s.card * (n^(2*d+1)+1) + 1) := by
+  induction s using Finset.induction_on with
+  | empty => simpa using (Lax490680.Coding.Circuit.const (A := A) false)
+  | @insert i s hi ih =>
+    rw [card_insert_of_notMem hi, add_mul, one_mul]
+    convert Lax490680.Coding.Circuit.gate Bool.or (h i) ih using 1
+    · funext x
+      simp
+    · omega
+
+theorem all [Fintype I] (hn : 2 ≤ n) (hi : Fintype.card I ≤ n)
+    {p : I → (A → Bool) → Prop} (h : ∀ i, Small n d (p i)) :
+    Small n (d+1) (fun x => ∀ i, p i x) := by
+  have fit : (univ : Finset I).card * (n^(2*d+1)+1) + 1 ≤ n^(2*(d+1)+1) := by
+    rw [card_univ]
+    exact (Nat.add_le_add_right (Nat.mul_le_mul_right _ hi) 1).trans (space hn)
+  unfold Small
+  convert (allCost p h univ).weaken fit using 1
+  funext x
+  rw [Bool.eq_iff_iff]
+  simp
+
+theorem any [Fintype I] (hn : 2 ≤ n) (hi : Fintype.card I ≤ n)
+    {p : I → (A → Bool) → Prop} (h : ∀ i, Small n d (p i)) :
+    Small n (d+1) (fun x => ∃ i, p i x) := by
+  have fit : (univ : Finset I).card * (n^(2*d+1)+1) + 1 ≤ n^(2*(d+1)+1) := by
+    rw [card_univ]
+    exact (Nat.add_le_add_right (Nat.mul_le_mul_right _ hi) 1).trans (space hn)
+  unfold Small
+  convert (anyCost p h univ).weaken fit using 1
+  funext x
+  rw [Bool.eq_iff_iff]
+  simp
+
+end ShortClauses.Formula
+/-
+The interface between Boolean circuits and the common three-literal
+clause table. The acceptance predicates are allowed to over-reject on
+the fallback record used when the supplied word does not encode a record.
+-/
+import Lax490680Proofs.Frequencies
+import Mathlib.InformationTheory.Hamming
+import Mathlib.Data.Fintype.BigOperators
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Fintype.Pi
+import Mathlib.Data.Fintype.Sum
+import Mathlib.Data.Fintype.Prod
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Lax490680.Coding
+
+namespace Lax490680Proofs
+
+open Finset
+open scoped Classical
+namespace MaximumTransversals.Proximity
+export Lax490680.Coding (Circuit)
+end MaximumTransversals.Proximity
+
+namespace ShortClauses
+open Frequencies MaximumTransversals.Proximity
+
+export Lax490680.Coding (Testable Check)
+
+end ShortClauses
+/-
+One-hot witnesses for the common word. A single word specifies one
+schedule, one job per row and one distinct retained unit per seat.
+Read and write are proved independently of all circuit bounds.
+-/
+import Lax490680Proofs.TestSeats
+
+namespace Lax490680Proofs
+
+open Finset
+open scoped Classical
+namespace ShortClauses.RecordData
+variable {S C H J U : Type} (P : RecordData S C H J U)
+
+abbrev Key := S ⊕ (H × U) ⊕ (P.Seat × C)
+
+def Single {I : Type} (a : I → Prop) : Prop :=
+  (∃ i, a i) ∧ ∀ i j, a i → a j → i = j
+
+theorem single_iff {I : Type} {a : I → Prop} :
+    Single a ↔ ∃ z, ∀ i, a i ↔ z = i := by
+  constructor
+  · rintro ⟨⟨z,hz⟩,h⟩
+    exact ⟨z,fun i => ⟨h z i hz, fun e => e ▸ hz⟩⟩
+  · rintro ⟨z,hz⟩
+    exact ⟨⟨z,(hz z).mpr rfl⟩, fun i j hi hj => ((hz i).mp hi).symm.trans ((hz j).mp hj)⟩
+
+def sched (m : P.Key → Bool) (s : S) := m (.inl s) = true
+def job (m : P.Key → Bool) (h : H) (u : U) := m (.inr (.inl (h,u))) = true
+def sits (m : P.Key → Bool) (i : P.Seat) (c : C) := m (.inr (.inr (i,c))) = true
+
+def chosen (m : P.Key → Bool) (c : C) := ∃ i, P.sits m i c
+
+def marks (m : P.Key → Bool) (c : C) : Prop :=
+  ∃ h u, P.job m h u ∧ (P.ownRow c = some h ∧ P.on h u)
+
+def legal (m : P.Key → Bool) : Prop :=
+  ((Single (P.sched m) ∧ ∀ h, Single (P.job m h)) ∧
+   ((∀ i, Single (P.sits m i)) ∧ ∀ i j c, P.sits m i c → P.sits m j c → i = j)) ∧
+  (((∀ i c, P.sits m i c → (c ∈ P.group ↔ P.upperSeat i)) ∧
+    (∀ h u, P.job m h u → P.ok h u)) ∧
+   ((∀ j, (∃ s c, P.sched m s ∧ (P.chosen m c ∧ P.owner s c j)) ∨
+          ∃ h u, P.job m h u ∧ P.touches h u j) ∧
+    (∀ h u c, (P.job m h u ∧ (P.on h u ∧ P.ownRow c = some h)) → P.chosen m c)))
+
+def accepts (c : C) (m : P.Key → Bool) := P.legal m ∧ ¬ P.marks m c
+
+variable [DecidableEq C]
+
+/-- Every legal word has one record with precisely the marked senders. -/
+theorem read [Fintype C] (m : P.Key → Bool) (valid : P.legal m) :
+    ∃ w : Record P, ∀ c, w.active c ↔ P.marks m c := by
+  obtain ⟨⟨⟨sch,jobs⟩,⟨seats,inj⟩⟩,⟨⟨tag,ok⟩,⟨cover,intact⟩⟩⟩ := valid
+  obtain ⟨s,hs⟩ := single_iff.mp sch
+  choose j hj using fun h => single_iff.mp (jobs h)
+  choose f hf using fun i => single_iff.mp (seats i)
+  let K := univ.filter (P.chosen m)
+  have det (c : C) : c ∈ K ↔ P.chosen m c := by simp [K]
+  have fit : P.fits f := by
+    constructor
+    · intro i i' h
+      exact inj i i' (f i) ((hf _ _).mpr rfl) ((hf _ _).mpr h.symm)
+    · exact fun i => tag i (f i) ((hf _ _).mpr rfl)
+  have count := (P.seats K).mpr ⟨f, fit, fun c =>
+    (det c).trans (exists_congr fun i => hf i c)⟩
+  refine ⟨{
+    schedule := s
+    kept := K
+    job := j
+    upper := count.1
+    lower := count.2
+    valid := fun h => ok h (j h) ((hj _ _).mpr rfl)
+    cover := ?_
+    intact := fun h on c row => (det c).mpr
+      (intact h (j h) c ⟨(hj _ _).mpr rfl,on,row⟩)
+  }, ?_⟩
+  · intro l
+    rcases cover l with ⟨s',c,hs',hc,ho⟩ | ⟨h,u,hu,ht⟩
+    · rw [← (hs s').mp hs'] at ho
+      exact Or.inl ⟨c,(det c).mpr hc,ho⟩
+    · rw [← (hj h u).mp hu] at ht
+      exact Or.inr ⟨h,ht⟩
+  · intro c
+    constructor
+    · rintro ⟨h,row,on⟩
+      exact ⟨h,j h,(hj _ _).mpr rfl,row,on⟩
+    · rintro ⟨h,u,hu,row,on⟩
+      rw [← (hj h u).mp hu] at on
+      exact ⟨h,row,on⟩
+
+/-- Write a valid record with all its inactive predicates simultaneously true. -/
+theorem write (w : Record P) :
+    ∃ m : P.Key → Bool, ∀ c, ¬w.active c → P.accepts c m := by
+  obtain ⟨f,⟨inj,tag⟩,image⟩ := (P.seats w.kept).mp ⟨w.upper,w.lower⟩
+  let m : P.Key → Bool := Sum.elim (fun s => decide (w.schedule = s))
+    (Sum.elim (fun p => decide (w.job p.1 = p.2)) (fun p => decide (f p.1 = p.2)))
+  have hs (s : S) : P.sched m s ↔ w.schedule = s := decide_eq_true_iff
+  have hj (h : H) (u : U) : P.job m h u ↔ w.job h = u := decide_eq_true_iff
+  have hf (i : P.Seat) (c : C) : P.sits m i c ↔ f i = c := decide_eq_true_iff
+  have keep (c : C) : P.chosen m c ↔ c ∈ w.kept :=
+    (exists_congr fun i => hf i c).trans (image c).symm
+  have valid : P.legal m := by
+    refine ⟨⟨⟨single_iff.mpr ⟨_,hs⟩, fun h => single_iff.mpr ⟨_,hj h⟩⟩,
+      ⟨fun i => single_iff.mpr ⟨_,hf i⟩,?_⟩⟩, ⟨⟨?_,?_⟩,⟨?_,?_⟩⟩⟩
+    · exact fun i j c hi hj' => inj (((hf i c).mp hi).trans ((hf j c).mp hj').symm)
+    · intro i c h
+      rw [← (hf i c).mp h]
+      exact tag i
+    · intro h u hu
+      rw [← (hj h u).mp hu]
+      exact w.valid h
+    · intro l
+      rcases w.cover l with ⟨c,hc,ho⟩ | ⟨h,ht⟩
+      · exact Or.inl ⟨_,c,(hs _).mpr rfl,(keep c).mpr hc,ho⟩
+      · exact Or.inr ⟨h,_,(hj _ _).mpr rfl,ht⟩
+    · rintro h u c ⟨hu,on,row⟩
+      rw [← (hj h u).mp hu] at on
+      exact (keep c).mpr (w.intact h on c row)
+  refine ⟨m,fun c off => ⟨valid,?_⟩⟩
+  rintro ⟨h,u,hu,row,on⟩
+  rw [← (hj h u).mp hu] at on
+  exact off ⟨h,row,on⟩
+
+/-- Illegal words are rejected by every sender, so any valid fallback works. -/
+theorem recover [Fintype C] (hne : Nonempty (Record P)) (m : P.Key → Bool) :
+    ∃ w : Record P, ∀ c, w.active c → ¬P.accepts c m := by
+  by_cases h : P.legal m
+  · obtain ⟨w, hw⟩ := P.read m h
+    exact ⟨w, fun c a b => b.2 ((hw c).mp a)⟩
+  · exact hne.elim fun w => ⟨w, fun _ _ b => h b.1⟩
+
+end ShortClauses.RecordData
+/-
+Finite record format for both directions of the block construction.
+A row chooses one job. All indices and relations are fixed before
+reading the word, including the groups and the row of each sender.
+-/
+import Lax490680Proofs.TestInterface
+
+namespace Lax490680Proofs
+
+open Finset
+namespace ShortClauses
+
+/-- S schedules, C units, H rows, J parts to cover and U available jobs. -/
+structure RecordData (S C H J U : Type) where
+  group : Finset C
+  high : ℕ
+  low : ℕ
+  ownRow : C → Option H
+  ok : H → U → Prop
+  touches : H → U → J → Prop
+  owner : S → C → J → Prop
+  on : H → U → Prop
+
+variable {S C H J U : Type} [DecidableEq C]
+
+/-- Every valid schedule, quota and cover choice may be used. -/
+structure Record (P : RecordData S C H J U) where
+  schedule : S
+  kept : Finset C
+  job : H → U
+  upper : (P.group ∩ kept).card = P.high
+  lower : (kept \ P.group).card = P.low
+  valid : ∀ h, P.ok h (job h)
+  cover : ∀ j, (∃ c ∈ kept, P.owner schedule c j) ∨ ∃ h, P.touches h (job h) j
+  intact : ∀ h, P.on h (job h) → ∀ c, P.ownRow c = some h → c ∈ kept
+
+/-- All senders in an activated row report the same status. -/
+def Record.active {P : RecordData S C H J U} (w : Record P) (c : C) : Prop :=
+  ∃ h, P.ownRow c = some h ∧ P.on h (w.job h)
+
+end ShortClauses
+/-
+Turn the concrete record predicate into bounded circuits for one
+common numbered input. Both clause constructions use this theorem.
+-/
+import Lax490680Proofs.TestRecordSize
+
+namespace Lax490680Proofs
+open scoped Classical
+namespace ShortClauses
+open MaximumTransversals.Proximity
+
+namespace RecordData
+variable {S C H J U : Type} [Fintype S] [Fintype C] [Fintype H] [Fintype J] [Fintype U]
+  [DecidableEq C] (P : RecordData S C H J U) {n : ℕ}
+
+omit [Fintype J] in
+private theorem length (hne : Nonempty (Record P)) (hn : 2 ≤ n)
+    (s : Fintype.card S ≤ n) (c : Fintype.card C ≤ n)
+    (h : Fintype.card H ≤ n) (u : Fintype.card U ≤ n) :
+    1 ≤ Fintype.card P.Key ∧ Fintype.card P.Key ≤ n^24 := by
+  have t := (P.seats_le hne).trans c
+  constructor
+  · obtain ⟨w⟩ := hne
+    exact Fintype.card_pos_iff.mpr ⟨.inl w.schedule⟩
+  · simp only [Key, Fintype.card_sum, Fintype.card_prod]
+    change Fintype.card (Fin P.high ⊕ Fin P.low) ≤ n at t
+    rw [Fintype.card_sum] at t
+    have a := Nat.mul_le_mul h u
+    have b := Nat.mul_le_mul t c
+    calc
+      _ ≤ n^2 * 4 := by nlinarith
+      _ ≤ n^2 * n^2 := Nat.mul_le_mul_left _ (by nlinarith)
+      _ = n^4 := (pow_add n 2 2).symm
+      _ ≤ n^24 := Nat.pow_le_pow_right (by omega) (by decide)
+
+/-- Write the bounded circuits on one common numbered input. -/
+theorem testable (hne : Nonempty (Record P)) (hn : 2 ≤ n)
+    (s : Fintype.card S ≤ n) (c : Fintype.card C ≤ n) (h : Fintype.card H ≤ n)
+    (j : Fintype.card J ≤ n) (u : Fintype.card U ≤ n) :
+    Testable C (Record P) Record.active (n^24) := by
+  obtain ⟨lo,hi⟩ := P.length hne hn s c h u
+  let e := Fintype.equivFin P.Key
+  let f (z : C) (m : P.Key → Bool) := decide (P.accepts z m)
+  refine ⟨_,lo,hi,fun z x => f z (fun a => x (e a)),?_,?_,?_⟩
+  · intro z
+    have circuit : Circuit P.Key (f z) (n^(2*11+1)) := P.predicate hne hn s c h j u z
+    exact (circuit.rename e).weaken (Nat.pow_le_pow_right (by omega) (by decide))
+  · intro w
+    obtain ⟨m,accept⟩ := P.write w
+    refine ⟨fun i => m (e.symm i),fun z off => ?_⟩
+    simpa [f] using accept z off
+  · intro x
+    obtain ⟨w,bad⟩ := P.recover hne (fun a => x (e a))
+    exact ⟨w,fun z act => fun ht => bad z act (of_decide_eq_true ht)⟩
+
+end RecordData
+
+end ShortClauses
+/-
+Compile the actual schedule, quota, row and cover predicate. Each bound
+is per sender and includes every part of the validity check.
+-/
+import Lax490680Proofs.TestFormula
+import Lax490680Proofs.TestParse
+
+namespace Lax490680Proofs
+
+namespace ShortClauses.RecordData
+open Formula
+
+variable {S C H J U : Type} [Fintype S] [Fintype C] [Fintype H] [Fintype J] [Fintype U]
+  [DecidableEq C] (P : RecordData S C H J U) {n : ℕ}
+
+private theorem oneHot {A I : Type} [Fintype I] {d : ℕ} (hn : 2 ≤ n)
+    (hi : Fintype.card I ≤ n) (v : I → A) :
+    Small n (d+4) (fun m => Single (fun i => m (v i) = true)) := by
+  unfold Single
+  apply pair hn And
+  · apply Formula.any hn hi
+    exact fun i => atom hn (v i)
+  · apply Formula.all hn hi
+    intro i
+    apply Formula.all hn hi
+    intro j
+    exact pair hn (fun a b => a → b → i = j) (atom hn (v i)) (atom hn (v j))
+
+theorem predicate (hne : Nonempty (Record P)) (hn : 2 ≤ n)
+    (s : Fintype.card S ≤ n) (c : Fintype.card C ≤ n) (h : Fintype.card H ≤ n)
+    (j : Fintype.card J ≤ n) (u : Fintype.card U ≤ n) (z : C) :
+    Small n 11 (P.accepts z) := by
+  have t := (P.seats_le hne).trans c
+  unfold accepts legal marks
+  apply pair hn (fun a b => a ∧ ¬b)
+  · apply pair hn And
+    · apply pair hn And
+      · apply pair hn And
+        · exact oneHot (d := 3) hn s Sum.inl
+        · apply Formula.all hn h
+          intro r
+          exact oneHot (A := P.Key) (d := 2) hn u (fun x => .inr (.inl (r,x)))
+      · apply pair hn And
+        · apply Formula.all hn t
+          intro i
+          exact oneHot (A := P.Key) (d := 2) hn c (fun x => .inr (.inr (i,x)))
+        · apply Formula.all hn t
+          intro i
+          apply Formula.all hn t
+          intro i'
+          apply Formula.all hn c
+          intro x
+          exact pair hn (fun a b => a → b → i = i') (atom (A := P.Key) hn (.inr (.inr (i,x))))
+            (atom (A := P.Key) hn (.inr (.inr (i',x))))
+    · apply pair hn And
+      · apply pair hn And
+        · apply Formula.all hn t
+          intro i
+          apply Formula.all hn c
+          intro x
+          exact pair hn (fun a b => a → b) (atom (A := P.Key) hn (.inr (.inr (i,x))))
+            (fixed hn (x ∈ P.group ↔ P.upperSeat i))
+        · apply Formula.all hn h
+          intro r
+          apply Formula.all hn u
+          intro x
+          exact pair hn (fun a b => a → b) (atom (A := P.Key) hn (.inr (.inl (r,x)))) (fixed hn (P.ok r x))
+      · apply pair hn And
+        · apply Formula.all hn j
+          intro l
+          apply pair hn Or
+          · apply Formula.any hn s
+            intro a
+            apply Formula.any hn c
+            intro x
+            apply pair hn And
+            · exact atom (A := P.Key) hn (.inl a)
+            · apply pair hn And
+              · unfold chosen
+                apply Formula.any hn t
+                exact fun i => atom (A := P.Key) hn (.inr (.inr (i,x)))
+              · exact fixed hn (P.owner a x l)
+          · apply Formula.any hn h
+            intro r
+            apply Formula.any hn u
+            intro x
+            exact pair hn And (atom (A := P.Key) hn (.inr (.inl (r,x)))) (fixed hn (P.touches r x l))
+        · apply Formula.all hn h
+          intro r
+          apply Formula.all hn u
+          intro x
+          apply Formula.all hn c
+          intro z'
+          apply pair hn (fun a b => a → b)
+          · exact pair hn And (atom (A := P.Key) hn (.inr (.inl (r,x))))
+              (fixed hn (P.on r x ∧ P.ownRow z' = some r))
+          · unfold chosen
+            apply Formula.any hn t
+            exact fun i => atom (A := P.Key) hn (.inr (.inr (i,z')))
+  · apply Formula.any hn h
+    intro r
+    apply Formula.any hn u
+    intro x
+    exact pair hn And (atom (A := P.Key) hn (.inr (.inl (r,x))))
+      (fixed hn (P.ownRow z = some r ∧ P.on r x))
+
+end ShortClauses.RecordData
+/-
+Certify two exact quotas with distinct labels for the retained units.
+This avoids any binary counting circuit. The labels also make overlaps
+between the different field predicates harmless.
+-/
+import Lax490680Proofs.TestRecord
+
+namespace Lax490680Proofs
+
+open Finset
+namespace ShortClauses.RecordData
+variable {S C H J U : Type} [DecidableEq C] (P : RecordData S C H J U)
+
+abbrev Seat := Fin P.high ⊕ Fin P.low
+
+def upperSeat : P.Seat → Prop
+  | .inl _ => True
+  | .inr _ => False
+
+def fits (f : P.Seat → C) : Prop :=
+  Function.Injective f ∧ ∀ i, f i ∈ P.group ↔ P.upperSeat i
+
+/-- A quota choice is precisely the image of a correctly grouped injection. -/
+theorem seats (K : Finset C) :
+    ((P.group ∩ K).card = P.high ∧ (K \ P.group).card = P.low) ↔
+      ∃ f : P.Seat → C, P.fits f ∧ ∀ c, c ∈ K ↔ ∃ i, f i = c := by
+  constructor
+  · intro h
+    let a : Fin P.high ≃ ↥(P.group ∩ K) :=
+      (Fintype.equivFinOfCardEq ((Fintype.card_coe _).trans h.1)).symm
+    let b : Fin P.low ≃ ↥(K \ P.group) :=
+      (Fintype.equivFinOfCardEq ((Fintype.card_coe _).trans h.2)).symm
+    let f : P.Seat → C := Sum.elim (fun i => (a i).val) (fun j => (b j).val)
+    have tag : ∀ i, f i ∈ P.group ↔ P.upperSeat i := by
+      rintro (i | j)
+      · exact iff_true_intro (mem_inter.mp (a i).property).1
+      · exact iff_false_intro (mem_sdiff.mp (b j).property).2
+    refine ⟨f, ⟨?_, tag⟩, ?_⟩
+    · rintro (i|j) (i'|j') h'
+      · exact congrArg Sum.inl (a.injective (Subtype.ext h'))
+      · have p := (tag (.inl i)).mpr trivial
+        rw [h'] at p
+        exact False.elim ((tag _).mp p)
+      · have p := (tag (.inl i')).mpr trivial
+        rw [← h'] at p
+        exact False.elim ((tag _).mp p)
+      · exact congrArg Sum.inr (b.injective (Subtype.ext h'))
+    · intro c
+      constructor
+      · intro hc
+        by_cases hg : c ∈ P.group
+        · let z : ↥(P.group ∩ K) := ⟨c,mem_inter.mpr ⟨hg,hc⟩⟩
+          exact ⟨Sum.inl (a.symm z), congrArg Subtype.val (a.apply_symm_apply z)⟩
+        · let z : ↥(K \ P.group) := ⟨c,mem_sdiff.mpr ⟨hc,hg⟩⟩
+          exact ⟨Sum.inr (b.symm z), congrArg Subtype.val (b.apply_symm_apply z)⟩
+      · rintro ⟨i|j,rfl⟩
+        · exact (mem_inter.mp (a i).property).2
+        · exact (mem_sdiff.mp (b j).property).1
+  · rintro ⟨f,⟨inj,tag⟩,image⟩
+    have high : P.group ∩ K = univ.image (fun i => f (.inl i)) := by
+      ext c
+      constructor
+      · intro h
+        obtain ⟨hg, hk⟩ := mem_inter.mp h
+        obtain ⟨i|j,rfl⟩ := (image c).mp hk
+        · exact mem_image.mpr ⟨i,mem_univ _,rfl⟩
+        · exact False.elim ((tag _).mp hg)
+      · intro h
+        obtain ⟨i,_,rfl⟩ := mem_image.mp h
+        exact mem_inter.mpr ⟨(tag _).mpr trivial, (image _).mpr ⟨_,rfl⟩⟩
+    have low : K \ P.group = univ.image (fun i => f (.inr i)) := by
+      ext c
+      constructor
+      · intro h
+        obtain ⟨hk, hg⟩ := mem_sdiff.mp h
+        obtain ⟨i|j,rfl⟩ := (image c).mp hk
+        · exact (hg ((tag _).mpr trivial)).elim
+        · exact mem_image.mpr ⟨j,mem_univ _,rfl⟩
+      · intro h
+        obtain ⟨i,_,rfl⟩ := mem_image.mp h
+        exact mem_sdiff.mpr ⟨(image _).mpr ⟨_,rfl⟩, (tag _).mp⟩
+    have ai : Function.Injective (fun i => f (.inl i)) := inj.comp Sum.inl_injective
+    have bi : Function.Injective (fun i => f (.inr i)) := inj.comp Sum.inr_injective
+    rw [high, low, card_image_of_injective _ ai, card_image_of_injective _ bi]
+    simp
+
+theorem seats_le [Fintype C] (hne : Nonempty (Record P)) :
+    Fintype.card P.Seat ≤ Fintype.card C := by
+  obtain ⟨w⟩ := hne
+  obtain ⟨f, hf, _⟩ := (P.seats w.kept).mp ⟨w.upper, w.lower⟩
+  exact Fintype.card_le_of_injective f hf.1
+
+end ShortClauses.RecordData
+/-
+A finite integer estimate for the global incidence union bound.
+It applies to the larger cell count N ≤ y^256 in the passage proof.
+Cancel the m in the number of m-sets against m of the repeated slots.
+This avoids logarithms and bounds on the base of natural logarithms.
+-/
+import Lax490680Proofs.Expansion
+import Mathlib.Data.Nat.Choose.Bounds
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Ring
+
+namespace Lax490680Proofs
+
+namespace MaximumTransversals.Trials.Count
+
+/-- A coarse factorial estimate by cutting the product in half. -/
+lemma factorial (k : ℕ) : k^k ≤ 8^k * k.factorial := by
+  induction k using Nat.strong_induction_on with
+  | h k ih =>
+    by_cases small : k < 2
+    · rcases (show k=0 ∨ k=1 by omega) with rfl|rfl <;> decide
+    let a := (k+1)/2
+    have low : k ≤ 2*a := by unfold a; omega
+    have lt : a < k := by unfold a; omega
+    have hi : k+3*a ≤ 3*k := by unfold a; omega
+    have fact : a.factorial * a^(k-a) ≤ k.factorial := by
+      have h : a^(k-a) ≤ k.descFactorial (k-a) :=
+        (Nat.pow_le_pow_left (by omega) _).trans (Nat.pow_sub_le_descFactorial _ _)
+      have eq := Nat.factorial_mul_descFactorial (Nat.sub_le k a)
+      rw [show k-(k-a)=a by omega] at eq
+      exact (Nat.mul_le_mul_left _ h).trans_eq eq
+    have two : 2^k * 8^a ≤ (8:ℕ)^k := by
+      rw [show (8:ℕ) = 2^3 by decide,← pow_mul,← pow_add,← pow_mul]
+      exact Nat.pow_le_pow_right (by decide) hi
+    calc
+      _ ≤ (2*a)^k := Nat.pow_le_pow_left low _
+      _ = 2^k * (a^a * a^(k-a)) := by rw [mul_pow,← pow_add,Nat.add_sub_of_le lt.le]
+      _ ≤ 2^k * ((8^a * a.factorial) * a^(k-a)) :=
+        Nat.mul_le_mul_left _ (Nat.mul_le_mul_right _ (ih a lt))
+      _ = (2^k * 8^a) * (a.factorial * a^(k-a)) := by ring
+      _ ≤ _ := Nat.mul_le_mul two fact
+
+lemma choose_bound (n k : ℕ) : n.choose k * k^k ≤ (8*n)^k := by
+  calc
+    _ ≤ n.choose k * (8^k * k.factorial) := Nat.mul_le_mul_left _ (factorial k)
+    _ = 8^k * (k.factorial * n.choose k) := by ring
+    _ ≤ _ := by
+      rw [← Nat.descFactorial_eq_factorial_mul_choose,mul_pow]
+      exact Nat.mul_le_mul_left _ (Nat.descFactorial_le_pow _ _)
+
+lemma choose_slots {v j z : ℕ} (pos : 0 < j) (eq : v = 4*z*j) :
+    v.choose j ≤ (32*z)^j := by
+  apply Nat.le_of_mul_le_mul_right _ (show 0 < j^j by positivity)
+  apply (choose_bound v j).trans
+  rw [← mul_pow,eq]
+  exact le_of_eq (by ring)
+
+end MaximumTransversals.Trials.Count
+/-
+Integer volumes and density slack for frames and stocks.
+Order counts include copies of every promoted vertex at every label.
+-/
+import Mathlib.Data.Real.Basic
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Ring
+
+namespace Lax490680Proofs
+
+noncomputable section
+namespace Slots
+
+def eps (v : ℕ) : ℝ := 1 / 2^(v/4)
+
+/-- Current stock has a vertices, q colors, regular target s. -/
+structure BlockSize (γ : ℝ) (v a q s : ℕ) : Prop where
+  small : γ ≤ 1/1024
+  slack : eps v ≤ γ
+  scale : 100 ≤ v
+  colors : 100 ≤ q
+  vertices : q ≤ a
+  sites : a ≤ 2^(v/10)
+  abundant : 1024 ≤ s
+  cap : 2*s ≤ a
+  dense : (a : ℝ) ≤ (1+γ-eps v)*(2*s)
+
+/-- Counts for a return assembly. There are p slots of a vertices,
+q colors, x exterior vertices per color, and both targets k,k+1. -/
+structure FrameSize (γ : ℝ) (v y a q k p x : ℕ) : Prop where
+  height : v^8 ≤ y
+  low : 2^y ≤ k
+  high : k < 2^(y+1)
+  cap : 2*(k+1) ≤ p*a+q*x
+  dense : (↑(p*a+q*x : ℕ) : ℝ) ≤ (1+γ+eps v)*(2*k)
+  outside : 2^(v/4)*(q*x) ≤ p*a+q*x
+  wings : 2^(y-4*v) ≤ x
+
+theorem eps_pos (v : ℕ) : 0 < eps v := by
+  unfold eps
+  positivity
+
+theorem eps_cast (v : ℕ) : eps v * (↑(2^(v/4) : ℕ) : ℝ) = 1 := by
+  unfold eps
+  push_cast
+  exact one_div_mul_cancel (by positivity)
+
+theorem eps_step {v w : ℕ} (h : v+8 ≤ w) : 4*eps w ≤ eps v := by
+  have pow : (4:ℝ) * 2^(v/4) ≤ 2^(w/4) := by
+    have le : 4 * (2:ℕ)^(v/4) ≤ 2^(w/4) := by
+      rw [show (4:ℕ) = 2^2 by decide, ← pow_add]
+      exact Nat.pow_le_pow_right (by decide) (by omega)
+    exact_mod_cast le
+  unfold eps
+  rw [mul_one_div, div_le_div_iff₀ (by positivity) (by positivity),one_mul]
+  exact pow
+
+namespace BlockSize
+variable {γ : ℝ} {v a q s : ℕ} (b : BlockSize γ v a q s)
+include b
+
+theorem positive : 0 < γ := (eps_pos v).trans_le b.slack
+
+theorem weak : 1024*a ≤ 1025*(2*s) := by
+  have h : (1024:ℝ)*a ≤ 1025*(2*s) := by
+    nlinarith only [b.dense, mul_le_mul_of_nonneg_right b.small (Nat.cast_nonneg s : (0:ℝ) ≤ s),
+      mul_nonneg (eps_pos v).le (Nat.cast_nonneg s : (0:ℝ) ≤ s)]
+  exact_mod_cast h
+
+theorem large : 2*a ≤ 5*(s-1) := by
+  have := b.weak
+  have := b.abundant
+  omega
+
+end BlockSize
+
+namespace FrameSize
+variable {γ : ℝ} {v y a q s k p x : ℕ} (f : FrameSize γ v y a q k p x)
+  (b : BlockSize γ v a q s)
+include f b
+
+theorem large : 2*(p*a+q*x) ≤ 5*k := by
+  have cost : (1+γ+eps v)*(2*k) ≤ (1+1/1024+1/1024)*(2*k) :=
+    mul_le_mul_of_nonneg_right (by linarith [b.small,b.slack]) (by positivity)
+  have h : (2:ℝ)*↑(p*a+q*x : ℕ) ≤ 5*k := by
+    linarith only [f.dense,cost,Nat.cast_nonneg k (α := ℝ)]
+  exact_mod_cast h
+
+theorem bounds : p*a+q*x ≤ 2^(y+3) := by
+  have hi := f.high
+  have h := f.large b
+  rw [show y+3 = y+1+2 by omega, pow_add _ _ 2]
+  omega
+
+theorem half : p*a+q*x ≤ 2*(p*a) := by
+  have enough : 2 ≤ 2^(v/4) := Nat.pow_le_pow_right (by decide : 0 < 2)
+    (show 1 ≤ v/4 by have := b.scale; omega)
+  have lo := (Nat.mul_le_mul_right (q*x) enough).trans f.outside
+  omega
+
+theorem cores : 2^(y-4*v) ≤ p := by
+  have scale := b.scale
+  have high : 4*v ≤ y :=
+    (show 4*v ≤ v^2 by nlinarith).trans ((Nat.pow_le_pow_right (by omega) (by decide)).trans f.height)
+  apply Nat.le_of_mul_le_mul_right _ (show 0 < 2^(4*v) by positivity)
+  rw [← pow_add,Nat.sub_add_cancel high]
+  apply f.low.trans
+  have := f.cap
+  have := f.half b
+  exact (show k ≤ p*a by omega).trans
+    (Nat.mul_le_mul_left _ (b.sites.trans (Nat.pow_le_pow_right (by decide) (by omega))))
+
+end FrameSize
+end Slots
+/-
+Typed interface from actual promotion and opening shapes to all scalar
+invariants. Counts of senders enter as cardinalities of filtered finsets.
+-/
+import Lax490680Proofs.VolCount
+import Lax490680Proofs.VolTerminal
+import Lax490680Proofs.VolFall
+
+namespace Lax490680Proofs
+
+namespace Slots.Vol
+open Finset
+open scoped Classical
+noncomputable section
+
+variable {γ : ℝ} {a s v w y y' k z r τ H x B : ℕ}
+    {U R A Y C K P X I : Type} [Fintype U] [Fintype R] [Fintype A]
+    [Fintype Y] [Fintype C] [Fintype K] [Fintype P] [Fintype X] [Fintype I]
+    {V : U → Prop} {W : C → Prop} {col : A → Y}
+    (b : BlockSize γ v (Fintype.card A) (Fintype.card Y) s)
+    (ht : Fintype.card U = 2^(16*v)) (hd : Fintype.card R = (2^(16*v))^B)
+    (hp : (univ.filter V).card = 2^(15*v))
+
+theorem sender_count {n : ℕ} (h : (univ.filter V).card = n) :
+    Fintype.card {u // V u} = n := by rwa [Fintype.card_subtype]
+
+include b ht hd hp
+
+theorem limits :
+    2^(16*v) ≤ Fintype.card (Growth V R A) ∧
+      Fintype.card (Growth V R A) ≤ 2^(20*(B+1)*v) := by
+  have large := b.scale
+  rw [growth_count,ht,hd,sender_count hp]
+  constructor
+  · have u : 1 ≤ Fintype.card A := by have := b.vertices; have := b.colors; omega
+    exact (Nat.le_add_right _ _).trans (Nat.le_mul_of_pos_left _ (Nat.mul_pos u (by positivity)))
+  · have le : 2^(16*v)+3*2^(15*v) ≤ 4*2^(16*v) := by
+      have := power (15*v) (show 15*v ≤ 16*v by omega)
+      omega
+    apply (Nat.mul_le_mul (Nat.mul_le_mul_right _ b.sites) le).trans
+    rw [show (4:ℕ) = 2^2 by decide,← pow_mul,← pow_add,← pow_add,← pow_add]
+    apply power
+    nlinarith [Nat.div_le_self v 10]
+
+theorem grow (jump : 320*(B+1)*v ≤ w) :
+    BlockSize γ w (Fintype.card (Growth V R A)) (Fintype.card Y)
+      ((2^(16*v)-2*2^(8*v))*((2^(16*v))^B)*s) :=
+  b.next ht (B := B) (hd.trans (congrArg (·^B) ht.symm)) (sender_count hp)
+    (H:=2^(8*v)) rfl (growth_count _ _ _) (by rw [ht,hd]) jump
+
+theorem last (height : v^8 ≤ y) (low : 2^y ≤ k) (high : k < 2^(y+1))
+    (room : 64*(B+1)*v ≤ v^2) :
+    let S := (2^(16*v)-2*2^(8*v))*((2^(16*v))^B)*s
+    TerminalCount k S (k/S+1) ∧ k/S+1 ≤ 2^(y+1) :=
+  b.last ht (B := B) (hd.trans (congrArg (·^B) ht.symm)) (sender_count hp)
+    (H:=2^(8*v)) rfl (growth_count _ _ _) (by rw [ht,hd]) height low high room
+
+theorem terminal (e : Equi col a) (height : v^8 ≤ y)
+    (low : 2^y ≤ k) (high : k < 2^(y+1))
+    (tc : TerminalCount k ((2^(16*v)-2*2^(8*v))*((2^(16*v))^B)*s) (Fintype.card I)) :
+    ∃ b, Equi (innerTag V R col ∘ (Prod.snd : I × Gate V R A → Gate V R A)) b ∧
+      FrameSize γ v y (Fintype.card A) (Fintype.card Y) k
+        (Fintype.card (I × Latent V R)) b := by
+  obtain ⟨d,color,total,cores⟩ := terminal_count e V R I
+  exact ⟨d,color,b.terminal ht (B := B) (hd.trans (congrArg (·^B) ht.symm)) (sender_count hp)
+    (H:=2^(8*v)) rfl (growth_count _ _ _) (by rw [ht,hd]) height low high tc total cores⟩
+
+omit hd in
+theorem fall {ty : X → Y} (e : Equi col a) (h : Equi ty x)
+    (child : FrameSize γ w y' (Fintype.card (Growth V R A)) (Fintype.card Y)
+      z (Fintype.card P) x)
+    (height : v^8 ≤ y) (low : 2^y ≤ k) (high : k < 2^(y+1))
+    (vr : 2*v ≤ r) (big : 10*v ≤ τ) (jump : 16*r ≤ w)
+    (hT : Fintype.card C = 2^τ) (hK : Fintype.card K = 2^(τ+2*r))
+    (hm : (univ.filter W).card = 2^(τ-10*v)) (hh : H = 2^(τ-r/2))
+    (grants : 2*H < Fintype.card C) (target : z = k / (Fintype.card C-2*H)) :
+    ∃ b, Equi (outerTag V R W P K col ty) b ∧
+      FrameSize γ v y (Fintype.card A) (Fintype.card Y) k
+        (Fintype.card (Latent W P × Latent V R)) b := by
+  obtain ⟨d,color,total,cores⟩ := fall_count e h V R W P K
+  exact ⟨d,color,FrameSize.fall b child height low high ht (sender_count hp)
+    (growth_count _ _ _) vr big jump hT hK (sender_count hm) hh grants target total cores⟩
+
+end
+end Slots.Vol
+/-
+Order of a growing block, including all four labels of the senders.
+-/
+import Lax490680Proofs.VolCore
+
+namespace Lax490680Proofs
+
+namespace Slots.BlockSize
+open Vol
+
+variable {γ : ℝ} {a s v w N S U R H P q B : ℕ}
+
+theorem cost (b : BlockSize γ v a q s)
+    (ht : U = 2^(16*v)) (hd : R = U^B)
+    (hp : P = 2^(15*v)) (hh : H = 2^(8*v))
+    (hN : N = a*R*(U+3*P)) (hS : S = (U-2*H)*R*s) :
+    2^v ≤ S ∧ 2*S ≤ N ∧ N ≤ 2^(32*(B+1)*v) ∧ (N:ℝ) ≤ (1+γ-eps v/2)*(2*S) := by
+  have large := b.scale
+  have enough : 2^v+2*H ≤ U := by
+    rw [ht,hh]
+    have low := power v (show v ≤ 8*v by omega)
+    have cap := power (8*v+2) (show 8*v+2 ≤ 16*v by omega)
+    rw [pow_add] at cap
+    omega
+  have rp : 1 ≤ R := hd.symm ▸ Nat.one_le_pow _ _ (by rw [ht]; positivity)
+  have pay : 16*2^(v/4)*(4*P) ≤ U := gain large (by omega) (by omega) ht hp
+  have miss : 16*2^(v/4)*(4*H) ≤ U := gain large (by omega) (by omega) ht hh
+  refine ⟨?_,?_,hN.trans_le (blob large ht hd hp b.sites),?_⟩
+  · rw [hS]
+    exact (show 2^v ≤ U-2*H by omega).trans
+      ((Nat.le_mul_of_pos_right _ rp).trans (Nat.le_mul_of_pos_right _ (by have := b.abundant; omega)))
+  · rw [hS,hN,show 2*((U-2*H)*R*s) = 2*s*R*(U-2*H) by ring]
+    exact Nat.mul_le_mul (Nat.mul_le_mul_right _ b.cap) (by omega)
+  · have old : (a : ℝ) ≤ (1+γ-eps v)*↑(2*s : ℕ) := by push_cast; exact b.dense
+    rw [← Nat.cast_ofNat (n := 2),← Nat.cast_mul]
+    refine shift (m := U*R) (v := v) (by linarith)
+      (by linarith [b.small,eps_pos v]) (by linarith [b.slack,b.positive]) old ?_
+      (correction miss (by rw [← two_mul]; exact (Nat.le_add_left _ _).trans enough) hS.ge)
+    calc
+      _ = 16*2^(v/4)*(U*R*a)+16*2^(v/4)*(3*P)*R*a := by rw [hN]; ring
+      _ ≤ 16*2^(v/4)*(U*R*a)+U*R*a := by
+        exact Nat.add_le_add_left (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _
+          ((Nat.mul_le_mul_left _ (show 3*P ≤ 4*P by omega)).trans pay))) _
+      _ = _ := by ring
+
+theorem next (b : BlockSize γ v a q s)
+    (ht : U = 2^(16*v)) (hd : R = U^B)
+    (hp : P = 2^(15*v)) (hh : H = 2^(8*v))
+    (hN : N = a*R*(U+3*P)) (hS : S = (U-2*H)*R*s)
+    (jump : 320*(B+1)*v ≤ w) :
+    BlockSize γ w N q S := by
+  obtain ⟨hi,cap,low,dense⟩ := b.cost ht hd hp hh hN hS
+  have large := b.scale
+  have gap : v+8 ≤ w := by nlinarith
+  have step := eps_step gap
+  have more : a ≤ S := b.sites.trans ((power _ (by omega)).trans hi)
+  refine ⟨b.small,by linarith [b.slack,eps_pos w],by omega,b.colors,
+    b.vertices.trans (by omega),low.trans (power _ ?_),
+    b.abundant.trans ((show s ≤ a by have := b.cap; omega).trans more),cap,?_⟩
+  · rw [show 320*(B+1)*v = 10*(32*(B+1)*v) by ring] at jump
+    omega
+  · exact dense.trans (mul_le_mul_of_nonneg_right (by linarith [eps_pos w]) (by positivity))
+
+end Slots.BlockSize
+/-
+An independent bundle of growing frames, used only at a terminal step.
+-/
+import Lax490680Proofs.VolGather
+
+namespace Lax490680Proofs
+
+namespace Slots.Frame
+open Finset Gather
+open scoped Classical
+noncomputable section
+
+variable {A Y P X : Type} [Fintype A] [Fintype P]
+  {col : A → Y} {ty : X → Y} {s L k : ℕ}
+  {I : Type} [Fintype I] [Fintype X] {f : I → ℕ}
+  (F : ∀ i:I, Frame A Y P X col ty s L (f i)) (size : ∑ i, f i = k)
+
+def slice (E : Finset ((I×P) ⊕ (I×X))) (i : I) : Finset (P⊕X) :=
+  univ.filter (fun y => Sum.map (Prod.mk i) (Prod.mk i) y ∈ E)
+
+def bundle (size : ∑ i, f i = k) : Frame A Y (I×P) (I×X) col (ty ∘ Prod.snd) s L k where
+  graph := {
+    Adj := fun ix jy => ix.1 = jy.1 ∧ (F ix.1).graph.Adj ix.2 jy.2
+    symm := by
+      constructor
+      rintro ⟨i,x⟩ ⟨j,y⟩ ⟨h,e⟩
+      change i = j at h
+      subst j
+      exact ⟨rfl,e.symm⟩
+    loopless := by constructor; exact fun _ e => e.2.ne rfl
+  }
+  touch := fun ix jp a => ix.1 = jp.1 ∧ (F ix.1).touch ix.2 jp.2 a
+  proper := fun ix _ h => (F ix.1).proper _ _ h.2
+  colored := fun ix _ _ h => (F ix.1).colored _ _ _ h.2
+  upper := by
+    intro J ok w small cap zero
+    let D (i : I) := univ.filter (fun x => (i,x) ∈ J)
+    have eq : J = pack D := by ext ⟨i,x⟩; simp [D]
+    rw [eq] at ok zero ⊢
+    rw [pack_count,Fintype.sum_prod_type,← sum_add_distrib,← size]
+    apply sum_le_sum
+    intro i _
+    exact (F i).upper (D i)
+      (fun x hx y hy e => ok (i,x) (pack_mem.mpr hx) (i,y) (pack_mem.mpr hy) ⟨rfl,e⟩)
+      (fun p => w (i,p)) (fun p => small (i,p)) (fun p => cap (i,p))
+      (fun x hx p a e => zero (i,x) (pack_mem.mpr hx) (i,p) a ⟨rfl,e⟩)
+
+theorem bundle_success (E : Finset ((I×P)⊕(I×X)))
+    (ok : ∀ i, (F i).success (slice E i)) : (bundle F size).success E := by
+  choose D U h using ok
+  refine ⟨pack D,pack U,?_,?_,?_,?_,?_⟩
+  · rintro ⟨i,x⟩ hx ⟨j,y⟩ hy ⟨e,adj⟩
+    change i = j at e
+    subst j
+    exact (h i).safe x (pack_mem.mp hx) y (pack_mem.mp hy) adj
+  · rw [pack_count,pack_count,sum_mul,← sum_add_distrib,← size]
+    exact sum_congr rfl fun i _ => (h i).size
+  · rintro ⟨i,x⟩ hx he
+    exact (h i).clean x (pack_mem.mp hx) (mem_filter.mpr ⟨mem_univ _,he⟩)
+  · rintro ⟨i,p⟩ hp he
+    exact (h i).exists_slot p (pack_mem.mp hp) (mem_filter.mpr ⟨mem_univ _,he⟩)
+  · rintro ⟨i,p⟩ hp
+    obtain ⟨M,few,cover⟩ := (h i).width p (pack_mem.mp hp)
+    refine ⟨M,few,?_⟩
+    rintro ⟨j,x⟩ hx a ⟨e,g⟩
+    change j = i at e
+    subst j
+    exact cover x (pack_mem.mp hx) a g
+
+end
+end Slots.Frame
+/-
+Pay for multiplicative order costs and target rounding simultaneously.
+Everything except the density comparison stays in the natural numbers.
+-/
+import Lax490680Proofs.Vol
+
+namespace Lax490680Proofs
+
+namespace Slots.Vol
+variable {v n t N T m a U P R H w B : ℕ}
+
+theorem power (i : ℕ) {j : ℕ} (h : i ≤ j) : 2^i ≤ 2^j :=
+  Nat.pow_le_pow_right (by decide) h
+
+theorem shift {α β : ℝ} (slack : α + eps v / 2 ≤ β)
+    (small : β ≤ 2) (pos : 0 ≤ β) (old : (n : ℝ) ≤ α*t)
+    (more : 16*2^(v/4)*N ≤ (16*2^(v/4)+1)*(m*n))
+    (lost : 16*2^(v/4)*(m*t) ≤ 16*2^(v/4)*T + m*t) : (N : ℝ) ≤ β*T := by
+  let d := (↑(2^(v/4) : ℕ) : ℝ)
+  have dp : 0 < d := by unfold d; positivity
+  have inv : eps v*d = 1 := eps_cast v
+  have step : (16*d+1)*α ≤ 16*d*β-β := by
+    nlinarith only [mul_le_mul_of_nonneg_right slack dp.le,inv,slack,small,eps_pos v]
+  have lt : 16*d*((m:ℝ)*t) ≤ 16*d*T+m*t := by unfold d; exact_mod_cast lost
+  apply le_of_mul_le_mul_left _ (show (0:ℝ) < 16*d by positivity)
+  calc
+    _ ≤ (16*d+1)*((m:ℝ)*n) := by unfold d; exact_mod_cast more
+    _ ≤ (16*d+1)*((m:ℝ)*(α*t)) := mul_le_mul_of_nonneg_left
+      (mul_le_mul_of_nonneg_left old (Nat.cast_nonneg _)) (by positivity)
+    _ = ((16*d+1)*α)*((m:ℝ)*t) := by ring
+    _ ≤ (16*d*β-β)*((m:ℝ)*t) := mul_le_mul_of_nonneg_right step (by positivity)
+    _ ≤ _ := by nlinarith only [mul_le_mul_of_nonneg_left lt pos]
+
+theorem loss {z h : ℕ} (large : 100 ≤ v) (_high : 2*v ≤ z) (low : v+h ≤ z) :
+    16*2^(v/4)*(4*2^h) ≤ 2^z := by
+  rw [show (16:ℕ) = 2^4 by decide,show (4:ℕ) = 2^2 by decide,
+    ← pow_add,← pow_add,← pow_add]
+  exact power _ (by omega)
+
+theorem part {D m t : ℕ} (pos : 1 ≤ D) (fit : 16*D*(4*m) ≤ t) : m ≤ t := by
+  have := Nat.mul_le_mul_right m pos
+  nlinarith
+
+theorem gain {z : ℕ} (large : 100 ≤ v) (high : 2*v ≤ z)
+    (low : v+H ≤ z) (target : T = 2^z) (quota : m = 2^H) :
+    16*2^(v/4)*(4*m) ≤ T := by rw [target,quota]; exact loss large high low
+
+theorem correction {D k s : ℕ} (h : 16*D*(4*H) ≤ U) (le : H+H ≤ U)
+    (target : (U-2*H)*R*s ≤ k) :
+    16*D*(U*R*(2*s)) ≤ 16*D*(2*k) + U*R*(2*s) := by
+  have eq : U = (U-2*H)+2*H := by omega
+  calc
+    _ = 16*D*(2*((U-2*H)*R*s)) + 16*D*(2*H)*R*(2*s) := by
+      conv => lhs; arg 2; arg 1; arg 1; rw [eq]
+      ring
+    _ ≤ _ := Nat.add_le_add (Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ target))
+      (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _
+        ((Nat.mul_le_mul_left _ (show 2*H ≤ 4*H by omega)).trans h)))
+
+theorem blob (hv : 100 ≤ v) (ht : U = 2^(16*v)) (hd : R = U^B)
+    (hp : P = 2^(15*v)) (sites : a ≤ 2^(v/10)) :
+    a*R*(U+3*P) ≤ 2^(32*(B+1)*v) := by
+  have step : U+3*P ≤ 4*U := by rw [hp,ht]; have := power (15*v) (show 15*v ≤ 16*v by omega); omega
+  apply (Nat.mul_le_mul (Nat.mul_le_mul_right _ sites) step).trans
+  rw [hd,ht,show (4:ℕ) = 2^2 by decide,← pow_mul,← pow_add,← pow_add,← pow_add]
+  apply power
+  rw [show 32*(B+1)*v = 32*v*B + 32*v by ring, show 16*v*B = 16*(v*B) by ring,
+    show 32*v*B = 32*(v*B) by ring]
+  omega
+
+end Slots.Vol
+/-
+Equitable coloring and counts for exactly the types created by growing,
+bundling, and opening. All volume formulas count the four copies of
+each promoted position, even on repeated promotions.
+-/
+import Lax490680Proofs.VolEqui
+import Lax490680Proofs.CapGraph
+
+namespace Lax490680Proofs
+
+namespace Slots
+open Finset ShortClauses
+open scoped Classical
+noncomputable section
+
+namespace Vol
+variable {U R A Y C K P X I : Type} [Fintype U] [Fintype R] [Fintype A]
+  [Fintype Y] [Fintype C] [Fintype K] [Fintype P] [Fintype X] [Fintype I]
+  {V : U → Prop} {W : C → Prop} {col : A → Y} {a x : ℕ}
+
+abbrev innerTag (V : U → Prop) (R : Type) (col : A → Y) : Gate V R A → Y :=
+  fun x => col x.2.2.1
+
+abbrev growthTag (V : U → Prop) (R : Type) (col : A → Y) : Growth V R A → Y :=
+  Sum.elim (col ∘ Prod.snd) (innerTag V R col)
+
+theorem left_count (V : U → Prop) :
+    Fintype.card {u // ¬V u} = Fintype.card U - Fintype.card {u // V u} := by
+  have := Fintype.card_subtype_compl V
+  exact this
+
+theorem latent_count (V : U → Prop) (R : Type) [Fintype R] :
+    Fintype.card (Latent V R) =
+      (Fintype.card U - Fintype.card {u // V u}) * Fintype.card R := by
+  rw [Fintype.card_prod,left_count]
+
+theorem gate_count (V : U → Prop) (R A : Type) [Fintype R] [Fintype A] :
+    Fintype.card (Gate V R A) =
+      Fintype.card {u // V u} * Fintype.card R * Fintype.card A * 4 := by
+  simp only [Gate,Fintype.card_prod,Label,Fintype.card_option,Fintype.card_fin]
+  ring
+
+theorem growth_count (V : U → Prop) (R A : Type) [Fintype R] [Fintype A] :
+    Fintype.card (Growth V R A) =
+      Fintype.card A * Fintype.card R * (Fintype.card U+3*Fintype.card {u // V u}) := by
+  have h : Fintype.card {u // V u} ≤ Fintype.card U := Fintype.card_subtype_le _
+  rw [Fintype.card_sum,Fintype.card_prod,latent_count,gate_count]
+  rw [show Fintype.card U+3*Fintype.card {u // V u} =
+    Fintype.card U-Fintype.card {u // V u}+4*Fintype.card {u // V u} by omega]
+  ring
+
+omit [Fintype Y] in
+theorem gate_color (e : Equi col a) (V : U → Prop) (R : Type) [Fintype R] :
+    ∃ b, Equi (innerTag V R col) b :=
+  ⟨_,((e.right Label).left R).left {u // V u}⟩
+
+omit [Fintype Y] in
+theorem growth_color (e : Equi col a) (V : U → Prop) (R : Type) [Fintype R] :
+    ∃ b, Equi (growthTag V R col) b := by
+  obtain ⟨b,h⟩ := gate_color e V R
+  exact ⟨_, (e.left (Latent V R)).sum h⟩
+
+theorem terminal_count (e : Equi col a) (V : U → Prop) (R I : Type)
+    [Fintype R] [Fintype I] :
+    ∃ b, Equi (innerTag V R col ∘ (Prod.snd : I × Gate V R A → Gate V R A)) b ∧
+      Fintype.card (I × Latent V R)*Fintype.card A + Fintype.card Y * b =
+        Fintype.card I * Fintype.card (Growth V R A) ∧
+      Fintype.card (I × Latent V R) = Fintype.card I *
+        ((Fintype.card U - Fintype.card {u // V u}) * Fintype.card R) := by
+  obtain ⟨b,h⟩ := gate_color e V R
+  refine ⟨_,h.left I,?_,by rw [Fintype.card_prod,latent_count]⟩
+  rw [← (h.left I).card]
+  simp only [Growth,Latent,Fintype.card_prod,Fintype.card_sum]
+  ring
+
+abbrev exterior (V : U → Prop) (R : Type) (W : C → Prop) (P K A X : Type) :=
+  (Latent W P × Gate V R A) ⊕ Output W P (Growth V R A) (K × X)
+
+abbrev outerTag (V : U → Prop) (R : Type) (W : C → Prop) (P K : Type)
+    (col : A → Y) (ty : X → Y) : exterior V R W P K A X → Y :=
+  Sum.elim (innerTag V R col ∘ Prod.snd) (shade W P (growthTag V R col) (ty ∘ Prod.snd))
+
+omit [Fintype Y] in
+theorem outer_color {ty : X → Y} (e : Equi col a) (h : Equi ty x)
+    (V : U → Prop) (R : Type) [Fintype R] (W : C → Prop) (P K : Type)
+    [Fintype P] [Fintype K] :
+    ∃ b, Equi (outerTag V R W P K col ty) b := by
+  obtain ⟨b,g⟩ := gate_color e V R
+  obtain ⟨d,r⟩ := growth_color e V R
+  obtain ⟨_,m⟩ := gate_color r W P
+  exact ⟨_, (g.left (Latent W P)).sum (m.sum (h.left K))⟩
+
+theorem fall_count {ty : X → Y} (e : Equi col a) (h : Equi ty x)
+    (V : U → Prop) (R : Type) [Fintype R] (W : C → Prop) (P K : Type)
+    [Fintype P] [Fintype K] :
+    ∃ b, Equi (outerTag V R W P K col ty) b ∧
+      Fintype.card (Latent W P × Latent V R) * Fintype.card A + Fintype.card Y * b =
+        (Fintype.card C+3*Fintype.card {c // W c})*Fintype.card P*
+          Fintype.card (Growth V R A)+Fintype.card K*Fintype.card Y*x ∧
+      Fintype.card (Latent W P × Latent V R) =
+        ((Fintype.card C-Fintype.card {c // W c}) * Fintype.card P) *
+          ((Fintype.card U-Fintype.card {u // V u}) * Fintype.card R) := by
+  obtain ⟨b,eq⟩ := outer_color e h V R W P K
+  refine ⟨b,eq,?_,by rw [Fintype.card_prod,latent_count,latent_count]⟩
+  rw [← eq.card]
+  simp only [exterior,Output,Growth,Latent,Gate,Label,Fintype.card_prod,Fintype.card_sum,
+    Fintype.card_option,Fintype.card_fin,left_count W,h.card]
+  have low : Fintype.card {c // W c} ≤ Fintype.card C := Fintype.card_subtype_le _
+  rw [show Fintype.card C+3*Fintype.card {c // W c} =
+    Fintype.card C-Fintype.card {c // W c}+4*Fintype.card {c // W c} by omega]
+  ring
+
+end Vol
+
+end
+end Slots
+/-
+Equal color classes are preserved by the three layouts. The common
+multiplicity is recorded explicitly to keep all divisions out of the
+list-size accounting.
+-/
+import Lax490680Proofs.Vol
+import Lax490680Proofs.SampleLow
+import Lax490680Proofs.CapPlans
+
+namespace Lax490680Proofs
+
+namespace Slots
+open Finset MaximumTransversals.Shuffles
+open scoped Classical
+noncomputable section
+
+def Equi {A Y : Type} [Fintype A] (col : A → Y) (t : ℕ) : Prop :=
+  ∀ y, (∑ a, if col a = y then 1 else 0) = t
+
+namespace Equi
+variable {A Y X : Type} [Fintype A] [Fintype X] {col : A → Y} {ty : X → Y}
+  {t x : ℕ}
+
+theorem ident (Y : Type) [Fintype Y] : Equi (id : Y → Y) 1 := by
+  intro y
+  simp
+
+theorem card [Fintype Y] (e : Equi col t) :
+    Fintype.card A = Fintype.card Y * t := by
+  calc
+    _ = ∑ a : A, ∑ y : Y, if col a = y then 1 else 0 := by simp
+    _ = _ := by rw [sum_comm]; simp [e _]
+
+theorem width [DecidableEq Y] (e : Equi col t) (y : Y) :
+    (fibre col y).card = t := by
+  have g : (∑ a, if col a = y then 1 else 0) = t := by
+    refine Eq.trans (sum_congr rfl fun a _ => ?_) (e y)
+    by_cases h : col a = y <;> simp [h]
+  simpa [fibre] using g
+
+theorem balanced [Fintype Y] (e : Equi col t) (large : 100 ≤ Fintype.card Y) :
+    Balanced col := by
+  intro y
+  change 100*(fibre col y).card ≤ Fintype.card A
+  rw [e.width,e.card]
+  exact Nat.mul_le_mul_right _ large
+
+theorem left (e : Equi col t) (U : Type) [Fintype U] :
+    Equi (col ∘ (Prod.snd : U × A → A)) (Fintype.card U*t) := by
+  intro y
+  rw [Fintype.sum_prod_type]
+  simp only [Function.comp_apply,e y,sum_const,card_univ,Nat.nsmul_eq_mul]
+
+theorem right (e : Equi col t) (U : Type) [Fintype U] :
+    Equi (col ∘ (Prod.fst : A × U → A)) (Fintype.card U*t) := by
+  intro y
+  rw [Fintype.sum_prod_type,sum_comm]
+  simp only [Function.comp_apply,e y,sum_const,card_univ,Nat.nsmul_eq_mul]
+
+theorem sum (e : Equi col t) (f : Equi ty x) : Equi (Sum.elim col ty) (t+x) := by
+  intro y
+  rw [Fintype.sum_sum_type]
+  exact congrArg₂ (·+·) (e y) (f y)
+
+theorem listSize {P : Type} [Fintype P] [DecidableEq Y]
+    {γ : ℝ} {a s v y q k : ℕ} (e : Equi ty x)
+    (b : BlockSize γ v a q s)
+    (f : FrameSize γ v y a q k (Fintype.card P) x) :
+    ListSize v y P ty := by
+  intro j
+  have eq : (fibre (tag (P := P) ty) j).card =
+      ∑ o : P ⊕ X, if tag ty o = j then 1 else 0 := by simp [fibre]
+  rw [eq,Fintype.sum_sum_type]
+  cases j with
+  | none => simpa [tag] using f.cores b
+  | some z =>
+    have h : (∑ a, if ty a = z then 1 else 0) = x := by
+      refine Eq.trans (sum_congr rfl fun a _ => ?_) (e z)
+      by_cases h : ty a = z <;> simp [h]
+    simp [tag,h,f.wings]
+
+end Equi
+end
+end Slots
+/-
+Accounting for every exterior copy, the cost of promotion, and the two
+omission quotas in one application of the return rule.
+-/
+import Lax490680Proofs.VolSplit
+
+namespace Lax490680Proofs
+
+namespace Slots.Vol
+
+variable {v n T K H z m a x d : ℕ}
+
+theorem amplify (fit : 32*d*(3*m) ≤ T) (small : 32*d*(K*x) ≤ a+x) :
+    16*d*((T+3*m)*a+T*(K*x)) ≤ (16*d+1)*(T*(a+x)) := by
+  nlinarith only [Nat.mul_le_mul_right a fit,Nat.mul_le_mul_left T small,
+    Nat.zero_le (d*T*x),Nat.zero_le (T*x)]
+
+theorem quotient (pos : 2*H < T) (eq : z = n / (T - 2*H)) :
+    (T - 2*H)*z ≤ n ∧ n+1 ≤ T*(z+1) := by
+  have h := Nat.mod_lt n (Nat.sub_pos_of_lt pos)
+  have f := Nat.div_add_mod n (T-2*H)
+  rw [← eq] at f
+  refine ⟨by omega,le_trans ?_ (Nat.mul_le_mul_right (z+1) (Nat.sub_le T (2*H)))⟩
+  rw [Nat.mul_succ]
+  omega
+
+end Slots.Vol
+
+namespace Slots.FrameSize
+open Vol
+
+variable {γ : ℝ} {a s v w y y' p q x N U P R k T K z m r τ H p' x' : ℕ}
+
+theorem fall (b : BlockSize γ v a q s)
+    (child : FrameSize γ w y' N q z p' x')
+    (height : v^8 ≤ y) (low : 2^y ≤ k) (high : k < 2^(y+1))
+    (ht : U = 2^(16*v)) (hp : P = 2^(15*v))
+    (hN : N = a*R*(U+3*P))
+    (vr : 2*v ≤ r) (big : 10*v ≤ τ) (jump : 16*r ≤ w)
+    (hT : T = 2^τ) (hK : K = 2^(τ+2*r))
+    (hm : m = 2^(τ-10*v)) (hh : H = 2^(τ-r/2))
+    (grants : 2*H < T) (target : z = k / (T-2*H))
+    (total : p*a+q*x = (T+3*m)*p'*N+K*q*x')
+    (cores : p = ((T-m)*p')*((U-P)*R)) :
+    FrameSize γ v y a q k p x := by
+  have scale := b.scale
+  let D := 2^(v/4)
+  let A := 2^(2*r)
+  have ap : 0 < A := by unfold A; positivity
+  have dp : 0 < D := by unfold D; positivity
+  have loss : 16*D*(4*H) ≤ T := gain scale (by omega) (by omega) hT hh
+  have send : 32*D*(4*m) ≤ T := by
+    unfold D
+    rw [hT,hm,show (32:ℕ) = 2^5 by decide,show (4:ℕ) = 2^2 by decide,
+      ← pow_add,← pow_add,← pow_add]
+    exact power _ (by omega)
+  have le : m ≤ T := by nlinarith only [send,dp]
+  have wide : 64*D*A ≤ 2^(w/4) := by
+    unfold D A
+    rw [show (64:ℕ) = 2^6 by decide,← pow_add,← pow_add]
+    exact power _ (by omega)
+  have prior : 64*D*(A*(q*x')) ≤ p'*N+q*x' := by
+    rw [← Nat.mul_assoc]
+    exact (Nat.mul_le_mul_right _ wide).trans child.outside
+  have extra : q*x' ≤ D*(A*(q*x')) :=
+    (Nat.le_mul_of_pos_left _ ap).trans (Nat.le_mul_of_pos_left _ dp)
+  have eq : K = T*A := by rw [hK,hT,pow_add]
+  have sum : p*a+q*x = (T+3*m)*(p'*N) + T*(A*(q*x')) := by rw [total,eq]; ring
+
+  obtain ⟨floor,ceil⟩ := quotient grants target
+  have size : 2*(k+1) ≤ p*a+q*x := by
+    rw [sum]
+    calc
+      _ ≤ 2*(T*(z+1)) := Nat.mul_le_mul_left _ ceil
+      _ = T*(2*(z+1)) := by ring
+      _ ≤ T*(p'*N+q*x') := Nat.mul_le_mul_left _ child.cap
+      _ ≤ _ := by
+        rw [mul_add]
+        exact Nat.add_le_add (Nat.mul_le_mul_right _ (Nat.le_add_right _ _))
+          (Nat.mul_le_mul_left _ (Nat.le_mul_of_pos_left _ ap))
+  have before : 4*D*(K*q*x') ≤ (T+3*m)*p'*N := by
+    calc
+      _ = T*(4*D*(A*(q*x'))) := by rw [eq]; ring
+      _ ≤ (T+3*m)*(p'*N) := Nat.mul_le_mul (Nat.le_add_right _ _) (by
+        rw [mul_assoc] at prior ⊢
+        omega)
+      _ = _ := by ring
+  have delta : 4*D*((T+3*m)*p'-(T-m)*p') ≤ (T+3*m)*p' := by
+    rw [← Nat.sub_mul,show T+3*m-(T-m) = 4*m by omega,← mul_assoc]
+    exact Nat.mul_le_mul_right _ (by nlinarith only [send])
+  obtain ⟨outside,wings⟩ := Vol.split b ht hp hN total cores before
+    (Nat.mul_le_mul_right _ (by omega)) delta height low size
+  refine ⟨height,low,high,size,?_,outside,wings⟩
+  have old : (↑(p'*N+q*x' : ℕ) : ℝ) ≤ (1+γ+eps w)*↑(2*z : ℕ) :=
+    by rw [Nat.cast_mul,Nat.cast_ofNat]; exact child.dense
+  have step := eps_step (show v+8 ≤ w by omega)
+  rw [← Nat.cast_ofNat (n := 2),← Nat.cast_mul]
+  refine shift (m := T) (v := v) (by linarith [eps_pos w])
+    (by linarith [b.small,b.slack]) (by linarith [b.positive,eps_pos v]) old ?_ ?_
+  · rw [sum]
+    exact amplify (d := D) (by nlinarith only [send]) (by rw [mul_assoc] at prior ⊢; omega)
+  · simpa only [mul_one] using correction (R := 1) (s := z) loss
+      (by omega) (show (T-2*H)*1*z ≤ k by simpa using floor)
+
+end Slots.FrameSize
+/-
+Realize the remaining slots by ordinary graphs. This also supplies
+the upper bound when a growing frame is itself made concrete.
+-/
+import Lax490680Proofs.VolGather
+
+import Lax490680.Filling
+
+namespace Lax490680Proofs
+
+namespace Slots.Frame
+open Finset Gather
+open scoped Classical
+noncomputable section
+
+variable {A Y P X : Type} [Fintype A] [Fintype P]
+  {col : A → Y} {ty : X → Y} {s L t : ℕ}
+  {bad : Finset A → Prop} (F : Frame A Y P X col ty s L t)
+  (B : Stock A Y col s L bad)
+
+def filled {A P X : Type} (H : SimpleGraph A) (G : SimpleGraph X)
+    (touch : X → P → A → Prop) : SimpleGraph ((P×A)⊕X) where
+  Adj
+    | .inl (p,a), .inl (q,b) => p = q ∧ H.Adj a b
+    | .inl (p,a), .inr x => touch x p a
+    | .inr x, .inl (p,a) => touch x p a
+    | .inr x, .inr y => G.Adj x y
+  symm := by
+    constructor
+    rintro (⟨p,a⟩|x) (⟨q,b⟩|y) h
+    · exact ⟨h.1.symm,h.2.symm⟩
+    · exact h
+    · exact h
+    · exact h.symm
+  loopless := by
+    constructor
+    rintro (⟨p,a⟩|x) h
+    · exact h.2.ne rfl
+    · exact h.ne rfl
+
+/--
+---
+conclusion: Lax490680.Filling.fill
+---
+Put a copy of the block graph in each slot. The indicator functions of
+the chosen vertices satisfy the weight constraints. Conversely each
+chosen copy can avoid the positions blocked by the exterior set.
+-/
+theorem fill_slots {A P X : Type} [Fintype A] [Fintype P] [Fintype X] {s L t : ℕ}
+    (H : SimpleGraph A) (G : SimpleGraph X) (touch : X → P → A → Prop)
+    (bound : H.indepNum ≤ s)
+    (avoid : ∀ M : Finset A, M.card ≤ L → ∃ J : Finset A,
+      H.IsIndepSet J ∧ J.card = s ∧ Disjoint J M)
+    (capacity : ∀ I : Finset X, G.IsIndepSet I → ∀ w : P → A → ℕ,
+      (∀ p a, w p a ≤ 4) → (∀ p, ∑ a, w p a ≤ s) →
+      (∀ x ∈ I, ∀ p a, touch x p a → w p a = 0) →
+      I.card + ∑ p, ∑ a, w p a ≤ t) :
+    ∃ K : SimpleGraph ((P × A) ⊕ X), K.indepNum ≤ t ∧
+      ∀ (I : Finset X) (U : Finset P), G.IsIndepSet I → I.card + U.card * s = t →
+        (∀ p ∈ U, ∃ M : Finset A, M.card ≤ L ∧ ∀ x ∈ I, ∀ a, touch x p a → a ∈ M) →
+        ∃ J : Finset ((P × A) ⊕ X), K.IsIndepSet J ∧ J.card = t ∧
+          ∀ v ∈ J, Sum.elim (fun pa => pa.1 ∈ U) (fun x => x ∈ I) v := by
+  refine ⟨filled H G touch,?_,?_⟩
+  · obtain ⟨J,hJ⟩ := SimpleGraph.exists_isNIndepSet_indepNum (G := filled H G touch)
+    rw [← hJ.card_eq]
+    have ok := safe_of_ind hJ.isIndepSet
+    obtain ⟨I,U,rfl⟩ := Gather.split J
+    have safe : Safe G I := fun x hx y hy => ok (.inr x) (mem_right.mpr hx)
+      (.inr y) (mem_right.mpr hy)
+    have inside (p : P) : Safe H (U p) := fun a ha b hb e =>
+      ok (.inl (p,a)) (mem_left.mpr ha) (.inl (p,b)) (mem_left.mpr hb) ⟨rfl,e⟩
+    let w (p : P) (a : A) := if a ∈ U p then 1 else 0
+    have sum (p : P) : ∑ a, w p a = (U p).card := by simp [w]
+    have cap (p : P) : ∑ a, w p a ≤ s := by
+      rw [sum]
+      exact (inside p).ind.card_le_indepNum.trans bound
+    have block (x) (hx : x ∈ I) (p a) (edge : touch x p a) : w p a = 0 :=
+      if_neg fun ha => ok (.inr x) (mem_right.mpr hx) (.inl (p,a)) (mem_left.mpr ha) edge
+    rw [count]
+    simpa only [sum] using capacity I safe.ind w (by intro p a; unfold w; split <;> decide) cap block
+  intro I U safe size_total width
+  have aux (p : P) : ∃ J : Finset A, Safe H J ∧
+      J.card = (if p ∈ U then s else 0) ∧ (∀ a ∈ J, p ∈ U) ∧
+      (∀ a ∈ J, ∀ x ∈ I, ¬touch x p a) := by
+    by_cases hp : p ∈ U
+    · obtain ⟨M,small,hit⟩ := width p hp
+      obtain ⟨J,ok,size,avoid⟩ := avoid M small
+      exact ⟨J,safe_of_ind ok,by rw [if_pos hp]; exact size,fun _ _ => hp,
+        fun a ha x hx he => disjoint_left.mp avoid ha (hit x hx a he)⟩
+    · exact ⟨∅,by simp [Safe,hp]⟩
+  choose D ok size used blocked using aux
+  refine ⟨merge I D,Safe.ind ?_,?_,?_⟩
+  · rintro (⟨p,a⟩|x) hx (⟨q,d⟩|y) hy e
+    · obtain ⟨rfl,adj⟩ := e
+      exact ok _ _ (mem_left.mp hx) _ (mem_left.mp hy) adj
+    · exact blocked p a (mem_left.mp hx) y (mem_right.mp hy) e
+    · exact blocked q d (mem_left.mp hy) x (mem_right.mp hx) e
+    · exact (safe_of_ind safe) _ (mem_right.mp hx) _ (mem_right.mp hy) e
+  · rw [count]
+    simpa [size] using size_total
+  · rintro (⟨p,a⟩|x) hx
+    · exact used p a (mem_left.mp hx)
+    · exact mem_right.mp hx
+
+def materialize : SimpleGraph ((P×A)⊕X) :=
+  filled (B.graph false) F.graph F.touch
+
+theorem materialize_proper (x y) (e : (F.materialize B).Adj x y) :
+    (Sum.elim (col ∘ Prod.snd) ty) x ≠ (Sum.elim (col ∘ Prod.snd) ty) y := by
+  rcases x with ⟨p,a⟩|x <;> rcases y with ⟨q,b⟩|y
+  · exact B.proper false _ _ e.2
+  · exact (F.colored _ _ _ e).symm
+  · exact F.colored _ _ _ e
+  · exact F.proper _ _ e
+
+theorem materialize_cap [Fintype X] : (F.materialize B).indepNum ≤ t := by
+  obtain ⟨J,hJ⟩ := SimpleGraph.exists_isNIndepSet_indepNum (G := F.materialize B)
+  rw [← hJ.card_eq]
+  have ok := safe_of_ind hJ.isIndepSet
+  obtain ⟨I,U,rfl⟩ := Gather.split J
+  have safe : Safe F.graph I := fun x hx y hy => ok (.inr x) (mem_right.mpr hx)
+    (.inr y) (mem_right.mpr hy)
+  have inside (p : P) : Safe (B.graph false) (U p) := fun a ha b hb e =>
+    ok (.inl (p,a)) (mem_left.mpr ha) (.inl (p,b)) (mem_left.mpr hb) ⟨rfl,e⟩
+  let w (p : P) (a : A) := if a ∈ U p then 1 else 0
+  have sum (p : P) : ∑ a, w p a = (U p).card := by simp [w]
+  have cap (p : P) : ∑ a, w p a ≤ s := by
+    rw [sum]
+    exact (inside p).ind.card_le_indepNum.trans (B.cap false)
+  have block (x) (hx : x ∈ I) (p a) (edge : F.touch x p a) : w p a = 0 :=
+    if_neg fun ha => ok (.inr x) (mem_right.mpr hx) (.inl (p,a)) (mem_left.mpr ha) edge
+  rw [count]
+  simpa only [sum] using F.upper I safe w (by intro p a; unfold w; split <;> decide) cap block
+
+/-- Strengthened success needed when a frame is opened under existing
+contacts. An intact slot avoids the extra losses on every one of its sites. -/
+def reserves (E : Finset (P ⊕ X)) (M : ℕ) :=
+  ∀ U : Finset ((P×A)⊕X), U.card ≤ 2*M → ∃ I D, F.Ready E I D ∧
+    (∀ x ∈ I, Sum.inr x ∉ U) ∧ (∀ p ∈ D, ∀ a, Sum.inl (p,a) ∉ U)
+
+theorem realize [Fintype X] (b : Stock A Y col s L Finset.Nonempty) :
+    ∃ G : SimpleGraph ((P×A)⊕X), G.indepNum ≤ t ∧
+    ∀ E, F.success E → ∃ J : Finset ((P×A)⊕X),
+    G.IsIndepSet J ∧ J.card = t ∧ ∀ x ∈ J, Sum.map Prod.fst id x ∉ E := by
+  have avoid (M : Finset A) (small : M.card ≤ L) :
+      ∃ J : Finset A, (b.graph false).IsIndepSet J ∧ J.card = s ∧ Disjoint J M := by
+    obtain ⟨J,ok,size,free⟩ := b.sturdy false ∅ (by simp) M (by omega)
+    exact ⟨J,ok,size,disjoint_left.mpr fun a ha => (free a ha).2⟩
+  obtain ⟨K,cap,live⟩ := Lax490680.Filling.fill (b.graph false) F.graph F.touch
+    (b.cap false) avoid (fun I ok => F.upper I (safe_of_ind ok))
+  refine ⟨K,cap,?_⟩
+  rintro E ⟨I,U,h⟩
+  obtain ⟨J,ind,size,used⟩ := live I U h.safe.ind h.size h.width
+  refine ⟨J,ind,size,?_⟩
+  rintro (⟨p,a⟩|x) hx
+  · exact h.exists_slot p (used _ hx)
+  · exact h.clean x (used _ hx)
+
+end
+end Slots.Frame
+/-
+Collect disjoint families of vertices. These lemmas use the exact
+disjoint-union shape also used by the promotion and opening steps.
+-/
+import Lax490680Proofs.CapBase
+
+namespace Lax490680Proofs
+
+namespace Slots
+open Finset
+open scoped Classical
+noncomputable section
+
+namespace Gather
+variable {P A X : Type} [Fintype P]
+
+def pack (U : P → Finset A) : Finset (P × A) :=
+  univ.biUnion fun p => (U p).image (Prod.mk p)
+
+@[simp] theorem pack_mem {U : P → Finset A} {p : P} {a : A} :
+    (p,a) ∈ pack U ↔ a ∈ U p := by simp [pack]
+
+theorem pack_count (U : P → Finset A) : (pack U).card = ∑ p, (U p).card := by
+  unfold pack
+  rw [card_biUnion]
+  · exact sum_congr rfl fun p _ => card_image_of_injective _ (fun x y h => (Prod.mk.inj h).2)
+  · intro p _ q _ ne
+    apply disjoint_left.mpr
+    rintro ⟨i,a⟩ h g
+    obtain ⟨_,_,e⟩ := mem_image.mp h
+    obtain ⟨_,_,f⟩ := mem_image.mp g
+    exact ne (Prod.mk.inj (e.trans f.symm)).1
+
+def merge (I : Finset X) (U : P → Finset A) : Finset ((P × A) ⊕ X) := (pack U).disjSum I
+
+@[simp] theorem mem_left {I : Finset X} {U : P → Finset A} {p : P} {a : A} :
+    Sum.inl (p,a) ∈ merge I U ↔ a ∈ U p := by simp [merge]
+
+@[simp] theorem mem_right {I : Finset X} {U : P → Finset A} {x : X} :
+    Sum.inr x ∈ merge I U ↔ x ∈ I := by simp [merge]
+
+theorem count (I : Finset X) (U : P → Finset A) :
+    (merge I U).card = I.card + ∑ p, (U p).card := by
+  rw [merge,card_disjSum,pack_count,add_comm]
+
+variable [Fintype A] [Fintype X]
+
+theorem split (J : Finset ((P × A) ⊕ X)) :
+    ∃ (I : Finset X) (U : P → Finset A), J = merge I U := by
+  refine ⟨univ.filter (fun x => .inr x ∈ J),fun p => univ.filter (fun a => .inl (p,a) ∈ J),?_⟩
+  ext (⟨p,a⟩|x) <;> simp
+
+end Gather
+
+end
+end Slots
+/-
+Slot substitution. We keep the old exterior and every new exterior
+vertex and expose the smaller slot positions. All old contacts persist.
+-/
+import Lax490680Proofs.VolFinal
+
+namespace Lax490680Proofs
+
+namespace Slots.Frame
+open Finset Gather
+open scoped Classical
+noncomputable section
+
+variable {A Y P X : Type} [Fintype A] [Fintype P]
+  {col : A → Y} {ty : X → Y} {s L t : ℕ}
+  {Q Z : Type} [Fintype Q] [Fintype X] {tag : Z → Y} {M k : ℕ}
+
+def inside (E : Finset ((Q×P) ⊕ ((Q×X)⊕Z))) (q : Q) : Finset (P⊕X) :=
+  univ.filter (fun y => (Sum.elim (fun p => .inl (q,p)) (fun x => .inr (.inl (q,x))) y) ∈ E)
+
+def above [Fintype Z] (E : Finset ((Q×P) ⊕ ((Q×X)⊕Z)))
+    (bad : Finset (P⊕X) → Prop) : Finset (Q⊕Z) :=
+  univ.filter (Sum.elim (fun q => bad (inside E q)) (fun z => .inr (.inr z) ∈ E))
+
+@[simp] theorem above_left [Fintype Z] {E : Finset ((Q×P) ⊕ ((Q×X)⊕Z))}
+    {bad : Finset (P⊕X) → Prop} {q : Q} : .inl q ∈ above E bad ↔ bad (inside E q) :=
+  mem_filter.trans (and_iff_right (mem_univ _))
+
+@[simp] theorem above_right [Fintype Z] {E : Finset ((Q×P) ⊕ ((Q×X)⊕Z))}
+    {bad : Finset (P⊕X) → Prop} {z : Z} : .inr z ∈ above E bad ↔ .inr (.inr z) ∈ E :=
+  mem_filter.trans (and_iff_right (mem_univ _))
+
+variable (F : Frame ((P×A)⊕X) Y Q Z (Sum.elim (col ∘ Prod.snd) ty) tag t M k)
+  (G : Frame A Y P X col ty s L t)
+
+private def opened : SimpleGraph ((Q×X)⊕Z) where
+  Adj
+    | .inl (q,x), .inl (q',y) => q = q' ∧ G.graph.Adj x y
+    | .inl (q,x), .inr z => F.touch z q (.inr x)
+    | .inr z, .inl (q,x) => F.touch z q (.inr x)
+    | .inr z, .inr z' => F.graph.Adj z z'
+  symm := by
+    constructor
+    rintro (⟨q,x⟩|z) (⟨q',y⟩|z') h
+    · exact ⟨h.1.symm,h.2.symm⟩
+    · exact h
+    · exact h
+    · exact h.symm
+  loopless := by
+    constructor
+    rintro (⟨q,x⟩|z) h
+    · exact h.2.ne rfl
+    · exact h.ne rfl
+
+private def contacts : ((Q×X)⊕Z) → Q×P → A → Prop
+  | .inl (q,x), (q',p), a => q = q' ∧ G.touch x p a
+  | .inr z, (q,p), a => F.touch z q (.inl (p,a))
+
+def openSlots [Fintype Z] : Frame A Y (Q×P) ((Q×X)⊕Z) col (Sum.elim (ty ∘ Prod.snd) tag) s L k where
+  graph := opened F G
+  touch := contacts F G
+  proper := by
+    rintro (⟨q,x⟩|z) (⟨q',y⟩|z') e
+    · exact G.proper _ _ e.2
+    · exact (F.colored _ _ (.inr x) e).symm
+    · exact F.colored _ _ (.inr y) e
+    · exact F.proper _ _ e
+  colored := by
+    rintro (⟨q,x⟩|z) ⟨q',p⟩ a e
+    · exact G.colored _ _ _ e.2
+    · exact F.colored _ _ (.inl (p,a)) e
+  upper := by
+    intro J ok w small cap zero
+    obtain ⟨I,U,rfl⟩ := Gather.split J
+    have old : Safe F.graph I := fun z hz y hy =>
+      ok (.inr z) (mem_right.mpr hz) (.inr y) (mem_right.mpr hy)
+    have each (q : Q) : Safe G.graph (U q) := fun x hx y hy e =>
+      ok (.inl (q,x)) (mem_left.mpr hx) (.inl (q,y)) (mem_left.mpr hy) ⟨rfl,e⟩
+    let W (q : Q) := Sum.elim (fun pa : P×A => w (q,pa.1) pa.2)
+      (fun x : X => if x ∈ U q then 1 else 0)
+    have evalW (q : Q) : ∑ b, W q b = (U q).card + ∑ p, ∑ a, w (q,p) a := by
+      rw [Fintype.sum_sum_type,Fintype.sum_prod_type]
+      simp [W,add_comm]
+    have bounded : ∀ q b, W q b ≤ 4 := by
+      rintro q (⟨p,a⟩|x)
+      · exact small (q,p) a
+      · change (if x ∈ U q then 1 else 0) ≤ 4
+        split <;> decide
+    have paid : ∀ q, ∑ b, W q b ≤ t := by
+      intro q
+      rw [evalW]
+      exact G.upper (U q) (each q) (fun p => w (q,p))
+        (fun p => small (q,p)) (fun p => cap (q,p))
+        (fun x hx p a e => zero (.inl (q,x)) (mem_left.mpr hx) (q,p) a ⟨rfl,e⟩)
+    have allowed : ∀ z ∈ I, ∀ q b, F.touch z q b → W q b = 0 := by
+      rintro z hz q (⟨p,a⟩|x) e
+      · exact zero (.inr z) (mem_right.mpr hz) (q,p) a e
+      · exact if_neg fun hx =>
+          ok (.inr z) (mem_right.mpr hz) (.inl (q,x)) (mem_left.mpr hx) e
+    have ans := F.upper I old W bounded paid allowed
+    simp only [evalW,sum_add_distrib] at ans
+    rw [Gather.count,Fintype.sum_prod_type,add_assoc]
+    exact ans
+
+/-- The extra forbiddances supplied by the host are avoided on the
+entire retained inner slots. Consequently the inner contact tolerance
+is unchanged, even though old incidences are all kept. -/
+theorem openSlots_success (F : Frame ((P×A)⊕X) Y Q Z (Sum.elim (col ∘ Prod.snd) ty) tag t (2*M) k)
+    (G : Frame A Y P X col ty s L t) [Fintype Z] (E : Finset ((Q×P)⊕((Q×X)⊕Z)))
+    (bad : Finset (P⊕X) → Prop)
+    (below : ∀ q, ¬bad (inside E q) → G.reserves (inside E q) M)
+    (ok : F.success (above E bad)) : (F.openSlots G).success E := by
+  obtain ⟨I,U,J⟩ := ok
+  have choose (q : Q) : ∃ (D : Finset X) (V : Finset P),
+      (q ∈ U → G.Ready (inside E q) D V) ∧ (q ∉ U → D = ∅ ∧ V = ∅) ∧
+      (∀ x ∈ D, ∀ z ∈ I, ¬F.touch z q (.inr x)) ∧
+      (∀ p ∈ V, ∀ z ∈ I, ∀ a, ¬F.touch z q (.inl (p,a))) := by
+    by_cases h : q ∈ U
+    · obtain ⟨R,size,cover⟩ := J.width q h
+      obtain ⟨D,V,d,ox,op⟩ := below q (fun e => J.exists_slot q h (above_left.mpr e))
+        R size
+      exact ⟨D,V,fun _ => d,fun e => (e h).elim,fun x hx z hz a => ox x hx (cover z hz _ a),
+        fun p hp z hz a e => op p hp a (cover z hz _ e)⟩
+    · exact ⟨∅,∅,by simp [h]⟩
+  choose D V inner empty ox op using choose
+  have dmem {x q} (h : x ∈ D q) : q ∈ U := by
+    by_contra n
+    rw [(empty q n).1] at h
+    exact notMem_empty _ h
+  have vmem {p q} (h : p ∈ V q) : q ∈ U := by
+    by_contra n
+    rw [(empty q n).2] at h
+    exact notMem_empty _ h
+  refine ⟨merge I D,pack V,?_,?_,?_,?_,?_⟩
+  · rintro (⟨q,x⟩|z) hx (⟨r,y⟩|w) hy e
+    · obtain ⟨rfl,adj⟩ := e
+      exact (inner q (dmem (mem_left.mp hx))).safe _ (mem_left.mp hx) _ (mem_left.mp hy) adj
+    · exact ox _ _ (mem_left.mp hx) _ (mem_right.mp hy) e
+    · exact ox _ _ (mem_left.mp hy) _ (mem_right.mp hx) e
+    · exact J.safe _ (mem_right.mp hx) _ (mem_right.mp hy) e
+  · have item (q : Q) : (D q).card + (V q).card*s = if q ∈ U then t else 0 := by
+      by_cases h : q ∈ U
+      · rw [if_pos h]
+        exact (inner q h).size
+      · simp [(empty q h).1,(empty q h).2,h]
+    rw [Gather.count,pack_count,add_assoc,sum_mul,← sum_add_distrib]
+    simpa [item] using J.size
+  · rintro (⟨q,x⟩|z) hx h
+    · exact (inner q (dmem (mem_left.mp hx))).clean x (mem_left.mp hx)
+        (mem_filter.mpr ⟨mem_univ _,h⟩)
+    · exact J.clean z (mem_right.mp hx) (above_right.mpr h)
+  · rintro ⟨q,p⟩ hp h
+    exact (inner q (vmem (pack_mem.mp hp))).exists_slot p (pack_mem.mp hp)
+      (mem_filter.mpr ⟨mem_univ _,h⟩)
+  · rintro ⟨q,p⟩ hp
+    obtain ⟨D',few,cover⟩ := (inner q (vmem (pack_mem.mp hp))).width p (pack_mem.mp hp)
+    refine ⟨D',few,?_⟩
+    rintro (⟨r,x⟩|z) hx a e
+    · obtain ⟨rfl,adj⟩ := e
+      exact cover x (mem_left.mp hx) a adj
+    · exact (op q p (pack_mem.mp hp) z (mem_right.mp hx) a e).elim
+
+end
+end Slots.Frame
+/-
+The two starting blocks of the nested construction. The ground graph
+comes from the finite quadratic array and one extra clique. Both copies
+are bare. The smaller target is enforced by joining the extra cliques.
+-/
+import Lax490680Proofs.CapBase
+import Lax490680Proofs.Vol
+import Lax490680Proofs.NestTransfer
+import Lax490680Proofs.InterferenceSeed
+import Lax490680Proofs.Endpoint
+
+namespace Lax490680Proofs
+
+open Finset
+open scoped Classical
+namespace Slots
+open MaximumTransversals.Interference.Adjustment
+
+namespace First
+variable {Q : Type} (Γ : SimpleGraph Q) (C : Finset Q) (b : Bool)
+
+/-- Switch b controls exactly the join between the two copies of C. -/
+def graph : SimpleGraph (Bool × Q) where
+  Adj x y := (x.1 = y.1 ∧ Γ.Adj x.2 y.2) ∨
+    (b = true ∧ x.1 ≠ y.1 ∧ x.2 ∈ C ∧ y.2 ∈ C)
+  symm := by
+    constructor
+    rintro x y (⟨eq,a⟩ | ⟨hb,ne,hx,hy⟩)
+    · exact Or.inl ⟨eq.symm,a.symm⟩
+    · exact Or.inr ⟨hb,ne.symm,hy,hx⟩
+  loopless := by
+    constructor
+    rintro x (⟨_,e⟩ | ⟨_,ne,_⟩)
+    · exact e.ne rfl
+    · exact ne rfl
+
+variable {Γ C} {L s : ℕ}
+
+theorem cap (o : Options Γ C L s) : (graph Γ C b).indepNum ≤ 2*s - b.toNat := by
+  obtain ⟨J,hJ⟩ := SimpleGraph.exists_isNIndepSet_indepNum (G := graph Γ C b)
+  rw [← hJ.card_eq]
+  have safe := safe_of_ind hJ.isIndepSet
+  let f : Bool × Q → Q := Prod.snd
+  let X (i : Bool) := J.filter (fun x => x.1 = i)
+  let A (i : Bool) := (X i).image f
+  have count (i : Bool) : (A i).card = (X i).card := by
+    apply card_image_of_injOn
+    intro x hx y hy he
+    exact Prod.ext ((mem_filter.mp hx).2.trans (mem_filter.mp hy).2.symm) he
+  have ok (i : Bool) : Safe Γ (A i) := by
+    intro x hx y hy edge
+    obtain ⟨u,hu,rfl⟩ := mem_image.mp hx
+    obtain ⟨v,hv,rfl⟩ := mem_image.mp hy
+    exact safe _ (mem_filter.mp hu).1 _ (mem_filter.mp hv).1
+      (Or.inl ⟨(mem_filter.mp hu).2.trans (mem_filter.mp hv).2.symm,edge⟩)
+  have total : J.card = (A true).card + (A false).card := by
+    rw [count,count]
+    have eq := card_eq_sum_card_fiberwise (s := J) (t := (univ : Finset Bool))
+      (f := Prod.fst) (fun _ _ => mem_univ _)
+    rw [Fintype.sum_bool] at eq
+    exact eq
+  have ht := o.cap (A true) (ok true).ind
+  have hf := o.cap (A false) (ok false).ind
+  cases b with
+  | false => change J.card ≤ 2*s - 0; omega
+  | true =>
+    have off : Disjoint (A true) C ∨ Disjoint (A false) C := by
+      by_cases h : Disjoint (A true) C
+      · exact Or.inl h
+      obtain ⟨x,hx,cx⟩ := not_disjoint_iff.mp h
+      obtain ⟨u,hu,rfl⟩ := mem_image.mp hx
+      right
+      apply disjoint_left.mpr
+      intro y hy cy
+      obtain ⟨v,hv,rfl⟩ := mem_image.mp hy
+      have ne : u.1 ≠ v.1 := by rw [(mem_filter.mp hu).2,(mem_filter.mp hv).2]; decide
+      exact safe _ (mem_filter.mp hu).1 _ (mem_filter.mp hv).1 (Or.inr ⟨rfl,ne,cx,cy⟩)
+    change J.card ≤ 2*s - 1
+    rcases off with h|h
+    · have := o.off _ (ok true).ind h
+      omega
+    · have := o.off _ (ok false).ind h
+      omega
+
+theorem sturdy (o : Options Γ C (2*L) s) :
+    ∀ E : Finset (Bool × Q), ¬E.Nonempty → ∀ U : Finset (Bool × Q), U.card ≤ 2*L →
+    ∃ J : Finset (Bool × Q), (graph Γ C b).IsIndepSet (↑J : Set (Bool × Q)) ∧
+      J.card = 2*s - b.toNat ∧ ∀ x ∈ J, x ∉ E ∧ x ∉ U := by
+  intro E good U few
+  let D := U.image Prod.snd
+  have small : D.card ≤ 2*L := card_image_le.trans few
+  obtain ⟨A,indA,sizeA,avoidA⟩ := o.full D small
+  have second : ∃ B : Finset Q, Γ.IsIndepSet B ∧ B.card + b.toNat = s ∧
+      Disjoint B D ∧ (b = true → Disjoint B C) := by
+    cases b
+    · obtain ⟨B,h,k,d⟩ := o.full D small
+      exact ⟨B,h,k,d,fun h => Bool.false_ne_true h |>.elim⟩
+    · obtain ⟨B,h,k,d,e⟩ := o.reduced D small
+      exact ⟨B,h,k,d,fun _ => e⟩
+  obtain ⟨B,indB,sizeB,avoidB,off⟩ := second
+  let f (i : Bool) (x : Q) : Bool × Q := (i,x)
+  have inj (i : Bool) : Function.Injective (f i) := fun _ _ h =>
+    congrArg Prod.snd h
+  have sep : Disjoint (A.image (f false)) (B.image (f true)) := by
+    apply disjoint_left.mpr
+    intro x hx hy
+    obtain ⟨a,_,rfl⟩ := mem_image.mp hx
+    obtain ⟨b,_,h⟩ := mem_image.mp hy
+    exact Ne.symm Bool.false_ne_true (congrArg Prod.fst h)
+  refine ⟨A.image (f false) ∪ B.image (f true),?_,?_,?_⟩
+  · apply Safe.ind
+    intro x hx y hy edge
+    rcases mem_union.mp hx with hx | hx <;> rcases mem_union.mp hy with hy | hy <;>
+      obtain ⟨u,hu,rfl⟩ := mem_image.mp hx <;> obtain ⟨v,hv,rfl⟩ := mem_image.mp hy
+    · exact (safe_of_ind indA) _ hu _ hv
+        (edge.resolve_right fun h => h.2.1 rfl).2
+    · obtain ⟨hb,_,_,hv'⟩ := edge.resolve_left fun h => Bool.false_ne_true h.1
+      exact disjoint_left.mp (off hb) hv hv'
+    · obtain ⟨hb,_,hu',_⟩ := edge.resolve_left fun h => Ne.symm Bool.false_ne_true h.1
+      exact disjoint_left.mp (off hb) hu hu'
+    · exact (safe_of_ind indB) _ hu _ hv
+        (edge.resolve_right fun h => h.2.1 rfl).2
+  · rw [card_union_of_disjoint sep,card_image_of_injective _ (inj false),
+      card_image_of_injective _ (inj true)]
+    omega
+  · intro x hx
+    refine ⟨fun h => good ⟨_,h⟩,fun h => ?_⟩
+    have mem : x.2 ∈ D := mem_image.mpr ⟨x,h,rfl⟩
+    rcases mem_union.mp hx with hx|hx
+    · obtain ⟨u,hu,rfl⟩ := mem_image.mp hx
+      exact disjoint_left.mp avoidA hu mem
+    · obtain ⟨u,hu,rfl⟩ := mem_image.mp hx
+      exact disjoint_left.mp avoidB hu mem
+
+end First
+
+/-- No additional vertex classes are required after realization. -/
+theorem FrameSize.finish {γ c β : ℝ} {a v y q s k p x : ℕ}
+    (f : FrameSize γ v y a q k p x) (b : BlockSize γ v a q s)
+    {V : Type} [Fintype V] (G : SimpleGraph V)
+    (hc : 0 < c) (reserve : (1+2*γ)*(2*c) ≤ 1)
+    (order : Fintype.card V = p*a+q*x) (target : G.indepNum = k)
+    (strong : ∀ P, MaximumTransversals.HitsMax G P → β*↑(p*a+q*x : ℕ) ≤ P.card) :
+    Nested.Unpadded c β k := by
+  refine ⟨V,inferInstance,G,?_,target,?_⟩
+  · rw [order]
+    apply (mul_le_mul_of_nonneg_left f.dense hc.le).trans
+    have le : c*((1+γ+eps v)*2) ≤ 1 := by
+      nlinarith only [reserve,mul_le_mul_of_nonneg_left b.slack hc.le]
+    nlinarith only [mul_le_mul_of_nonneg_right le (Nat.cast_nonneg k : (0:ℝ) ≤ k)]
+  · rwa [order]
+
+end Slots
+/-
+A common bound for opening one layer, at a terminal or a return step.
+Only the new inner senders are needed for the exterior list lower bound.
+-/
+import Lax490680Proofs.VolCore
+
+namespace Lax490680Proofs
+
+namespace Slots.Vol
+
+variable {γ : ℝ} {a s v y p q x N U P R i j e k : ℕ}
+
+theorem split (b : BlockSize γ v a q s)
+    (ht : U = 2^(16*v)) (hp : P = 2^(15*v))
+    (hN : N = a*R*(U+3*P))
+    (total : p*a+q*x = i*N+e)
+    (cores : p = j*((U-P)*R))
+    (old : 4*2^(v/4)*e ≤ i*N)
+    (keep : j ≤ i) (promote : 4*2^(v/4)*(i-j) ≤ i)
+    (height : v^8 ≤ y) (low : 2^y ≤ k) (cap : 2*(k+1) ≤ p*a+q*x) :
+    2^(v/4)*(q*x) ≤ p*a+q*x ∧ 2^(y-4*v) ≤ x := by
+  have large := b.scale
+  have pay : 16*2^(v/4)*(4*P) ≤ U := gain large (by omega) (by omega) ht hp
+  have enough : P ≤ U := part (Nat.one_le_pow _ _ (by decide)) pay
+  have eq : q*x = e + (i-j)*N + j*(4*P*R*a) := by
+    have g : i*N+e = p*a+(e+(i-j)*N+j*(4*P*R*a)) := by
+      calc
+        _ = (i-j)*N+j*(a*R*((U-P+P)+3*P))+e := by
+          rw [Nat.sub_add_cancel enough,← hN,← Nat.add_mul,Nat.sub_add_cancel keep]
+        _ = _ := by rw [cores]; ring
+    exact Nat.add_left_cancel (total.trans g)
+  have spent : 4*2^(v/4)*(q*x) ≤ i*N+i*N+i*N := by
+    have inner : 4*2^(v/4)*(4*P)*R*a ≤ N := by
+      rw [hN,show a*R*(U+3*P) = (U+3*P)*R*a by ring]
+      exact Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (by nlinarith only [pay]))
+    calc
+      _ = 4*2^(v/4)*e + 4*2^(v/4)*(i-j)*N+j*(4*2^(v/4)*(4*P)*R*a) := by rw [eq]; ring
+      _ ≤ _ := Nat.add_le_add (Nat.add_le_add old
+        (Nat.mul_le_mul_right N promote)) (Nat.mul_le_mul keep inner)
+  rw [Nat.mul_assoc] at spent
+  have tiny : 2^(v/4)*(q*x) ≤ p*a+q*x := by omega
+  refine ⟨tiny,?_⟩
+  have twice : 2 ≤ 2^(v/4) := power 1 (by omega)
+  have half : k ≤ p*a := by
+    have := (Nat.mul_le_mul_right (q*x) twice).trans tiny
+    omega
+  have high : 4*v ≤ y :=
+    (show 4*v ≤ v^2 by nlinarith).trans ((Nat.pow_le_pow_right (by omega) (by decide)).trans height)
+  have core : p*a ≤ q*x*2^v := by
+    calc
+      _ ≤ j*(U*R)*a := by
+        rw [cores]
+        exact Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ (Nat.mul_le_mul_right _ (Nat.sub_le _ _)))
+      _ = j*(P*R*a)*2^v := by rw [ht,hp,show 16*v = 15*v+v by omega,pow_add]; ring
+      _ ≤ _ := by
+        apply Nat.mul_le_mul_right
+        rw [eq,show j*(4*P*R*a) = 4*(j*(P*R*a)) by ring]
+        omega
+  apply Nat.le_of_mul_le_mul_right _ (show 0 < 2^(4*v) by positivity)
+  rw [← pow_add,Nat.sub_add_cancel high]
+  apply low.trans (half.trans (core.trans _))
+  rw [mul_comm q, mul_assoc]
+  apply Nat.mul_le_mul_left
+  apply (Nat.mul_le_mul_right _ (b.vertices.trans b.sites)).trans
+  rw [← pow_add]
+  exact power _ (by omega)
+
+end Slots.Vol
+/-
+Number of terminal blocks and the exact two values. An extra block
+is deliberate at multiples of the regular target so the larger value
+can be supplied on the same shape.
+-/
+import Lax490680Proofs.VolBlock
+import Lax490680Proofs.VolSplit
+import Mathlib.Algebra.BigOperators.Ring.Finset
+
+namespace Lax490680Proofs
+
+open Finset
+open scoped Classical
+namespace Slots
+
+/-- z blocks with values S and S - 1 suffice for the prescribed pair. -/
+structure TerminalCount (k S z : ℕ) : Prop where
+  positive : 1 ≤ S
+  lo : z*(S-1) ≤ k
+  hi : k+1 ≤ z*S
+
+namespace TerminalCount
+variable {k S z y : ℕ}
+
+theorem choose (pos : 1 ≤ S) (large : S*S ≤ k) :
+    TerminalCount k S (k/S+1) := by
+  have high := Nat.mod_lt k pos
+  have rem := Nat.div_add_mod k S
+  have enough := (Nat.le_div_iff_mul_le pos).mpr large
+  have reduce : k/S*(S-1) + k/S = k/S*S := by
+    rw [← Nat.mul_succ, Nat.succ_eq_add_one,Nat.sub_add_cancel pos]
+  rw [Nat.mul_comm S] at rem
+  constructor
+  · exact pos
+  · rw [Nat.succ_mul]
+    omega
+  · rw [Nat.succ_mul]
+    omega
+
+theorem upper (h : TerminalCount k S z) (many : 2 ≤ S) (high : k < 2^(y+1)) :
+    z ≤ 2^(y+1) :=
+  ((Nat.le_mul_of_pos_right _ (show 0 < S-1 by omega)).trans h.lo).trans high.le
+
+/-- Any numbering of z blocks works, including the extreme choices
+when every block must use the same version. -/
+theorem versions (h : TerminalCount k S z) (I : Type) [Fintype I] (count : Fintype.card I = z)
+    (b : Bool) : ∃ f : I → Bool, (∑ i, (S-(f i).toNat)) = k+b.toNat := by
+  have hb : b.toNat ≤ 1 := by cases b <;> decide
+  have high := h.hi
+  have low := h.lo
+  have pos := h.positive
+  have e : z*(S-1)+z = z*S := by rw [← Nat.mul_succ,Nat.succ_eq_add_one,Nat.sub_add_cancel pos]
+  obtain ⟨A,_,size⟩ := exists_subset_card_eq
+    (show z*S-(k+b.toNat) ≤ (univ : Finset I).card by rw [card_univ,count]; omega)
+  let f (i : I) := decide (i ∈ A)
+  have le (i : I) (_ : i ∈ (univ : Finset I)) : (f i).toNat ≤ S :=
+    le_trans (by cases f i <;> decide : (f i).toNat ≤ 1) pos
+  have val (i : I) : (f i).toNat = if i ∈ A then 1 else 0 := by
+    by_cases h : i ∈ A <;> simp [h,f]
+  refine ⟨f,?_⟩
+  rw [sum_tsub_distrib _ le]
+  simp only [val,sum_const,card_univ,Nat.nsmul_eq_mul,count,sum_ite_mem,univ_inter,size,
+    Nat.mul_one]
+  omega
+
+end TerminalCount
+
+namespace BlockSize
+open Vol
+
+variable {γ : ℝ} {a s v y p q x N U P R k S H B z : ℕ}
+
+theorem last (b : BlockSize γ v a q s)
+    (ht : U = 2^(16*v)) (hd : R = U^B)
+    (hp : P = 2^(15*v)) (hh : H = 2^(8*v))
+    (hN : N = a*R*(U+3*P)) (hS : S = (U-2*H)*R*s)
+    (height : v^8 ≤ y) (low : 2^y ≤ k) (high : k < 2^(y+1))
+    (room : 64*(B+1)*v ≤ v^2) :
+    TerminalCount k S (k/S+1) ∧ k/S+1 ≤ 2^(y+1) := by
+  obtain ⟨floor,cap,volume,_⟩ := b.cost ht hd hp hh hN hS
+  have large := b.scale
+  have two : 2 ≤ S := (power 1 (by omega)).trans floor
+  have enough : S ≤ 2^(32*(B+1)*v) := (show S ≤ N by omega).trans volume
+  have fit : S*S ≤ k := by
+    apply (Nat.mul_le_mul enough enough).trans
+    rw [← pow_add]
+    apply (power _ _).trans low
+    apply le_trans _ (show v^2 ≤ y from
+      (Nat.pow_le_pow_right (by omega) (by decide)).trans height)
+    exact le_trans (by ring_nf; omega) room
+  have h := TerminalCount.choose (by omega : 1 ≤ S) fit
+  exact ⟨h,h.upper two high⟩
+
+theorem terminal (b : BlockSize γ v a q s)
+    (ht : U = 2^(16*v)) (hd : R = U^B)
+    (hp : P = 2^(15*v)) (hh : H = 2^(8*v))
+    (hN : N = a*R*(U+3*P)) (hS : S = (U-2*H)*R*s)
+    (height : v^8 ≤ y) (low : 2^y ≤ k) (high : k < 2^(y+1))
+    (tc : TerminalCount k S z) (total : p*a+q*x = z*N)
+    (cores : p = z*((U-P)*R)) :
+    FrameSize γ v y a q k p x := by
+  obtain ⟨floor,cap,_,dense⟩ := b.cost ht hd hp hh hN hS
+  have large := b.scale
+  have size : 2*(k+1) ≤ p*a+q*x := by
+    rw [total]
+    exact (Nat.mul_le_mul_left 2 tc.hi).trans
+      ((mul_left_comm 2 z S).le.trans (Nat.mul_le_mul_left _ cap))
+  obtain ⟨outside,wings⟩ := Vol.split (e := 0) b ht hp hN
+    (by simpa using total) cores (by simp) le_rfl (by simp) height low size
+  refine ⟨height,low,high,size,?_,outside,wings⟩
+  have payment : 16*2^(v/4) ≤ S := by
+    rw [show (16:ℕ) = 2^4 by decide, ← pow_add]
+    exact (power _ (by omega)).trans floor
+  have bound : z*S ≤ k+z := by
+    have := tc.lo
+    rwa [show z*S = z*(S-1)+z by rw [← Nat.mul_succ,Nat.succ_eq_add_one,Nat.sub_add_cancel tc.positive],
+      Nat.add_le_add_iff_right]
+  have old : (N : ℝ) ≤ (1+γ-eps v/2)*↑(2*S : ℕ) := by push_cast; exact dense
+  rw [← Nat.cast_ofNat (n := 2),← Nat.cast_mul,total]
+  refine shift (m := z) (v := v) (by linarith [eps_pos v])
+    (by linarith [b.small,b.slack]) (by linarith [b.positive,eps_pos v]) old ?_ ?_
+  · exact Nat.mul_le_mul_right _ (Nat.le_succ _)
+  · nlinarith only [Nat.mul_le_mul_right z payment,Nat.mul_le_mul_left (16*2^(v/4)) bound]
+
+end BlockSize
+end Slots

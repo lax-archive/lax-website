@@ -16736,6 +16736,151 @@
       ]
     },
     {
+      "id": "lax-490680",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "A counterexample to the Bollobás–Erdős–Tuza conjecture on maximum independent sets",
+      "concepts": [
+        {
+          "id": "Lax490680.Allocation",
+          "title": "Covering requested columns after row deletions",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax490680.Amplification",
+          "title": "Choosing the placements simultaneously",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax490680.Coding",
+          "title": "Three-literal tests with a common decoding",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax490680.Conjecture",
+          "title": "A counterexample to the Bollobás–Erdős–Tuza conjecture",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax490680.Construction",
+          "title": "The recursive construction",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax490680.Density",
+          "title": "Counterexamples at every fixed density below one half",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax490680.Dyadic",
+          "title": "A uniform bound in terms of the distance from half density",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax490680.Endpoint",
+          "title": "A small transversal at half density",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax490680.Failures",
+          "title": "Many failures in one schedule",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax490680.Filling",
+          "title": "Filling the remaining slots with copies of a graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax490680.Intersections",
+          "title": "A family of sets with small pairwise intersections",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax490680.Padding",
+          "title": "Adjusting the order by taking a complete join",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax490680.Placement",
+          "title": "Sharing positions between many schedules",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax490680.Prescribed",
+          "title": "Every prescribed order and independence number",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax490680.Quotas",
+          "title": "Two consecutive targets on the same set of units",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax490680.Sampling",
+          "title": "Rounding weighted tests to a fixed number of copies",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax490680.Scale",
+          "title": "The loss in one recursive step",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax490680.Seed",
+          "title": "A dense graph with two attainable sizes",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax490680.Survival",
+          "title": "From random erasures to arbitrary forbidden sets",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax490680.Target",
+          "title": "Prescribing the independence number",
+          "type": "definition"
+        },
+        {
+          "id": "Lax490680.Threshold",
+          "title": "The exact density threshold",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax490680.Transversal",
+          "title": "Transversals of maximum independent sets",
+          "type": "definition"
+        },
+        {
+          "id": "Lax490680.Uniform",
+          "title": "Uniform probability on a finite set",
+          "type": "definition"
+        }
+      ],
+      "proofs": [
+        "Lax490680Proofs.Conclusions.at_density",
+        "Lax490680Proofs.Conclusions.counterexample",
+        "Lax490680Proofs.Conclusions.dyadic",
+        "Lax490680Proofs.Conclusions.prescribed",
+        "Lax490680Proofs.Conclusions.threshold",
+        "Lax490680Proofs.MaximumTransversals.Endpoint.small_cover",
+        "Lax490680Proofs.MaximumTransversals.Interference.Adjustment.flexible_seed",
+        "Lax490680Proofs.MaximumTransversals.Peeling.sparse_allocation",
+        "Lax490680Proofs.MaximumTransversals.Prob.random_to_fixed",
+        "Lax490680Proofs.Nested.BinPacking.sets",
+        "Lax490680Proofs.Nested.construction",
+        "Lax490680Proofs.Nested.Induced.matching",
+        "Lax490680Proofs.Nested.Quota.two_targets",
+        "Lax490680Proofs.Nested.Unpadded.pad",
+        "Lax490680Proofs.ShortClauses.common_short",
+        "Lax490680Proofs.ShortClauses.Frequencies.install",
+        "Lax490680Proofs.Slots.Frame.fill_slots",
+        "Lax490680Proofs.Slots.scale_step",
+        "Lax490680Proofs.Slots.Together.badUnits_bound",
+        "Lax490680Proofs.Slots.Together.simultaneous"
+      ]
+    },
+    {
       "id": "lax-496464",
       "state": "registered",
       "environment": "v4.33.0",
