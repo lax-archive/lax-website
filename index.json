@@ -1669,6 +1669,119 @@
       ]
     },
     {
+      "id": "lax-113256",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "Constant-Factor Hardness of Treewidth and Related Parameters",
+      "concepts": [
+        {
+          "id": "Lax113256.CartesianPower",
+          "title": "A hierarchy of cuts in a Cartesian power",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax113256.CubicAssembly",
+          "title": "Wiring and rounding the equal-sized vertex gadgets",
+          "type": "construction"
+        },
+        {
+          "id": "Lax113256.CubicReplacement",
+          "title": "Replacement by cubic bipartite gadgets",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax113256.CubicWiring",
+          "title": "The copies and external edges of the cubic replacement",
+          "type": "construction"
+        },
+        {
+          "id": "Lax113256.Hierarchies",
+          "title": "Sibling cuts along a branch",
+          "type": "definition"
+        },
+        {
+          "id": "Lax113256.LayoutBounds",
+          "title": "Comparing layout objectives with cuts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax113256.LayoutHardness",
+          "title": "Constant-factor hardness of the layout and width objectives",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax113256.LayoutParameters",
+          "title": "Layout objectives and widths of vertex cuts",
+          "type": "definition"
+        },
+        {
+          "id": "Lax113256.LayoutThreshold",
+          "title": "Encoding the layout threshold",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax113256.PortExpanders",
+          "title": "Bipartite expanders with paired ports",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax113256.PowerCuts",
+          "title": "Soundness in Cartesian powers",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax113256.RoundedPower",
+          "title": "Rounding the weighted Cartesian power",
+          "type": "construction"
+        },
+        {
+          "id": "Lax113256.WidthBounds",
+          "title": "Converting cuts into width bounds",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax113256.WidthHardness",
+          "title": "Constant-factor hardness of treewidth and related parameters",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax113256.WidthInstances",
+          "title": "Width and expansion of cubic bipartite graphs",
+          "type": "definition"
+        }
+      ],
+      "proofs": [
+        "Lax113256Proofs.AssemblyCuts.rounded",
+        "Lax113256Proofs.AssemblyTrees.lifted",
+        "Lax113256Proofs.CartesianPower.reduction",
+        "Lax113256Proofs.Carving.carving",
+        "Lax113256Proofs.CliqueLayouts.label_widths",
+        "Lax113256Proofs.CoordinateSplits.coordinate_splits",
+        "Lax113256Proofs.CubicAssembly.construct",
+        "Lax113256Proofs.CubicReplacement.replacement",
+        "Lax113256Proofs.CutLayouts.boolean_widths",
+        "Lax113256Proofs.CutLayouts.decomposition_widths",
+        "Lax113256Proofs.CutLayouts.rank_and_matchings",
+        "Lax113256Proofs.Cutwidth.order_bound",
+        "Lax113256Proofs.EdgeBranches.edge_branchwidth",
+        "Lax113256Proofs.LayoutBounds.middle_cut",
+        "Lax113256Proofs.LayoutBounds.sum_of_cuts",
+        "Lax113256Proofs.LayoutHardness.hardness",
+        "Lax113256Proofs.LayoutThreshold.writer",
+        "Lax113256Proofs.PortWiring.exists_assembly",
+        "Lax113256Proofs.PortWriter.family",
+        "Lax113256Proofs.PowerCuts.sound",
+        "Lax113256Proofs.RoundedPower.construct",
+        "Lax113256Proofs.RoundedWriter.writer",
+        "Lax113256Proofs.Rounding.dimension",
+        "Lax113256Proofs.Rounding.edge_count",
+        "Lax113256Proofs.Treedepth.depth_bound",
+        "Lax113256Proofs.Treewidth.tree_bound",
+        "Lax113256Proofs.WidthHardness.hardness",
+        "Lax113256Proofs.WiringWriter.wire"
+      ]
+    },
+    {
       "id": "lax-115662",
       "state": "registered",
       "environment": "v4.33.0",
@@ -20970,6 +21083,2458 @@
         "Lax637351Proofs.Theorem2i.bound",
         "Lax637351Proofs.Theorem2ii.bound",
         "Lax637351Proofs.Theorem2iii.bound"
+      ]
+    },
+    {
+      "id": "lax-641446",
+      "state": "registered",
+      "environment": "v4.33.0",
+      "title": "Constant-factor hardness of uniform sparsest cut",
+      "concepts": [
+        {
+          "id": "Lax641446.AdaptiveEndpoints",
+          "title": "Endpoint conversion for the history-dependent parent orientation",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.AdaptiveSlot",
+          "title": "Forcing a descriptor determined outside a tested slot",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.AddressReaders",
+          "title": "Reading the public polynomial of the sampled address blocks",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.AdjacentNoise",
+          "title": "Comparing successive smoothing levels on a rebuilt history",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.AmplitudeVariation",
+          "title": "Oscillation of a shared amplitude under its sampling law",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.AnalyticSoundness",
+          "title": "Soundness of the comparison forms from the primitive and score estimates",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.ArrayWriters",
+          "title": "Bounded array iteration on encoded inputs",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.BankAffinity",
+          "title": "Exact translation invariance and affinity on a bank",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.BankShifts",
+          "title": "Degree bounds for variable bank shifts in the slack identities",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.BlockDirections",
+          "title": "Common corrected directions for the block permutations",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.BlockIndex",
+          "title": "Numbering block matrices and masked oracle positions",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.BlockLayout",
+          "title": "Realizing the oracle coordinates in the 101 matrix blocks",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.CayleySpectrum",
+          "title": "Diagonalizing the finite matrix walk by additive bit characters",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.CellComparisons",
+          "title": "Numerical comparisons for the variation on selected cells",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.CellSmoothing",
+          "title": "Independent cell noise and derivatives along score paths",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ClauseGates",
+          "title": "The public clause tables and the 25 Boolean-diagonal gate identities",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ClauseInterpolation",
+          "title": "Interpolation of all 25 clause discrepancies",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ClauseNumbering",
+          "title": "Numbered subset loops evaluating the public clause polynomial",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ClauseOracle",
+          "title": "A single master oracle for a satisfying clause table",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.ClauseSubsetSums",
+          "title": "Subset formulas for the public interpolation in characteristic 2",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.ClauseTableWriters",
+          "title": "Computing the public interpolation from matrix entries in polynomial time",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.CleanRelations",
+          "title": "Quadratic relations on the complement of the exceptional set",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.CleanSets",
+          "title": "Closing and peeling the exceptional set for quadratic line correction",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ClippedMoments",
+          "title": "The surviving second moment of the clipped amplitude signal",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.Clusters",
+          "title": "Clusters and coherence edges",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.CoarseBackground",
+          "title": "Separating the current slots from the coarse background",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ColumnWriters",
+          "title": "Computing the local fractions of every packed tower column",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.CommonDraws",
+          "title": "Coupling independent inputs and passing to comparison integrals",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.CommonMenu",
+          "title": "Uniform vertical targets and path modes on every formula",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.CommonWidthLoss",
+          "title": "Ordered widths and the centered amplitude error at each exterior",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.CompanionMatrices",
+          "title": "Polynomial-time operations on matrices of companion expressions",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.CompanionStages",
+          "title": "Polynomial-time construction of tower companion stages",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ComparisonTemplates",
+          "title": "Compiling local comparison tables and summing their measures",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ComparisonTransfer",
+          "title": "Transferring verification to a different comparison sampler",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.ComparisonWriters",
+          "title": "Writing ordered pairs of rounded comparison keys",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.CompiledInstances",
+          "title": "Rational compilation of the score tests",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax641446.CompleteRelations",
+          "title": "Filling a missing value by modal line interpolation",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ComputedTests",
+          "title": "Common formula tests using the computed pencil",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ConditionalComparisons",
+          "title": "Lifted comparisons under the success-conditioned prefix law",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ConditionalHistory",
+          "title": "One public seed space for ordinary and forced histories",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ConditionalSlot",
+          "title": "Conditioning a replacement trial on its complete program draws",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ConditionalTypes",
+          "title": "Type frequencies under conditioning on a successful conjunction",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ConditionalWorld",
+          "title": "Averaging complete comparison histories over public program arrays",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ConjunctionWriters",
+          "title": "Polynomial-time shared conjunctions for ordered comparisons",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.CumulativeComparison",
+          "title": "The cumulative comparison on the sampled score history",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.DeletedBackgrounds",
+          "title": "The common deleted-slot probability law",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.DeletedOrientation",
+          "title": "The deleted-subbatch orientation is fixed when a tested slot is redrawn",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.DemandSlots",
+          "title": "Independent slots of the demand score",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.DemandTemplate",
+          "title": "The finite numerical template for the independent demand slots",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.DemandWriters",
+          "title": "Computing the rounded demand from public query programs",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.DenseWriters",
+          "title": "Reading low coefficients of polynomial fractions",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.EliminationWriters",
+          "title": "Polynomial-time elimination for the ordered equation list",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.EmpiricalGradients",
+          "title": "Empirical shared hits and the marked part of the gradient",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.EndpointCosts",
+          "title": "Exterior endpoint losses for the common smoothed lookup",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.EntropyClipping",
+          "title": "Entropy retained when clipping the actual prefix density",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.EntropyRounding",
+          "title": "A single prefix valuation from the clipped entropy estimates",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.EvaluationPencil",
+          "title": "Normalizing evaluation columns to a quadratic pencil",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ExpressionReaders",
+          "title": "Reading every padded matrix query and evaluating its expression",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ExteriorCoordinates",
+          "title": "Fixing the labelled exterior and one primary slot",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ExteriorHistories",
+          "title": "The ordinary history law conditional on the frozen exterior",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ExteriorIntegration",
+          "title": "Exterior averages with independent slots and path data",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ExteriorPaths",
+          "title": "The forced-path probability law at a fixed exterior",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ExteriorSelection",
+          "title": "Selecting a common response to conjunctions",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax641446.ExtraSampler",
+          "title": "Uniform polynomial-time samplers for the non-line tests",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.FieldLoops",
+          "title": "Polynomial-time bounded sums and products over the fixed field",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.FieldQuestions",
+          "title": "Testing a field oracle through its complete nonzero mask vector",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.FineAmplitude",
+          "title": "Conditional bound for a fine amplitude component",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.FiniteCuts",
+          "title": "Finite uniform sparsest cut",
+          "type": "definition"
+        },
+        {
+          "id": "Lax641446.FiniteIndex",
+          "title": "Numbering finite products of formula-dependent spaces",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.FiniteLaws",
+          "title": "Factoring the conditional score integrals through finite patterns",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.FiniteSeedLaws",
+          "title": "Exact finite uniform seeds for rational predicate laws",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.FiniteWeights",
+          "title": "Finite Boolean weights",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ForcedBudget",
+          "title": "The funded forced comparisons at every sampled stage",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.ForcedDecrease",
+          "title": "Expected downward change along each actual forced path",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.ForcedHistory",
+          "title": "The shared and fixed-endpoint laws on the rebuilt history",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ForcedMatchCost",
+          "title": "The mean orientation defect on the forced replacement paths",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.ForcedPathLaw",
+          "title": "The tested-slot path with independent uniform interpolation time",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ForcedProjections",
+          "title": "The coarse and fine amplitude projections on forced histories",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ForcedVelocity",
+          "title": "Orientation of the speed on the rebuilt fine cells",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.FormulaAddresses",
+          "title": "Binary addresses of the variables of a 3-CNF input",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.FormulaCapture",
+          "title": "Capturing amplitude energy from the realized formula comparison",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.FormulaClauseWriters",
+          "title": "A polynomial-time lookup of the Boolean clause table",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.FormulaComparisons",
+          "title": "The complete family of comparison measures on one formula grid",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.FormulaDemand",
+          "title": "The realized numerical demand and its two tails for every formula",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.FormulaHistory",
+          "title": "A common formula source for resampling and cumulative comparisons",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.FormulaNameWriters",
+          "title": "Reading signed literals and their first occurrences in polynomial time",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.FormulaSchedule",
+          "title": "A single funded score schedule for the entire formula reduction",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.FormulaScores",
+          "title": "Combining the formula demand with local comparison measures",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.FormulaSoundness",
+          "title": "Exterior soundness of the score experiment for each formula",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.FormulaTests",
+          "title": "A formula-specific bit system from the evaluation pencil",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.FourCalibration",
+          "title": "Four literal signs from the sampled match and complement comparisons",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.FractionArrays",
+          "title": "Bounded iteration with a varying number of polynomial fractions",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.FreshWriters",
+          "title": "Computing the primary sample and every fresh replacement",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.FrozenCapture",
+          "title": "The captured amplitude for any fixed choice of frozen halves",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.FrozenScoreExperiment",
+          "title": "Restoring the frozen primary slots to the score experiment",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.FundedHistory",
+          "title": "Using the rational funding schedule in the sampled score history",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.GapEstimates",
+          "title": "Threshold and soundness estimates",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.GapReduction",
+          "title": "Polynomial reductions and approximate cuts",
+          "type": "definition"
+        },
+        {
+          "id": "Lax641446.GoodScoreStage",
+          "title": "Selecting a low-defect stage with a measurable amplitude event",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.GradientAverages",
+          "title": "Cell derivatives under an independent average",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.GradientChain",
+          "title": "The common gradient sequence and the deleted-subbatch orientations",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.GradientEnvelope",
+          "title": "Conditional variation and the exceptional clipping event",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.HistoryAmplitudes",
+          "title": "The shared amplitude projection in the processed score history",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.HistoryGradients",
+          "title": "Averaged gradients on the full labelled history",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.HistoryKernel",
+          "title": "From a conditional score law to the polynomial-time reduction",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.HistoryMarks",
+          "title": "Funded marked-cell comparisons on the complete score history",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.HistoryNoise",
+          "title": "Coupled smoothing noises along the actual partitions",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.HistoryPath",
+          "title": "Differentiating the fully smoothed lookup on a fixed history",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.HistoryPrices",
+          "title": "The weighted integrals of all comparison forms except refresh",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.HistoryProjection",
+          "title": "Projected gradient comparisons on the sampled histories",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.HistorySplit",
+          "title": "Independence of the processed prefix and the next score update",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.HistoryVariation",
+          "title": "Cell variation along the funded score history",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ImageNumbering",
+          "title": "Numbering the image of a polynomially bounded enumeration",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.IntegerReplication",
+          "title": "Integer arithmetic for the replicated graph",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.KeyEnumeration",
+          "title": "Executable enumeration and comparison of semantic score keys",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.KeyExpansion",
+          "title": "Numbering and wiring the replicated keys",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.KeyGraphs",
+          "title": "Cut costs of representative comparisons and tethers",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.KeyWriters",
+          "title": "Polynomial-time numbering of semantic keys",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.LevelNoise",
+          "title": "Separating the current cell noise from all preceding levels",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.LineSampler",
+          "title": "Polynomial-time sampling of the binary line test",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.LineSupport",
+          "title": "Support gap for functions of bounded degree on lines",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.LineWriters",
+          "title": "Reading all four masked questions from a line test",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.LinkedMarks",
+          "title": "Transferring the active cells of the marked comparison",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.LinkedScores",
+          "title": "Invariance of score values, smoothing coordinates and erased batches",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.LocalBlockWriters",
+          "title": "Reading the equations in one local coefficient block",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.MarkedTrials",
+          "title": "Marking the honest cell in the presented replacement experiment",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.MaskedParity",
+          "title": "The exchangeable parity sampler on field positions and nonzero masks",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.MaskedWalk",
+          "title": "Pair mixing for the masked spatial walk",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.MaskMixing",
+          "title": "The two omitted multipliers in the masked parity test",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.MaskSpectrum",
+          "title": "Correlation bound for the mask multiplier of the actual four-time sampler",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.MatchedBudget",
+          "title": "Paying for the actual descriptor matches at the good stage",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.MatchedGradients",
+          "title": "Match and vertical-hit bounds at the actual fine cells",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.MatchedPrices",
+          "title": "Common numerical measures for the weighted history comparisons",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.MatrixBankMaps",
+          "title": "Polynomial dependence of the three actual bank shifts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.MatrixDecoding",
+          "title": "Extracting a satisfying assignment from the exact matrix identities",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.MatrixEncoding",
+          "title": "Polynomial-time encoding of rational capacity matrices and thresholds",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.MatrixIteration",
+          "title": "Iterating polynomial-time field matrix updates on a bounded tape",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.MatrixQuestions",
+          "title": "The formula-dependent ordinary test samplers",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.MatrixSoundness",
+          "title": "Soundness of the corrected matrix tests",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.MatrixStability",
+          "title": "Exactifying assignment and bank tests on the 101-block space",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.MatrixTape",
+          "title": "Storing a rectangular field matrix on a finite tape",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.MatrixVerifier",
+          "title": "Perfect completeness of the ordinary matrix verifier",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.MinorSlack",
+          "title": "Reducing products of principal minors to the three slack forms",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.NamedComparison",
+          "title": "Numerical comparison measures on sampled lists of names",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.NormalizationWriters",
+          "title": "Polynomial-time selection of systematic rows",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.NumberedTests",
+          "title": "Formula tests with a prescribed numbering of the masked questions",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.NumericalExperiments",
+          "title": "Numerical score experiments and their finite outcomes",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.OraclePacking",
+          "title": "Packing the proof fields into one quadratic oracle",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.OrdinaryDecoding",
+          "title": "Decoding one assignment for all ordinary bit tests",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.OrdinaryFamily",
+          "title": "A common polynomial-time ordinary test family for each hardness factor",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ParamIndex",
+          "title": "Numbering the auxiliary inputs to every matrix test",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ParityWriters",
+          "title": "Readers for literal and parity comparisons",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.PencilPresentation",
+          "title": "The common corrected rank-one directions of the actual matrix sampler",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.PredicateSignal",
+          "title": "The good-stage signal under the independent predicate and amplitude laws",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.PrefixInformation",
+          "title": "An entropic next-coordinate increment before the midpoint",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.PrefixLaws",
+          "title": "The conditional next-predicate law of a successful conjunction",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.PrefixShortening",
+          "title": "Shortening a successful conjunction by constant-one replacements",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.PresentedForcing",
+          "title": "Conditional forcing on the actual labelled path samples",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.PresentedTrials",
+          "title": "The replacement experiment on actual query presentations",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.PrimaryHistories",
+          "title": "Coupling primary projections to the sampled replacement history",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.PrimaryPresentations",
+          "title": "Keeping full primary presentations in the experiment",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.PrimaryScoreCoordinates",
+          "title": "Independent coordinates of the primary score experiment",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.PrimaryScoreLaw",
+          "title": "The primary demand measure on score functions",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.PrimaryWriters",
+          "title": "Uniform sampling of mixed conjunctions",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.PrimitiveFamily",
+          "title": "Building the primitive family from the ordinary and parity bit tests",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.PrimitivePrograms",
+          "title": "Bounded query programs for the primitive predicate and comparison laws",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.PrimitiveWriters",
+          "title": "Compiling the full family of primitive comparisons",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ProductIndex",
+          "title": "Numbering independent draws with unequal seed counts",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ProductMixing",
+          "title": "Pair mixing of two independent copies of the parity questions",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ProgramBank",
+          "title": "Independent public program draws for fixed-size comparison experiments",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ProgramPatterns",
+          "title": "The finite pattern of a tuple of public programs",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ProgramReduction",
+          "title": "Reducing the experiment construction to ordinary tests and numerical comparisons",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.ProjectedGradients",
+          "title": "The comparison between successive cell gradients",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ProjectionBudget",
+          "title": "Funding the two projected gradient comparisons",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ProjectionComparisons",
+          "title": "Numerical comparison of coarse and refined cell gradients",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.PublicMenu",
+          "title": "A common indexed menu for the primary and replacement laws",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.QuadraticCorrection",
+          "title": "Simultaneous quadratic correction in the matrix directions",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.QuadraticLines",
+          "title": "Testing a quadratic line by its four-position relations",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.QueryLists",
+          "title": "Finite field-query lists for the matrix tests",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.QuestionWriters",
+          "title": "Compiling random bit questions and paired predicates",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.RankMinors",
+          "title": "Rank-one lines and the appended-corner identity for minors",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.RankWalk",
+          "title": "The spatial spectral bound for the rank-one matrix direction law",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.RareConjunction",
+          "title": "The rare-event criterion for arbitrary finite primitive laws",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.RationalTables",
+          "title": "Rational approximations of finite conditional tables",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.RedrawnSlot",
+          "title": "Resampling the ordinary trial at a distinguished labelled slot",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ReplicatedMatrix",
+          "title": "Writing the explicit graph matrix from the rational score tables",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.RepresentativeGap",
+          "title": "The gap on unions of clusters",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax641446.ResamplingLaw",
+          "title": "The product law of the finite resampling comparison",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ResamplingSignal",
+          "title": "The amplitude signal supplied by the actual resampling comparison",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ResamplingTemplate",
+          "title": "The local numerical form that resamples complete primary slots",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ResamplingWriters",
+          "title": "Polynomial-time sampler for the resampling comparison",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ReweightedInstances",
+          "title": "Reweighted uniform sparsest-cut instances",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.RoundedScores",
+          "title": "Transferring an analytic score gap to finite keys",
+          "type": "proposition"
+        },
+        {
+          "id": "Lax641446.RowElimination",
+          "title": "Solving a finite list of linear equations by projection",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.RowNormalization",
+          "title": "Ordered selection of systematic rows",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.SamplerSums",
+          "title": "Polynomial-time sampling for a finite sum of comparison forms",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ScoreAmplitudeBounds",
+          "title": "Norms of the primary amplitude responses",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScoreCapture",
+          "title": "Amplitude energy captured by the frozen exterior",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScoreCells",
+          "title": "Formal cells of the labelled score experiment",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ScoreErasure",
+          "title": "Variance contraction when the amplitude hides a presentation",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScoreErasureProduct",
+          "title": "Erasure contraction on the full primary score experiment",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScoreFreezing",
+          "title": "Capturing prescribed slots by uniform half-freezing",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScoreFunding",
+          "title": "A sequential rational choice of the score scales and comparison budgets",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ScoreHistory",
+          "title": "The multistage score experiment and its cumulative witness displacement",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ScoreIntegrals",
+          "title": "Finite sums of weighted score integrals under conditioning",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.ScoreKeys",
+          "title": "A measurable rounding map to bounded-arity score keys",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ScoreMarginals",
+          "title": "The orthogonal active sets of a bounded product-space observable",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScoreMarking",
+          "title": "The probability of marking a perfect witness",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScoreMoments",
+          "title": "Two tails of the demand score at a perfect assignment",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScoreNoiseSpectrum",
+          "title": "The spectrum of whole-slot resampling",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScorePathEndpoints",
+          "title": "Comparison endpoints control conditional widths and centered amplitudes",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScorePathForcing",
+          "title": "Forcing a sampled slot and controlling the match-weighted gradient",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScorePathMenu",
+          "title": "Sampling the replacement path menu",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ScorePathSlope",
+          "title": "Oriented path loss from the fine gradient and the endpoint errors",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScoreReplacementCost",
+          "title": "Truth displacement under independent replacement trials",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScoreResampling",
+          "title": "Resampling complete primary slots",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScoreSmoothing",
+          "title": "The score smoothing density and its signed endpoint comparison",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScoreStageOrientation",
+          "title": "Telescoping the orientation defect over refining partitions",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.ScoreTables",
+          "title": "The finite graph of a pair of score experiments",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ScoreTestParameters",
+          "title": "Uniform repetition parameters for the actual formula tests",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.ScoreWriters",
+          "title": "From query and comparison samplers to the score reduction",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.SeedTables",
+          "title": "Summing discrete seeds and fixed numerical tables in polynomial time",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.SelectedStage",
+          "title": "A good stage of the actual labelled score experiment",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.SharedConditioning",
+          "title": "Conditioning the labelled experiment on a shared trial",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.SharedLookupKernel",
+          "title": "The common coarse response as a function of the predicate",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.SharedSlotPath",
+          "title": "Varying one shared primary amplitude on its sampled history",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.SharedStages",
+          "title": "The amplitude projections across all funded shared stages",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.SignedBackground",
+          "title": "A common signed coarse background for every forced mode",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.SignedLookups",
+          "title": "Common smoothed endpoint lookups on actual predicates",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.SignedRectangles",
+          "title": "Symmetric sign rectangles in the tag argument",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.SpanIndex",
+          "title": "A polynomial-time bijection for the matrix span in both directions",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.SpanWriters",
+          "title": "Numbering the matrix span from the entries of the pencil",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.SplitPrices",
+          "title": "Averaging the conditional comparison costs over the complete program array",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.StageComparisons",
+          "title": "All funded comparison forms at one stage of the formula reduction",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.StageFirstMoment",
+          "title": "The fine amplitude bound at each funded stage",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.SumRectangles",
+          "title": "From sum-literal comparisons to independent rectangle tests",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.SystemWriters",
+          "title": "Polynomial-time construction of the ordered tower system and pencil",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TableWriters",
+          "title": "Polynomial-time graph construction from the integer score tables",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TagDichotomy",
+          "title": "The tag–dictator dichotomy for four even targets",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TagFields",
+          "title": "Building the three tag-bank fields for each clause identity",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TargetWriters",
+          "title": "Sampling an ordinary bit test and its literal endpoint",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.ThresholdCuts",
+          "title": "A balanced cut from the rounded truth scores",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TimedSlot",
+          "title": "Differentiating a replacement path on the rebuilt fine history",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerAlgorithmBounds",
+          "title": "Finite constant fields and the backward precision budget of the tower algorithm",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerAmbient",
+          "title": "Bounded rational coefficient spaces and their local expansions",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerBranchData",
+          "title": "Local fields and integral bases at the leaves of the splitting tree",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerCodimension",
+          "title": "Branch counts and simultaneous local lattice conditions",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerCompanion",
+          "title": "Arithmetic expressions for the multiplication matrices of every tower generator",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerCompanionPowers",
+          "title": "Computing the rational coefficients of the Frobenius powers of tower monomials",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerComputedPencil",
+          "title": "Computing the systematic quadratic pencil in field order",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerConjugation",
+          "title": "Coefficient automorphisms commute with the rational and Laurent charts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerCoordinateBounds",
+          "title": "Explicit denominator bounds from the scaled monomials and the integral basis",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerDescent",
+          "title": "Descent of a Frobenius-stable coefficient subspace",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerDiscriminant",
+          "title": "Trace discriminant of the ramified power basis",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerEquationList",
+          "title": "Generators of the evaluation code by elimination",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerEvaluationCode",
+          "title": "The evaluation code and the quadratic zero bound on its actual rational positions",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.TowerEvaluations",
+          "title": "Identifying a split fiber from its evaluations",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerExpressionSize",
+          "title": "Size of the expanded companion expressions",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.TowerExtension",
+          "title": "Laurent field realization of the simple-pole extension",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerFiber",
+          "title": "Products of all branch algebras and base change of the norm",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerField",
+          "title": "Global field, degree and monomial basis of the additive tower",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerFiniteWindow",
+          "title": "The global space in the explicit denominator window of the pencil algorithm",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerFormulaSize",
+          "title": "Polynomial bounds in the encoded formula length for the pencil matrices",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.TowerGlobalNorm",
+          "title": "The actual field norm of a global function with bounded poles",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerGlobalSpace",
+          "title": "A space of actual global functions of dimension at least the tower degree",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerGoodFiber",
+          "title": "Complete splitting and integral evaluations at every good finite place",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerGoodLattice",
+          "title": "The global monomials form an integral basis above every good finite point",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerGroundMatrix",
+          "title": "Finite ground-field equations defining the global pencil space",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerGroundResidue",
+          "title": "Ground-field values at every rational evaluation tuple",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerGroundSpace",
+          "title": "The global function space descends with dimension at least the tower degree",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerIndex",
+          "title": "Cokernel dimension of a full-rank power-series lattice",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerInfinity",
+          "title": "The totally ramified place at infinity in every tower step",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerIntegral",
+          "title": "Local field embedding and integral closure at a ramified parameter",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerIntegralCriterion",
+          "title": "Intrinsic integrality of the branch lattices",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerJets",
+          "title": "The global function represented by a bounded numerator and its local coefficient jets",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerLattice",
+          "title": "Integral power basis after a ramified change of parameter",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerLocalBasis",
+          "title": "Integral bases in the global monomial coordinates at all exceptional points",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerMatrixCode",
+          "title": "The evaluation code given by explicit finite-field matrices",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.TowerMatrixSize",
+          "title": "Bounds for the dense polynomials and the list of equations",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.TowerMatrixValues",
+          "title": "Evaluating each coefficient column on a rational tuple",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerMonomialBounds",
+          "title": "A common explicit denominator for the monomial basis at every exceptional place",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerNegativeRows",
+          "title": "A ground-field matrix for the vanishing of all negative coefficients",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerNorm",
+          "title": "Norm and order in the ramified Laurent branch",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerNormControl",
+          "title": "Constructing the quadratic evaluation certificate from local norms",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerNormPolynomial",
+          "title": "Rational norms, degree at infinity and multiplicities at split points",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerOrderGrowth",
+          "title": "Uniform order bounds along an additive tower branch",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerPackedColumns",
+          "title": "Numbering the ground coefficients and expanding their Frobenius image",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerParameter",
+          "title": "The rational parameter at the finite points and at infinity",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerParameterWriters",
+          "title": "Finite-alphabet machines for the pencil parameters",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerPencil",
+          "title": "Linear-size quadratic pencils over the square ground field",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.TowerPencilWriters",
+          "title": "Converting a reader for the tower equations into a pencil reader",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerPlaces",
+          "title": "Principal parts at the exceptional branches of the tower",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerPoints",
+          "title": "Rational evaluation tuples in the additive tower",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerPole",
+          "title": "Irreducibility at a simple pole of the additive tower",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerPoleBounds",
+          "title": "Sums, products and constants in the global pole-bounded spaces",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerPoleFiber",
+          "title": "Complete ramified fibers at infinity and the nonzero exceptional base points",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerPolynomialData",
+          "title": "Dense polynomial arithmetic for evaluating the pencil coefficient expressions",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerPowerColumns",
+          "title": "Rational columns in the finite and infinite charts",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerPowerTest",
+          "title": "Testing local integrality by the rational coordinates of one power",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerProduct",
+          "title": "Trace, norm and discriminant over the complete set of branches",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerRamification",
+          "title": "The original tower equation at a simple pole",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerRamifiedModel",
+          "title": "A ramified branch with compatible integral coordinates, norm and discriminant",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerRamifiedRun",
+          "title": "The local field and integral discriminant along a succession of ramified steps",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerRationalFiber",
+          "title": "The rational evaluation tuples are precisely the split branches over the finite base values",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerScaledBasis",
+          "title": "Scaled local lattice maps and their exact membership test",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerSectionMap",
+          "title": "The coefficient functions give an injective linear map into the global tower",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerSeries",
+          "title": "Coefficient recursion at a split place of the additive tower",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerSpanWriters",
+          "title": "Polynomial enumeration and labels for the actual tower matrix span",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerSplit",
+          "title": "Product algebra and integral lattice of a shifted splitting step",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerStability",
+          "title": "Invariance of the actual global function space under coefficient Frobenius",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerTestFamily",
+          "title": "A common finite field and polynomially many bit positions for all formulas",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.TowerTrace",
+          "title": "Trace determinants under composition of finite free algebras",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerTupleList",
+          "title": "Explicit ordering of all rational tuple evaluations",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerTupleWriters",
+          "title": "Reading ordered rational tuples in polynomial time",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerValueWriters",
+          "title": "Polynomial-time evaluation matrix for the rational tuples",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.TowerZeroBranches",
+          "title": "The complete splitting and ramification pattern over the zero base value",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerZeroCount",
+          "title": "Counting all vanishing rational evaluations of an actual tower function",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TowerZeroFiber",
+          "title": "The complete global fiber, norm and integral discriminant above zero",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TrialCoupling",
+          "title": "Matching the labelled random trials of two program arrays",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.TripleCalibration",
+          "title": "Calibrating sum signs on the two base-sign classes",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.TruthSlots",
+          "title": "Truth evaluations of the sampled score at a satisfying field oracle",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.UniformComparison",
+          "title": "Compiling uniform indices and finite numerical patterns",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.UniformHardness",
+          "title": "Constant-factor hardness of uniform sparsest cut",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.UniformMixtures",
+          "title": "Averaging finite conditional measures over independent seeds",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.UniformPrograms",
+          "title": "Uniform program samplers from a numbered seed space",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.VariationMeasure",
+          "title": "Finite measures for the gradient comparison coordinates",
+          "type": "construction"
+        },
+        {
+          "id": "Lax641446.VerticalBudget",
+          "title": "Paying for vertical hit gradients after fixing the exterior",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.VerticalLaw",
+          "title": "The vertical predicate and hit-gradient laws at each exterior",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.VerticalMatch",
+          "title": "Conditional match transfer for vertical path gradients",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.VerticalPath",
+          "title": "Absolute change on a vertical path with its actual hit indicator",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.VerticalPayments",
+          "title": "The exterior vertical-width inequality and its mean error",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.WeightedComparison",
+          "title": "Funding an individual numerical comparison",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.WeightNormalization",
+          "title": "Normalization of retained demand",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.WeightReplacement",
+          "title": "Variance under replacement",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.WeightReplication",
+          "title": "Replication of the demand law",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.WidthModeCosts",
+          "title": "The ordered and amplitude modes on their prescribed predicate laws",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.WidthPayments",
+          "title": "Paying the ordered and amplitude errors of the common width",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.WidthThreshold",
+          "title": "Turning real widths on conjunctions into one Boolean threshold response",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax641446.WorldCoupling",
+          "title": "Coupling histories before and after forcing a trial",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax641446.WriterBounds",
+          "title": "Explicit output bounds for the weighted graph writer",
+          "type": "lemma"
+        }
+      ],
+      "proofs": [
+        "Lax641446Proofs.AdaptiveEndpoints.domination",
+        "Lax641446Proofs.AdaptiveEndpoints.funded",
+        "Lax641446Proofs.AdaptiveSlot.expectation",
+        "Lax641446Proofs.AdaptiveSlot.ordinary",
+        "Lax641446Proofs.AddressReaders.machine",
+        "Lax641446Proofs.AdjacentNoise.realized",
+        "Lax641446Proofs.AmplitudeVariation.interval",
+        "Lax641446Proofs.AmplitudeVariation.oscillation",
+        "Lax641446Proofs.AnalyticSoundness.rejects",
+        "Lax641446Proofs.ArrayWriters.iterate",
+        "Lax641446Proofs.BankAffinity.affine",
+        "Lax641446Proofs.BankAffinity.invariant",
+        "Lax641446Proofs.BankShifts.double",
+        "Lax641446Proofs.BankShifts.single",
+        "Lax641446Proofs.BlockDirections.geometry",
+        "Lax641446Proofs.BlockDirections.law",
+        "Lax641446Proofs.BlockDirections.permuted",
+        "Lax641446Proofs.BlockIndex.build",
+        "Lax641446Proofs.BlockLayout.bank_read",
+        "Lax641446Proofs.BlockLayout.diagonal",
+        "Lax641446Proofs.BlockLayout.positions",
+        "Lax641446Proofs.BlockLayout.selectors",
+        "Lax641446Proofs.BlockLayout.shifts",
+        "Lax641446Proofs.CayleySpectrum.covariance",
+        "Lax641446Proofs.CellComparisons.realized",
+        "Lax641446Proofs.CellSmoothing.coordinate",
+        "Lax641446Proofs.CellSmoothing.path",
+        "Lax641446Proofs.CellSmoothing.product",
+        "Lax641446Proofs.CellSmoothing.regular",
+        "Lax641446Proofs.CellSmoothing.truth",
+        "Lax641446Proofs.ClauseGates.complete",
+        "Lax641446Proofs.ClauseGates.sound",
+        "Lax641446Proofs.ClauseInterpolation.interpolateGates",
+        "Lax641446Proofs.ClauseNumbering.compute",
+        "Lax641446Proofs.ClauseNumbering.indices",
+        "Lax641446Proofs.ClauseOracle.construct",
+        "Lax641446Proofs.ClauseOracle.counts",
+        "Lax641446Proofs.ClauseSubsetSums.determinant",
+        "Lax641446Proofs.ClauseSubsetSums.formula",
+        "Lax641446Proofs.ClauseSubsetSums.twice",
+        "Lax641446Proofs.ClauseTableWriters.machine",
+        "Lax641446Proofs.CleanRelations.clean",
+        "Lax641446Proofs.CleanSets.close",
+        "Lax641446Proofs.CleanSets.peel",
+        "Lax641446Proofs.ClippedMoments.scaling",
+        "Lax641446Proofs.ClippedMoments.signal",
+        "Lax641446Proofs.Clusters.cut_formula",
+        "Lax641446Proofs.Clusters.total_bound",
+        "Lax641446Proofs.CoarseBackground.independent",
+        "Lax641446Proofs.CoarseBackground.lookup",
+        "Lax641446Proofs.CoarseBackground.marginal",
+        "Lax641446Proofs.ColumnWriters.columns_fp",
+        "Lax641446Proofs.CommonDraws.array",
+        "Lax641446Proofs.CommonDraws.expectation",
+        "Lax641446Proofs.CommonDraws.pair",
+        "Lax641446Proofs.CommonMenu.family",
+        "Lax641446Proofs.CommonWidthLoss.amplitude",
+        "Lax641446Proofs.CommonWidthLoss.ordered",
+        "Lax641446Proofs.CompanionMatrices.powers",
+        "Lax641446Proofs.CompanionStages.stages",
+        "Lax641446Proofs.ComparisonTemplates.bounded_sum",
+        "Lax641446Proofs.ComparisonTemplates.joint_keys",
+        "Lax641446Proofs.ComparisonTemplates.sum",
+        "Lax641446Proofs.ComparisonTemplates.support",
+        "Lax641446Proofs.ComparisonTransfer.assemble",
+        "Lax641446Proofs.ComparisonTransfer.bounded",
+        "Lax641446Proofs.ComparisonWriters.compile",
+        "Lax641446Proofs.CompiledInstances.analytic_experiments",
+        "Lax641446Proofs.CompiledInstances.compile",
+        "Lax641446Proofs.CompiledInstances.construct_scores",
+        "Lax641446Proofs.CompiledInstances.score_experiments",
+        "Lax641446Proofs.CompleteRelations.fill",
+        "Lax641446Proofs.ComputedTests.build",
+        "Lax641446Proofs.ConditionalComparisons.comparison_bound",
+        "Lax641446Proofs.ConditionalComparisons.first_clip_bound",
+        "Lax641446Proofs.ConditionalHistory.original",
+        "Lax641446Proofs.ConditionalHistory.rebuilt",
+        "Lax641446Proofs.ConditionalSlot.sample",
+        "Lax641446Proofs.ConditionalTypes.conditional_rate",
+        "Lax641446Proofs.ConditionalWorld.average",
+        "Lax641446Proofs.ConditionalWorld.frozen",
+        "Lax641446Proofs.ConjunctionWriters.concatenate",
+        "Lax641446Proofs.ConjunctionWriters.conjunctions",
+        "Lax641446Proofs.ConjunctionWriters.ordered",
+        "Lax641446Proofs.CumulativeComparison.realized",
+        "Lax641446Proofs.CumulativeComparison.transfer",
+        "Lax641446Proofs.DeletedBackgrounds.independent",
+        "Lax641446Proofs.DeletedBackgrounds.response",
+        "Lax641446Proofs.DeletedBackgrounds.subbatch",
+        "Lax641446Proofs.DeletedOrientation.erased",
+        "Lax641446Proofs.DeletedOrientation.stable",
+        "Lax641446Proofs.DemandSlots.moments",
+        "Lax641446Proofs.DemandTemplate.counts",
+        "Lax641446Proofs.DemandTemplate.evaluated",
+        "Lax641446Proofs.DemandTemplate.key",
+        "Lax641446Proofs.DemandTemplate.law",
+        "Lax641446Proofs.DemandTemplate.local_score",
+        "Lax641446Proofs.DemandWriters.compile",
+        "Lax641446Proofs.DenseWriters.arithmetic",
+        "Lax641446Proofs.DenseWriters.power",
+        "Lax641446Proofs.EliminationWriters.kernel",
+        "Lax641446Proofs.EmpiricalGradients.sum",
+        "Lax641446Proofs.EndpointCosts.mean",
+        "Lax641446Proofs.EndpointCosts.paid",
+        "Lax641446Proofs.EntropyClipping.profile",
+        "Lax641446Proofs.EntropyRounding.common",
+        "Lax641446Proofs.EntropyRounding.threshold_error",
+        "Lax641446Proofs.EvaluationPencil.normalize",
+        "Lax641446Proofs.EvaluationPencil.zero_fraction",
+        "Lax641446Proofs.ExpressionReaders.compile",
+        "Lax641446Proofs.ExteriorCoordinates.coordinates",
+        "Lax641446Proofs.ExteriorCoordinates.separate",
+        "Lax641446Proofs.ExteriorHistories.expectation",
+        "Lax641446Proofs.ExteriorHistories.history",
+        "Lax641446Proofs.ExteriorIntegration.mean",
+        "Lax641446Proofs.ExteriorIntegration.parameter",
+        "Lax641446Proofs.ExteriorPaths.average",
+        "Lax641446Proofs.ExteriorPaths.retime",
+        "Lax641446Proofs.ExteriorSelection.select",
+        "Lax641446Proofs.ExtraSampler.sampler",
+        "Lax641446Proofs.FieldLoops.loops",
+        "Lax641446Proofs.FieldQuestions.decode_rejection",
+        "Lax641446Proofs.FieldQuestions.encode_accepts",
+        "Lax641446Proofs.FieldQuestions.line_accepts",
+        "Lax641446Proofs.FieldQuestions.line_rejection",
+        "Lax641446Proofs.FieldQuestions.line_uniform",
+        "Lax641446Proofs.FieldQuestions.marginal",
+        "Lax641446Proofs.FieldQuestions.perturb",
+        "Lax641446Proofs.FineAmplitude.component",
+        "Lax641446Proofs.FineAmplitude.endpoints",
+        "Lax641446Proofs.FiniteCuts.Graph.exists_minimizing_cut",
+        "Lax641446Proofs.FiniteCuts.Graph.lt_phi_iff",
+        "Lax641446Proofs.FiniteCuts.Graph.separated_demand",
+        "Lax641446Proofs.FiniteIndex.many",
+        "Lax641446Proofs.FiniteIndex.two",
+        "Lax641446Proofs.FiniteLaws.numerical",
+        "Lax641446Proofs.FiniteLaws.partners",
+        "Lax641446Proofs.FiniteLaws.represents",
+        "Lax641446Proofs.FiniteSeedLaws.bit_laws",
+        "Lax641446Proofs.FiniteSeedLaws.multiplicities",
+        "Lax641446Proofs.FiniteSeedLaws.uniform_seed",
+        "Lax641446Proofs.FiniteWeights.disagreement_self",
+        "Lax641446Proofs.FiniteWeights.variance_change",
+        "Lax641446Proofs.FiniteWeights.variance_domination",
+        "Lax641446Proofs.ForcedBudget.stage",
+        "Lax641446Proofs.ForcedDecrease.decrease",
+        "Lax641446Proofs.ForcedHistory.comparison",
+        "Lax641446Proofs.ForcedHistory.distribution",
+        "Lax641446Proofs.ForcedMatchCost.bound",
+        "Lax641446Proofs.ForcedMatchCost.transfer",
+        "Lax641446Proofs.ForcedPathLaw.costs",
+        "Lax641446Proofs.ForcedPathLaw.uniform_time",
+        "Lax641446Proofs.ForcedProjections.coupling",
+        "Lax641446Proofs.ForcedProjections.distance",
+        "Lax641446Proofs.ForcedProjections.shared_stage",
+        "Lax641446Proofs.ForcedVelocity.curve",
+        "Lax641446Proofs.ForcedVelocity.speed",
+        "Lax641446Proofs.FormulaAddresses.assignment",
+        "Lax641446Proofs.FormulaAddresses.size",
+        "Lax641446Proofs.FormulaCapture.captured",
+        "Lax641446Proofs.FormulaCapture.layout",
+        "Lax641446Proofs.FormulaClauseWriters.lookup",
+        "Lax641446Proofs.FormulaComparisons.family",
+        "Lax641446Proofs.FormulaComparisons.instances",
+        "Lax641446Proofs.FormulaDemand.family",
+        "Lax641446Proofs.FormulaDemand.grids",
+        "Lax641446Proofs.FormulaDemand.law",
+        "Lax641446Proofs.FormulaDemand.tails",
+        "Lax641446Proofs.FormulaHistory.components",
+        "Lax641446Proofs.FormulaHistory.family",
+        "Lax641446Proofs.FormulaHistory.on_grid",
+        "Lax641446Proofs.FormulaNameWriters.entry",
+        "Lax641446Proofs.FormulaNameWriters.read",
+        "Lax641446Proofs.FormulaSchedule.controls",
+        "Lax641446Proofs.FormulaSchedule.family",
+        "Lax641446Proofs.FormulaSchedule.width_bounds",
+        "Lax641446Proofs.FormulaScores.certify",
+        "Lax641446Proofs.FormulaScores.positive",
+        "Lax641446Proofs.FormulaSoundness.experiments",
+        "Lax641446Proofs.FormulaSoundness.negative",
+        "Lax641446Proofs.FormulaSoundness.widths",
+        "Lax641446Proofs.FormulaTests.construct",
+        "Lax641446Proofs.FormulaTests.with_seeds",
+        "Lax641446Proofs.FourCalibration.evidence",
+        "Lax641446Proofs.FractionArrays.multiply",
+        "Lax641446Proofs.FreshWriters.menu",
+        "Lax641446Proofs.FreshWriters.programs",
+        "Lax641446Proofs.FrozenCapture.invariant",
+        "Lax641446Proofs.FrozenCapture.labelled",
+        "Lax641446Proofs.FrozenCapture.source",
+        "Lax641446Proofs.FrozenScoreExperiment.bounds",
+        "Lax641446Proofs.FrozenScoreExperiment.demand",
+        "Lax641446Proofs.FrozenScoreExperiment.displacement",
+        "Lax641446Proofs.FrozenScoreExperiment.evaluated",
+        "Lax641446Proofs.FrozenScoreExperiment.locality",
+        "Lax641446Proofs.FundedHistory.at_stage",
+        "Lax641446Proofs.FundedHistory.cumulative",
+        "Lax641446Proofs.FundedHistory.demand",
+        "Lax641446Proofs.FundedHistory.exists_plan",
+        "Lax641446Proofs.FundedHistory.stages",
+        "Lax641446Proofs.GapEstimates.completeness_ratio",
+        "Lax641446Proofs.GapEstimates.soundness_contradiction",
+        "Lax641446Proofs.GapReduction.exists_approximation_answer",
+        "Lax641446Proofs.GapReduction.gap_decision_correct",
+        "Lax641446Proofs.GoodScoreStage.select",
+        "Lax641446Proofs.GradientAverages.bounded",
+        "Lax641446Proofs.GradientAverages.exchange",
+        "Lax641446Proofs.GradientChain.marked",
+        "Lax641446Proofs.GradientChain.orientation",
+        "Lax641446Proofs.GradientEnvelope.cutoff",
+        "Lax641446Proofs.GradientEnvelope.means",
+        "Lax641446Proofs.HistoryAmplitudes.centered",
+        "Lax641446Proofs.HistoryAmplitudes.replaced",
+        "Lax641446Proofs.HistoryGradients.comparison",
+        "Lax641446Proofs.HistoryGradients.parent_noise",
+        "Lax641446Proofs.HistoryKernel.assemble",
+        "Lax641446Proofs.HistoryKernel.integral",
+        "Lax641446Proofs.HistoryMarks.batch_marginal",
+        "Lax641446Proofs.HistoryMarks.compare",
+        "Lax641446Proofs.HistoryNoise.added",
+        "Lax641446Proofs.HistoryNoise.cumulative",
+        "Lax641446Proofs.HistoryNoise.key_local",
+        "Lax641446Proofs.HistoryNoise.localization",
+        "Lax641446Proofs.HistoryNoise.measurable",
+        "Lax641446Proofs.HistoryNoise.support",
+        "Lax641446Proofs.HistoryPath.derivative",
+        "Lax641446Proofs.HistoryPath.smoothing",
+        "Lax641446Proofs.HistoryPrices.cell_measurable",
+        "Lax641446Proofs.HistoryPrices.projection_measurable",
+        "Lax641446Proofs.HistoryProjection.compare",
+        "Lax641446Proofs.HistorySplit.independent",
+        "Lax641446Proofs.HistorySplit.score",
+        "Lax641446Proofs.HistorySplit.update",
+        "Lax641446Proofs.HistoryVariation.ancestor",
+        "Lax641446Proofs.HistoryVariation.final_level",
+        "Lax641446Proofs.HistoryVariation.stage",
+        "Lax641446Proofs.ImageNumbering.machines",
+        "Lax641446Proofs.ImageNumbering.number",
+        "Lax641446Proofs.IntegerReplication.capacity",
+        "Lax641446Proofs.IntegerReplication.population",
+        "Lax641446Proofs.KeyEnumeration.comparison",
+        "Lax641446Proofs.KeyEnumeration.enumeration",
+        "Lax641446Proofs.KeyEnumeration.grid",
+        "Lax641446Proofs.KeyEnumeration.numbering",
+        "Lax641446Proofs.KeyExpansion.fiber_size",
+        "Lax641446Proofs.KeyExpansion.sum_lift",
+        "Lax641446Proofs.KeyGraphs.sound_cut",
+        "Lax641446Proofs.KeyWriters.numbering",
+        "Lax641446Proofs.LevelNoise.displacement",
+        "Lax641446Proofs.LevelNoise.integrated",
+        "Lax641446Proofs.LevelNoise.law",
+        "Lax641446Proofs.LineSampler.sampler",
+        "Lax641446Proofs.LineSupport.gap",
+        "Lax641446Proofs.LineSupport.return_at",
+        "Lax641446Proofs.LineWriters.law",
+        "Lax641446Proofs.LineWriters.project",
+        "Lax641446Proofs.LinkedMarks.active_iff",
+        "Lax641446Proofs.LinkedMarks.hits",
+        "Lax641446Proofs.LinkedScores.labels",
+        "Lax641446Proofs.LinkedScores.projection",
+        "Lax641446Proofs.LinkedScores.scores",
+        "Lax641446Proofs.LocalBlockWriters.block",
+        "Lax641446Proofs.MarkedTrials.cell_event",
+        "Lax641446Proofs.MarkedTrials.funded",
+        "Lax641446Proofs.MarkedTrials.means",
+        "Lax641446Proofs.MarkedTrials.rates",
+        "Lax641446Proofs.MarkedTrials.raw_bound",
+        "Lax641446Proofs.MarkedTrials.raw_witness",
+        "Lax641446Proofs.MarkedTrials.witness",
+        "Lax641446Proofs.MaskedParity.exchangeable",
+        "Lax641446Proofs.MaskedParity.marginals",
+        "Lax641446Proofs.MaskedParity.parity",
+        "Lax641446Proofs.MaskedWalk.pairs",
+        "Lax641446Proofs.MaskMixing.ratio_bijection",
+        "Lax641446Proofs.MaskMixing.squared_norm",
+        "Lax641446Proofs.MaskMixing.weight_ratio",
+        "Lax641446Proofs.MaskSpectrum.masked",
+        "Lax641446Proofs.MatchedBudget.orientation",
+        "Lax641446Proofs.MatchedBudget.payment",
+        "Lax641446Proofs.MatchedGradients.defect",
+        "Lax641446Proofs.MatchedGradients.hit",
+        "Lax641446Proofs.MatchedPrices.invariant",
+        "Lax641446Proofs.MatchedPrices.numerical",
+        "Lax641446Proofs.MatchedPrices.transfer",
+        "Lax641446Proofs.MatrixBankMaps.bank_equiv",
+        "Lax641446Proofs.MatrixBankMaps.degrees",
+        "Lax641446Proofs.MatrixDecoding.decode",
+        "Lax641446Proofs.MatrixEncoding.fraction",
+        "Lax641446Proofs.MatrixEncoding.matrix",
+        "Lax641446Proofs.MatrixIteration.run",
+        "Lax641446Proofs.MatrixQuestions.cost",
+        "Lax641446Proofs.MatrixQuestions.evaluates",
+        "Lax641446Proofs.MatrixQuestions.honest",
+        "Lax641446Proofs.MatrixQuestions.reject",
+        "Lax641446Proofs.MatrixQuestions.uniform",
+        "Lax641446Proofs.MatrixSoundness.corrected",
+        "Lax641446Proofs.MatrixStability.exactTests",
+        "Lax641446Proofs.MatrixTape.exact_entry",
+        "Lax641446Proofs.MatrixTape.read",
+        "Lax641446Proofs.MatrixTape.write",
+        "Lax641446Proofs.MatrixVerifier.complete",
+        "Lax641446Proofs.MinorSlack.interpolate",
+        "Lax641446Proofs.MinorSlack.reduce",
+        "Lax641446Proofs.MinorSlack.slack",
+        "Lax641446Proofs.NamedComparison.raw",
+        "Lax641446Proofs.NamedComparison.support",
+        "Lax641446Proofs.NormalizationWriters.normalize",
+        "Lax641446Proofs.NumberedTests.correct",
+        "Lax641446Proofs.NumericalExperiments.integrate",
+        "Lax641446Proofs.OraclePacking.lines",
+        "Lax641446Proofs.OraclePacking.pack",
+        "Lax641446Proofs.OrdinaryDecoding.obstruction",
+        "Lax641446Proofs.OrdinaryDecoding.sparse_tags",
+        "Lax641446Proofs.OrdinaryFamily.build",
+        "Lax641446Proofs.ParamIndex.build",
+        "Lax641446Proofs.ParityWriters.literals",
+        "Lax641446Proofs.ParityWriters.triples",
+        "Lax641446Proofs.ParityWriters.tuples",
+        "Lax641446Proofs.PencilPresentation.commonDirections",
+        "Lax641446Proofs.PencilPresentation.support",
+        "Lax641446Proofs.PredicateSignal.distribution",
+        "Lax641446Proofs.PredicateSignal.good_stage",
+        "Lax641446Proofs.PredicateSignal.measurable",
+        "Lax641446Proofs.PrefixInformation.chain",
+        "Lax641446Proofs.PrefixInformation.large_increment",
+        "Lax641446Proofs.PrefixLaws.density_normalized",
+        "Lax641446Proofs.PrefixLaws.law_iterate",
+        "Lax641446Proofs.PrefixShortening.lost_bound",
+        "Lax641446Proofs.PrefixShortening.normalization",
+        "Lax641446Proofs.PrefixShortening.pattern_bound",
+        "Lax641446Proofs.PresentedForcing.adaptive",
+        "Lax641446Proofs.PresentedForcing.batch",
+        "Lax641446Proofs.PresentedForcing.shared",
+        "Lax641446Proofs.PresentedForcing.tag",
+        "Lax641446Proofs.PresentedForcing.uniform_dominates",
+        "Lax641446Proofs.PresentedTrials.cells",
+        "Lax641446Proofs.PresentedTrials.distribution",
+        "Lax641446Proofs.PresentedTrials.exists_sampler",
+        "Lax641446Proofs.PresentedTrials.uniform_sampler",
+        "Lax641446Proofs.PrimaryHistories.approximation",
+        "Lax641446Proofs.PrimaryHistories.coupling",
+        "Lax641446Proofs.PrimaryHistories.initial",
+        "Lax641446Proofs.PrimaryHistories.projection_error",
+        "Lax641446Proofs.PrimaryPresentations.labelled",
+        "Lax641446Proofs.PrimaryPresentations.reveal_map",
+        "Lax641446Proofs.PrimaryScoreCoordinates.amplitude_signal",
+        "Lax641446Proofs.PrimaryScoreCoordinates.conditional",
+        "Lax641446Proofs.PrimaryScoreCoordinates.demand_law",
+        "Lax641446Proofs.PrimaryScoreLaw.expectation",
+        "Lax641446Proofs.PrimaryScoreLaw.integrate",
+        "Lax641446Proofs.PrimaryScoreLaw.probability",
+        "Lax641446Proofs.PrimaryWriters.mixed",
+        "Lax641446Proofs.PrimaryWriters.mixture_law",
+        "Lax641446Proofs.PrimaryWriters.primary",
+        "Lax641446Proofs.PrimaryWriters.repeated",
+        "Lax641446Proofs.PrimaryWriters.repeated_law",
+        "Lax641446Proofs.PrimitiveFamily.bit_gap",
+        "Lax641446Proofs.PrimitiveFamily.build",
+        "Lax641446Proofs.PrimitivePrograms.combine",
+        "Lax641446Proofs.PrimitivePrograms.menu",
+        "Lax641446Proofs.PrimitivePrograms.menu_seeds",
+        "Lax641446Proofs.PrimitivePrograms.operations",
+        "Lax641446Proofs.PrimitivePrograms.primitive",
+        "Lax641446Proofs.PrimitivePrograms.primitive_seeds",
+        "Lax641446Proofs.PrimitiveWriters.primary",
+        "Lax641446Proofs.PrimitiveWriters.primitive",
+        "Lax641446Proofs.ProductIndex.build",
+        "Lax641446Proofs.ProductMixing.independent",
+        "Lax641446Proofs.ProgramBank.build",
+        "Lax641446Proofs.ProgramBank.rows",
+        "Lax641446Proofs.ProgramPatterns.attainable",
+        "Lax641446Proofs.ProgramPatterns.machine",
+        "Lax641446Proofs.ProgramReduction.reduction",
+        "Lax641446Proofs.ProgramReduction.samplers",
+        "Lax641446Proofs.ProjectedGradients.comparison",
+        "Lax641446Proofs.ProjectedGradients.funded",
+        "Lax641446Proofs.ProjectedGradients.projection",
+        "Lax641446Proofs.ProjectedGradients.truth",
+        "Lax641446Proofs.ProjectionBudget.stage",
+        "Lax641446Proofs.ProjectionComparisons.realized",
+        "Lax641446Proofs.PublicMenu.family",
+        "Lax641446Proofs.PublicMenu.menu",
+        "Lax641446Proofs.QuadraticCorrection.correct",
+        "Lax641446Proofs.QuadraticLines.characterize",
+        "Lax641446Proofs.QuadraticLines.interpolate",
+        "Lax641446Proofs.QueryLists.accepts",
+        "Lax641446Proofs.QueryLists.join_run",
+        "Lax641446Proofs.QueryLists.rejection_eq",
+        "Lax641446Proofs.QueryLists.uniform",
+        "Lax641446Proofs.QuestionWriters.endpoints",
+        "Lax641446Proofs.QuestionWriters.independent",
+        "Lax641446Proofs.QuestionWriters.indices",
+        "Lax641446Proofs.RankMinors.affine",
+        "Lax641446Proofs.RankMinors.corner",
+        "Lax641446Proofs.RankMinors.minor_line",
+        "Lax641446Proofs.RankWalk.columns",
+        "Lax641446Proofs.RankWalk.evaluated",
+        "Lax641446Proofs.RankWalk.internal",
+        "Lax641446Proofs.RankWalk.spatial",
+        "Lax641446Proofs.RareConjunction.calibrated",
+        "Lax641446Proofs.RareConjunction.uniform",
+        "Lax641446Proofs.RationalTables.bounds",
+        "Lax641446Proofs.RationalTables.positive_lower",
+        "Lax641446Proofs.RedrawnSlot.conditional",
+        "Lax641446Proofs.RedrawnSlot.law",
+        "Lax641446Proofs.RedrawnSlot.projection",
+        "Lax641446Proofs.RedrawnSlot.replaced",
+        "Lax641446Proofs.ReplicatedMatrix.encode",
+        "Lax641446Proofs.ReplicatedMatrix.locate",
+        "Lax641446Proofs.RepresentativeGap.reduction",
+        "Lax641446Proofs.ResamplingLaw.calibrated",
+        "Lax641446Proofs.ResamplingLaw.comparison",
+        "Lax641446Proofs.ResamplingLaw.product",
+        "Lax641446Proofs.ResamplingLaw.refresh_slot",
+        "Lax641446Proofs.ResamplingLaw.witness",
+        "Lax641446Proofs.ResamplingSignal.lookup",
+        "Lax641446Proofs.ResamplingSignal.mask_distance",
+        "Lax641446Proofs.ResamplingTemplate.realized",
+        "Lax641446Proofs.ResamplingTemplate.support",
+        "Lax641446Proofs.ResamplingWriters.sampler",
+        "Lax641446Proofs.ReweightedInstances.reduction",
+        "Lax641446Proofs.RoundedScores.negative_transfer",
+        "Lax641446Proofs.RoundedScores.positive_transfer",
+        "Lax641446Proofs.RowElimination.kernel",
+        "Lax641446Proofs.RowElimination.step",
+        "Lax641446Proofs.RowNormalization.systematic",
+        "Lax641446Proofs.SamplerSums.combine_readers",
+        "Lax641446Proofs.ScoreAmplitudeBounds.amplitude",
+        "Lax641446Proofs.ScoreAmplitudeBounds.average",
+        "Lax641446Proofs.ScoreAmplitudeBounds.conditional",
+        "Lax641446Proofs.ScoreAmplitudeBounds.perturbation",
+        "Lax641446Proofs.ScoreAmplitudeBounds.shared_projection",
+        "Lax641446Proofs.ScoreAmplitudeBounds.tower",
+        "Lax641446Proofs.ScoreCapture.from_noise",
+        "Lax641446Proofs.ScoreCapture.projection",
+        "Lax641446Proofs.ScoreCapture.signal",
+        "Lax641446Proofs.ScoreCells.derivative",
+        "Lax641446Proofs.ScoreCells.empty",
+        "Lax641446Proofs.ScoreCells.refinement",
+        "Lax641446Proofs.ScoreCells.slot",
+        "Lax641446Proofs.ScoreErasure.contraction",
+        "Lax641446Proofs.ScoreErasureProduct.binary",
+        "Lax641446Proofs.ScoreErasureProduct.contraction",
+        "Lax641446Proofs.ScoreErasureProduct.law",
+        "Lax641446Proofs.ScoreFreezing.capture",
+        "Lax641446Proofs.ScoreFreezing.count",
+        "Lax641446Proofs.ScoreFreezing.lower",
+        "Lax641446Proofs.ScoreFunding.choose",
+        "Lax641446Proofs.ScoreFunding.schedule",
+        "Lax641446Proofs.ScoreFunding.total",
+        "Lax641446Proofs.ScoreHistory.deletion",
+        "Lax641446Proofs.ScoreHistory.demand_marginal",
+        "Lax641446Proofs.ScoreHistory.displacement",
+        "Lax641446Proofs.ScoreHistory.locality",
+        "Lax641446Proofs.ScoreHistory.probability",
+        "Lax641446Proofs.ScoreHistory.range",
+        "Lax641446Proofs.ScoreIntegrals.condition",
+        "Lax641446Proofs.ScoreIntegrals.restrict",
+        "Lax641446Proofs.ScoreIntegrals.scale",
+        "Lax641446Proofs.ScoreIntegrals.sum",
+        "Lax641446Proofs.ScoreKeys.grid_spec",
+        "Lax641446Proofs.ScoreKeys.measurable_round",
+        "Lax641446Proofs.ScoreKeys.polynomial_count",
+        "Lax641446Proofs.ScoreKeys.round_local",
+        "Lax641446Proofs.ScoreMarginals.commute",
+        "Lax641446Proofs.ScoreMarginals.distance",
+        "Lax641446Proofs.ScoreMarginals.energy",
+        "Lax641446Proofs.ScoreMarginals.increment",
+        "Lax641446Proofs.ScoreMarginals.orthogonal",
+        "Lax641446Proofs.ScoreMarginals.projection",
+        "Lax641446Proofs.ScoreMarking.marked",
+        "Lax641446Proofs.ScoreMarking.tail",
+        "Lax641446Proofs.ScoreMarking.zero",
+        "Lax641446Proofs.ScoreMoments.tails",
+        "Lax641446Proofs.ScoreNoiseSpectrum.spectrum",
+        "Lax641446Proofs.ScoreNoiseSpectrum.tail",
+        "Lax641446Proofs.ScorePathEndpoints.amplitude",
+        "Lax641446Proofs.ScorePathEndpoints.ordered",
+        "Lax641446Proofs.ScorePathEndpoints.vertical",
+        "Lax641446Proofs.ScorePathForcing.defect",
+        "Lax641446Proofs.ScorePathForcing.force",
+        "Lax641446Proofs.ScorePathForcing.hit",
+        "Lax641446Proofs.ScorePathMenu.distribution",
+        "Lax641446Proofs.ScorePathMenu.match_probability",
+        "Lax641446Proofs.ScorePathMenu.oriented",
+        "Lax641446Proofs.ScorePathSlope.decrease",
+        "Lax641446Proofs.ScorePathSlope.expected",
+        "Lax641446Proofs.ScoreReplacementCost.slot",
+        "Lax641446Proofs.ScoreReplacementCost.stage",
+        "Lax641446Proofs.ScoreResampling.cost",
+        "Lax641446Proofs.ScoreResampling.marginals",
+        "Lax641446Proofs.ScoreResampling.moment",
+        "Lax641446Proofs.ScoreResampling.truth",
+        "Lax641446Proofs.ScoreSmoothing.endpoints",
+        "Lax641446Proofs.ScoreSmoothing.kernel",
+        "Lax641446Proofs.ScoreSmoothing.truth",
+        "Lax641446Proofs.ScoreSmoothing.variation",
+        "Lax641446Proofs.ScoreStageOrientation.orientation",
+        "Lax641446Proofs.ScoreStageOrientation.telescope",
+        "Lax641446Proofs.ScoreTables.profile",
+        "Lax641446Proofs.ScoreTables.sound_model",
+        "Lax641446Proofs.ScoreTables.weight_bound",
+        "Lax641446Proofs.ScoreTestParameters.formulas",
+        "Lax641446Proofs.ScoreTestParameters.presentations",
+        "Lax641446Proofs.ScoreTestParameters.uniform",
+        "Lax641446Proofs.ScoreWriters.assemble",
+        "Lax641446Proofs.ScoreWriters.verified",
+        "Lax641446Proofs.SeedTables.rounded",
+        "Lax641446Proofs.SeedTables.writers",
+        "Lax641446Proofs.SelectedStage.exists_stage",
+        "Lax641446Proofs.SharedConditioning.amplitude",
+        "Lax641446Proofs.SharedConditioning.expectation",
+        "Lax641446Proofs.SharedLookupKernel.common",
+        "Lax641446Proofs.SharedLookupKernel.fixed",
+        "Lax641446Proofs.SharedSlotPath.cells",
+        "Lax641446Proofs.SharedSlotPath.change",
+        "Lax641446Proofs.SharedSlotPath.derivative",
+        "Lax641446Proofs.SharedStages.family",
+        "Lax641446Proofs.SharedStages.transfer",
+        "Lax641446Proofs.SignedBackground.endpoint",
+        "Lax641446Proofs.SignedBackground.marginal",
+        "Lax641446Proofs.SignedLookups.amplitude",
+        "Lax641446Proofs.SignedLookups.endpoint",
+        "Lax641446Proofs.SignedLookups.measurable",
+        "Lax641446Proofs.SignedRectangles.factor",
+        "Lax641446Proofs.SignedRectangles.incompatible",
+        "Lax641446Proofs.SpanIndex.build",
+        "Lax641446Proofs.SpanWriters.machines",
+        "Lax641446Proofs.SpanWriters.numbering",
+        "Lax641446Proofs.SplitPrices.costs",
+        "Lax641446Proofs.SplitPrices.projected",
+        "Lax641446Proofs.SplitPrices.variation",
+        "Lax641446Proofs.StageComparisons.realized",
+        "Lax641446Proofs.StageFirstMoment.mass",
+        "Lax641446Proofs.StageFirstMoment.response",
+        "Lax641446Proofs.SumRectangles.bounds",
+        "Lax641446Proofs.SystemWriters.equations",
+        "Lax641446Proofs.SystemWriters.pencil",
+        "Lax641446Proofs.TableWriters.writers",
+        "Lax641446Proofs.TagDichotomy.dichotomy",
+        "Lax641446Proofs.TagDichotomy.negative_product",
+        "Lax641446Proofs.TagFields.realize",
+        "Lax641446Proofs.TargetWriters.ordinary",
+        "Lax641446Proofs.TargetWriters.transform",
+        "Lax641446Proofs.ThresholdCuts.balanced_cut",
+        "Lax641446Proofs.TimedSlot.cells",
+        "Lax641446Proofs.TimedSlot.change",
+        "Lax641446Proofs.TimedSlot.derivative",
+        "Lax641446Proofs.TimedSlot.empty",
+        "Lax641446Proofs.TowerAlgorithmBounds.constant_roots",
+        "Lax641446Proofs.TowerAlgorithmBounds.precision",
+        "Lax641446Proofs.TowerAlgorithmBounds.windows",
+        "Lax641446Proofs.TowerAmbient.ambient",
+        "Lax641446Proofs.TowerAmbient.finite_place",
+        "Lax641446Proofs.TowerAmbient.infinity",
+        "Lax641446Proofs.TowerBranchData.construct",
+        "Lax641446Proofs.TowerCodimension.count",
+        "Lax641446Proofs.TowerCodimension.determinant",
+        "Lax641446Proofs.TowerCodimension.dimension",
+        "Lax641446Proofs.TowerCodimension.scaled",
+        "Lax641446Proofs.TowerCompanion.matrices",
+        "Lax641446Proofs.TowerCompanionPowers.coordinates",
+        "Lax641446Proofs.TowerComputedPencil.correct",
+        "Lax641446Proofs.TowerConjugation.basic",
+        "Lax641446Proofs.TowerConjugation.charts",
+        "Lax641446Proofs.TowerConjugation.tower",
+        "Lax641446Proofs.TowerCoordinateBounds.exceptional",
+        "Lax641446Proofs.TowerCoordinateBounds.sandwich",
+        "Lax641446Proofs.TowerDescent.dimension",
+        "Lax641446Proofs.TowerDescent.fixed_scalar",
+        "Lax641446Proofs.TowerDiscriminant.trace",
+        "Lax641446Proofs.TowerEquationList.span_bound",
+        "Lax641446Proofs.TowerEquationList.system",
+        "Lax641446Proofs.TowerEvaluationCode.build",
+        "Lax641446Proofs.TowerEvaluations.split",
+        "Lax641446Proofs.TowerExpressionSize.expanded",
+        "Lax641446Proofs.TowerExpressionSize.tree",
+        "Lax641446Proofs.TowerExtension.inverse_at_pole",
+        "Lax641446Proofs.TowerExtension.realize",
+        "Lax641446Proofs.TowerFiber.extend",
+        "Lax641446Proofs.TowerFiber.factors",
+        "Lax641446Proofs.TowerFiber.norm",
+        "Lax641446Proofs.TowerField.construct",
+        "Lax641446Proofs.TowerField.evaluable",
+        "Lax641446Proofs.TowerFiniteWindow.dimension",
+        "Lax641446Proofs.TowerFormulaSize.matrices",
+        "Lax641446Proofs.TowerFormulaSize.polynomial",
+        "Lax641446Proofs.TowerGlobalNorm.bounds",
+        "Lax641446Proofs.TowerGlobalNorm.polynomial",
+        "Lax641446Proofs.TowerGlobalSpace.dimension",
+        "Lax641446Proofs.TowerGlobalSpace.fixed_points",
+        "Lax641446Proofs.TowerGoodFiber.realization",
+        "Lax641446Proofs.TowerGoodFiber.tuples",
+        "Lax641446Proofs.TowerGoodLattice.finite_place",
+        "Lax641446Proofs.TowerGroundMatrix.global_test",
+        "Lax641446Proofs.TowerGroundMatrix.local_test",
+        "Lax641446Proofs.TowerGroundResidue.rational",
+        "Lax641446Proofs.TowerGroundSpace.dimension",
+        "Lax641446Proofs.TowerGroundSpace.twist_entry",
+        "Lax641446Proofs.TowerIndex.index",
+        "Lax641446Proofs.TowerIndex.quotient",
+        "Lax641446Proofs.TowerInfinity.step",
+        "Lax641446Proofs.TowerIntegral.local_field",
+        "Lax641446Proofs.TowerIntegralCriterion.branch",
+        "Lax641446Proofs.TowerIntegralCriterion.nonnegative",
+        "Lax641446Proofs.TowerIntegralCriterion.product",
+        "Lax641446Proofs.TowerJets.coefficients",
+        "Lax641446Proofs.TowerJets.finite_coefficients",
+        "Lax641446Proofs.TowerJets.jets",
+        "Lax641446Proofs.TowerJets.ordinary",
+        "Lax641446Proofs.TowerLattice.basis",
+        "Lax641446Proofs.TowerLocalBasis.constants",
+        "Lax641446Proofs.TowerLocalBasis.exceptional",
+        "Lax641446Proofs.TowerMatrixCode.code",
+        "Lax641446Proofs.TowerMatrixSize.count",
+        "Lax641446Proofs.TowerMatrixSize.height",
+        "Lax641446Proofs.TowerMatrixValues.formula",
+        "Lax641446Proofs.TowerMonomialBounds.branch",
+        "Lax641446Proofs.TowerMonomialBounds.exceptional",
+        "Lax641446Proofs.TowerNegativeRows.equations",
+        "Lax641446Proofs.TowerNegativeRows.row_bound",
+        "Lax641446Proofs.TowerNorm.coherent",
+        "Lax641446Proofs.TowerNorm.ramified",
+        "Lax641446Proofs.TowerNorm.regular",
+        "Lax641446Proofs.TowerNormControl.control",
+        "Lax641446Proofs.TowerNormPolynomial.degree",
+        "Lax641446Proofs.TowerNormPolynomial.multiplicity",
+        "Lax641446Proofs.TowerNormPolynomial.polynomial",
+        "Lax641446Proofs.TowerOrderGrowth.generators",
+        "Lax641446Proofs.TowerOrderGrowth.shifted",
+        "Lax641446Proofs.TowerOrderGrowth.step",
+        "Lax641446Proofs.TowerPackedColumns.image",
+        "Lax641446Proofs.TowerPackedColumns.packing_eq",
+        "Lax641446Proofs.TowerParameter.expansions",
+        "Lax641446Proofs.TowerParameter.inversion",
+        "Lax641446Proofs.TowerParameterWriters.header",
+        "Lax641446Proofs.TowerParameterWriters.parameters",
+        "Lax641446Proofs.TowerPencil.construct",
+        "Lax641446Proofs.TowerPencilWriters.compile",
+        "Lax641446Proofs.TowerPlaces.at_residue",
+        "Lax641446Proofs.TowerPlaces.branches",
+        "Lax641446Proofs.TowerPlaces.descend",
+        "Lax641446Proofs.TowerPlaces.descend_run",
+        "Lax641446Proofs.TowerPlaces.first",
+        "Lax641446Proofs.TowerPlaces.ordinary",
+        "Lax641446Proofs.TowerPlaces.small",
+        "Lax641446Proofs.TowerPlaces.zero_run",
+        "Lax641446Proofs.TowerPoints.count",
+        "Lax641446Proofs.TowerPoints.split",
+        "Lax641446Proofs.TowerPole.eisenstein",
+        "Lax641446Proofs.TowerPole.irreducible",
+        "Lax641446Proofs.TowerPole.parameter",
+        "Lax641446Proofs.TowerPole.reciprocal_data",
+        "Lax641446Proofs.TowerPoleBounds.arithmetic",
+        "Lax641446Proofs.TowerPoleFiber.identify",
+        "Lax641446Proofs.TowerPoleFiber.places",
+        "Lax641446Proofs.TowerPolynomialData.coefficient",
+        "Lax641446Proofs.TowerPolynomialData.evaluate",
+        "Lax641446Proofs.TowerPolynomialData.first_degree",
+        "Lax641446Proofs.TowerPolynomialData.height",
+        "Lax641446Proofs.TowerPowerColumns.local_column",
+        "Lax641446Proofs.TowerPowerTest.cleared",
+        "Lax641446Proofs.TowerPowerTest.criterion",
+        "Lax641446Proofs.TowerPowerTest.linear_power",
+        "Lax641446Proofs.TowerPowerTest.polynomial_test",
+        "Lax641446Proofs.TowerPowerTest.rational_coordinates",
+        "Lax641446Proofs.TowerPowerTest.unscale",
+        "Lax641446Proofs.TowerProduct.discriminant",
+        "Lax641446Proofs.TowerProduct.operations",
+        "Lax641446Proofs.TowerProduct.scalar_extension",
+        "Lax641446Proofs.TowerRamification.reciprocal_equiv",
+        "Lax641446Proofs.TowerRamification.step",
+        "Lax641446Proofs.TowerRamifiedModel.construct",
+        "Lax641446Proofs.TowerRamifiedRun.construct",
+        "Lax641446Proofs.TowerRationalFiber.atlas",
+        "Lax641446Proofs.TowerScaledBasis.at_exponent",
+        "Lax641446Proofs.TowerScaledBasis.construct",
+        "Lax641446Proofs.TowerSectionMap.linear",
+        "Lax641446Proofs.TowerSeries.solution",
+        "Lax641446Proofs.TowerSeries.split",
+        "Lax641446Proofs.TowerSpanWriters.labels",
+        "Lax641446Proofs.TowerSpanWriters.parameters",
+        "Lax641446Proofs.TowerSplit.factor",
+        "Lax641446Proofs.TowerSplit.idempotents",
+        "Lax641446Proofs.TowerSplit.integral",
+        "Lax641446Proofs.TowerSplit.product",
+        "Lax641446Proofs.TowerStability.coordinate",
+        "Lax641446Proofs.TowerStability.invariant",
+        "Lax641446Proofs.TowerTestFamily.family",
+        "Lax641446Proofs.TowerTestFamily.positions",
+        "Lax641446Proofs.TowerTestFamily.sampled_family",
+        "Lax641446Proofs.TowerTrace.additive",
+        "Lax641446Proofs.TowerTrace.composition",
+        "Lax641446Proofs.TowerTupleList.listing",
+        "Lax641446Proofs.TowerTupleList.positions",
+        "Lax641446Proofs.TowerTupleWriters.coordinates",
+        "Lax641446Proofs.TowerValueWriters.entries",
+        "Lax641446Proofs.TowerZeroBranches.at_zero",
+        "Lax641446Proofs.TowerZeroCount.construct",
+        "Lax641446Proofs.TowerZeroCount.regular",
+        "Lax641446Proofs.TowerZeroCount.zeros",
+        "Lax641446Proofs.TowerZeroFiber.discriminant",
+        "Lax641446Proofs.TowerZeroFiber.identify",
+        "Lax641446Proofs.TrialCoupling.trials",
+        "Lax641446Proofs.TripleCalibration.same_class",
+        "Lax641446Proofs.TruthSlots.witness",
+        "Lax641446Proofs.UniformComparison.sampler",
+        "Lax641446Proofs.UniformHardness.hardness",
+        "Lax641446Proofs.UniformMixtures.pi",
+        "Lax641446Proofs.UniformMixtures.prod",
+        "Lax641446Proofs.UniformPrograms.sampler",
+        "Lax641446Proofs.VariationMeasure.full_law",
+        "Lax641446Proofs.VariationMeasure.half_law",
+        "Lax641446Proofs.VariationMeasure.integrate",
+        "Lax641446Proofs.VariationMeasure.signed_slice",
+        "Lax641446Proofs.VariationMeasure.slice",
+        "Lax641446Proofs.VerticalBudget.payment",
+        "Lax641446Proofs.VerticalLaw.hit_law",
+        "Lax641446Proofs.VerticalLaw.width_bound",
+        "Lax641446Proofs.VerticalMatch.conditional",
+        "Lax641446Proofs.VerticalPath.change",
+        "Lax641446Proofs.VerticalPath.speed",
+        "Lax641446Proofs.VerticalPayments.bound",
+        "Lax641446Proofs.WeightedComparison.bounded",
+        "Lax641446Proofs.WeightedComparison.raw",
+        "Lax641446Proofs.WeightNormalization.normalized_event_lower",
+        "Lax641446Proofs.WeightNormalization.normalized_le_twice",
+        "Lax641446Proofs.WeightNormalization.normalized_total",
+        "Lax641446Proofs.WeightReplacement.variance_transfer",
+        "Lax641446Proofs.WeightReplication.auxiliary_counting_bound",
+        "Lax641446Proofs.WeightReplication.copies_pos",
+        "Lax641446Proofs.WeightReplication.counting_bounds",
+        "Lax641446Proofs.WeightReplication.counting_total",
+        "Lax641446Proofs.WidthModeCosts.amplitude",
+        "Lax641446Proofs.WidthModeCosts.ordered",
+        "Lax641446Proofs.WidthPayments.bounds",
+        "Lax641446Proofs.WidthThreshold.threshold",
+        "Lax641446Proofs.WorldCoupling.normal",
+        "Lax641446Proofs.WorldCoupling.replacement",
+        "Lax641446Proofs.WriterBounds.instance_size",
+        "Lax641446Proofs.WriterBounds.length",
+        "Lax641446Proofs.WriterBounds.writers"
       ]
     },
     {

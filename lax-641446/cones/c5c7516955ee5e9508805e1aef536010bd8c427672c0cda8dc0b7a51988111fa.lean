@@ -1,0 +1,59 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.BigOperators.Fin
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Algebra.Order.Field.Rat
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.Finset.Max
+import Mathlib.Data.Fintype.Powerset
+import Mathlib.Data.List.OfFn
+import Mathlib.Data.Real.Basic
+import Mathlib.Tactic
+import Mathlib.Tactic.Positivity
+
+-- Lax641446.FiniteCuts
+section
+namespace Lax641446.FiniteCuts
+end Lax641446.FiniteCuts
+end
+
+-- Lax641446.Clusters
+section
+namespace Lax641446.Clusters
+end Lax641446.Clusters
+end
+
+-- Lax641446.ThresholdCuts
+section
+namespace Lax641446.ThresholdCuts
+end Lax641446.ThresholdCuts
+end
+
+-- Lax641446.KeyExpansion
+section
+namespace Lax641446.KeyExpansion
+
+open Lax641446.FiniteCuts Lax641446.Clusters Lax641446.ThresholdCuts
+
+noncomputable section
+
+structure Blocks where
+  keys : ℕ
+  two_keys : 2 ≤ keys
+  count : Fin keys → ℕ
+  positive : ∀ i, 0 < count i
+
+namespace Blocks
+
+variable (B : Blocks)
+
+def order := ∑ i, B.count i
+
+end Blocks
+
+end
+
+end Lax641446.KeyExpansion
+end

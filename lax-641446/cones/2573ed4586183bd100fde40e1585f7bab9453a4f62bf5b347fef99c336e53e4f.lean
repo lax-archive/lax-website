@@ -1,0 +1,33 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Probability.Moments.Variance
+import Mathlib.Tactic
+
+-- Lax641446.FiniteWeights
+section
+namespace Lax641446.FiniteWeights
+
+variable {ι : Type*} [Fintype ι]
+
+def indicator (b : Bool) : ℝ := if b then 1 else 0
+
+end Lax641446.FiniteWeights
+end
+
+-- Lax641446.ScoreMarking
+section
+namespace Lax641446.ScoreMarking
+
+open MeasureTheory Lax641446.FiniteWeights Set
+
+noncomputable section
+
+def count {n : ℕ} {Ω : Fin n → Type} (hit : (i : Fin n) → Ω i → Bool) (x : (i : Fin n) → Ω i) : ℝ :=
+  ∑ i, indicator (hit i (x i))
+
+end
+
+end Lax641446.ScoreMarking
+end

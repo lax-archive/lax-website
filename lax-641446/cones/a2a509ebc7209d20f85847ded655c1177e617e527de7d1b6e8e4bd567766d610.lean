@@ -1,0 +1,170 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.BigOperators.Fin
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Algebra.Order.Field.Rat
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.Finset.Max
+import Mathlib.Data.Fintype.Powerset
+import Mathlib.Data.List.OfFn
+import Mathlib.Data.Real.Basic
+import Mathlib.Tactic
+import Mathlib.Tactic.Positivity
+
+-- Lax641446.FiniteCuts
+section
+namespace Lax641446.FiniteCuts
+end Lax641446.FiniteCuts
+end
+
+-- Lax641446.Clusters
+section
+namespace Lax641446.Clusters
+end Lax641446.Clusters
+end
+
+-- Lax641446.FiniteWeights
+section
+namespace Lax641446.FiniteWeights
+
+variable {ι : Type*} [Fintype ι]
+
+def indicator (b : Bool) : ℝ := if b then 1 else 0
+
+def total (w : ι → ℝ) : ℝ := ∑ i, w i
+
+def mass (w : ι → ℝ) (h : ι → Bool) : ℝ := ∑ i, w i * indicator (h i)
+
+def variance (w : ι → ℝ) (h : ι → Bool) : ℝ := mass w h * (1 - mass w h)
+
+end Lax641446.FiniteWeights
+end
+
+-- Lax641446.RationalTables
+section
+namespace Lax641446.RationalTables
+
+open Lax641446.FiniteWeights
+
+structure Experiment (keys : ℕ) where
+  seeds : ℕ
+  patterns : ℕ
+  slots : ℕ
+  seed : Fin seeds → ℚ
+  seed_nonneg : ∀ s, 0 ≤ seed s
+  seed_total : ∑ s, seed s = 1
+  pattern : Fin seeds → Fin patterns
+  key : Fin seeds → Fin slots → Fin keys
+  entry : Fin patterns → Fin slots → ℝ
+  entry_nonneg : ∀ t j, 0 ≤ entry t j
+
+def push {A : Type} [Semiring A] {s m k : ℕ} (π : Fin s → A)
+    (x : Fin s → Fin m → A) (key : Fin s → Fin m → Fin k) (i : Fin k) : A :=
+  ∑ t, π t * ∑ j, if key t j = i then x t j else 0
+
+noncomputable section
+
+variable {keys : ℕ}
+
+def Experiment.law (X : Experiment keys) : Fin keys → ℝ :=
+  push (fun s => (X.seed s : ℝ)) (fun s => X.entry (X.pattern s)) X.key
+
+end
+
+end Lax641446.RationalTables
+end
+
+-- Lax641446.WeightNormalization
+section
+namespace Lax641446.WeightNormalization
+end Lax641446.WeightNormalization
+end
+
+-- Lax641446.WeightReplacement
+section
+namespace Lax641446.WeightReplacement
+end Lax641446.WeightReplacement
+end
+
+-- Lax641446.WeightReplication
+section
+namespace Lax641446.WeightReplication
+end Lax641446.WeightReplication
+end
+
+-- Lax641446.ThresholdCuts
+section
+namespace Lax641446.ThresholdCuts
+end Lax641446.ThresholdCuts
+end
+
+-- Lax641446.KeyGraphs
+section
+namespace Lax641446.KeyGraphs
+
+open Lax641446.FiniteCuts Lax641446.Clusters Lax641446.ThresholdCuts
+
+open Lax641446.FiniteWeights Lax641446.WeightNormalization Lax641446.WeightReplacement Lax641446.WeightReplication
+
+noncomputable section
+
+def forward (a b : Bool) : ℝ := if a = true ∧ b = false then 1 else 0
+
+def keyCut {k : ℕ} (w : Fin k → Fin k → ℝ) (h : Fin k → Bool) : ℝ :=
+  ∑ i, ∑ j, w i j * forward (h i) (h j)
+
+end
+
+end Lax641446.KeyGraphs
+end
+
+-- Lax641446.KeyExpansion
+section
+namespace Lax641446.KeyExpansion
+end Lax641446.KeyExpansion
+end
+
+-- Lax641446.ScoreTables
+section
+namespace Lax641446.ScoreTables
+
+open Lax641446.FiniteCuts Lax641446.Clusters Lax641446.FiniteWeights Lax641446.RationalTables
+
+open Lax641446.ThresholdCuts Lax641446.KeyGraphs Lax641446.KeyExpansion
+
+open Lax641446.WeightReplication Lax641446.WeightNormalization
+
+structure Tables where
+  keys : ℕ
+  two : 2 ≤ keys
+  demand : Experiment keys
+  comparison : Experiment (keys*keys)
+  norm : total demand.law = 1
+  seedScale : ℕ
+  positive : 0 < seedScale
+  seeds : ∀ s, 0 < demand.seed s → 1/(seedScale : ℚ) ≤ demand.seed s
+
+noncomputable section
+
+open scoped Classical
+
+namespace Tables
+
+variable (T : Tables)
+
+def combine {A : Type} [AddMonoid A] (x : Fin (T.keys*T.keys) → A) (i j : Fin T.keys) : A :=
+  if i = j then 0 else x (finProdFinEquiv (i,j)) + x (finProdFinEquiv (j,i))
+
+def raw := T.combine T.comparison.law
+
+def No (κ : ℕ) : Prop := ∀ h, 0 < variance T.demand.law h →
+  100*κ*variance T.demand.law h < keyCut T.raw h
+
+end Tables
+
+end
+
+end Lax641446.ScoreTables
+end

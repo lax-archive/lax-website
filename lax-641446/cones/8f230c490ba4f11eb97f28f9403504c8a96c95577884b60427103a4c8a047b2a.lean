@@ -1,0 +1,893 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.BigOperators.Field
+import Mathlib.Algebra.BigOperators.Fin
+import Mathlib.Algebra.CharP.Two
+import Mathlib.Algebra.Field.Subfield.Basic
+import Mathlib.Algebra.Order.BigOperators.Expect
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Algebra.Order.Field.Rat
+import Mathlib.Algebra.Polynomial.Roots
+import Mathlib.Analysis.Calculus.ContDiff.Convolution
+import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
+import Mathlib.Analysis.SpecialFunctions.Log.Basic
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.Finset.Max
+import Mathlib.Data.Finset.Powerset
+import Mathlib.Data.Fintype.Powerset
+import Mathlib.Data.List.OfFn
+import Mathlib.Data.Real.Basic
+import Mathlib.Data.ZMod.Basic
+import Mathlib.FieldTheory.Finite.Basic
+import Mathlib.FieldTheory.Finiteness
+import Mathlib.LinearAlgebra.Dual.Lemmas
+import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
+import Mathlib.LinearAlgebra.Lagrange
+import Mathlib.MeasureTheory.Constructions.Pi
+import Mathlib.MeasureTheory.Function.Floor
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.MeasureTheory.Integral.Bochner.SumMeasure
+import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
+import Mathlib.MeasureTheory.Integral.Pi
+import Mathlib.MeasureTheory.Integral.Prod
+import Mathlib.Probability.Moments.Variance
+import Mathlib.Probability.ProbabilityMassFunction.Constructions
+import Mathlib.Probability.ProbabilityMassFunction.Integrals
+import Mathlib.Tactic
+import Mathlib.Tactic.DeriveFintype
+import Mathlib.Tactic.Positivity
+
+-- Lax641446.FiniteWeights
+section
+namespace Lax641446.FiniteWeights
+
+variable {ι : Type*} [Fintype ι]
+
+def indicator (b : Bool) : ℝ := if b then 1 else 0
+
+def total (w : ι → ℝ) : ℝ := ∑ i, w i
+
+end Lax641446.FiniteWeights
+end
+
+-- Lax641446.RationalTables
+section
+namespace Lax641446.RationalTables
+
+open Lax641446.FiniteWeights
+
+structure Experiment (keys : ℕ) where
+  seeds : ℕ
+  patterns : ℕ
+  slots : ℕ
+  seed : Fin seeds → ℚ
+  seed_nonneg : ∀ s, 0 ≤ seed s
+  seed_total : ∑ s, seed s = 1
+  pattern : Fin seeds → Fin patterns
+  key : Fin seeds → Fin slots → Fin keys
+  entry : Fin patterns → Fin slots → ℝ
+  entry_nonneg : ∀ t j, 0 ≤ entry t j
+
+def push {A : Type} [Semiring A] {s m k : ℕ} (π : Fin s → A)
+    (x : Fin s → Fin m → A) (key : Fin s → Fin m → Fin k) (i : Fin k) : A :=
+  ∑ t, π t * ∑ j, if key t j = i then x t j else 0
+
+noncomputable section
+
+variable {keys : ℕ}
+
+def Experiment.law (X : Experiment keys) : Fin keys → ℝ :=
+  push (fun s => (X.seed s : ℝ)) (fun s => X.entry (X.pattern s)) X.key
+
+end
+
+end Lax641446.RationalTables
+end
+
+-- Lax641446.NumericalExperiments
+section
+namespace Lax641446.NumericalExperiments
+
+open MeasureTheory Lax641446.RationalTables
+
+noncomputable section
+
+structure Template (keys : ℕ) where
+  seeds : ℕ
+  patterns : ℕ
+  slots : ℕ
+  dimension : ℕ
+  seed : Fin seeds → ℚ
+  nonnegative : ∀ s, 0 ≤ seed s
+  normalized : ∑ s, seed s = 1
+  pattern : Fin seeds → Fin patterns
+  law : Fin patterns → Measure (Fin dimension → ℝ)
+  finite : ∀ t, IsFiniteMeasure (law t)
+  outcome : Fin patterns → (Fin dimension → ℝ) → Fin slots
+  measurable : ∀ t, Measurable (outcome t)
+  key : Fin seeds → Fin slots → Fin keys
+
+namespace Template
+
+variable {k : ℕ} (X : Template k)
+
+def experiment : Experiment k where
+  seeds := X.seeds
+  patterns := X.patterns
+  slots := X.slots
+  seed := X.seed
+  seed_nonneg := X.nonnegative
+  seed_total := X.normalized
+  pattern := X.pattern
+  key := X.key
+  entry t j := (X.law t).real ((X.outcome t) ⁻¹' {j})
+  entry_nonneg _ _ := ENNReal.toReal_nonneg
+
+def result (s : Fin X.seeds) (x : Fin X.dimension → ℝ) := X.key s (X.outcome (X.pattern s) x)
+
+def average (f : Fin X.seeds → (Fin X.dimension → ℝ) → ℝ) :=
+  ∑ s, (X.seed s : ℝ) * ∫ x, f s x ∂(X.law (X.pattern s))
+
+end Template
+
+end
+
+end Lax641446.NumericalExperiments
+end
+
+-- Lax641446.ScoreKeys
+section
+namespace Lax641446.ScoreKeys
+
+open MeasureTheory
+
+noncomputable section
+
+open scoped Classical
+
+abbrev Cube (b : ℕ) := Fin b → Bool
+
+abbrev Names (b k : ℕ) := Fin k → Option (Fin b)
+
+abbrev Description (b k g : ℕ) := Names b k × (Cube k → Fin g)
+
+def restrictBits {b k : ℕ} (names : Names b k) (x : Cube b) : Cube k :=
+  fun i => ((names i).map x).getD false
+
+def evaluate {b k g : ℕ} (d : Description b k g) (x : Cube b) : Fin g :=
+  d.2 (restrictBits d.1 x)
+
+abbrev Key (b k g : ℕ) := ↥(Set.range (evaluate (b:=b) (k:=k) (g:=g)))
+
+def normalize {b k g : ℕ} (d : Fin g) (f : Cube b → Fin g) : Key b k g :=
+  if h : f ∈ Set.range evaluate then ⟨f,h⟩ else
+    ⟨fun _ => d,⟨(fun _ => none,fun _ => d),rfl⟩⟩
+
+def roundKey {b k g : ℕ} (d : Fin g) (grid : ℝ → Fin g) (score : Cube b → ℝ) : Key b k g :=
+  normalize d (fun x => grid (score x))
+
+def gridIndex (A m : ℕ) (x : ℝ) : Fin (2*A*m+1) :=
+  ⟨min ⌊(x+A)*m + 1/2⌋₊ (2*A*m),(min_le_right _ _).trans_lt (Nat.lt_succ_self _)⟩
+
+/-- Number the semantic keys once for the entire formula. -/
+structure Coding (bits keys : ℕ) where
+  arity : ℕ
+  radius : ℕ
+  mesh : ℕ
+  positive : 0 < mesh
+  number : Key bits arity (2*radius*mesh+1) ≃ Fin keys
+
+namespace Coding
+
+variable {b k : ℕ} (C : Coding b k)
+
+def round (s : Cube b → ℝ) : Fin k := C.number (roundKey 0 (gridIndex C.radius C.mesh) s)
+
+def error : ℝ := 1/(2*(C.mesh : ℝ))
+
+def Local (s : Cube b → ℝ) : Prop :=
+  (∃ (names : Names b C.arity) (f : Cube C.arity → ℝ), s = fun w => f (restrictBits names w)) ∧
+  ∀ w, |s w| ≤ C.radius
+
+end Coding
+
+end
+
+end Lax641446.ScoreKeys
+end
+
+-- Lax641446.KeyGraphs
+section
+namespace Lax641446.KeyGraphs
+end Lax641446.KeyGraphs
+end
+
+-- Lax641446.ScoreTables
+section
+namespace Lax641446.ScoreTables
+end Lax641446.ScoreTables
+end
+
+-- Lax641446.RoundedScores
+section
+namespace Lax641446.RoundedScores
+
+open MeasureTheory Lax641446.NumericalExperiments Lax641446.FiniteWeights Lax641446.KeyGraphs
+
+open Lax641446.ScoreTables
+
+noncomputable section
+
+open scoped Classical
+
+abbrev Assignment (bits : ℕ) := Fin bits → Bool
+
+abbrev Score (bits : ℕ) := Assignment bits → ℝ
+
+structure Source where
+  bits : ℕ
+  keys : ℕ
+  two : 2 ≤ keys
+  demand : Template keys
+  comparison : Template (keys*keys)
+  norm : total demand.experiment.law = 1
+  seedScale : ℕ
+  positive : 0 < seedScale
+  seeds : ∀ s, 0 < demand.seed s → 1/(seedScale : ℚ) ≤ demand.seed s
+  coding : Lax641446.ScoreKeys.Coding bits keys
+  demandScore : Fin demand.seeds → (Fin demand.dimension → ℝ) → Score bits
+  first : Fin comparison.seeds → (Fin comparison.dimension → ℝ) → Score bits
+  second : Fin comparison.seeds → (Fin comparison.dimension → ℝ) → Score bits
+  demand_measurable : ∀ s, Measurable (demandScore s)
+  first_measurable : ∀ s, Measurable (first s)
+  second_measurable : ∀ s, Measurable (second s)
+  demand_key : ∀ s, ∀ᵐ x ∂(demand.law (demand.pattern s)), coding.round (demandScore s x) = demand.result s x
+  pair_key : ∀ s, ∀ᵐ x ∂(comparison.law (comparison.pattern s)),
+    finProdFinEquiv (coding.round (first s x),coding.round (second s x)) = comparison.result s x
+  fine : coding.error < 1/16
+  budget : 2*coding.error*comparison.average (fun _ _ => 1) ≤ 1
+  demand_local : ∀ s, ∀ᵐ x ∂(demand.law (demand.pattern s)), coding.Local (demandScore s x)
+  comparison_local : ∀ s, ∀ᵐ x ∂(comparison.law (comparison.pattern s)),
+    coding.Local (first s x) ∧ coding.Local (second s x)
+  integrable_cost : ∀ w s, Integrable (fun x => |first s x w - second s x w|) (comparison.law (comparison.pattern s))
+
+namespace Source
+
+variable (X : Source)
+
+end Source
+
+end
+
+end Lax641446.RoundedScores
+end
+
+-- Lax641446.ExteriorSelection
+section
+namespace Lax641446.ExteriorSelection
+
+open Lax641446.RoundedScores Lax641446.FiniteWeights MeasureTheory
+
+open scoped Classical
+
+noncomputable section
+
+abbrev Predicate (b : ℕ) := Assignment b → Bool
+
+structure Law (α : Type) [Fintype α] where
+  weight : α → ℝ
+  nonnegative : ∀ a, 0 ≤ weight a
+  total : ∑ a, weight a = 1
+
+structure Primitive (b : ℕ) where
+  types : ℕ
+  mix : Law (Fin types)
+  positive : ∀ i, 0 < mix.weight i
+  law : Fin types → Law (Predicate b)
+  target : Fin types → ℝ
+  range : ∀ i, 0 ≤ target i ∧ target i ≤ 1
+  orders : ℕ
+  left : Fin orders → Fin types
+  right : Fin orders → Fin types
+  pair : Fin orders → Law (Predicate b × Predicate b)
+  fst_law : ∀ j r, ∑ r', (pair j).weight (r,r') = (law (left j)).weight r
+  snd_law : ∀ j r', ∑ r, (pair j).weight (r,r') = (law (right j)).weight r'
+  inclusion : ∀ j r r', 0 < (pair j).weight (r,r') → ∀ x, r x = true → r' x = true
+
+namespace Primitive
+
+variable {b : ℕ} (S : Primitive b)
+
+def mixture (r : Predicate b) : ℝ := ∑ i, S.mix.weight i*(S.law i).weight r
+
+def honest : ℝ := ∑ i, S.mix.weight i*S.target i
+
+end Primitive
+
+def conjunction {t b : ℕ} (r : Fin t → Predicate b) : Predicate b :=
+  fun x => decide (∀ i, r i x = true)
+
+/-- A list of primitive laws and its fixed repetition parameters. The conjunction
+length is one plus the number of unchanged coordinates in a lifted comparison. -/
+structure Tests (b : ℕ) where
+  system : Primitive b
+  context : ℕ
+  lower : ℝ
+  upper : ℝ
+  bound : ℝ
+  error : ℝ
+  tolerance : ℝ
+  lower_pos : 0 < lower
+  upper_nonneg : 0 ≤ upper
+  error_pos : 0 < error
+  honest_pos : 0 < system.honest
+
+namespace Tests
+
+variable {b : ℕ} (M : Tests b)
+
+end Tests
+
+end
+
+end Lax641446.ExteriorSelection
+end
+
+-- Lax641446.EntropyRounding
+section
+namespace Lax641446.EntropyRounding
+end Lax641446.EntropyRounding
+end
+
+-- Lax641446.PrefixLaws
+section
+namespace Lax641446.PrefixLaws
+
+open Lax641446.ExteriorSelection Lax641446.EntropyRounding Lax641446.FiniteWeights
+
+open scoped Classical
+
+noncomputable section
+
+def mapLaw {α β : Type} [Fintype α] [Fintype β] (P : Law α) (f : α → β) : Law β where
+  weight b := ∑ a, if f a=b then P.weight a else 0
+  nonnegative _ := Finset.sum_nonneg (fun a _ => by split <;> first | exact P.nonnegative a | exact le_rfl)
+  total := by rw [Finset.sum_comm]; simpa using P.total
+
+def sampled {α : Type} [Fintype α] {n : ℕ} (L : Fin n → Law α) : Law (Fin n → α) where
+  weight a := ∏ i, (L i).weight (a i)
+  nonnegative a := Finset.prod_nonneg fun i _ => (L i).nonnegative (a i)
+  total := by rw [← Fintype.prod_sum]; simp only [Law.total,Finset.prod_const_one]
+
+def mixture {b : ℕ} (S : Primitive b) : Law (Predicate b) where
+  weight := S.mixture
+  nonnegative r := Finset.sum_nonneg fun i _ => mul_nonneg (S.mix.nonnegative i) ((S.law i).nonnegative r)
+  total := by
+    unfold Primitive.mixture
+    rw [Finset.sum_comm]
+    simp only [← Finset.mul_sum,Law.total,mul_one,S.mix.total]
+
+def productLaw {b : ℕ} (P : Law (Predicate b)) (n : ℕ) :=
+  mapLaw (sampled (fun _ : Fin n => P)) conjunction
+
+end
+
+end Lax641446.PrefixLaws
+end
+
+-- Lax641446.TagDichotomy
+section
+namespace Lax641446.TagDichotomy
+end Lax641446.TagDichotomy
+end
+
+-- Lax641446.FourCalibration
+section
+namespace Lax641446.FourCalibration
+
+open Lax641446.ExteriorSelection Lax641446.TagDichotomy Lax641446.PrefixLaws Lax641446.EntropyRounding
+
+open Lax641446.FiniteWeights
+
+open scoped BigOperators Classical
+
+noncomputable section
+
+def joint {α β : Type} [Fintype α] [Fintype β] (P : Law α) (Q : Law β) : Law (α × β) where
+  weight x := P.weight x.1*Q.weight x.2
+  nonnegative x := mul_nonneg (P.nonnegative _) (Q.nonnegative _)
+  total := by rw [Fintype.sum_prod_type]; simp only [← Finset.mul_sum,Law.total,mul_one]
+
+end
+
+end Lax641446.FourCalibration
+end
+
+-- Lax641446.MaskedParity
+section
+namespace Lax641446.MaskedParity
+
+open Lax641446.ExteriorSelection Lax641446.TagDichotomy Lax641446.FourCalibration
+
+open Lax641446.PrefixLaws Lax641446.EntropyRounding
+
+open scoped Classical BigOperators
+
+noncomputable section
+
+abbrev Times (K : Type) := Fin 4 ↪ K
+
+/-- The field, the matrix space, the direction distribution, and the numbering of bit positions. -/
+structure Presentation (b : ℕ) where
+  K : Type
+  space : Type
+  [field : Field K]
+  [charTwo : CharP K 2]
+  [finiteK : Fintype K]
+  [group : AddCommGroup space]
+  [finiteSpace : Fintype space]
+  [module : Module K space]
+  fourTimes : Nonempty (Times K)
+  directions : Law space
+  label : (space × Kˣ) ≃ Fin b
+
+attribute [instance] Presentation.field Presentation.charTwo Presentation.finiteK
+  Presentation.group Presentation.finiteSpace Presentation.module
+
+namespace Presentation
+
+variable {b : ℕ} (P : Presentation b)
+
+end Presentation
+
+end
+
+end Lax641446.MaskedParity
+end
+
+-- Lax641446.PrimitiveFamily
+section
+namespace Lax641446.PrimitiveFamily
+end Lax641446.PrimitiveFamily
+end
+
+-- Lax641446.ScoreSmoothing
+section
+namespace Lax641446.ScoreSmoothing
+
+open MeasureTheory Set
+
+noncomputable section
+
+def density (ξ x : ℝ) := 15/(16*ξ)*(max (1-x^2/ξ^2) 0)^2
+
+end
+
+end Lax641446.ScoreSmoothing
+end
+
+-- Lax641446.CellSmoothing
+section
+namespace Lax641446.CellSmoothing
+
+open MeasureTheory Lax641446.ScoreSmoothing
+
+noncomputable section
+
+abbrev Vec (n : ℕ) := Fin n → ℝ
+
+def axis (ξ : ℝ) : Measure ℝ := volume.withDensity (fun t => ENNReal.ofReal (density ξ t))
+
+def law (n : ℕ) (ξ : ℝ) := Measure.pi (fun _ : Fin n => axis ξ)
+
+end
+
+end Lax641446.CellSmoothing
+end
+
+-- Lax641446.DemandSlots
+section
+namespace Lax641446.DemandSlots
+end Lax641446.DemandSlots
+end
+
+-- Lax641446.TruthSlots
+section
+namespace Lax641446.TruthSlots
+end Lax641446.TruthSlots
+end
+
+-- Lax641446.PrimaryScoreLaw
+section
+namespace Lax641446.PrimaryScoreLaw
+
+open Lax641446.ExteriorSelection Lax641446.RoundedScores Lax641446.FiniteWeights
+
+open Lax641446.DemandSlots Lax641446.TruthSlots MeasureTheory Set
+
+noncomputable section
+
+def pmf {α : Type} [Fintype α] (P : Law α) : PMF α :=
+  PMF.ofFintype (fun i => ENNReal.ofReal (P.weight i)) (by
+    rw [← ENNReal.ofReal_sum_of_nonneg (fun i _ => P.nonnegative i), P.total, ENNReal.ofReal_one])
+
+def amplitude : Measure ℝ :=
+  ENNReal.ofReal (1/2) • Measure.dirac 0 +
+  ENNReal.ofReal (1/4) • volume.restrict (Ioc (-1 : ℝ) 1)
+
+end
+
+end Lax641446.PrimaryScoreLaw
+end
+
+-- Lax641446.WidthThreshold
+section
+namespace Lax641446.WidthThreshold
+
+open Lax641446.ExteriorSelection Lax641446.FiniteWeights Lax641446.PrefixLaws
+
+open Lax641446.EntropyRounding Lax641446.FourCalibration MeasureTheory
+
+open scoped Classical BigOperators
+
+noncomputable section
+
+abbrev Vertical {b : ℕ} (M : Tests b) := Option (Fin (M.context+1) → Fin M.system.types)
+
+abbrev Ordered {b : ℕ} (M : Tests b) := Fin M.system.orders × (Fin M.context → Fin M.system.types)
+
+def vertical {b : ℕ} (M : Tests b) : Vertical M → Law (Predicate b)
+  | none => productLaw (mixture M.system) (M.context+1)
+  | some s => mapLaw (sampled (fun i => M.system.law (s i))) conjunction
+
+def ordered {b : ℕ} (M : Tests b) (j : Ordered M) : Law (Predicate b × Predicate b) :=
+  mapLaw (joint (M.system.pair j.1) (sampled (fun i => M.system.law (j.2 i))))
+    (fun x => (conjunction (Fin.cons x.1.1 x.2),conjunction (Fin.cons x.1.2 x.2)))
+
+end
+
+end Lax641446.WidthThreshold
+end
+
+-- Lax641446.ScorePathMenu
+section
+namespace Lax641446.ScorePathMenu
+
+open MeasureTheory Lax641446.ExteriorSelection Lax641446.RoundedScores Lax641446.FiniteWeights
+
+open Lax641446.WidthThreshold Lax641446.PrefixLaws Lax641446.PrimaryScoreLaw
+
+open scoped Classical
+
+noncomputable section
+
+variable {b : ℕ}
+
+abbrev Mode (M : Tests b) := Vertical M ⊕ ((Ordered M × Bool) ⊕ Bool)
+
+abbrev Tag (M : Tests b) (J : ℕ) := Mode M × (Fin J → Bool) × Bool
+
+instance labelSpace (M : Tests b) (J : ℕ) : MeasurableSpace (Option (Tag M J)) := ⊤
+
+abbrev Data (b : ℕ) := (Predicate b × Predicate b) × ℝ × ℝ
+
+def draw (M : Tests b) : Mode M → Law (Predicate b × Predicate b)
+  | .inl v => mapLaw (vertical M v) fun r => (r,r)
+  | .inr (.inl (j,_)) => ordered M j
+  | .inr (.inr _) => mapLaw (vertical M none) fun r => (r,r)
+
+def time : Measure ℝ := volume.restrict (Set.Ioc (0:ℝ) 1)
+
+def sign (d : Bool) : ℝ := if d then 1 else -1
+
+def endpoints (M : Tests b) (m : Mode M) (σ : Bool) (x : Data b) (w : Assignment b) : ℝ × ℝ :=
+  let s := sign σ
+  let r₀ := indicator (x.1.1 w)
+  let r₁ := indicator (x.1.2 w)
+  match m with
+  | .inl _ => (-s*r₀,s*r₀)
+  | .inr (.inl (_,true)) => (s*r₀,s*r₁)
+  | .inr (.inl (_,false)) => (-s*r₁,-s*r₀)
+  | .inr (.inr true) => (-s*r₀,x.2.1*r₀)
+  | .inr (.inr false) => (x.2.1*r₀,s*r₀)
+
+def path (M : Tests b) (m : Mode M) (σ : Bool) (x : Data b) (w : Assignment b) :=
+  let y := endpoints M m σ x w
+  (1-x.2.2)*y.1 + x.2.2*y.2
+
+def labels (M : Tests b) (J : ℕ) (α : ℝ) (h0 : 0 ≤ α) (h1 : α ≤ 1) : Law (Option (Tag M J)) where
+  weight c := match c with
+    | none => 1-α
+    | some _ => α/Fintype.card (Tag M J)
+  nonnegative c := by cases c <;> simp only <;> positivity
+  total := by
+    have : Nonempty (Tag M J) := ⟨.inr (.inr false),fun _ => false,false⟩
+    have ne : (Fintype.card (Tag M J):ℝ) ≠ 0 := by exact_mod_cast Fintype.card_ne_zero
+    rw [Fintype.sum_option]
+    simp only [Finset.sum_const,Finset.card_univ,nsmul_eq_mul]
+    field_simp
+    ring
+
+def update (M : Tests b) {J : ℕ} (cell : Assignment b → Fin J) (primary : Score b)
+    (z : Option (Tag M J) × Data b) (w : Assignment b) : ℝ :=
+  match z.1 with
+  | none => primary w
+  | some c => sign c.2.2 * path M c.1 (c.2.1 (cell w)) z.2 w
+
+end
+
+end Lax641446.ScorePathMenu
+end
+
+-- Lax641446.ScoreCells
+section
+namespace Lax641446.ScoreCells
+
+open Lax641446.ScoreKeys Lax641446.CellSmoothing Lax641446.RoundedScores
+
+open Lax641446.FiniteWeights Lax641446.ExteriorSelection MeasureTheory
+
+noncomputable section
+
+structure Program (b k : ℕ) where
+  names : Names b k
+  test : Cube k → Bool
+  deriving Fintype
+
+def Program.eval {b k : ℕ} (P : Program b k) (w : Assignment b) := P.test (restrictBits P.names w)
+
+def blank (b k : ℕ) : Program b k := ⟨fun _ => none,fun _ => false⟩
+
+structure Record (b k : ℕ) where
+  primary : Program b k
+  fresh : Option (Program b k × Program b k)
+
+def entry {b k : ℕ} (x : Record b k) : Fin 3 → Program b k :=
+  ![x.primary,x.fresh.elim (blank b k) Prod.fst,x.fresh.elim (blank b k) Prod.snd]
+
+def number (k : ℕ) : Cube k ≃ Fin (2^k) :=
+  (Fintype.equivFin _).trans (finCongr (by simp [Cube]))
+
+def cell {b k : ℕ} (names : Names b k) (w : Assignment b) := number k (restrictBits names w)
+
+def refine {b a k s : ℕ} (old : Names b a) (x : Fin s → Record b k) : Names b (a+s*(3*k)) :=
+  Fin.addCases old fun j =>
+    let io := finProdFinEquiv.symm j
+    let tq := finProdFinEquiv.symm io.2
+    (entry (x io.1) tq.1).names tq.2
+
+end
+
+end Lax641446.ScoreCells
+end
+
+-- Lax641446.PrimitivePrograms
+section
+namespace Lax641446.PrimitivePrograms
+
+open Lax641446.ScoreKeys Lax641446.ScoreCells Lax641446.RoundedScores Lax641446.ExteriorSelection
+
+open Lax641446.PrefixLaws Lax641446.PrimitiveFamily
+
+open scoped Classical
+
+noncomputable section
+
+def pairEval {b k : ℕ} (x : Program b k × Program b k) := (x.1.eval,x.2.eval)
+
+end
+
+end Lax641446.PrimitivePrograms
+end
+
+-- Lax641446.ScoreReplacementCost
+section
+namespace Lax641446.ScoreReplacementCost
+
+open MeasureTheory Lax641446.ExteriorSelection Lax641446.RoundedScores Lax641446.ScorePathMenu
+
+open Lax641446.PrimaryScoreLaw Lax641446.FiniteWeights
+
+noncomputable section
+
+variable {b : ℕ}
+
+abbrev State (M : Tests b) (J : ℕ) := (Predicate b × ℝ) × (Option (Tag M J) × Data b)
+
+end
+
+end Lax641446.ScoreReplacementCost
+end
+
+-- Lax641446.PresentedTrials
+section
+namespace Lax641446.PresentedTrials
+
+open MeasureTheory Lax641446.ScoreCells Lax641446.PrimitivePrograms Lax641446.ExteriorSelection
+
+open Lax641446.ScorePathMenu Lax641446.PrimaryScoreLaw Lax641446.PrefixLaws Lax641446.WidthThreshold
+
+open Lax641446.RoundedScores Lax641446.ScoreKeys
+
+noncomputable section
+
+variable {b k : ℕ}
+
+instance (b k : ℕ) : MeasurableSpace (Program b k) := ⊤
+
+structure Sampler (M : Tests b) (k : ℕ) where
+  primary : Law (Program b k)
+  fresh : Mode M → Law (Program b k × Program b k)
+  primary_law : mapLaw primary Program.eval = vertical M none
+  fresh_law : ∀ m, mapLaw (fresh m) pairEval = draw M m
+
+abbrev Fresh (b k : ℕ) := (Program b k × Program b k) × ℝ × ℝ
+
+abbrev Sample (M : Tests b) (k J : ℕ) := (Program b k × ℝ) × Option (Tag M J) × Fresh b k
+
+def chosen {M : Tests b} {J : ℕ} (tag : Option (Tag M J)) : Mode M :=
+  tag.elim (.inr (.inr false)) Prod.fst
+
+def freshLaw {M : Tests b} (P : Sampler M k) (m : Mode M) : Measure (Fresh b k) :=
+  (pmf (P.fresh m)).toMeasure.prod (amplitude.prod time)
+
+def trialLaw {M : Tests b} (P : Sampler M k) (J : ℕ) (α : ℝ) (h0 : 0 ≤ α) (h1 : α ≤ 1) :=
+  ∑ c, ENNReal.ofReal ((labels M J α h0 h1).weight c) •
+    (freshLaw P (chosen c)).map (fun x => (c,x))
+
+def sampleLaw {M : Tests b} (P : Sampler M k) (J : ℕ) (α : ℝ) (h0 : 0 ≤ α) (h1 : α ≤ 1) :
+    Measure (Sample M k J) := ((pmf P.primary).toMeasure.prod amplitude).prod (trialLaw P J α h0 h1)
+
+def decode {M : Tests b} {J : ℕ} (x : Sample M k J) : Lax641446.ScoreReplacementCost.State M J :=
+  ((x.1.1.eval,x.1.2),x.2.1,pairEval x.2.2.1,x.2.2.2)
+
+def questions {M : Tests b} {J : ℕ} (x : Sample M k J) : Record b k :=
+  ⟨x.1.1,x.2.1.map (fun _ => x.2.2.1)⟩
+
+def trialScore {M : Tests b} {l : ℕ} (old : Names b l) (x : Sample M k (2^l)) : Score b :=
+  let d := decode x
+  update M (cell old) (fun w => d.1.2 * Lax641446.FiniteWeights.indicator (d.1.1 w)) d.2
+
+end
+
+end Lax641446.PresentedTrials
+end
+
+-- Lax641446.ScoreHistory
+section
+namespace Lax641446.ScoreHistory
+
+open MeasureTheory Lax641446.ScoreKeys Lax641446.ScoreCells Lax641446.RoundedScores
+
+open Lax641446.PrimitivePrograms Lax641446.PresentedTrials Lax641446.ExteriorSelection
+
+open Lax641446.FiniteWeights
+
+noncomputable section
+
+variable {b k : ℕ}
+
+structure Stage where
+  count : ℕ
+  scale : ℝ
+  rate : ℝ
+  lower : 0 ≤ rate
+  upper : rate ≤ 1
+
+def nextSize (k l : ℕ) (j : Stage) := l+j.count*(3*k)
+
+abbrev Batch (M : Tests b) (k l : ℕ) (j : Stage) := Fin j.count → Sample M k (2^l)
+
+def batchLaw {M : Tests b} (P : Sampler M k) (l : ℕ) (j : Stage) : Measure (Batch M k l j) :=
+  Measure.pi (fun _ : Fin j.count => sampleLaw P (2^l) j.rate j.lower j.upper)
+
+def nextNames {M : Tests b} {l : ℕ} (old : Names b l) {j : Stage} (x : Batch M k l j) : Names b (nextSize k l j) :=
+  refine old (fun i => questions (x i))
+
+def primary {M : Tests b} {l : ℕ} (j : Stage) (x : Batch M k l j) (w : Assignment b) :=
+  j.scale*∑ i, (x i).1.2*indicator ((x i).1.1.eval w)
+
+def actual {M : Tests b} {l : ℕ} (old : Names b l) (j : Stage) (x : Batch M k l j) (w : Assignment b) :=
+  j.scale*∑ i, trialScore old (x i) w
+
+def World (M : Tests b) (k : ℕ) : ℕ → List Stage → Type
+  | _, [] => Unit
+  | l, j::js => Batch M k l j × World M k (nextSize k l j) js
+
+@[reducible] instance worldSpace (M : Tests b) (k : ℕ) : (l : ℕ) → (js : List Stage) → MeasurableSpace (World M k l js)
+  | _, [] => inferInstanceAs (MeasurableSpace Unit)
+  | l, j::js => @Prod.instMeasurableSpace (Batch M k l j) (World M k (nextSize k l j) js) inferInstance (worldSpace M k _ js)
+
+def worldLaw {M : Tests b} (P : Sampler M k) : (l : ℕ) → (js : List Stage) → Measure (World M k l js)
+  | _, [] => Measure.dirac ()
+  | l, j::js => (batchLaw P l j).prod (worldLaw P (nextSize k l j) js)
+
+def start {M : Tests b} : (l : ℕ) → (js : List Stage) → World M k l js → Score b
+  | _, [], _ => 0
+  | l, j::js, x => primary j x.1 + start (nextSize k l j) js x.2
+
+def after {M : Tests b} : {l : ℕ} → (old : Names b l) → (js : List Stage) → ℕ → World M k l js → Score b
+  | _, _, [], _, _ => 0
+  | l, _, j::js, 0, x => start l (j::js) x
+  | _, old, j::js, t+1, x => actual old j x.1 + after (nextNames old x.1) js t x.2
+
+def allocation (p : ℝ) (m : ℕ) (j : Stage) := 4*Real.sqrt (j.rate/(p*m))
+
+end
+
+end Lax641446.ScoreHistory
+end
+
+-- Lax641446.FrozenScoreExperiment
+section
+namespace Lax641446.FrozenScoreExperiment
+
+open MeasureTheory Lax641446.ScoreKeys Lax641446.ScoreCells Lax641446.ScoreHistory
+
+open Lax641446.RoundedScores Lax641446.ExteriorSelection Lax641446.PresentedTrials
+
+noncomputable section
+
+variable {b k : ℕ}
+
+abbrev Sample (M : Tests b) (k l : ℕ) (js : List Stage) := World M k 0 js × World M k l js
+
+def law {M : Tests b} (P : Sampler M k) (l : ℕ) (js : List Stage) : Measure (Sample M k l js) :=
+  (worldLaw P 0 js).prod (worldLaw P l js)
+
+def score {M : Tests b} {l : ℕ} (old : Names b l) (js : List Stage) (t : ℕ) (x : Sample M k l js) :=
+  start 0 js x.1 + after old js t x.2
+
+end
+
+end Lax641446.FrozenScoreExperiment
+end
+
+-- Lax641446.HistoryNoise
+section
+namespace Lax641446.HistoryNoise
+
+open MeasureTheory Lax641446.ScoreKeys Lax641446.ScoreCells Lax641446.ScoreHistory
+
+open Lax641446.RoundedScores Lax641446.ExteriorSelection Lax641446.PresentedTrials Lax641446.CellSmoothing
+
+noncomputable section
+
+variable {b k : ℕ}
+
+def Noise (k : ℕ) : ℕ → List Stage → Type
+  | l, [] => Vec (2^l)
+  | l, j::js => Vec (2^l) × Noise k (nextSize k l j) js
+
+@[reducible] instance noiseSpace (k : ℕ) : (l : ℕ) → (js : List Stage) → MeasurableSpace (Noise k l js)
+  | l, [] => inferInstanceAs (MeasurableSpace (Vec (2^l)))
+  | l, j::js => @Prod.instMeasurableSpace (Vec (2^l)) (Noise k (nextSize k l j) js) inferInstance (noiseSpace k _ js)
+
+def noiseLaw (k : ℕ) : (l : ℕ) → (js : List Stage) → (ℕ → ℝ) → Measure (Noise k l js)
+  | l, [], ξ => law (2^l) (ξ 0)
+  | l, j::js, ξ => (law (2^l) (ξ 0)).prod (noiseLaw k (nextSize k l j) js (fun i => ξ (i+1)))
+
+def shift {M : Tests b} : {l : ℕ} → (old : Names b l) → (js : List Stage) → ℕ → World M k l js → Noise k l js → Score b
+  | _, old, [], _, _, r, w => r (cell old w)
+  | _, old, _::_, 0, _, r, w => r.1 (cell old w)
+  | _, old, _::js, t+1, x, r, w => r.1 (cell old w) + shift (nextNames old x.1) js t x.2 r.2 w
+
+def budget : List Stage → (ℕ → ℝ) → ℕ → ℝ
+  | [], ξ, _ => ξ 0
+  | _::_, ξ, 0 => ξ 0
+  | _::js, ξ, t+1 => ξ 0+budget js (fun i => ξ (i+1)) t
+
+axiom cumulative {M : Tests b} (P : Sampler M k) (p : ℝ) (m : ℕ) (hp : 0 < p) (hm : 0 < m)
+    {l : ℕ} (old : Names b l) (js : List Stage) (fits : ∀ j ∈ js, j.count*j.scale^2*p*m ≤ 4)
+    (ξ : ℕ → ℝ) (pos : ∀ i, 0 < ξ i) (t u : ℕ) (w : Assignment b) :
+    let μ := (Lax641446.FrozenScoreExperiment.law P l js).prod (noiseLaw k l js ξ)
+    let diff := fun z : Lax641446.FrozenScoreExperiment.Sample M k l js × Noise k l js =>
+      Lax641446.FrozenScoreExperiment.score old js t z.1 w + shift old js u z.1.2 z.2 w - Lax641446.FrozenScoreExperiment.score old js 0 z.1 w
+    Integrable diff μ ∧ (∫ z, |diff z| ∂μ) ≤ ((js.take t).map (allocation p m)).sum + budget js ξ u
+
+end
+
+end Lax641446.HistoryNoise
+end
