@@ -21036,6 +21036,1084 @@
       ]
     },
     {
+      "id": "lax-633021",
+      "state": "draft",
+      "environment": "v4.33.0",
+      "title": "QPTAS for Max Weight Independent Set in Graphs with Strongly Edge-Sublinear Separators",
+      "supersedes": "lax-263307",
+      "concepts": [
+        {
+          "id": "Lax633021.AlgorithmParameters",
+          "title": "Explicit integer budgets for the round-or-cut algorithm",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.AlmostEmbeddings",
+          "title": "Treewidth transfer through an almost-embedding",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.Amplification",
+          "title": "Amplifying a constant gap after subdividing the edges",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.BalancedPartitions",
+          "title": "Balanced closed parts certify a balanced separator",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.BinaryArithmetic",
+          "title": "Uniform polynomial simulation of word arithmetic",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.BinaryRouting",
+          "title": "Computing the switches of a binary permutation network",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.BitComputations",
+          "title": "Uniform polynomial costs for computations on binary words",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.BlowUpBagBounds",
+          "title": "Sublinear bag bounds survive independent blow-ups",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.BlowUpClasses",
+          "title": "Independent blow-up classes are hereditary",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.BlowUpDecompositions",
+          "title": "Lifting a tree decomposition through a bounded blow-up",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.BlowUpDeletion",
+          "title": "Deleting high-degree vertices in an independent blow-up",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.BlowUpIndependentSets",
+          "title": "Independent sets lift and project through a blow-up",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.BooleanBlocks",
+          "title": "Encoding a finite-alphabet computation by nonempty clauses of width at most 3",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.BoundaryLabels",
+          "title": "Local labels for shallow admissible subgraphs",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.BoundaryPieces",
+          "title": "Constant-size representatives for a bounded interface",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.BoundaryTables",
+          "title": "Finite tests and the commutative monoid of boundary states",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.BufferedEllipsoid",
+          "title": "Protected balls for the rounded ellipsoid method",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.CallProperties",
+          "title": "Feasible interiors, induced subgraphs and the initial call",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ChoiceReduction",
+          "title": "Reducing weighted induced subgraphs to weighted independent set",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ChooseScale",
+          "title": "Computing the grid parameters and handling empty clauses",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ClauseLayout",
+          "title": "Two permutations for the wiring of a formula",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ClauseTriangles",
+          "title": "Clause triangles with a linear edge bound",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.CMSO",
+          "title": "Counting monadic second-order logic on graphs",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.ComponentCutEncoding",
+          "title": "Integer coefficients of recursive separating cuts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ComponentCuts",
+          "title": "Valid separating inequalities from independent-set bounds",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ComponentTable",
+          "title": "Combining weighted interiors along a fixed boundary",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ComputedRounding",
+          "title": "Computing the recursive answer-or-cut decision",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ComputedSeparators",
+          "title": "Computing balanced light separators from registered flow-cut outputs",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ConditionalRoutes",
+          "title": "Conditioning graph routes on uniform endpoints",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ConditionedCosts",
+          "title": "Conditioning preserves bounded costs and total mass",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ConditioningDistribution",
+          "title": "Joint distributions for the entropy-decrease argument",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ConflictClasses",
+          "title": "Edge-sublinear separators for graphs of labelled choices",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ConnectedBags",
+          "title": "Bags meeting a connected vertex set",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ConnectedRepresentations",
+          "title": "Tree-decomposition transfer through connected vertex representations",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.CoordinateCatalog",
+          "title": "A computable catalog and index for moment coordinates",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.CostSamplingObstruction",
+          "title": "A width obstruction from sparse costs and bounded route loads",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.CoupledRouteSampling",
+          "title": "Coupled route sampling with shared vertex images",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.CoupledSamplingBounds",
+          "title": "A good coupled sample with bounded total route size",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.CutTraces",
+          "title": "Repeated cuts yield a balanced light separator",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.DenseBlocks",
+          "title": "Choosing a canonical block of Boolean clauses",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.DistanceProjection",
+          "title": "Infinity-distance projection LP and its separating dual",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.EdgeBagBounds",
+          "title": "Edge-sublinear separators imply edge-sublinear decomposition bags",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.EdgeDeletionWidth",
+          "title": "Treewidth loss under edge deletion",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.EdgeSublinearSeparators",
+          "title": "Strongly edge-sublinear separators",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.Entropy",
+          "title": "Entropy and adjacency mass",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.EntropyBounds",
+          "title": "Entropy lies between zero and the logarithm of the order",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.EntropyGap",
+          "title": "Edge mass bounds the average entropy decrease",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ExactSearch",
+          "title": "Exact separation with bounded integer cuts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ExhaustiveTargets",
+          "title": "Exhaustive search for small independent-set targets",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.FiniteProductSampling",
+          "title": "Finite product sampling and coordinate marginals",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ForcedSeparation",
+          "title": "The split flow-cut certificate must give a cheap separation",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.FormulaGrid",
+          "title": "From a 3-CNF to a system of local grid equations",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.FractionalCosts",
+          "title": "From a weighted query to fractional separator costs",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.GapTest",
+          "title": "Testing the amplified instance with integer arithmetic",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.GraphClasses",
+          "title": "Hereditary graph classes",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.GraphTables",
+          "title": "Realizing component tables on induced subgraphs",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.GridCNF",
+          "title": "A sparse Boolean gap reduction with adjustable grid parameters",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.GridGap",
+          "title": "A quantitative gap for local systems of grid identities",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.GridIdentities",
+          "title": "Certifying identities on an information grid",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.GridProgram",
+          "title": "Computing the coefficients of the grid equations",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.GridRouting",
+          "title": "Routing a permutation of a product grid",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.GridScale",
+          "title": "Choosing the dimension and a prime alphabet",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.GridSwitch",
+          "title": "Polynomial equations for a routed table",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.GridTranslation",
+          "title": "A uniform program for the Boolean gap formula",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.Hardness",
+          "title": "No PTAS for MIS unless NP is contained in SUBEXP",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax633021.HeavyConditioning",
+          "title": "Conditioning with a quantitative moment lower bound",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.HeavyRationalConditioning",
+          "title": "Exact rational search above the conditioning moment floor",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.HeavyRecursiveRounding",
+          "title": "Recursive rounding after discarding light parts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.HeavyVertices",
+          "title": "Saturating the heavy vertices and computing the residual target",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.HostRestriction",
+          "title": "Restricting an induced almost-embedding to its route union",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.IndependentBlowUp",
+          "title": "Independent blow-ups and projection",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.IndependentSetEncoding",
+          "title": "Canonical representations of weighted graphs and vertex sets",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.InducedEmbeddingWidth",
+          "title": "A class width bound obstructs induced route sampling",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.InducedRouteEdges",
+          "title": "Few edges in the graph induced by short routes",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.InducedSubgraph",
+          "title": "Maximum-weight induced subgraphs of bounded treewidth",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.InterfaceTypes",
+          "title": "Finite CMSO₂ types at a fixed incidence interface",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.IsolatedEmbeddingTransfer",
+          "title": "Almost-embedding transfer with isolated source vertices",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.LinearPieces",
+          "title": "Linear-size representatives for the joint feasibility test",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.LinearRelaxation",
+          "title": "The independent-set relaxation and its exact hull",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.LineChecks",
+          "title": "Charging tensor failures to grid points",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.LocalBlocks",
+          "title": "A bounded block of clauses per grid point",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.MainTheorem",
+          "title": "QPTAS for maximum-weight independent set",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax633021.MaxWeightIndependentSet",
+          "title": "Maximum-weight independent set as an optimization problem",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.MISClock",
+          "title": "A clock for calling the weighted independent set program",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.MISReduction",
+          "title": "From polynomial-time approximation to a faster 3-SAT algorithm",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.MomentLP",
+          "title": "The moment relaxation as an explicit rational linear program",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.NativeCatalog",
+          "title": "Encoding the moment-coordinate catalogue",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.NativeMomentLP",
+          "title": "Input encoding for the moment linear program",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.NativeRoundedStep",
+          "title": "A uniform RAM program for the rounded ellipsoid update",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.NearOracle",
+          "title": "The recursive oracle near the moment relaxation",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.NoBoundedLoadRoutes",
+          "title": "Sparse bounded-load route distributions are impossible",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.NoPTAS",
+          "title": "A weighted QPTAS but no PTAS even for unweighted MIS",
+          "type": "corollary"
+        },
+        {
+          "id": "Lax633021.NoQPTAS",
+          "title": "No quasipolynomial-time constant-factor approximation for MIS under WETH",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax633021.PackBlocks",
+          "title": "Joining local tests while bounding variable occurrences",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ParameterResources",
+          "title": "Quasipolynomial bounds for the computed algorithm budgets",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.PathCuts",
+          "title": "Cutting the replacement paths in a component",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.PathSampling",
+          "title": "Collision and length bounds for independently sampled paths",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.PointChecks",
+          "title": "A family of checks at each point of the encoding grid",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.PositiveSupport",
+          "title": "Deleting vertices of rounded weight zero",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.PositiveWeights",
+          "title": "Removing nonpositive weights",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.PowerBagBounds",
+          "title": "Integer power bounds on class decomposition bags",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.PowerBuilder",
+          "title": "Computing the graph and the comparison threshold",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.PowerClasses",
+          "title": "Hereditary classes of powers of even subdivisions",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.PowerMachine",
+          "title": "The uniform graph generator for the SAT algorithm",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.PowerPlan",
+          "title": "The SAT decision algorithm given the graph and threshold generator",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.PowerSize",
+          "title": "Size of the growing power and the SAT running-time exponent",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.PowerTreewidth",
+          "title": "Treewidth of induced subgraphs of lexicographic powers",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ProjectedOracle",
+          "title": "The projected round-or-cut search",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.QuasiReduction",
+          "title": "A quasipolynomial approximation would solve 3-SAT in time $2^{s^{1/2+o(1)}}$",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RamHistory",
+          "title": "Counting the ones written by a polynomially clocked word RAM",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RationalConditioning",
+          "title": "Rational conditioning and its candidate list",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RationalCutBuffer",
+          "title": "Rational cut normals preserve protected cubes after scaling",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RationalProjection",
+          "title": "Rational LP certificates for distance projection",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RationalWeights",
+          "title": "Recovering rational weights from the integer target",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RealSeparators",
+          "title": "Light partitions for a nonintegral total cost",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RecursionDepth",
+          "title": "Depth and approximation loss of balanced recursion",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RecursiveAlgorithm",
+          "title": "The recursive unweighted approximation algorithm",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.RecursiveRounding",
+          "title": "Combining independent sets on separated parts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RegisteredLP",
+          "title": "Decoding rational LP certificates",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.RelaxationFeasibility",
+          "title": "Independent-set encodings satisfy the relaxation",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RepeatedCutAccounting",
+          "title": "Cumulative separator cost over disjoint discarded shores",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RoundedOracleSearch",
+          "title": "A bounded rounded ellipsoid search with answer-or-cut replies",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RoundedTargets",
+          "title": "The integer target invariant at the root of the recursion",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RoundingBounds",
+          "title": "Rounding loses at most one weight unit per vertex",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RouteDistributions",
+          "title": "Graph-route distributions from high-value split flows",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RoutePruning",
+          "title": "Discarding long almost-embedding routes",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.RoutingNormalization",
+          "title": "Uniform endpoint normalization of finite path flows",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.SampledAlmostEmbeddings",
+          "title": "An induced almost-embedding from a good route sample",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.SamplingOutcomes",
+          "title": "Choosing a collision-free outcome with bounded total path length",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.SATParser",
+          "title": "Reading the unary 3-SAT representation in polynomial time",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.SeparatorComponents",
+          "title": "The components left by deleting a separator",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.SeparatorDecompositions",
+          "title": "Tree decompositions from recursive balanced separators",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.ShallowSets",
+          "title": "Keeping almost all the weight at bounded depth",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.SourceGraphs",
+          "title": "Controlled-size subcubic source graphs of linear treewidth",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.SplitPathProjection",
+          "title": "Projecting split paths and preserving endpoint loads",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.StackMachine",
+          "title": "Timed compilation of finite stack control to a deterministic multitape machine",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.StackTransfer",
+          "title": "Running finite stack programs on the archive RAM",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.StrongComponentGaps",
+          "title": "Quantitative gaps for recursive component cuts",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.SubpowerClass",
+          "title": "A hereditary class fixed by the subpolynomial divisor",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.TableRows",
+          "title": "The dynamic program on boundary states",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.TargetSearch",
+          "title": "Descending target search in Solve",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.TensorTest",
+          "title": "Locally testing tensor powers of an evaluation code",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.TreewidthTypes",
+          "title": "Finite states for a treewidth test under extension",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.TrivialModels",
+          "title": "Exact RAM programs when the sentence excludes a singleton",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.UnitCall",
+          "title": "Running a polynomial-time approximation program on a unit-weight graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.VertexSplitting",
+          "title": "Vertex splitting for the directed flow–cut algorithm",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WeakETH",
+          "title": "The Weak Exponential Time Hypothesis",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.WeakGap",
+          "title": "Almost linear size with subpolynomial degree and inverse gap",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WeakPower",
+          "title": "Compensating a subpolynomial inverse gap by a larger power",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WeightedAlgorithm",
+          "title": "The weighted independent-set approximation algorithm",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.WeightedConditioning",
+          "title": "Conditioning weighted moments",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WeightedCuts",
+          "title": "Weighted component cuts on the exact target hull",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WeightedEntropy",
+          "title": "Entropy decrease with positive edge moments",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WeightedIndependentSet",
+          "title": "Weighted independent sets",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.WeightedMachine",
+          "title": "A uniform RAM program for weighted induced subgraphs",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WeightedOracle",
+          "title": "The weighted round-or-cut oracle on a nontrivial call",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WeightedProjection",
+          "title": "Projecting an unweighted approximation gives a weighted approximation",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WeightedQPTAS",
+          "title": "A deterministic QPTAS for weighted induced subgraphs",
+          "type": "theorem"
+        },
+        {
+          "id": "Lax633021.WeightedRecursion",
+          "title": "Fixed recursion parameters and the descending target algorithm",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WeightedRelaxation",
+          "title": "Validity of the weighted moment constraints",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WeightedResources",
+          "title": "Quasipolynomial bounds for the weighted search parameters",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WeightedSearch",
+          "title": "Integer separation and exact search for a weighted target",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WeightedTrace",
+          "title": "Correctness of the weighted recursion from its query outcomes",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WeightRounding",
+          "title": "Scaling weights to integer multiplicities",
+          "type": "definition"
+        },
+        {
+          "id": "Lax633021.WidthCheck",
+          "title": "A finite test for the width of a small graph",
+          "type": "lemma"
+        },
+        {
+          "id": "Lax633021.WidthGrowth",
+          "title": "Polynomial order bound from the sampled width inequality",
+          "type": "lemma"
+        }
+      ],
+      "proofs": [
+        "Lax633021Proofs.AlgorithmParameters.budgets",
+        "Lax633021Proofs.AlgorithmParameters.conditioning_floor",
+        "Lax633021Proofs.AlgorithmParameters.protected_radius",
+        "Lax633021Proofs.AlmostEmbeddings.transfer_decomposition",
+        "Lax633021Proofs.Amplification.amplify",
+        "Lax633021Proofs.BalancedPartitions.balanced_separator",
+        "Lax633021Proofs.BinaryArithmetic.basic",
+        "Lax633021Proofs.BinaryRouting.solve",
+        "Lax633021Proofs.BitComputations.decision",
+        "Lax633021Proofs.BitComputations.loop",
+        "Lax633021Proofs.BlowUpBagBounds.blowup_power_bag_bound",
+        "Lax633021Proofs.BlowUpBagBounds.blowup_sublinear_bag_bound",
+        "Lax633021Proofs.BlowUpClasses.copy_graph_mem",
+        "Lax633021Proofs.BlowUpClasses.hereditary_closure",
+        "Lax633021Proofs.BlowUpDecompositions.bounded_blowup_decomposition",
+        "Lax633021Proofs.BlowUpDeletion.deletion_decomposition",
+        "Lax633021Proofs.BlowUpDeletion.high_degree_card",
+        "Lax633021Proofs.BlowUpDeletion.power_bound",
+        "Lax633021Proofs.BlowUpIndependentSets.lift_cardinality",
+        "Lax633021Proofs.BlowUpIndependentSets.lift_independent",
+        "Lax633021Proofs.BlowUpIndependentSets.project_independent",
+        "Lax633021Proofs.BlowUpIndependentSets.projection_capacity",
+        "Lax633021Proofs.BooleanBlocks.combine",
+        "Lax633021Proofs.BooleanBlocks.compile",
+        "Lax633021Proofs.BoundaryPieces.representatives",
+        "Lax633021Proofs.BoundaryTables.states",
+        "Lax633021Proofs.BoundaryTests.tests",
+        "Lax633021Proofs.BufferedEllipsoid.coordinate_ball_bound",
+        "Lax633021Proofs.BufferedEllipsoid.initial_ball",
+        "Lax633021Proofs.BufferedEllipsoid.integer_normal_norm",
+        "Lax633021Proofs.BufferedEllipsoid.scaled_cube_norm",
+        "Lax633021Proofs.CallProperties.hereditary",
+        "Lax633021Proofs.CallProperties.root",
+        "Lax633021Proofs.ChoiceReduction.reduce",
+        "Lax633021Proofs.ChooseScale.choose",
+        "Lax633021Proofs.ClauseLayout.wire",
+        "Lax633021Proofs.ClauseTriangles.independence",
+        "Lax633021Proofs.ClauseTriangles.sparse",
+        "Lax633021Proofs.ComponentCutEncoding.evaluation_identity",
+        "Lax633021Proofs.ComponentCuts.valid_cut",
+        "Lax633021Proofs.ComponentTable.combine",
+        "Lax633021Proofs.ComputedRounding.collect_correct",
+        "Lax633021Proofs.ComputedSeparators.light_separator",
+        "Lax633021Proofs.ConditionalRoutes.conditional_correct",
+        "Lax633021Proofs.ConditionalRoutes.independent_pair_mixture",
+        "Lax633021Proofs.ConditionalRoutes.mixture_identity",
+        "Lax633021Proofs.ConditionedCosts.conditioning_invariants",
+        "Lax633021Proofs.ConditioningDistribution.distribution_identities",
+        "Lax633021Proofs.ConflictClasses.closed",
+        "Lax633021Proofs.ConnectedBags.meeting_connected",
+        "Lax633021Proofs.ConnectedRepresentations.transfer_decomposition",
+        "Lax633021Proofs.CoordinateCatalog.catalog_bound",
+        "Lax633021Proofs.CoordinateCatalog.catalog_complete",
+        "Lax633021Proofs.CoordinateCatalog.catalog_positive",
+        "Lax633021Proofs.CoordinateCatalog.catalog_two",
+        "Lax633021Proofs.CostSamplingObstruction.cost_width_obstruction",
+        "Lax633021Proofs.CoupledRouteSampling.joint_normalized",
+        "Lax633021Proofs.CoupledRouteSampling.joint_valid",
+        "Lax633021Proofs.CoupledRouteSampling.nonincident_edge_law",
+        "Lax633021Proofs.CoupledRouteSampling.single_edge_law",
+        "Lax633021Proofs.CoupledSamplingBounds.bad_probability_bound",
+        "Lax633021Proofs.CoupledSamplingBounds.good_route_sample",
+        "Lax633021Proofs.CoupledSamplingBounds.total_length_expectation",
+        "Lax633021Proofs.CutTraces.trace_correct",
+        "Lax633021Proofs.DenseBlocks.choose",
+        "Lax633021Proofs.DistanceProjection.dual_normal",
+        "Lax633021Proofs.DistanceProjection.objective_bounded",
+        "Lax633021Proofs.DistanceProjection.optimal_gap",
+        "Lax633021Proofs.DistanceProjection.primal_characterization",
+        "Lax633021Proofs.DistanceProjection.projection_feasible_iff",
+        "Lax633021Proofs.EdgeBagBounds.sublinear_bag_bound",
+        "Lax633021Proofs.EdgeDeletionWidth.restore_edges",
+        "Lax633021Proofs.EntropyBounds.entropy_bounds",
+        "Lax633021Proofs.EntropyGap.average_entropy_gap",
+        "Lax633021Proofs.ExactSearch.correct",
+        "Lax633021Proofs.ExhaustiveTargets.candidate_complete",
+        "Lax633021Proofs.ExhaustiveTargets.search_correct",
+        "Lax633021Proofs.FiniteProductSampling.embedding_marginal",
+        "Lax633021Proofs.FiniteProductSampling.normalized",
+        "Lax633021Proofs.ForcedSeparation.certificate_separation",
+        "Lax633021Proofs.FormulaGrid.construction",
+        "Lax633021Proofs.FormulaGrid.reduction",
+        "Lax633021Proofs.FractionalCosts.select",
+        "Lax633021Proofs.GapTest.distinguish",
+        "Lax633021Proofs.GraphTables.realize",
+        "Lax633021Proofs.GridCNF.reduce",
+        "Lax633021Proofs.GridGap.gap",
+        "Lax633021Proofs.GridIdentities.certify",
+        "Lax633021Proofs.GridIdentities.encode",
+        "Lax633021Proofs.GridProgram.construct",
+        "Lax633021Proofs.GridRouting.layers",
+        "Lax633021Proofs.GridScale.exists_scale",
+        "Lax633021Proofs.GridScale.overhead",
+        "Lax633021Proofs.GridScale.reduction",
+        "Lax633021Proofs.GridSwitch.build",
+        "Lax633021Proofs.GridSwitch.transmit",
+        "Lax633021Proofs.GridTranslation.generate",
+        "Lax633021Proofs.Hardness.for_exponent",
+        "Lax633021Proofs.Hardness.hereditary",
+        "Lax633021Proofs.Hardness.inapproximability",
+        "Lax633021Proofs.Hardness.no_constant_factor",
+        "Lax633021Proofs.Hardness.separation",
+        "Lax633021Proofs.Hardness.two_thirds",
+        "Lax633021Proofs.HeavyConditioning.heavy_entropy_decrease",
+        "Lax633021Proofs.HeavyConditioning.heavy_low_edge_cost",
+        "Lax633021Proofs.HeavyRationalConditioning.search_correct",
+        "Lax633021Proofs.HeavyRecursiveRounding.heavy_union_size",
+        "Lax633021Proofs.HeavyRecursiveRounding.ignored_cost",
+        "Lax633021Proofs.HeavyVertices.residual",
+        "Lax633021Proofs.HostRestriction.restrict_to_route_union",
+        "Lax633021Proofs.InducedEmbeddingWidth.sampled_width_bound",
+        "Lax633021Proofs.InducedEmbeddingWidth.transfer_class_bound",
+        "Lax633021Proofs.InducedEmbeddingWidth.treewidth_after_pruning",
+        "Lax633021Proofs.InducedRouteEdges.edge_bound",
+        "Lax633021Proofs.InterfaceTypes.composition",
+        "Lax633021Proofs.InterfaceTypes.small",
+        "Lax633021Proofs.IsolatedEmbeddingTransfer.transfer_decomposition",
+        "Lax633021Proofs.LabelComplete.complete",
+        "Lax633021Proofs.LabelSound.sound",
+        "Lax633021Proofs.LinearPieces.linear",
+        "Lax633021Proofs.LineChecks.count",
+        "Lax633021Proofs.LocalBlocks.localize",
+        "Lax633021Proofs.MainTheorem.exists_qptas",
+        "Lax633021Proofs.MISClock.run",
+        "Lax633021Proofs.MISReduction.reduction",
+        "Lax633021Proofs.MomentLP.decode_encode",
+        "Lax633021Proofs.MomentLP.evaluate_encoding",
+        "Lax633021Proofs.MomentLP.primal_characterization",
+        "Lax633021Proofs.MomentLP.single_row_value",
+        "Lax633021Proofs.NativeRoundedStep.exists_program",
+        "Lax633021Proofs.NoBoundedLoadRoutes.no_bounded_load_routes",
+        "Lax633021Proofs.NoQPTAS.inapproximability",
+        "Lax633021Proofs.PackBlocks.pack",
+        "Lax633021Proofs.ParameterResources.resource_bound",
+        "Lax633021Proofs.PathCuts.decomposition",
+        "Lax633021Proofs.PathSampling.adjacency_union_bound",
+        "Lax633021Proofs.PathSampling.collision_union_bound",
+        "Lax633021Proofs.PathSampling.expected_size_identity",
+        "Lax633021Proofs.PathSampling.sampling_bounds",
+        "Lax633021Proofs.PointChecks.checks",
+        "Lax633021Proofs.PositiveSupport.restrict",
+        "Lax633021Proofs.PositiveWeights.nonpositive_case",
+        "Lax633021Proofs.PositiveWeights.signed_weight_transfer",
+        "Lax633021Proofs.PowerBagBounds.root_bag_bound",
+        "Lax633021Proofs.PowerBuilder.generate",
+        "Lax633021Proofs.PowerPlan.solve",
+        "Lax633021Proofs.PowerPlan.targets",
+        "Lax633021Proofs.PowerSize.bound",
+        "Lax633021Proofs.PowerTreewidth.power_bound",
+        "Lax633021Proofs.PowerTreewidth.sharp",
+        "Lax633021Proofs.QuasiReduction.reduction",
+        "Lax633021Proofs.RamHistory.simulate",
+        "Lax633021Proofs.RationalConditioning.candidate_bound",
+        "Lax633021Proofs.RationalConditioning.candidate_complete",
+        "Lax633021Proofs.RationalCutBuffer.central_buffer",
+        "Lax633021Proofs.RationalCutBuffer.denominator_positive",
+        "Lax633021Proofs.RationalCutBuffer.dot_stable",
+        "Lax633021Proofs.RationalCutBuffer.integer_normal_cast",
+        "Lax633021Proofs.RationalCutBuffer.normal_nonzero",
+        "Lax633021Proofs.RationalCutBuffer.scaled_cleared_cut",
+        "Lax633021Proofs.RationalProjection.classify_correct",
+        "Lax633021Proofs.RationalWeights.transfer",
+        "Lax633021Proofs.RealSeparators.partitions",
+        "Lax633021Proofs.RecursionDepth.approximation_transfer",
+        "Lax633021Proofs.RecursionDepth.balanced_decrease",
+        "Lax633021Proofs.RecursionDepth.logarithmic_bound",
+        "Lax633021Proofs.RecursiveRounding.combine_independent",
+        "Lax633021Proofs.RelaxationFeasibility.hull_feasible",
+        "Lax633021Proofs.RelaxationFeasibility.indicator_feasible",
+        "Lax633021Proofs.RepeatedCutAccounting.total_cut_cost",
+        "Lax633021Proofs.RootTrace.root",
+        "Lax633021Proofs.RoundedOracleSearch.center_encoding_bound",
+        "Lax633021Proofs.RoundedOracleSearch.search_complete",
+        "Lax633021Proofs.RoundedOracleSearch.search_sound",
+        "Lax633021Proofs.RoundedOracleSearch.shape_encoding_bound",
+        "Lax633021Proofs.RoundedTargets.recorded_result",
+        "Lax633021Proofs.RoundedTargets.root_algorithm",
+        "Lax633021Proofs.RoundingBounds.pointwise_bounds",
+        "Lax633021Proofs.RoundingBounds.set_rounding_loss",
+        "Lax633021Proofs.RoundingBounds.total_copy_bound",
+        "Lax633021Proofs.RouteDistributions.finite_routes",
+        "Lax633021Proofs.RouteDistributions.split_arc_distribution",
+        "Lax633021Proofs.RoutePruning.long_edge_count",
+        "Lax633021Proofs.RoutePruning.prune_routes",
+        "Lax633021Proofs.RoutingNormalization.normalization_correct",
+        "Lax633021Proofs.RoutingNormalization.normalized_load_bound",
+        "Lax633021Proofs.SampledAlmostEmbeddings.exists_induced_almost_embedding",
+        "Lax633021Proofs.SamplingOutcomes.good_outcome",
+        "Lax633021Proofs.SamplingOutcomes.markov_bound",
+        "Lax633021Proofs.SATParser.parse",
+        "Lax633021Proofs.SeparatorDecompositions.glue_bound",
+        "Lax633021Proofs.SeparatorDecompositions.recursive_bag_bound",
+        "Lax633021Proofs.Separators.separators",
+        "Lax633021Proofs.ShallowSets.keep",
+        "Lax633021Proofs.SourceGraphs.controlled_family",
+        "Lax633021Proofs.SplitPathProjection.capacity_arc_count",
+        "Lax633021Proofs.SplitPathProjection.project_simple_path",
+        "Lax633021Proofs.SplitPathProjection.split_support_projection",
+        "Lax633021Proofs.StackMachine.compile",
+        "Lax633021Proofs.StackTransfer.compile",
+        "Lax633021Proofs.StrongComponentGaps.coefficient_l1",
+        "Lax633021Proofs.StrongComponentGaps.component_gap",
+        "Lax633021Proofs.StrongComponentGaps.evaluation_stable",
+        "Lax633021Proofs.StrongComponentGaps.query_gap",
+        "Lax633021Proofs.SubpowerClass.inclusion",
+        "Lax633021Proofs.SubpowerClass.structure_bound",
+        "Lax633021Proofs.TableRows.optimal",
+        "Lax633021Proofs.TableRows.recover",
+        "Lax633021Proofs.TargetSearch.search_correct",
+        "Lax633021Proofs.TensorTest.robust",
+        "Lax633021Proofs.TreewidthTypes.finite",
+        "Lax633021Proofs.TrivialModels.execution",
+        "Lax633021Proofs.UniformPower.generate",
+        "Lax633021Proofs.UnitCall.run",
+        "Lax633021Proofs.VertexSplitting.flow_or_separation",
+        "Lax633021Proofs.VertexSplitting.separator_cost_bound",
+        "Lax633021Proofs.VertexSplitting.small_cut_cost",
+        "Lax633021Proofs.VertexSplitting.small_cut_separation",
+        "Lax633021Proofs.VertexSplitting.split_certificate",
+        "Lax633021Proofs.WeakGap.estimates",
+        "Lax633021Proofs.WeakGap.gap",
+        "Lax633021Proofs.WeakPower.separate",
+        "Lax633021Proofs.WeakPower.time",
+        "Lax633021Proofs.WeightedConditioning.condition",
+        "Lax633021Proofs.WeightedCuts.valid",
+        "Lax633021Proofs.WeightedEntropy.entropy_drop",
+        "Lax633021Proofs.WeightedMachine.implementation",
+        "Lax633021Proofs.WeightedOracle.inspect",
+        "Lax633021Proofs.WeightedProjection.approximation_transfer",
+        "Lax633021Proofs.WeightedQPTAS.exists_qptas",
+        "Lax633021Proofs.WeightedRecursion.branch",
+        "Lax633021Proofs.WeightedRelaxation.valid",
+        "Lax633021Proofs.WeightedResources.bounds",
+        "Lax633021Proofs.WeightedSearch.search",
+        "Lax633021Proofs.WeightedTrace.correct",
+        "Lax633021Proofs.WidthCheck.test",
+        "Lax633021Proofs.WidthGrowth.order_bound"
+      ]
+    },
+    {
       "id": "lax-637351",
       "state": "registered",
       "environment": "v4.33.0",

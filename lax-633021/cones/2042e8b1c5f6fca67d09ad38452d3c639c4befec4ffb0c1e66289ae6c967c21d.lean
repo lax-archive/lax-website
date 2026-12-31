@@ -1,0 +1,241 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Algebra.Group.Defs
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Combinatorics.SimpleGraph.Clique
+import Mathlib.Combinatorics.SimpleGraph.Maps
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.Fin.Basic
+import Mathlib.Data.Fin.Tuple.Basic
+import Mathlib.Data.Finset.Card
+import Mathlib.Data.Fintype.Pi
+import Mathlib.Data.Fintype.Prod
+import Mathlib.Data.Fintype.Sum
+import Mathlib.Data.List.Basic
+import Mathlib.Data.Nat.Factorial.Basic
+import Mathlib.Data.Nat.Lattice
+import Mathlib.Data.Set.Card
+import Mathlib.LinearAlgebra.Lagrange
+import Mathlib.Logic.Equiv.Defs
+import Mathlib.Logic.Equiv.Fin.Basic
+
+-- Lax633021.BooleanBlocks
+section
+namespace Lax633021.BooleanBlocks
+
+variable {U K : Type}
+
+def cost (q : ℕ) := (q+1)^3
+
+end Lax633021.BooleanBlocks
+end
+
+-- Lax489179.Satisfiability
+section
+namespace Lax489179.Satisfiability
+
+abbrev Literal (n : ℕ) := Fin n × Bool
+
+abbrev Clause (n : ℕ) := List (Literal n)
+
+structure Formula where
+  numVars : ℕ
+  clauses : List (Clause numVars)
+
+def Satisfiable (F : Formula) : Prop :=
+  ∃ assignment : Fin F.numVars → Bool,
+    ∀ clause ∈ F.clauses, ∃ literal ∈ clause, assignment literal.1 = literal.2
+
+def WidthAtMost (k : ℕ) (F : Formula) : Prop :=
+  ∀ clause ∈ F.clauses, clause.length ≤ k
+
+end Lax489179.Satisfiability
+end
+
+-- Lax956329.Instances
+section
+namespace Lax956329.Instances
+end Lax956329.Instances
+end
+
+-- Lax633021.PowerClasses
+section
+namespace Lax633021.PowerClasses
+end Lax633021.PowerClasses
+end
+
+-- Lax633021.ClauseTriangles
+section
+namespace Lax633021.ClauseTriangles
+
+open Lax489179.Satisfiability Lax956329.Instances PowerClasses
+
+open scoped Classical
+
+abbrev Row (P : Formula) := Fin P.clauses.length
+
+abbrev NonemptyRows (P : Formula) := ∀ i : Row P, P.clauses.get i ≠ []
+
+noncomputable def occurrences (P : Formula) (x : Fin P.numVars) : Finset (Row P) :=
+  Finset.univ.filter fun i => ∃ l ∈ P.clauses.get i, l.1 = x
+
+noncomputable def satisfied (P : Formula) (a : Fin P.numVars → Bool) : Finset (Row P) :=
+  Finset.univ.filter fun i => ∃ l ∈ P.clauses.get i, a l.1 = l.2
+
+end Lax633021.ClauseTriangles
+end
+
+-- Lax633021.ClauseLayout
+section
+namespace Lax633021.ClauseLayout
+end Lax633021.ClauseLayout
+end
+
+-- Lax633021.TensorTest
+section
+namespace Lax633021.TensorTest
+
+open Polynomial
+
+open scoped Classical
+
+variable {X K : Type} [Field K] {d : ℕ}
+
+variable [Fintype X]
+
+def loss (d : ℕ) := 2 ^ (3 * d * d)
+
+end Lax633021.TensorTest
+end
+
+-- Lax633021.GridIdentities
+section
+namespace Lax633021.GridIdentities
+end Lax633021.GridIdentities
+end
+
+-- Lax633021.GridGap
+section
+namespace Lax633021.GridGap
+
+open TensorTest GridIdentities
+
+open scoped Classical
+
+variable {X K I J : Type} [Field K] {d : ℕ}
+
+variable [Fintype X]
+
+variable [Fintype I] [Fintype J]
+
+def factor (q d L : ℕ) := 2^d*((L+d+q)*loss d+1)
+
+end Lax633021.GridGap
+end
+
+-- Lax633021.GridSwitch
+section
+namespace Lax633021.GridSwitch
+end Lax633021.GridSwitch
+end
+
+-- Lax633021.FormulaGrid
+section
+namespace Lax633021.FormulaGrid
+end Lax633021.FormulaGrid
+end
+
+-- Lax633021.LineChecks
+section
+namespace Lax633021.LineChecks
+end Lax633021.LineChecks
+end
+
+-- Lax633021.PointChecks
+section
+namespace Lax633021.PointChecks
+
+open LineChecks FormulaGrid GridGap GridSwitch TensorTest ClauseLayout
+
+open ClauseTriangles Lax489179.Satisfiability
+
+variable {X K I J : Type} [Field K] {d : ℕ}
+
+def charge (q d m t : ℕ) :=
+  let area := 3^d*q^2
+  m*area + t*(d*area+1+d*q)
+
+def loss (q d : ℕ) :=
+  factor q d (3+q^2) * charge q d (1+3*(2*d+1)) (6+3*(2*d))
+
+end Lax633021.PointChecks
+end
+
+-- Lax633021.LocalBlocks
+section
+namespace Lax633021.LocalBlocks
+
+open TensorTest GridGap GridSwitch FormulaGrid PointChecks BooleanBlocks
+
+open scoped Classical
+
+variable {X K : Type} {d : ℕ}
+
+variable [Field K] [Fintype K]
+
+def addends (s b : ℕ) := 1+s*(b+1)
+
+def readSize (k : ℕ) := addends k 1
+
+def compareSize (k a b : ℕ) := cost k*(a+b+1)+1
+
+def lineSize (d q k : ℕ) :=
+  d*(q*compareSize k (readSize k) (addends q (readSize k+2)))
+
+def equationSize (q k : ℕ) :=
+  5*readSize k + 10 + addends q (readSize k+2)
+
+def blockSize (d q k : ℕ) :=
+  (1+3*(2*d+1))*lineSize d q k + (6+3*(2*d))*
+    (d*lineSize d q k +
+      (compareSize k (equationSize q k) (addends d (readSize k)) +
+        d*(q*compareSize k (readSize k) 1)))
+
+end Lax633021.LocalBlocks
+end
+
+-- Lax633021.GridCNF
+section
+namespace Lax633021.GridCNF
+
+open LocalBlocks ClauseTriangles Lax489179.Satisfiability
+
+def labels (d : ℕ) := (1+3*(2*d+1))+(6+3*(2*d))*d
+
+def rows (d q k : ℕ) := blockSize d q k+1
+
+def degree (d q k : ℕ) := (1+d*q)*rows d q k
+
+def inverse (d q k : ℕ) := rows d q k * PointChecks.loss q d
+
+def Result (P Q : Formula) (d q k : ℕ) :=
+  WidthAtMost 3 Q ∧ NonemptyRows Q ∧ 0 < Q.clauses.length ∧
+  Q.numVars ≤ q^d * (labels d*k+blockSize d q k) ∧
+  q^d ≤ Q.clauses.length ∧ Q.clauses.length ≤ q^d * rows d q k ∧
+  (∀ v, (occurrences Q v).card ≤ degree d q k) ∧
+  (Satisfiable P → Satisfiable Q) ∧
+  (¬ Satisfiable P → ∀ a, Q.clauses.length ≤
+    inverse d q k * (Q.clauses.length - (satisfied Q a).card))
+
+axiom reduce {X K : Type} [Field K] [Fintype K] [Fintype X] [Nonempty X]
+    (v : X → K) (hv : Function.Injective v) (H : Finset X)
+    (hp : 0 < H.card) (hs : 4*H.card ≤ Fintype.card X) (d : ℕ)
+    (P : Formula) (hw : WidthAtMost 3 P) (h : NonemptyRows P)
+    (room : P.clauses.length*3 ≤ H.card^d) :
+    ∃ Q : Formula, Result P Q d (Fintype.card X) (Fintype.card K)
+
+end Lax633021.GridCNF
+end

@@ -1,0 +1,2984 @@
+import Lax633021.WeakPower
+import Lax633021Proofs.GapTest
+import Lax633021Proofs.Amplification
+import Lax633021Proofs.PowerSize
+
+namespace Lax633021Proofs.WeakPower
+
+open Lax489179.Satisfiability Lax633021 WeightedIndependentSet
+open Lax633021.ClauseTriangles Lax633021.GridCNF Lax633021.GridScale
+open Lax633021.WeakETH Lax633021.WeakGap Lax633021.GapTest Lax633021.MISReduction
+open Lax633021.PowerClasses Real
+
+/--
+---
+conclusion: Lax633021.WeakPower.separate
+---
+Use the quantitative amplification inequality with the actual
+occurrence and gap bounds of this instance. The multiplier cancels
+both losses, leaving $R+1>R$. The unit-weight comparison then
+distinguishes satisfiability.
+-/
+theorem separate (a : ℚ) (ρ : ℝ) (P Q : Formula) (d q : ℕ)
+    (result : Result P Q d q q) (h : NonemptyRows Q) :
+    let F := graph Q h
+    let r := rounds a F
+    let k := multiple ⌈ρ⌉₊ d q * r
+    (∃ x, Numbered F r k x) ∧
+      ∀ x, Numbered F r k x →
+        x ∈ unitInstances (powerClass a) ∧
+        x.order = (3 * Q.clauses.length + 2 * r * edgeCount F) ^ k ∧
+        ∀ y, Lax213208.Approximation.IsApproximation MaxWeightIndependentSet ρ x y →
+          (Satisfiable P ↔ (r * edgeCount F + Q.clauses.length) ^ k ≤ ⌈ρ⌉₊ * y.2.card) := by
+  obtain ⟨hw,_,hq,oc,hg⟩ := Lax633021.WeakGap.gap P Q d q result
+  have den : 0 < denominator d q := by unfold denominator; omega
+  have hc : 0 < multiple ⌈ρ⌉₊ d q := by unfold multiple; positivity
+  let b := 3*(2+3*occurrence d q)
+  have large : (⌈ρ⌉₊:ℝ) < multiple ⌈ρ⌉₊ d q * ((1/(denominator d q:ℝ)) / (b+1:ℝ)) := by
+    have eq : multiple ⌈ρ⌉₊ d q = (⌈ρ⌉₊+1)*(b+1)*denominator d q := rfl
+    rw [eq]
+    push_cast
+    field_simp
+    linarith
+  exact GapTest.at_scale a ρ _ _ _ hc
+    (Amplification.at_scale _ _ _ _ (by positivity) hc large) Q (Satisfiable P) hg hw hq oc h
+
+
+private theorem analytic (s q t r C D : ℕ) (W A a ε η : ℝ)
+    (ha : 0 < a) (ha' : a ≤ 1) (he : 0 < ε) (he' : ε ≤ 1) (he'' : ε ≤ η/2)
+    (hw : 1 ≤ W) (hw' : W^5 ≤ A * ((s:ℝ)+1)^(η/2))
+    (hc : (C:ℝ) ≤ W) (hq : (q:ℝ) ≤ (s+1:ℝ)*W) (ht : (t:ℝ) ≤ W*q)
+    (hr : r = ⌈(t : ℝ) ^ a⌉₊) :
+    let n := (3*q+2*r*t)^(C*r)
+    (((s+2+n)^D : ℕ):ℝ) ≤
+      (2:ℝ)^((((D:ℝ)+1)*7/ε*64*A/log 2)*((s:ℝ)+1)^(a+η)) := by
+  let S := (s:ℝ)+1
+  have hs : 1 ≤ S := by unfold S; simp
+  let U := (8*W^2)*S
+  have u : 8*S ≤ U := by
+    unfold U
+    exact mul_le_mul_of_nonneg_right (le_mul_of_one_le_right (by norm_num)
+      (one_le_pow₀ hw)) (by positivity)
+  have u' : 3*(q:ℝ) ≤ U := by
+    calc
+      _ ≤ 3*(S*W) := by gcongr
+      _ = (3*W)*S := by ring
+      _ ≤ U := by unfold U; gcongr <;> nlinarith
+  have u'' : (t:ℝ) ≤ U := by
+    calc
+      _ ≤ W*(S*W) := ht.trans (mul_le_mul_of_nonneg_left hq (by positivity))
+      _ = W^2*S := by ring
+      _ ≤ U := by unfold U; gcongr; nlinarith [sq_nonneg W]
+  have l := log_pos (by norm_num : (1:ℝ)<2)
+  have hpow : U^(a+ε) ≤ (64*W^4)*S^(a+ε) := by
+    unfold U
+    rw [mul_rpow (by positivity) (by positivity)]
+    apply mul_le_mul_of_nonneg_right _ (by positivity)
+    calc
+      _ ≤ (8*W^2)^(2:ℝ) := rpow_le_rpow_of_exponent_le (by nlinarith) (by linarith)
+      _ = _ := by rw [rpow_two]; ring
+  have hmass : W^5*S^(a+ε) ≤ A*S^(a+η) := by
+    have hA : 0 ≤ A := nonneg_of_mul_nonneg_left ((by positivity : 0 ≤ W^5).trans hw')
+      (by positivity : 0 < S^(η/2))
+    calc
+      _ ≤ (A*S^(η/2))*S^(a+ε) := by gcongr
+      _ = A*S^(η/2+(a+ε)) := by rw [mul_assoc,← rpow_add (by positivity : 0 < S)]
+      _ ≤ _ := mul_le_mul_of_nonneg_left (rpow_le_rpow_of_exponent_le hs (by linarith)) hA
+  dsimp only
+  push_cast
+  apply (log_le_log_iff (by positivity) (by positivity)).mp
+  rw [log_rpow (by norm_num : (0:ℝ) < 2)]
+  apply (PowerSize.estimate s q t r C D U a ε ha ha' he (by linarith)
+    (by unfold S at u; linarith) u' u'' hr).trans
+  calc
+    _ ≤ ((D:ℝ)+1)*(7*W)/ε*((64*W^4)*S^(a+ε)) := by gcongr; linarith
+    _ = ((D:ℝ)+1)*7/ε*64*(W^5*S^(a+ε)) := by ring
+    _ ≤ ((D:ℝ)+1)*7/ε*64*(A*S^(a+η)) := by gcongr
+    _ = _ := by unfold S; field_simp
+
+
+
+/--
+---
+conclusion: Lax633021.WeakPower.time
+---
+Bound all varying factors by $W=2^{Cd^2}$. Take $U=8W^2(s+1)$
+in the power estimate. The loss in the logarithm of the running time
+is bounded by a constant times $W^5$, which fits into the slack
+$(s+1)^{\eta/2}$ up to a constant. The other half of the slack
+absorbs the logarithm of the base.
+-/
+theorem time (a : ℚ) (ha : 0 < a) (ha' : a < 1) (η : ℝ) (he : 0 < η) (R D : ℕ) :
+    ∃ c : ℝ, 0 < c ∧ ∀ P Q d q, Scale (size P) d q → Result P Q d q q →
+      ∀ h : NonemptyRows Q,
+        let t := edgeCount (graph Q h)
+        let r := rounds a (graph Q h)
+        let n := (3*Q.clauses.length + 2*r*t) ^ (multiple R d q * r)
+        (((size P + 2 + n) ^ D : ℕ) : ℝ) ≤ (2 : ℝ) ^ (c * (size P + 1 : ℝ) ^ ((a:ℝ) + η)) := by
+  obtain ⟨C,hc⟩ := Lax633021.WeakGap.estimates R
+  obtain ⟨A,hA,hb⟩ := Lax633021.GridScale.overhead (5*C) (η/2) (by positivity)
+  have lg := log_pos (by norm_num : (1:ℝ)<2)
+  let ε := min (η/2) 1
+  have hp : 0 < ε := by unfold ε; positivity
+  refine ⟨((D:ℝ)+1)*7/ε*64*A/log 2,by positivity,?_⟩
+  intro P Q d q hs hr h
+  obtain ⟨sizeQ,deg,_,mult⟩ := hc P Q d q hs hr
+  obtain ⟨_,_,hq,oc,_⟩ := Lax633021.WeakGap.gap P Q d q hr
+  have t := (Lax633021.ClauseTriangles.sparse Q hq h _ oc).2.2
+  have side' := hb _ _ _ hs
+  rw [show 5*C*d^2 = C*d^2*5 by ring,pow_mul] at side'
+  dsimp only
+  have b : Q.clauses.length ≤ (size P+1)*2^(C*d^2) :=
+    (Nat.le_add_left _ Q.numVars).trans sizeQ
+  apply analytic _ _ _ _ _ D _ A _ ε η (by exact_mod_cast ha) (by exact_mod_cast ha'.le)
+    hp (min_le_right _ _) (min_le_left _ _) (one_le_pow₀ (by norm_num)) side'
+    (by exact_mod_cast mult) (by exact_mod_cast b)
+    (by exact_mod_cast t.trans (Nat.mul_le_mul_right _ deg)) rfl
+
+
+end Lax633021Proofs.WeakPower
+import Lax633021.WeightedAlgorithm
+import Mathlib.Tactic
+
+namespace Lax633021Proofs.WeightedAlgorithm
+
+open Lax633021.WeightedAlgorithm Lax633021.WeightRounding Lax633021.IndependentBlowUp
+open Lax633021.PositiveWeights Lax633021.WeightedIndependentSet
+open Lax633021.GraphClasses Lax633021.BlowUpClasses Lax633021.EdgeSublinearSeparators
+
+theorem relabel_approximation {n : ℕ} (G : SimpleGraph (Fin n)) (copies : Fin n → ℕ)
+    (δ : ℚ) (I : Finset (Fin (∑ v, copies v)))
+    (hI : IsApproximation (numbered G copies) (fun _ => 1) δ I) :
+    IsCardinalityApproximation G copies δ (I.image (labeling copies)) := by
+  refine ⟨?_, ?_⟩
+  · intro u hu v hv huv
+    obtain ⟨i, hi, rfl⟩ := Finset.mem_image.mp hu
+    obtain ⟨j, hj, rfl⟩ := Finset.mem_image.mp hv
+    exact hI.1 hi hj (fun hij => huv (congrArg (labeling copies) hij))
+  · intro J hJ
+    let J' := J.image (labeling copies).symm
+    have hJ' : (numbered G copies).IsIndepSet (J' : Set (Fin (∑ v, copies v))) := by
+      intro i hi j hj hij
+      obtain ⟨u, hu, rfl⟩ := Finset.mem_image.mp hi
+      obtain ⟨v, hv, rfl⟩ := Finset.mem_image.mp hj
+      have huv : u ≠ v := fun he => hij (congrArg (labeling copies).symm he)
+      simpa only [numbered, SimpleGraph.comap_adj, Equiv.apply_symm_apply] using hJ hu hv huv
+    have hh := hI.2 J' hJ'
+    simp only [weight, Finset.sum_const, nsmul_eq_mul, mul_one] at hh
+    rw [Finset.card_image_of_injective _ (labeling copies).injective]
+    simpa only [J', Finset.card_image_of_injective _ (labeling copies).symm.injective] using hh
+
+
+end Lax633021Proofs.WeightedAlgorithm
+import Lax633021.WeightedConditioning
+import Mathlib.Tactic
+
+namespace Lax633021Proofs.WeightedConditioning
+
+open Lax633021.WeightedEntropy Lax633021.WeightedConditioning
+open Lax633021.Entropy Lax633021.EntropyBounds
+
+private theorem scale_cost {n : ℕ} (G : SimpleGraph (Fin n)) [DecidableRel G.Adj]
+    (x : Fin n → ℝ) (κ : ℝ) :
+    edgeCost G (fun v => x v / κ) = edgeCost G x / κ ^ 2 := by
+  unfold edgeCost adjacencyMass
+  rw [div_right_comm _ 2 (κ ^ 2)]
+  congr 1
+  simp_rw [Finset.sum_div]
+  refine Finset.sum_congr rfl fun u _ => Finset.sum_congr rfl fun v _ => ?_
+  split_ifs
+  · rw [div_mul_div_comm, sq]
+  · simp
+
+private theorem conditional_bound {n : ℕ} {π : Fin n → ℝ} (prob : IsProbability π)
+    (q : Fin n → Fin n → ℝ) (d : ℝ)
+    (h : ∀ v, 0 < π v → entropy π ≤ entropy (fun u => q u v / π v) + d) :
+    entropy π - ∑ v, π v * entropy (fun u => q u v / π v) ≤ d := by
+  have each (v : Fin n) :
+      π v * (entropy π - d) ≤ π v * entropy (fun u => q u v / π v) := by
+    rcases (prob.1 v).eq_or_lt with hv | hv
+    · rw [← hv, zero_mul, zero_mul]
+    · exact mul_le_mul_of_nonneg_left (by linarith [h v hv]) hv.le
+  have total := Finset.sum_le_sum (s := Finset.univ) fun v _ => each v
+  rw [← Finset.sum_mul, prob.2, one_mul] at total
+  linarith
+
+/--
+---
+conclusion: Lax633021.WeightedConditioning.condition
+---
+Minimize $H(\pi^D)+|D|/(2p)$ over positive moments through level $s+1$.
+Comparison with the empty set bounds the minimizing level by $s$, leaving
+one more conditioning step available. No such step can decrease entropy
+by more than $1/(2p)$. The weighted entropy inequality and the bound on
+adjacent pairs then give $e_G(x)/\kappa^2\le 1/p$.
+-/
+theorem condition : CanCondition := by
+  intro n G dec r p s κ ω η hp hs hk hw base nn mono mass sparse
+  classical
+  have pp : 0 < (p : ℝ) := by exact_mod_cast (show 0 < p by omega)
+  have kp : 0 < κ := lt_trans (by positivity) hk
+  let π := fun (D : Finset (Fin n)) v => costs ω η D v / κ
+  let d := 1 / (2 * (p : ℝ))
+  have dp : 0 < d := by unfold d; positivity
+  have cost_nn (D : Finset (Fin n)) (size : D.card ≤ s + 1) (pos : 0 < η D) (v : Fin n) :
+      0 ≤ costs ω η D v := by
+    have h := Finset.card_insert_le v D
+    exact div_nonneg (mul_nonneg (hw v).1.le (nn _ (by omega))) pos.le
+  have sum (D : Finset (Fin n)) (size : D.card ≤ s + 1) (pos : 0 < η D) :
+      (∑ v, costs ω η D v) = κ := by
+    simp only [costs, ← Finset.sum_div, mass D size, mul_div_cancel_right₀ _ pos.ne']
+  have prob (D : Finset (Fin n)) (size : D.card ≤ s + 1) (pos : 0 < η D) :
+      IsProbability (π D) := by
+    refine ⟨fun v => div_nonneg (cost_nn D size pos v) kp.le, ?_⟩
+    simp only [π, ← Finset.sum_div, sum D size pos, div_self kp.ne']
+  let A := Finset.univ.filter fun D : Finset (Fin n) => D.card ≤ s + 1 ∧ 0 < η D
+  let potential := fun D : Finset (Fin n) => entropy (π D) + D.card * d
+  have mem : ∅ ∈ A := by simp [A, base]
+  obtain ⟨D, hD, best⟩ := Finset.exists_min_image A potential ⟨∅, mem⟩
+  obtain ⟨size, pos⟩ := (Finset.mem_filter.mp hD).2
+  have pr := prob D size pos
+  have level : D.card ≤ s := by
+    have small := best ∅ mem
+    simp only [potential, Finset.card_empty, Nat.cast_zero, zero_mul, add_zero] at small
+    have upper := (entropy_bounds _ (prob ∅ (by simp) (by simp [base]))).2
+    have lower := (entropy_bounds _ pr).1
+    have h : D.card * d ≤ Real.logb 2 n := by linarith
+    unfold d at h
+    rw [← mul_div_assoc, mul_one, div_le_iff₀ (by positivity)] at h
+    exact_mod_cast (show (D.card : ℝ) ≤ s by linarith)
+  refine ⟨D, level, pos, ?_, sum D size pos, ?_⟩
+  · intro v
+    refine ⟨cost_nn D size pos v, (div_le_iff₀ pos).mpr ?_⟩
+    have h := Finset.card_insert_le v D
+    exact mul_le_mul (hw v).2 (mono D size v) (nn _ (by omega)) zero_le_one
+  let q := joint ω η κ D
+  have qnn (u v : Fin n) : 0 ≤ q u v := by
+    have h := Finset.card_insert_le v D
+    have h' := Finset.card_insert_le u (insert v D)
+    exact div_nonneg (mul_nonneg (mul_pos (hw u).1 (hw v).1).le (nn _ (by omega))) (by positivity)
+  have symm (u v : Fin n) : q u v = q v u := by
+    simp only [q, joint, Finset.insert_comm u v, mul_comm (ω u) (ω v)]
+  have marg (v : Fin n) : (∑ u, q u v) = π D v := by
+    have h := Finset.card_insert_le v D
+    have step := mass (insert v D) (by omega)
+    have hm (u : Fin n) : ω u * ω v * η (insert u (insert v D)) =
+        ω v * (ω u * η (insert u (insert v D))) := by ring
+    simp only [q, joint, ← Finset.sum_div, hm, ← Finset.mul_sum, step, π, costs]
+    field_simp
+  have step (v : Fin n) (hv : 0 < π D v) :
+      entropy (π D) ≤ entropy (fun u => q u v / π D v) + d := by
+    have ins := Finset.card_insert_le v D
+    have vi : 0 < η (insert v D) := by
+      by_contra! h
+      have hz := le_antisymm h (nn (insert v D) (by omega))
+      simp [π, costs, hz] at hv
+    have eq : (fun u => q u v / π D v) = π (insert v D) := by
+      funext u
+      have wv := (hw v).1
+      dsimp [q, joint, π, costs]
+      field_simp
+    rw [eq]
+    have he := best (insert v D) (Finset.mem_filter.mpr ⟨Finset.mem_univ _, by omega, vi⟩)
+    unfold potential at he
+    have hc : ((insert v D).card : ℝ) ≤ D.card + 1 := by exact_mod_cast ins
+    linarith [mul_le_mul_of_nonneg_right hc dp.le]
+  have drop := entropy_drop G _ q pr qnn symm marg
+  have hd := conditional_bound pr q d step
+  have hb : 2 * (r : ℝ) / κ ≤ d := by
+    unfold d
+    apply (div_le_div_iff₀ kp (by positivity)).mpr
+    nlinarith
+  have hq : edgeProbability G q ≤ d := (sparse D level pos).trans hb
+  have e : edgeCost G (π D) ≤ 1 / p := by
+    have : 1 / (p : ℝ) = d + d := by unfold d; ring
+    linarith
+  change edgeCost G (fun v => costs ω η D v / κ) ≤ _ at e
+  rw [scale_cost, div_le_div_iff₀ (by positivity) pp, one_mul] at e
+  exact (le_div_iff₀ pp).mpr e
+
+end Lax633021Proofs.WeightedConditioning
+import Lax633021.WeightedCuts
+import Mathlib.Tactic
+
+namespace Lax633021Proofs.WeightedCuts
+
+open Lax633021.WeightedCuts Lax633021.ComponentTable Lax633021.LinearRelaxation
+
+variable {n l : ℕ}
+
+private theorem halfspace (w : Fin n → ℕ) (W A : SetOfVertices n) (u : ℕ) :
+    Convex ℝ {z : MomentVector n l | score w W A z ≤ (u : ℝ) * value z A} := by
+  intro y hy z hz a b ha hb _
+  change score _ _ _ _ ≤ _ at hy hz ⊢
+  have mix (I : SetOfVertices n) :
+      value (a • y + b • z) I = a * value y I + b * value z I := by
+    by_cases h : I.card ≤ l + 2 <;> simp [value, h]
+  have linear : score w W A (a • y + b • z) = a * score w W A y + b * score w W A z := by
+    unfold score
+    rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun v _ => by rw [mix]; ring
+  rw [linear, mix]
+  apply (add_le_add (mul_le_mul_of_nonneg_left hy ha) (mul_le_mul_of_nonneg_left hz hb)).trans
+  exact le_of_eq (by ring)
+
+/--
+---
+conclusion: Lax633021.WeightedCuts.valid
+---
+On an indicator missing a member of $A$, both sides are zero. On any
+other generating indicator the left side is the weight of $J\cap W$
+and $T\subseteq J$. The cutting halfspace is convex.
+-/
+theorem valid (w : Fin n → ℕ) (ok : SetOfVertices n → Prop) (k l : ℕ)
+    (T W A : SetOfVertices n) (u : ℕ) (sub : T ⊆ A) (size : A.card ≤ l + 1)
+    (upper : ∀ J, ok J → T ⊆ J → mass w (J ∩ W) ≤ u)
+    (z : MomentVector n l) (hz : z ∈ hull w ok k l) :
+    score w W A z ≤ (u : ℝ) * value z A := by
+  apply convexHull_min _ (halfspace w W A u) hz
+  rintro _ ⟨J, hj, _, rfl⟩
+  change score _ _ _ _ ≤ _
+  have coord (v : Fin n) : value (indicator l J) (insert v A) =
+      if v ∈ J ∧ A ⊆ J then 1 else 0 := by
+    have h : (insert v A).card ≤ l + 2 := by have := Finset.card_insert_le v A; omega
+    simp [value, h, indicator, Finset.insert_subset_iff]
+  have hA : A.card ≤ l + 2 := by omega
+  unfold score
+  simp_rw [coord]
+  by_cases incl : A ⊆ J
+  · have eq : J ∩ W = W.filter (· ∈ J) := by ext; simp [and_comm]
+    have bound := upper J hj (sub.trans incl)
+    rw [eq, mass, Finset.sum_filter] at bound
+    simp only [incl, and_true, value, hA, indicator, dite_true, ite_true,
+      mul_ite, mul_one, mul_zero]
+    exact_mod_cast bound
+  · simp [value, indicator, hA, incl]
+
+end Lax633021Proofs.WeightedCuts
+import Lax633021.WeightedEntropy
+import Mathlib.Tactic
+
+namespace Lax633021Proofs.WeightedEntropy
+
+open Lax633021.WeightedEntropy Lax633021.Entropy
+
+-- Adapted from lax-263307, EntropyAlgebra and EntropyGap (Apache-2.0). See NOTICE.
+private theorem scaled_negMulLog_div (a x : ℝ) (ha : 0 < a) :
+    a * Real.negMulLog (x / a) = Real.negMulLog x + x * Real.log a := by
+  by_cases hx : x = 0
+  · simp [hx]
+  · dsimp [Real.negMulLog]
+    rw [Real.log_div hx (ne_of_gt ha)]
+    field_simp
+    ring
+
+private theorem relative_term_bound (x a b : ℝ) (hx : 0 < x) (ha : 0 < a) (hb : 0 < b) :
+    x - a * b ≤ -Real.negMulLog x - x * Real.log a - x * Real.log b := by
+  have hab : 0 < a * b := mul_pos ha hb
+  have h := Real.log_le_sub_one_of_pos (div_pos hab hx)
+  rw [Real.log_div (ne_of_gt hab) (ne_of_gt hx),
+    Real.log_mul (ne_of_gt ha) (ne_of_gt hb)] at h
+  have hm := mul_le_mul_of_nonneg_left h hx.le
+  simp_rw [mul_sub] at hm
+  rw [mul_div_cancel₀ _ (ne_of_gt hx), mul_one] at hm
+  dsimp [Real.negMulLog]
+  nlinarith
+
+private theorem joint_entry_le {n : ℕ} (π : Fin n → ℝ) (q : Fin n → Fin n → ℝ)
+    (hq : ∀ u v, 0 ≤ q u v) (hm : ∀ v, (∑ u, q u v) = π v) (u v : Fin n) :
+    q u v ≤ π v := by
+  rw [← hm v]
+  exact Finset.single_le_sum (fun i _ => hq i v) (Finset.mem_univ u)
+
+private theorem row_marginal {n : ℕ} (π : Fin n → ℝ) (q : Fin n → Fin n → ℝ)
+    (hs : ∀ u v, q u v = q v u) (hm : ∀ v, (∑ u, q u v) = π v) (u : Fin n) :
+    (∑ v, q u v) = π u := by
+  simp_rw [hs u]
+  exact hm u
+
+private theorem weighted_conditional_entropy {n : ℕ} (π : Fin n → ℝ) (q : Fin n → Fin n → ℝ)
+    (hπ : IsProbability π) (hq : ∀ u v, 0 ≤ q u v)
+    (hm : ∀ v, (∑ u, q u v) = π v) :
+    (∑ v, π v * naturalEntropy (fun u => q u v / π v)) =
+      (∑ v, ∑ u, Real.negMulLog (q u v)) - naturalEntropy π := by
+  have hpoint (u v : Fin n) :
+      π v * Real.negMulLog (q u v / π v) =
+        Real.negMulLog (q u v) + q u v * Real.log (π v) := by
+    rcases eq_or_lt_of_le (hπ.1 v) with hv | hv
+    · have hzero : q u v = 0 := le_antisymm
+        ((joint_entry_le π q hq hm u v).trans_eq hv.symm) (hq u v)
+      simp [← hv, hzero]
+    · exact scaled_negMulLog_div _ _ hv
+  simp_rw [naturalEntropy, Finset.mul_sum, hpoint, Finset.sum_add_distrib,
+    ← Finset.sum_mul, hm]
+  simp [Real.negMulLog, Finset.sum_neg_distrib, sub_eq_add_neg]
+
+private theorem penalized_bound (x a b : ℝ) (hx : 0 ≤ x) (ha : 0 ≤ a) (hb : 0 ≤ b)
+    (hxa : x ≤ a) (hxb : x ≤ b) (P : Prop) [Decidable P] :
+    x - a * b + (if P then a * b / 2 else 0) ≤
+      -Real.negMulLog x - x * Real.log a - x * Real.log b +
+      (if P then x else 0) * Real.log 2 := by
+  rcases hx.eq_or_lt with h | h
+  · rw [← h]
+    split_ifs <;> simp only [Real.negMulLog_zero, zero_mul] <;> nlinarith
+  have ap := h.trans_le hxa
+  have bp := h.trans_le hxb
+  split_ifs
+  · have bound := relative_term_bound x a (b / 2) h ap (by positivity)
+    rw [Real.log_div bp.ne' (by norm_num)] at bound
+    linarith
+  · simpa using relative_term_bound x a b h ap bp
+
+/--
+---
+conclusion: Lax633021.WeightedEntropy.entropy_drop
+---
+Compare the joint distribution to the product of its marginals with
+the mass on adjacent pairs halved. This costs one bit on each adjacent
+outcome. Sum the inequality $\ln t\le t-1$ over the support, then use
+the marginal identities to express the remaining terms as entropies.
+-/
+theorem entropy_drop {n : ℕ} (G : SimpleGraph (Fin n)) [DecidableRel G.Adj]
+    (π : Fin n → ℝ) (q : Fin n → Fin n → ℝ)
+    (hπ : IsProbability π) (hq : ∀ u v, 0 ≤ q u v)
+    (hs : ∀ u v, q u v = q v u) (hm : ∀ v, (∑ u, q u v) = π v) :
+    edgeCost G π - edgeProbability G q ≤
+      entropy π - ∑ v, π v * entropy (fun u => q u v / π v) := by
+  have hpoint (u v : Fin n) := penalized_bound _ _ _ (hq u v) (hπ.1 u) (hπ.1 v)
+    ((hs u v).le.trans (joint_entry_le π q hq hm v u)) (joint_entry_le π q hq hm u v)
+    (G.Adj u v)
+  have htotal : (∑ v, ∑ u, q u v) = 1 := by simp_rw [hm]; exact hπ.2
+  have hproduct : (∑ v, ∑ u, π u * π v) = 1 := by
+    simp_rw [← Finset.sum_mul, hπ.2, one_mul]
+    exact hπ.2
+  have hcrossV : (∑ v, ∑ u, q u v * Real.log (π v)) = -naturalEntropy π := by
+    simp only [← Finset.sum_mul, hm, naturalEntropy, Real.negMulLog,
+      neg_mul, Finset.sum_neg_distrib, neg_neg]
+  have hcrossU : (∑ v, ∑ u, q u v * Real.log (π u)) = -naturalEntropy π := by
+    rw [Finset.sum_comm]
+    simp only [← Finset.sum_mul, row_marginal π q hs hm, naturalEntropy,
+      Real.negMulLog, neg_mul, Finset.sum_neg_distrib, neg_neg]
+  have hsum := Finset.sum_le_sum (s := Finset.univ) fun v _ =>
+    Finset.sum_le_sum (s := Finset.univ) fun u _ => hpoint u v
+  have hadj : (∑ v, ∑ u, if G.Adj u v then π u * π v / 2 else 0) = edgeCost G π := by
+    rw [Finset.sum_comm]
+    simp only [edgeCost, adjacencyMass, Finset.sum_div, ite_div, zero_div]
+  have hpen : (∑ v, ∑ u, (if G.Adj u v then q u v else 0) * Real.log 2) =
+      edgeProbability G q * Real.log 2 := by simp only [edgeProbability, Finset.sum_mul]
+  simp_rw [Finset.sum_add_distrib, Finset.sum_sub_distrib, Finset.sum_neg_distrib] at hsum
+  rw [htotal, hproduct, hadj, hpen, hcrossU, hcrossV] at hsum
+  have hc : 0 ≤ edgeCost G π := by
+    rw [← hadj]
+    exact Finset.sum_nonneg fun v _ => Finset.sum_nonneg fun u _ => by
+      split_ifs
+      · exact div_nonneg (mul_nonneg (hπ.1 u) (hπ.1 v)) (by norm_num)
+      · exact le_rfl
+  have hlog : Real.log 2 ≤ 1 := by
+    linarith [Real.log_le_sub_one_of_pos (show (0 : ℝ) < 2 by norm_num)]
+  simp_rw [entropy, ← mul_div_assoc, ← Finset.sum_div, ← sub_div]
+  rw [weighted_conditional_entropy π q hπ hq hm]
+  apply (le_div_iff₀ (Real.log_pos (by norm_num : (1 : ℝ) < 2))).mpr
+  nlinarith [mul_le_mul_of_nonneg_left hlog hc]
+
+end Lax633021Proofs.WeightedEntropy
+import Lax633021Proofs.ChoicePlan
+import Lax633021Proofs.TrivialModels
+
+namespace Lax633021Proofs.WeightedMachine
+
+open Lax633021.WeightedMachine Lax633021.CMSO Lax633021.InducedSubgraph Lax633021.RoundedTargets
+open Lax633021.GraphClasses Lax633021.EdgeSublinearSeparators Lax633021.WeightedIndependentSet
+open Lax213208.Programs Lax213208.AlgorithmInput Lax213208.OptimizationProblem
+
+private theorem raise {p : Program} {xs ys : List ℕ} {t u : ℕ}
+    (h : RunsWithin p xs ys t) (le : t ≤ u) : RunsWithin p xs ys u := by
+  refine ⟨fun _ x => (h.1 _ x).trans_le (Nat.pow_le_pow_right (by decide) le), ?_⟩
+  intro w hw z eq
+  obtain ⟨k,b,e⟩ := h.2 w (le.trans hw) z eq
+  exact ⟨k,b.trans le,e⟩
+
+/--
+---
+conclusion: Lax633021.WeightedMachine.implementation
+---
+If a singleton is excluded, use the direct program for the trivial
+models. Otherwise the empty graph is admissible. Compile the label
+enumeration, conflict tests and bounded MWIS simulation to the archive
+RAM. Both the input packet length and the number of stack steps are
+polynomially bounded in a common quantity that is quasipolynomial for
+every fixed precision. The same program serves all precisions.
+-/
+theorem implementation
+    (r : ℕ) (φ : Sentence) (hφ : AdditiveHereditary φ)
+    (C : GraphClass) (hereditary : IsHereditary C)
+    (separators : HasStronglyEdgeSublinearSeparators C) :
+    ∃ alg, ∀ k : ℕ, 0 < k → ∃ c d : ℕ, ∀ x ∈ instancesOn C, ∃ y,
+      RunsWithin alg (inputTape (problem r φ) (some k) x) (output y)
+        (budget c d (inputSize (problem r φ) x)) ∧ Result r φ x k y := by
+  classical
+  by_cases h : Models (⊥ : SimpleGraph Unit) φ
+  case neg =>
+    obtain ⟨alg,b⟩ := Lax633021.TrivialModels.execution r φ hφ h
+    refine ⟨alg,fun k _ => ⟨k+10,0,fun x _ => ?_⟩⟩
+    obtain ⟨y,run,trace⟩ := b k x
+    exact ⟨y,run,Lax633021.WeightedMachine.recorded_result hφ trace⟩
+  have emp (x : Instance) : Allowed r φ x ∅ := by
+    apply (TrivialModels.empty_test r φ hφ x).mpr
+    have e : (⊥ : SimpleGraph (Fin 0)) ↪g (⊥ : SimpleGraph Unit) :=
+      { toFun := Fin.elim0
+        inj' := fun i => Fin.elim0 i
+        map_rel_iff' := fun {i} => Fin.elim0 i }
+    exact hφ.1 _ _ ⟨e⟩ h
+  obtain ⟨B,y,q,ok,⟨⟨a,len⟩,P,d,go⟩⟩ := ChoicePlan.plan r φ hφ emp C hereditary separators
+  obtain ⟨alg,c,execute⟩ := Lax633021.StackTransfer.compile P
+  refine ⟨alg,?_⟩
+  intro k _
+  let N := inputSize (problem r φ)
+  have l := (Growth.poly N).exp
+  have g := l.add (q k) (l.const 2)
+  obtain ⟨u,v,bnd⟩ := Growth.resources (l.mul (l.const c)
+    (l.add (l.add (l.pow g a) (l.pow g d)) (l.const 1)))
+  refine ⟨u,v,?_⟩
+  intro x hx
+  let i : ChoicePlan.Arg C := ⟨x,k,hx⟩
+  let xs := GraphTape.tape k (InputFields.data x)
+  have field : xs[2]? = some k := by
+    obtain ⟨_,e⟩ := GraphTape.tape_prefix k (InputFields.data x)
+    unfold xs
+    rw [e]
+    rfl
+  have run := execute k xs ((output (y i)).map RamOutput.bit) ((B k x+2)^d)
+    field (by rw [ChoicePlan.packet];exact go i)
+  rw [ChoicePlan.binary,ChoicePlan.packet] at run
+  exact ⟨y i,raise run ((Nat.mul_le_mul_left c
+    (Nat.add_le_add_right (Nat.add_le_add_right (len i) _) _)).trans (bnd x)),ok i⟩
+
+end Lax633021Proofs.WeightedMachine
+import Lax633021Proofs.BuildTable
+
+namespace Lax633021Proofs.WeightedOracle
+
+open Lax633021.ComponentTable Lax633021.WeightedTrace Lax633021.WeightedOracle
+open Lax633021.GraphTables Lax633021.BoundaryTables Lax633021.CMSO
+open Lax633021.RealSeparators Lax633021.WeightedRelaxation Lax633021.WeightedCuts
+open Lax633021.FractionalCosts Lax633021.HeavyVertices
+open Lax633021.GraphClasses Lax633021.LinearRelaxation GraphContexts
+
+variable {n : ℕ}
+
+private theorem threshold {r a K R ℓ p β s k t : ℕ} {δ : ℚ}
+    (params : Parameters n r a K R δ ℓ p β s)
+    (hk : 0 < k) (big : ¬ (1-δ) * (k : ℚ) ≤ t) :
+    4 * (r+1 : ℝ) * p < (β : ℝ) / k * ((k : ℝ) - t) := by
+  have h : (t : ℝ) < (1-(δ : ℝ)) * k := by exact_mod_cast lt_of_not_ge big
+  have hk' : 0 < (k : ℝ) := by exact_mod_cast hk
+  rw [div_mul_eq_mul_div,lt_div_iff₀ hk']
+  have a' := mul_le_mul_of_nonneg_right params.threshold hk'.le
+  apply lt_of_le_of_lt a'
+  have hb : 0 < (β : ℝ) := by
+    have := params.order
+    have : 0 < (p : ℝ) := by exact_mod_cast (show 0 < p by omega)
+    have key : 0 < (δ : ℝ)*β := lt_of_lt_of_le (by positivity) params.threshold
+    exact pos_of_mul_pos_right key (by exact_mod_cast params.positive.le)
+  linarith only [mul_lt_mul_of_pos_left h hb]
+
+/--
+---
+conclusion: Lax633021.WeightedOracle.inspect
+---
+The moment constraints are valid on the hull. A saturated coordinate
+is positive, so it cannot belong to an infeasible heavy set there.
+If the heavy set is too light for immediate return, the residual mass
+exceeds the conditioning threshold. Apply weighted conditioning and
+the light partition theorem to the induced graph on the light vertices.
+
+Pull the separator and parts back to the original vertices. Undo the
+normalization in the cost bound. Every part is balanced, avoids the
+enlarged boundary and has no edges to the other parts. Realize the
+component table, apply the child hypothesis for every reference and
+recover a maximizing row witness.
+-/
+theorem inspect (C : GraphClass) (hc : IsHereditary C) (a K R : ℕ)
+    (sep : CanSeparate C a K R) (G : SimpleGraph (Fin n)) [DecidableRel G.Adj]
+    (member : G ∈ C n) (r : ℕ) (φ : Sentence) (hφ : AdditiveHereditary φ)
+    (w : Fin n → ℕ) (δ : ℚ) (ℓ p β s : ℕ) (params : Parameters n r a K R δ ℓ p β s)
+    (B U : SetOfVertices n) (J : Context B.card) (dis : Disjoint B U)
+    (pos : ∀ v ∈ U, 0 < w v) (ok : Holds r φ (G.comap (port B)) J)
+    (run : Execution n) (children : Children G r φ B U β run)
+    (k : ℕ) (hk : 0 < k) :
+    let P := Call r φ G B U J
+    let L := U.filter (fun v => β*w v ≤ k)
+    let test := Survives (l := β+s) G r w k β U L P
+    hull w P k (β+s) ⊆ {y | test y} ∧
+      ∀ y, test y → ∀ T, Saturated β U L y T → AtQuery w δ run P k U L T y := by
+  let L := U.filter (fun v => β*w v ≤ k)
+  have lights : L ⊆ U := Finset.filter_subset _ _
+  have light (v) (hv : v ∈ L) : 0 < w v ∧ β*w v ≤ k :=
+    ⟨pos _ (lights hv),(Finset.mem_filter.mp hv).2⟩
+  have pp : 0 < p := lt_of_lt_of_le (by decide) params.order
+  have pp' : 0 < (p : ℝ) := by exact_mod_cast pp
+  have hb : 0 < β := by
+    have key : 0 < (δ : ℝ)*β := lt_of_lt_of_le (by positivity) params.threshold
+    exact_mod_cast pos_of_mul_pos_right key (by exact_mod_cast params.positive.le)
+  constructor
+  · intro y hy
+    obtain ⟨q,g,_,z⟩ := Lax633021.WeightedRelaxation.valid G r φ hφ B U J ok w k β hk hb
+      (Nat.le_add_right _ s) L lights (by intro v hv; simp [L,hv]) y hy
+    refine ⟨q,g,?_⟩
+    intro T sat
+    have sub := sat.1.1.trans Finset.sdiff_subset
+    have size := sat.1.2.1
+    exact by_contra fun bad => sat.1.2.2.ne' (z T sub (by omega) bad)
+  intro y test T sat
+  by_cases done : (1-δ) * (k : ℚ) ≤ mass w T
+  · exact .inl done
+  have large := threshold params hk done
+  have limit : L.card ≤ n := by simpa using Finset.card_le_univ L
+  obtain ⟨A,sub,inside,size,positive,bounds,sum,sparse⟩ :=
+    Lax633021.FractionalCosts.select G r p s β k w U L T y le_rfl test.1 test.2.1 light sat
+      params.order (params.levels _ limit) large
+  let κ := (β : ℝ) / k * ((k : ℝ) - mass w T)
+  have pk : (p : ℝ) ≤ κ := by
+    apply le_trans _ large.le
+    nlinarith [mul_nonneg (Nat.cast_nonneg (α := ℝ) r) pp'.le]
+  have big : 1 ≤ κ := (show (1 : ℝ) ≤ p by exact_mod_cast pp).trans pk
+  have smallGraph : G.comap (port L) ∈ C L.card :=
+    hc _ _ _ _ member ⟨{ toFun := port L, inj' := port_inj L, map_rel_iff' := Iff.rfl }⟩
+  obtain ⟨Z,m,P,_,cheap,bal⟩ := sep _ smallGraph (vector w β k L A y) κ δ ℓ p
+    (by exact_mod_cast params.positive) params.scale pp bounds sum big sparse
+    (params.ratio_bound _ limit) params.power pk
+  have apart : Disjoint T L := Finset.disjoint_left.mpr
+    fun v hv => (Finset.mem_sdiff.mp (sat.1.1 hv)).2
+  obtain ⟨S,u,table⟩ := BuildTable.assemble hφ ok dis children (test.2.2 _ sat)
+    sat.1.2.1 lights apart P bal
+  exact .inr ⟨LiftPartition.lift L Z,S,u,A,table,positive,sub,inside,Nat.le_succ_of_le size,
+    LiftPartition.sub _,LiftPartition.cost w β k A y δ T hb hk positive cheap⟩
+
+end Lax633021Proofs.WeightedOracle
+import Lax633021.WeightedProjection
+import Lax633021Proofs.RoundingBounds
+
+namespace Lax633021Proofs.WeightedProjection
+
+open Lax633021.WeightedIndependentSet Lax633021.WeightRounding Lax633021.IndependentBlowUp
+open RoundingBounds
+
+theorem exists_optimal_set {n : ℕ} (G : SimpleGraph (Fin n)) (w : Fin n → ℚ) :
+    ∃ I : Finset (Fin n), G.IsIndepSet (I : Set (Fin n)) ∧
+      ∀ J : Finset (Fin n), G.IsIndepSet (J : Set (Fin n)) → weight w J ≤ weight w I := by
+  classical
+  let S := Finset.univ.filter fun I : Finset (Fin n) => G.IsIndepSet (I : Set (Fin n))
+  have hS : S.Nonempty := ⟨∅, by simp [S, SimpleGraph.IsIndepSet]⟩
+  obtain ⟨I, hI, hmax⟩ := Finset.exists_max_image S (weight w) hS
+  refine ⟨I, (Finset.mem_filter.mp hI).2, ?_⟩
+  intro J hJ
+  exact hmax J (by simp [S, hJ])
+
+theorem maximum_le_optimal {n : ℕ} (G : SimpleGraph (Fin n)) (w : Fin n → ℚ)
+    (I : Finset (Fin n))
+    (hmax : ∀ J : Finset (Fin n), G.IsIndepSet (J : Set (Fin n)) → weight w J ≤ weight w I) :
+    maximumWeight w ≤ weight w I := by
+  apply Finset.max'_le
+  intro a ha
+  rcases Finset.mem_insert.mp ha with rfl | ha
+  · simpa [weight] using hmax ∅ (by simp [SimpleGraph.IsIndepSet])
+  · obtain ⟨v, _, rfl⟩ := Finset.mem_image.mp ha
+    simpa [weight] using hmax {v} (by simp [SimpleGraph.IsIndepSet])
+
+theorem projection_weight_lower {n : ℕ} (w : Fin n → ℚ) (τ : ℚ)
+    (hw : ∀ v, 0 ≤ w v) (hτ : 0 < τ) (K : Finset (Vertex (roundedCopies w τ))) :
+    τ * (K.card : ℚ) ≤ weight w (project K) := by
+  have hcard : (K.card : ℚ) ≤ ((∑ v ∈ project K, roundedCopies w τ v : ℕ) : ℚ) := by
+    exact_mod_cast Lax633021.BlowUpIndependentSets.projection_capacity (roundedCopies w τ) K
+  calc
+    τ * (K.card : ℚ) ≤ τ * ((∑ v ∈ project K, roundedCopies w τ v : ℕ) : ℚ) :=
+      mul_le_mul_of_nonneg_left hcard hτ.le
+    _ = ∑ v ∈ project K, τ * (roundedCopies w τ v : ℚ) := by
+      push_cast
+      rw [Finset.mul_sum]
+    _ ≤ weight w (project K) := Finset.sum_le_sum fun v _ =>
+      (Lax633021.RoundingBounds.pointwise_bounds w τ hw hτ v).1
+
+/--
+---
+conclusion: Lax633021.WeightedProjection.approximation_transfer
+---
+The projected independent set meets the full weighted approximation guarantee.
+
+# Proof strategy
+
+Choose an optimum only for analysis. Its weight is at least the maximum
+vertex weight, so rounding loses at most an `ε/2` fraction of that optimum.
+Lift this comparison set and use the unweighted `ε/2` approximation.
+Projection has weight at least the scale times the number of selected copies.
+The combined factor `(1-ε/2)²` is at least `1-ε`.
+-/
+theorem approximation_transfer {n : ℕ} (G : SimpleGraph (Fin n)) (w : Fin n → ℚ)
+    (ε : ℚ) (nonnegative : ∀ v, 0 ≤ w v) (positive_order : 0 < n)
+    (positive_accuracy : 0 < ε) (accuracy_lt_one : ε < 1)
+    (positive_maximum : 0 < maximumWeight w)
+    (K : Finset (Vertex (copies w ε)))
+    (approximation : IsCardinalityApproximation G (copies w ε) (ε / 2) K) :
+    IsApproximation G w ε (project K) := by
+  obtain ⟨I, hI, hmax⟩ := exists_optimal_set G w
+  have hW := maximum_le_optimal G w I hmax
+  have hopt : 0 ≤ weight w I := (maximum_nonnegative w).trans hW
+  have hτ := scale_positive w ε positive_order positive_accuracy positive_maximum
+  have hρ : 0 ≤ 1 - ε / 2 := by linarith
+  have hn : (n : ℚ) ≠ 0 := by exact_mod_cast ne_of_gt positive_order
+  have hcardI : (I.card : ℚ) ≤ n := by
+    exact_mod_cast (show I.card ≤ n from by simpa using Finset.card_le_univ I)
+  have hscale : (n : ℚ) * scale w ε = (ε / 2) * maximumWeight w := by
+    unfold scale
+    field_simp
+  have herror : (I.card : ℚ) * scale w ε ≤ (ε / 2) * weight w I := by
+    calc
+      (I.card : ℚ) * scale w ε ≤ (n : ℚ) * scale w ε :=
+        mul_le_mul_of_nonneg_right hcardI hτ.le
+      _ = (ε / 2) * maximumWeight w := hscale
+      _ ≤ (ε / 2) * weight w I := mul_le_mul_of_nonneg_left hW (by positivity)
+  have hloss := Lax633021.RoundingBounds.set_rounding_loss
+    w (scale w ε) nonnegative hτ I
+  change weight w I - (I.card : ℚ) * scale w ε ≤
+    scale w ε * ((∑ v ∈ I, copies w ε v : ℕ) : ℚ) at hloss
+  rw [← Lax633021.BlowUpIndependentSets.lift_cardinality (copies w ε) I] at hloss
+  have hrounded : (1 - ε / 2) * weight w I ≤
+      scale w ε * ((lift (copies w ε) I).card : ℚ) := by linarith
+  have hcompare := approximation.2 (lift (copies w ε) I)
+    (Lax633021.BlowUpIndependentSets.lift_independent G (copies w ε) I hI)
+  have hscaled := mul_le_mul_of_nonneg_left hcompare hτ.le
+  have hweight := projection_weight_lower w (scale w ε) nonnegative hτ K
+  have hcombined : (1 - ε / 2) ^ 2 * weight w I ≤ weight w (project K) := by
+    calc
+      (1 - ε / 2) ^ 2 * weight w I = (1 - ε / 2) * ((1 - ε / 2) * weight w I) := by ring
+      _ ≤ (1 - ε / 2) * (scale w ε * ((lift (copies w ε) I).card : ℚ)) :=
+        mul_le_mul_of_nonneg_left hrounded hρ
+      _ = scale w ε * ((1 - ε / 2) * ((lift (copies w ε) I).card : ℚ)) := by ring
+      _ ≤ scale w ε * (K.card : ℚ) := hscaled
+      _ ≤ weight w (project K) := hweight
+  have hfactor : 1 - ε ≤ (1 - ε / 2) ^ 2 := by nlinarith [sq_nonneg ε]
+  have hmain := (mul_le_mul_of_nonneg_right hfactor hopt).trans hcombined
+  refine ⟨Lax633021.BlowUpIndependentSets.project_independent G (copies w ε) K approximation.1, ?_⟩
+  intro J hJ
+  exact (mul_le_mul_of_nonneg_left (hmax J hJ) (by linarith)).trans hmain
+
+end Lax633021Proofs.WeightedProjection
+import Lax633021.WeightedQPTAS
+import Lax633021.RationalWeights
+import Mathlib.Tactic
+
+namespace Lax633021Proofs.WeightedQPTAS
+
+open Lax633021.CMSO Lax633021.InducedSubgraph Lax633021.RoundedTargets
+open Lax633021.WeightedIndependentSet
+open Lax633021.MaxWeightIndependentSet (objectiveValue)
+open Lax633021.GraphClasses Lax633021.EdgeSublinearSeparators
+open Lax213208.QPTAS (QPTAS)
+
+private theorem selected_value (r : ℕ) (φ : Sentence) (x : Instance)
+    (hw : ∀ v, 0 ≤ x.weights v) (S : Finset (Fin x.order)) :
+    ((problem r φ).value x (some ⟨x.order, S⟩) : ℝ) = weight x.weights S := by
+  have h : (0 : ℝ) ≤ weight x.weights S := by
+    exact_mod_cast (show 0 ≤ weight x.weights S from Finset.sum_nonneg fun v _ => hw v)
+  change (objectiveValue x ⟨x.order, S⟩ : ℝ) = _
+  simp [objectiveValue, Real.coe_toNNReal', max_eq_left h]
+
+private theorem approximate {r : ℕ} {φ : Sentence} (hφ : AdditiveHereditary φ)
+    {x : Instance} (hw : ∀ v, 0 ≤ x.weights v) {k : ℕ} (hk : 0 < k)
+    {y : Option Solution} (hy : Result r φ x k y) :
+    Lax213208.Approximation.IsApproximation (problem r φ) (1 + 1 / (k : ℝ)) x y := by
+  have kp : (0 : ℝ) < k := by positivity
+  have hr : (1 : ℝ) ≤ 1 + 1 / (k : ℝ) := le_add_of_nonneg_right (by positivity)
+  cases y with
+  | none =>
+    refine ⟨hr, hy, ?_⟩
+    rintro (_ | z) hz
+    · change (0 : ℝ) ≤ _ * 0
+      simp
+    · obtain ⟨J, _, hJ⟩ := hz
+      exact (hy ⟨J, hJ⟩).elim
+  | some s =>
+    obtain ⟨S, rfl, hs, cert⟩ := hy
+    refine ⟨hr, ⟨S, rfl, hs⟩, ?_⟩
+    rintro (_ | z) hz
+    · exact (hz ⟨S, hs⟩).elim
+    obtain ⟨J, rfl, hJ⟩ := hz
+    have h := Lax633021.RationalWeights.transfer r φ hφ x hw k hk S hs cert J hJ
+    have hc := (Rat.cast_le (K := ℝ)).mpr h
+    unfold accuracy at hc
+    push_cast at hc
+    have he : (1 + 1 / (k : ℝ)) * (1 - 1 / ((k : ℝ) + 1)) = 1 := by
+      field_simp
+      ring
+    have result := mul_le_mul_of_nonneg_left hc (zero_le_one.trans hr)
+    rw [← mul_assoc, he, one_mul] at result
+    change ((problem r φ).value x (some ⟨x.order, J⟩) : ℝ) ≤
+      (1 + 1 / (k : ℝ)) * (problem r φ).value x (some ⟨x.order, S⟩)
+    rwa [selected_value r φ x hw J, selected_value r φ x hw S]
+
+/--
+---
+conclusion: Lax633021.WeightedQPTAS.exists_qptas
+---
+Run the same program at every precision. Its integer certificate transfers
+to the original weights, and $1-1/(k+1)=1/(1+1/k)$ for $k\ge 1$.
+When the program reports infeasibility, the only feasible output in the
+optimization interface is that report itself.
+-/
+theorem exists_qptas (r : ℕ) (φ : Sentence) (hφ : AdditiveHereditary φ)
+    (C : GraphClass) (hereditary : IsHereditary C)
+    (separators : HasStronglyEdgeSublinearSeparators C) :
+    ∃ alg, QPTAS (problem := problem r φ) alg (instancesOn C) := by
+  obtain ⟨alg, spec⟩ :=
+    root_algorithm Lax633021.WeightedConditioning.condition r φ hφ C hereditary separators
+  refine ⟨alg, fun k hk => ?_⟩
+  obtain ⟨runtime, correct⟩ := spec k hk
+  refine ⟨⟨le_add_of_nonneg_right (by positivity), ?_⟩, runtime⟩
+  intro x hx
+  obtain ⟨y, run, hy⟩ := correct x hx
+  exact ⟨y, run, approximate hφ hx.2 hk hy⟩
+
+end Lax633021Proofs.WeightedQPTAS
+import Lax633021.WeightedRecursion
+import Mathlib.Tactic
+
+namespace Lax633021Proofs.WeightedRecursion
+
+open Lax633021.WeightedSearch Lax633021.ExactSearch Lax633021.ComponentTable
+open Lax633021.WeightedRelaxation Lax633021.WeightedCuts Lax633021.WeightedTrace
+open Lax633021.GraphTables Lax633021.BoundaryTables Lax633021.CMSO Lax633021.RealSeparators
+open Lax633021.WeightedOracle Lax633021.HeavyVertices
+open Lax633021.LinearRelaxation Lax633021.GraphClasses
+open Lax633021.WeightedRecursion Lax633021.InducedSubgraph Lax633021.WeightedMachine
+open Lax633021.WeightedIndependentSet Lax633021.RecursionDepth
+open Lax633021.EdgeSublinearSeparators
+
+variable {n : ℕ}
+
+theorem log_bound {i n : ℕ} (hi : i ≤ n) :
+    Real.logb 2 i ≤ (Nat.log2 n : ℝ) + 1 := by
+  by_cases h : i = 0
+  · simp [h,Real.logb]; positivity
+  have hp := hi.trans (Nat.lt_pow_succ_log_self Nat.one_lt_two n).le
+  rw [← Nat.log2_eq_log_two] at hp
+  have b : (i : ℝ) ≤ (2 : ℝ) ^ (Nat.log2 n + 1) := by exact_mod_cast hp
+  have hl := Real.log_le_log (by positivity) b
+  rw [Real.log_pow,Nat.cast_add,Nat.cast_one] at hl
+  exact (div_le_iff₀ (Real.log_pos (by norm_num))).mpr hl
+
+theorem parameters (n r a K R D : ℕ) (hd : 0 < D) :
+    let ℓ := scale n R D
+    let p := order a K ℓ
+    Parameters n r a K R (1/(D : ℚ)) ℓ p (threshold r p D) (steps n p) := by
+  intro ℓ p
+  have hD : 0 < (D : ℝ) := by exact_mod_cast hd
+  have h : 2 ≤ p := Nat.le_mul_of_pos_right 2
+    (show 0 < (K+1)*(ℓ+1)^(4*a+2) by positivity) |>.trans (by unfold p order; rw [mul_assoc])
+  refine ⟨by positivity, by unfold ℓ scale; positivity, h, ?_, ?_, ?_, ?_⟩
+  · intro i hi
+    have b : Nat.log2 (2*i) ≤ Nat.log2 (2*n) := by
+      rw [Nat.log2_eq_log_two, Nat.log2_eq_log_two]
+      exact Nat.log_mono_right (by omega)
+    simp only [ℓ, scale, Lax633021.ComputedSeparators.ratio, Rat.cast_mul, Rat.cast_add,
+      Rat.cast_one,Rat.cast_div,Rat.cast_natCast,Nat.cast_mul,Nat.cast_add,
+      Nat.cast_ofNat,Nat.cast_one]
+    rw [one_div, mul_comm (D : ℝ)⁻¹, mul_inv_cancel_right₀ hD.ne', ← mul_assoc]
+    gcongr
+    linarith
+  · simp only [p, order, Nat.cast_mul, Nat.cast_add, Nat.cast_one,Nat.cast_ofNat,Nat.cast_pow]
+    gcongr
+    linarith
+  · simp only [threshold, Rat.cast_div, Rat.cast_one, Rat.cast_natCast, Nat.cast_mul,
+      Nat.cast_add, Nat.cast_one,Nat.cast_ofNat]
+    rw [one_div, mul_comm (D : ℝ)⁻¹, mul_inv_cancel_right₀ hD.ne']
+  · intro i hi
+    simp only [steps,Nat.cast_mul,Nat.cast_add,Nat.cast_one,Nat.cast_ofNat]
+    exact mul_le_mul_of_nonneg_left (log_bound hi) (by positivity)
+
+theorem depth_mono {i n : ℕ} (hi : i ≤ n) : depth i ≤ depth n := by
+  by_cases h : i ≤ 1
+  · rw [depth, if_pos h]
+    exact Nat.zero_le _
+  rw [depth, if_neg h]
+  rw [Nat.add_comm]
+  exact balanced_decrease n _ (by omega) (by omega)
+
+private theorem base (w : Fin n → ℕ) (δ : ℚ) (U : SetOfVertices n)
+    (small : depth U.card ≤ 0) (P : Family n) (empty : P ∅) (incl : ∀ X, P X → X ⊆ U) :
+    ∃ S u, Run w δ 0 P S u := by
+  have bound : U.card ≤ 1 := by
+    rw [depth] at small
+    split at small <;> omega
+  by_cases h : P U
+  · exact ⟨U, mass w U, by
+      rw [Run]
+      exact ⟨h,rfl,fun X hx => Finset.sum_le_sum_of_subset (incl X hx)⟩⟩
+  refine ⟨∅,mass w ∅,?_⟩
+  rw [Run]
+  refine ⟨empty,rfl,?_⟩
+  intro X hx
+  have ne : X ≠ U := fun he => h (he ▸ hx)
+  have hc := Finset.card_lt_card (Finset.ssubset_iff_subset_ne.mpr ⟨incl X hx,ne⟩)
+  rw [Finset.card_eq_zero.mp (show X.card = 0 by omega)]
+
+private theorem reduced {h i j : ℕ} (room : depth i ≤ h+1) (bal : 3*j ≤ 2*i) :
+    depth j ≤ h := by
+  by_cases hi : 1 < i
+  · have := balanced_decrease i j hi bal
+    omega
+  rw [depth, if_pos (show j ≤ 1 by omega)]
+  exact Nat.zero_le _
+
+/--
+---
+conclusion: Lax633021.WeightedRecursion.branch
+---
+Induct on the depth available after the first reduction. A balanced
+child fits the reduced depth budget, including a child of an empty or
+singleton call. At depth 0 the only possibilities are the free set and
+the empty set. At positive depth use the same parameters on every part.
+The integer separation theorem supplies a legal oracle for each target
+and verifies every attempt in the descending loop.
+-/
+theorem branch (C : GraphClass) (hc : IsHereditary C) (a K R : ℕ)
+    (sep : CanSeparate C a K R) (G : SimpleGraph (Fin n)) [DecidableRel G.Adj]
+    (member : G ∈ C n) (r : ℕ) (φ : Sentence) (hφ : AdditiveHereditary φ)
+    (w : Fin n → ℕ) (D : ℕ) (hd : 0 < D)
+    (B U : SetOfVertices n) (J : Context B.card) (dis : Disjoint B U)
+    (pos : ∀ v ∈ U, 0 < w v) (ok : Holds r φ (G.comap (port B)) J)
+    (h : ℕ) (room : depth U.card ≤ h + 1) :
+    let δ := 1/(D : ℚ)
+    let p := order a K (scale n R D)
+    let β := threshold r p D
+    let s := steps n p
+    let P := Call r φ G B U J
+    let legal := Schedule r w δ h P β s
+    (∃ oracles, legal oracles) ∧ ∀ oracles, legal oracles →
+      let out := descend r w β s oracles
+      Run w δ (h+1) P out.1 out.2 := by
+  let δ := 1/(D : ℚ)
+  let ℓ := scale n R D
+  let p := order a K ℓ
+  let β := threshold r p D
+  let s := steps n p
+  have hδ : δ ≤ 1 := by
+    rw [show δ = 1/(D : ℚ) by rfl,div_le_iff₀ (by positivity), one_mul]
+    exact_mod_cast hd
+  have go : ∀ (B U : SetOfVertices n) (J : Context B.card), Disjoint B U →
+      (∀ v ∈ U, 0 < w v) → Holds r φ (G.comap (port B)) J →
+      ∀ j, Children G r φ B U β (Run w δ j) →
+      let P := Call r φ G B U J
+      let legal := Schedule r w δ j P β s
+      (∃ oracles, legal oracles) ∧ ∀ oracles, legal oracles →
+        let out := descend r w β s oracles
+        Run w δ (j+1) P out.1 out.2 := by
+    intro A V I apart positive accepted j children
+    have rule := Lax633021.WeightedSearch.search C hc a K R sep G member r φ hφ w δ ℓ p β s
+      (parameters n r a K R D hd) hδ A V I apart positive accepted j children
+    have props := Lax633021.CallProperties.hereditary G r φ hφ A V I accepted
+    constructor
+    · have he : ∀ k, ∃ O, 0 < k → Legal r w δ j (Call r φ G A V I) k β s O := by
+        intro k
+        by_cases hk : 0 < k
+        · obtain ⟨O,ho⟩ := (rule k hk).1
+          exact ⟨O,fun _ => ho⟩
+        exact ⟨fun _ => .inl ∅,fun h => (hk h).elim⟩
+      choose O ho using he
+      exact ⟨O,fun k hk _ => ho k hk⟩
+    · intro O legal
+      rw [Run]
+      refine ⟨props.2.1, props.1, fun k => solve (height r w k β) (O k), ?_, rfl⟩
+      intro k hk hb
+      have res := (rule k hk).2 _ (legal k hk hb)
+      dsimp only
+      cases he : solve (height r w k β) (O k) <;> rw [he] at res <;> exact res
+  induction h generalizing B U with
+  | zero =>
+    apply go B U J dis pos ok 0
+    intro A V I _ _ _ _ bal accepted
+    have he := (Lax633021.CallProperties.hereditary G r φ hφ A V I accepted).1
+    exact base w δ V (reduced room bal) _ he (fun _ h => h.1)
+  | succ h ih =>
+    apply go B U J dis pos ok (h+1)
+    intro A V I _ _ apart sub bal accepted
+    obtain ⟨⟨O,hO⟩,valid⟩ := ih A V I apart (fun v hv => pos _ (sub hv)) accepted
+      (reduced room bal)
+    exact ⟨_,_,valid O hO⟩
+
+end Lax633021Proofs.WeightedRecursion
+import Lax633021Proofs.WeightedSparsity
+
+namespace Lax633021Proofs.WeightedRelaxation
+
+open Lax633021.ComponentTable Lax633021.WeightedCuts Lax633021.HeavyVertices
+open Lax633021.GraphTables Lax633021.BoundaryTables Lax633021.CMSO
+open Lax633021.WeightedRelaxation Lax633021.LinearRelaxation WeightedSparsity
+open Lax228581.Treewidth
+
+variable {n l : ℕ}
+
+private theorem mix (y z : MomentVector n l) (a b : ℝ) (A : SetOfVertices n) :
+    value (a • y + b • z) A = a * value y A + b * value z A := by
+  by_cases h : A.card ≤ l+2 <;> simp [value,h]
+
+private theorem linear (y z : MomentVector n l) (a b : ℝ)
+    (w : Fin n → ℕ) (L A : SetOfVertices n) :
+    score w L A (a • y + b • z) = a * score w L A y + b * score w L A z := by
+  unfold score
+  rw [Finset.mul_sum,Finset.mul_sum,← Finset.sum_add_distrib]
+  exact Finset.sum_congr rfl fun _ _ => by rw [mix]; ring
+
+private theorem bilinear (G : SimpleGraph (Fin n)) [DecidableRel G.Adj]
+    (y z : MomentVector n l) (a b : ℝ) (w : Fin n → ℕ) (L A : SetOfVertices n) :
+    pairs G w L A (a • y + b • z) = a * pairs G w L A y + b * pairs G w L A z := by
+  unfold pairs
+  rw [Finset.mul_sum,Finset.mul_sum,← Finset.sum_add_distrib]
+  refine Finset.sum_congr rfl fun _ _ => ?_
+  rw [Finset.mul_sum,Finset.mul_sum,← Finset.sum_add_distrib]
+  refine Finset.sum_congr rfl fun _ _ => ?_
+  split_ifs
+  · rw [mix]; ring
+  · ring
+
+private def Legal (G : SimpleGraph (Fin n)) [DecidableRel G.Adj]
+    (r : ℕ) (w : Fin n → ℕ) (k β : ℕ) (U L : SetOfVertices n) (P : SetOfVertices n → Prop)
+    (y : MomentVector n l) :=
+  Query w k β U L y ∧ Sparse G r w k β U L y ∧
+    (∀ A : SetOfVertices n, A ⊆ U → A.card ≤ l + 2 → value y A ≤ 1) ∧
+    (∀ A : SetOfVertices n, A ⊆ U → A.card ≤ l + 2 → ¬ P A → value y A = 0)
+
+private theorem convex (G : SimpleGraph (Fin n)) [DecidableRel G.Adj]
+    (r : ℕ) (w : Fin n → ℕ) (k β : ℕ) (U L : SetOfVertices n) (P : SetOfVertices n → Prop) :
+    Convex ℝ {y : MomentVector n l | Legal G r w k β U L P y} := by
+  rintro y ⟨q,h,u,v⟩ z ⟨q',h',u',v'⟩ a b ha hb hab
+  refine ⟨⟨q.target,q.positive,q.level,q.lights,q.heavy,?_,?_,?_,?_⟩,?_,?_,?_⟩
+  · rw [mix,q.base,q'.base,mul_one,mul_one,hab]
+  · intro A s t
+    rw [mix]
+    exact add_nonneg (mul_nonneg ha (q.nonneg _ s t)) (mul_nonneg hb (q'.nonneg _ s t))
+  · intro A s t x hx
+    rw [mix,mix]
+    exact add_le_add (mul_le_mul_of_nonneg_left (q.mono _ s t _ hx) ha)
+      (mul_le_mul_of_nonneg_left (q'.mono _ s t _ hx) hb)
+  · intro A s t
+    rw [linear,mix,q.total A s t,q'.total A s t]
+    ring
+  · intro A s t
+    rw [bilinear,linear]
+    have goal := add_le_add (mul_le_mul_of_nonneg_left (h A s t) ha)
+      (mul_le_mul_of_nonneg_left (h' A s t) hb)
+    linarith only [goal]
+  · intro A s t
+    rw [mix]
+    exact le_trans (add_le_add (mul_le_mul_of_nonneg_left (u A s t) ha)
+      (mul_le_mul_of_nonneg_left (u' A s t) hb)) (by linarith)
+  · intro A s t bad
+    rw [mix,v A s t bad,v' A s t bad]
+    ring
+
+/--
+---
+conclusion: Lax633021.WeightedRelaxation.valid
+---
+All the stated constraints are preserved under convex combinations.
+On an indicator the equations follow by testing containment in the
+solution. If the conditioning set is present, the ordered pair sum
+is supported precisely on edges of the selected light vertices.
+
+For the sparsity bound, a nonempty remaining induced graph has a
+vertex of degree at most $r$. To see this follow a nonempty branch
+in the root-bag recursion until the last vertex is introduced. All
+its remaining neighbors must be in the bag. Delete it and use induction.
+Both orientations of its incident edges cost at most $2rk$ times
+its weight after multiplying by $\beta$.
+-/
+theorem valid (G : SimpleGraph (Fin n)) [DecidableRel G.Adj] (r : ℕ) (φ : Sentence)
+    (hφ : AdditiveHereditary φ) (B U : SetOfVertices n) (J : Context B.card)
+    (valid : Holds r φ (G.comap (port B)) J)
+    (w : Fin n → ℕ) (k β : ℕ) (hk : 0 < k) (hb : 0 < β) (level : β ≤ l)
+    (L : SetOfVertices n) (sub : L ⊆ U) (light : ∀ v ∈ U, v ∈ L ↔ β * w v ≤ k)
+    (y : MomentVector n l) (hy : y ∈ hull w (Call r φ G B U J) k l) :
+    Query w k β U L y ∧ Sparse G r w k β U L y ∧
+      (∀ A : SetOfVertices n, A ⊆ U → A.card ≤ l + 2 → value y A ≤ 1) ∧
+      (∀ A : SetOfVertices n, A ⊆ U → A.card ≤ l + 2 → ¬ Call r φ G B U J A → value y A = 0) := by
+  let P := Call r φ G B U J
+  apply convexHull_min _ (convex G r w k β U L P) hy
+  rintro _ ⟨X,hx,hk',rfl⟩
+  obtain ⟨_,down,feas⟩ := Lax633021.CallProperties.hereditary G r φ hφ B U J valid
+  have small (A : SetOfVertices n) (ha : A.card ≤ l+2) :
+      value (indicator l X) A = if A ⊆ X then 1 else 0 := by simp [value,ha,indicator]
+  refine ⟨⟨hk,hb,level,sub,?_,?_,?_,?_,?_⟩,?_,?_,?_⟩
+  · intro v hv
+    obtain ⟨a,g⟩ := Finset.mem_sdiff.mp hv
+    exact lt_of_not_ge fun bad => g ((light _ a).mpr bad)
+  · simp [value,indicator]
+  · intro A _ ha
+    rw [small A ha]
+    split <;> norm_num
+  · intro A _ ha x _
+    have := Finset.card_insert_le x A
+    rw [small _ (by omega),small _ (by omega)]
+    by_cases a : A ⊆ X
+    · rw [if_pos a]; split <;> norm_num
+    · simp [Finset.insert_subset_iff,a]
+  · intro A _ ha
+    rw [score_indicator _ _ _ _ ha,small _ (by omega),Finset.inter_eq_right.mpr hx.1,hk']
+    split <;> simp
+  · intro A _ ha
+    rw [pairs_indicator G w _ _ _ ha,score_indicator _ _ _ _ (by omega)]
+    by_cases a : A ⊆ X
+    · rw [if_pos a,if_pos a]
+      have le := bound G w (r := r) (β := β) (k := k) (L ∩ X)
+        (fun v hv => (light v (sub (Finset.mem_inter.mp hv).1)).mp (Finset.mem_inter.mp hv).1)
+        (fun S ss => (feas S (down S X (ss.trans Finset.inter_subset_right) hx)).1)
+      exact_mod_cast le
+    · simp [a]
+  · intro A _ ha
+    rw [small _ ha]
+    split <;> norm_num
+  · intro A _ ha bad
+    rw [small _ ha,if_neg (fun g => bad (down A X g hx))]
+
+end Lax633021Proofs.WeightedRelaxation
+import Lax633021Proofs.SearchSize
+import Lax633021Proofs.GraphTape
+
+namespace Lax633021Proofs.WeightedResources
+
+open Lax633021.WeightedMachine
+open Growth Lax633021.WeightedSearch Lax633021.WeightedResources
+open Lax633021.ComponentTable Lax633021.RoundedTargets Lax633021.WeightedRecursion
+open Lax633021.CMSO Lax633021.InducedSubgraph Lax633021.WeightedIndependentSet
+open Lax633021.WeightRounding (copies maximumWeight)
+open Lax213208.OptimizationProblem (inputSize)
+
+theorem total {n : ℕ} (w : Fin n → ℚ) (nonneg : ∀ i, 0 ≤ w i) (k : ℕ) :
+    mass (copies w (accuracy k)) Finset.univ ≤ 2*n^2*(k+1) := by
+  by_cases h : 0 < maximumWeight w ∧ 0 < n
+  · have hb := Lax633021.RoundingBounds.total_copy_bound w (accuracy k) nonneg h.2
+      (by unfold accuracy; positivity) h.1
+    rw [accuracy, div_div_eq_mul_div, div_one] at hb
+    unfold mass accuracy
+    exact_mod_cast hb
+  by_cases hn : n = 0
+  · subst n
+    simp [mass]
+  have hz : maximumWeight w = 0 := by
+    have he : 0 ≤ maximumWeight w := Finset.le_max' _ _ (Finset.mem_insert_self _ _)
+    exact le_antisymm (le_of_not_gt fun h' => h ⟨h',by omega⟩) he
+  simp [mass,copies,Lax633021.WeightRounding.roundedCopies,Lax633021.WeightRounding.scale,hz]
+
+private abbrev Inputs (k : ℕ) :=
+  {p : Instance × ℕ // (∀ v, 0 ≤ p.1.weights v) ∧
+    p.2 ≤ mass (copies p.1.weights (accuracy k)) Finset.univ}
+
+set_option maxHeartbeats 800000 in
+private theorem local_bound (a K R c r : ℕ) (φ : Sentence) (k : ℕ) :
+    Quasi (fun x : Inputs k => inputSize (problem r φ) x.val.1)
+      (fun x => localSize a K R c r φ k x.val.1 x.val.2) := by
+  let N := fun x : Inputs k => inputSize (problem r φ) x.val.1
+  let n := fun x : Inputs k => x.val.1.order
+  let M := fun x : Inputs k => mass (copies x.val.1.weights (accuracy k)) Finset.univ
+  let D := fun x => reciprocal (n x) k
+  let ℓ := fun x => scale (n x) R (D x)
+  let p := fun x => order a K (ℓ x)
+  let β := fun x => threshold r (p x) (D x)
+  let s := fun x => steps (n x) (p x)
+  have l := poly N
+  have q := l.exp
+  have hn : Quasi N n := (input N).down (fun x => GraphTape.order_bound r φ x.val.1)
+  have hm : Quasi N M :=
+    (q.mul (q.mul (q.const 2) (q.pow hn 2)) (q.const (k+1))).down
+      (fun x => total _ x.property.1 k)
+  have hj : Quasi N (fun x => x.val.2) := hm.down (fun x => x.property.2)
+  have hv := SearchSize.depth hn
+  have hd : Polylog N D := l.mul (l.const (k+1)) (l.mul (l.const 2) hv)
+  have hl : Polylog N ℓ := l.mul (l.mul (l.const (48*(R+1)))
+    (SearchSize.log_order (q.mul (q.const 2) hn))) hd
+  have hp : Polylog N p := l.mul (l.const (2*(K+1))) (l.pow (hl.add (l.const 1)) (4*a+2))
+  have hb : Polylog N β := l.mul (l.mul (l.const (4*(r+1))) hp) hd
+  have hs : Polylog N s := l.mul (l.mul (l.const 2) hp) (SearchSize.log_order hn)
+  have hh : Quasi N (fun x => height r (copies x.val.1.weights (accuracy k)) x.val.2 (β x)) :=
+    q.add (q.add (q.add (q.add (q.const 2) (q.mul (q.const 2) hm)) hj)
+      (q.mul (grow hb) (q.mul hm hm))) (q.mul (q.mul (q.const (2*r)) hj) hm)
+  have hsearch := SearchSize.search (SearchSize.dimension hn (hb.add hs)) hh
+  have hstates := SearchSize.representatives c (hb.mul hv)
+  have hstart := q.add (q.add (q.add (q.add (input N) hn) (grow hd)) (grow hl)) (grow hp)
+  exact q.add (q.add (q.add (q.add (q.add (q.add hstart (grow hb)) (grow hs)) hm)
+    hstates) hsearch) (q.const 1)
+
+/--
+---
+conclusion: Lax633021.WeightedResources.bounds
+---
+Use closure of polylogarithmic bounds under sums and products, and
+of quasipolynomial bounds under polylogarithmic powers. Apply these
+twice for the determinant and its binary length. The catalog order is
+bounded by the number of short tuples and the boundary states by an
+exponential of a polylogarithm. The integer targets have a common
+quadratic bound from the rounding theorem. Finally the recursion depth
+is at most logarithmic in the input length.
+-/
+theorem bounds (a K R c r : ℕ) (φ : Sentence) (k e : ℕ) :
+    ∃ C d, ∀ x : Instance, (∀ v, 0 ≤ x.weights v) →
+      ∀ j ≤ mass (copies x.weights (accuracy k)) Finset.univ,
+        (localSize a K R c r φ k x j ^ e) ^ (levels x.order + 1) ≤
+          budget C d (inputSize (problem r φ) x) := by
+  let N := fun x : Inputs k => inputSize (problem r φ) x.val.1
+  let n := fun x : Inputs k => x.val.1.order
+  have hn : Quasi N n := (input N).down (fun x => GraphTape.order_bound r φ x.val.1)
+  have h := (poly N).power ((poly N).exp.pow (local_bound a K R c r φ k) e)
+    ((SearchSize.depth hn).add (Polylog.const N 1))
+  obtain ⟨C,d,hcd⟩ := resources h
+  exact ⟨C,d,fun x hw j hj => hcd ⟨(x,j),hw,hj⟩⟩
+
+end Lax633021Proofs.WeightedResources
+import Lax633021Proofs.Preliminary
+import Lax633021Proofs.WeightedTrace
+
+namespace Lax633021Proofs.WeightedSearch
+
+open Lax633021.WeightedSearch Lax633021.ExactSearch Lax633021.ComponentTable
+open Lax633021.WeightedRelaxation Lax633021.WeightedCuts Lax633021.WeightedTrace
+open Lax633021.GraphTables Lax633021.BoundaryTables Lax633021.CMSO Lax633021.RealSeparators
+open Lax633021.WeightedOracle Lax633021.HeavyVertices
+open Lax633021.LinearRelaxation Lax633021.GraphClasses MomentForms
+
+variable {n l k H : ℕ} {w : Fin n → ℕ} {P : Family n}
+
+private theorem encode (J : SetOfVertices n) (l : ℕ) :
+    ∃ z : Fin (dim n l) → ℚ, (∀ i, 0 ≤ z i ∧ z i ≤ 1) ∧ decode l z = indicator l J := by
+  let e := Fintype.equivFin (Coordinate n l)
+  let f := fun i => if (e.symm i).val ⊆ J then (1 : ℚ) else 0
+  refine ⟨Fin.append f (0 : Fin 2 → ℚ), ?_, ?_⟩
+  · change ∀ i : Fin (Fintype.card (Coordinate n l)+2), _
+    intro i
+    cases i using Fin.addCases with
+    | left i =>
+      rw [Fin.append_left]
+      unfold f
+      split <;> simp
+    | right i => simp
+  · funext A
+    simp [decode, f, e, indicator, apply_ite Rat.cast]
+
+private theorem miss {run : Execution n} (ht : ∀ z, ¬ target w P k l z) :
+    Miss w run P k := by
+  have hempty : {z | ∃ J, P J ∧ mass w J = k ∧ z = indicator l J} = ∅ := by
+    apply Set.eq_empty_of_forall_notMem
+    rintro _ ⟨J,hj,hk,rfl⟩
+    obtain ⟨z,hc,he⟩ := encode J l
+    exact ht z ⟨hc,subset_convexHull ℝ _ ⟨J,hj,hk,he⟩⟩
+  exact ⟨l,∅,by simp [hull,hempty],by simp⟩
+
+private theorem oracle_of {R : Type} (good : R → Prop)
+    (h : ∀ x, ¬ Cut H w P k l x → ∃ r, good r) :
+    ∃ oracle, Spec H (target w P k l) good oracle := by
+  have he : ∀ x : Fin (dim n l) → ℚ, ∃ reply : R ⊕ Row (dim n l),
+      match reply with
+      | .inl r => good r
+      | .inr a => (∀ i, (a i).natAbs ≤ H) ∧ 0 < eval a x ∧
+          ∀ z, target w P k l z → eval a z ≤ 0 := by
+    intro x
+    by_cases hc : Cut H w P k l x
+    · obtain ⟨a,ha⟩ := hc
+      exact ⟨.inr a,ha⟩
+    obtain ⟨r,hr⟩ := h x hc
+    exact ⟨.inl r,hr⟩
+  choose oracle ho using he
+  refine ⟨oracle, fun x => ?_⟩
+  have he' := ho x
+  cases eq : oracle x <;> rw [eq] at he' <;> exact he'
+
+/--
+---
+conclusion: Lax633021.WeightedSearch.search
+---
+Use one integer coefficient bound for all tests. Each coordinate has
+bound 1, a weighted sum has bound at most the total weight and the
+ordered pair sum has bound at most its square. If no such cut is
+violated, all preliminary tests pass. The table upper bound, capped at
+the total weight, also yields a valid cut. Its satisfaction gives the
+required hit. For any oracle meeting this specification, exact search
+either finds a hit or excludes all indicators. In the latter case the
+target hull is empty.
+-/
+theorem search (C : GraphClass) (hc : IsHereditary C) (a K R : ℕ)
+    (sep : CanSeparate C a K R) (G : SimpleGraph (Fin n)) [DecidableRel G.Adj]
+    (member : G ∈ C n) (r : ℕ) (φ : Sentence) (hφ : AdditiveHereditary φ)
+    (w : Fin n → ℕ) (δ : ℚ) (ℓ p β s : ℕ) (params : Parameters n r a K R δ ℓ p β s)
+    (loss : δ ≤ 1) (B U : SetOfVertices n) (J : Context B.card) (dis : Disjoint B U)
+    (pos : ∀ v ∈ U, 0 < w v) (ok : Holds r φ (G.comap (port B)) J)
+    (h : ℕ) (children : Children G r φ B U β (Run w δ h))
+    (k : ℕ) (hk : 0 < k) :
+    let P := Call r φ G B U J
+    let test := Legal r w δ h P k β s
+    (∃ oracle, test oracle) ∧
+      ∀ oracle, test oracle → Outcome w δ h P k (solve (height r w k β) oracle) := by
+  let P := Call r φ G B U J
+  constructor
+  · apply oracle_of
+    intro x hcut
+    have pp : 0 < (p : ℝ) := by
+      have := params.order
+      exact_mod_cast (by omega : 0 < p)
+    have hb : 0 < β := by
+      have key : 0 < (δ : ℝ)*β := lt_of_lt_of_le (by positivity) params.threshold
+      exact_mod_cast pos_of_mul_pos_right key (by exact_mod_cast params.positive.le)
+    have hv := Preliminary.survives G φ hφ B U J ok hk hb (Nat.le_add_right β s) x hcut
+    let L := U.filter fun v => β*w v ≤ k
+    let y := decode (β+s) x
+    obtain ⟨T,sat⟩ := (residual w k β U L y hv.1).2.1
+    have rule := (Lax633021.WeightedOracle.inspect C hc a K R sep G member r φ hφ w δ ℓ p β s
+      params B U J dis pos ok _ children k hk).2 y hv T sat
+    rcases rule with early | ⟨Z,S,u,A,built,hpos,hs,ha,hsize,hz,hprice⟩
+    · exact ⟨T,.inl ⟨hv.2.2 _ sat,early⟩⟩
+    have down := (Lax633021.CallProperties.hereditary G r φ hφ B U J ok).2.1
+    have hu := (WeightedTrace.table_result (Lax633021.WeightedTrace.correct w δ
+      params.positive.le loss h) down built).2.2
+    have hwin := Preliminary.covered hcut T (L \ Z) A u hs hsize hu hpos
+    exact ⟨S,.inr ⟨T,L \ Z,u,β+s,A,y,built,hpos,hwin,β,U,L,Z,hv.1,sat,
+      hs,ha,hsize,hz,rfl,hprice⟩⟩
+  · intro oracle legal
+    have hresult := Lax633021.ExactSearch.correct (by unfold dim; omega)
+      (height r w k β) (target w P k (β+s)) (fun _ h => h.1)
+      (Hit w δ (Run w δ h) P k) oracle legal
+    cases he : solve (height r w k β) oracle with
+    | some S =>
+      rw [he] at hresult
+      exact hresult
+    | none =>
+      rw [he] at hresult
+      exact miss hresult
+
+end Lax633021Proofs.WeightedSearch
+import Lax633021Proofs.WidthSparse
+import Lax633021.WeightedRelaxation
+
+namespace Lax633021Proofs.WeightedSparsity
+
+open SimpleGraph Lax228581.Treewidth Lax633021.ComponentTable
+open Lax633021.WeightedRelaxation Lax633021.WeightedCuts Lax633021.LinearRelaxation
+
+variable {n l r β k : ℕ} (G : SimpleGraph (Fin n)) [DecidableRel G.Adj]
+    (w : Fin n → ℕ)
+
+def sumPairs (X : SetOfVertices n) :=
+  ∑ v ∈ X, ∑ u ∈ X, if G.Adj u v then w u * w v else 0
+
+theorem incident (X : SetOfVertices n) (x : Fin n) (out : x ∉ X) :
+    sumPairs G w (insert x X) =
+      sumPairs G w X + 2 * w x * mass w (X.filter (G.Adj x)) := by
+  unfold sumPairs mass
+  have comm (v) : (if G.Adj v x then w v * w x else 0) =
+      (if G.Adj x v then w x * w v else 0) := by
+        by_cases h : G.Adj v x
+        · rw [if_pos h,if_pos h.symm,mul_comm]
+        · rw [if_neg h,if_neg (fun g => h g.symm)]
+  have scale : (∑ v ∈ X, if G.Adj x v then w x * w v else 0) =
+      w x * ∑ v ∈ X.filter (G.Adj x), w v := by
+    rw [Finset.sum_filter,Finset.mul_sum]
+    simp only [mul_ite,mul_zero]
+  rw [Finset.sum_insert out,Finset.sum_insert out]
+  simp only [G.loopless.irrefl,if_false,zero_add,Finset.sum_insert out,Finset.sum_add_distrib]
+  simp_rw [comm]
+  rw [scale]
+  ring
+
+theorem bound (X : SetOfVertices n)
+    (light : ∀ v ∈ X, β * w v ≤ k)
+    (width : ∀ S : SetOfVertices n, S ⊆ X → HasTreewidthAtMost (G.induce (S : Set _)) r) :
+    β * sumPairs G w X ≤ 2*r*k*mass w X := by
+  induction X using Finset.strongInductionOn with
+  | _ X ih =>
+    rcases X.eq_empty_or_nonempty with rfl | ne
+    · simp [sumPairs,mass]
+    obtain ⟨v,hv,degree⟩ := WidthSparse.low_degree G X (width X (by rfl)) ne
+    let Y := X.erase v
+    have sub : Y ⊆ X := Finset.erase_subset _ _
+    have out : v ∉ Y := Finset.notMem_erase _ _
+    have smaller := ih Y (Finset.erase_ssubset hv) (fun _ a => light _ (sub a))
+      (fun _ h => width _ (h.trans sub))
+    have cost : β * mass w (Y.filter (G.Adj v)) ≤ r*k := by
+      rw [mass,Finset.mul_sum]
+      apply le_trans (Finset.sum_le_sum (g := fun _ => k)
+        (fun u h => light u (sub (Finset.mem_filter.mp h).1)))
+      rw [Finset.sum_const,smul_eq_mul]
+      exact Nat.mul_le_mul_right _ ((Finset.card_le_card
+        (Finset.filter_subset_filter _ sub)).trans degree)
+    have eq : X = insert v Y := (Finset.insert_erase hv).symm
+    rw [eq,incident G w Y v out,mass,mass,Finset.sum_insert out]
+    unfold mass at smaller cost
+    nlinarith [Nat.mul_le_mul_left (2*w v) cost]
+
+theorem score_indicator (L A J : SetOfVertices n) (ha : A.card ≤ l+1) :
+    score w L A (indicator l J) =
+      if A ⊆ J then (mass w (L ∩ J) : ℝ) else 0 := by
+  have coord (v : Fin n) : value (indicator l J) (insert v A) =
+      if v ∈ J ∧ A ⊆ J then 1 else 0 := by
+    have h : (insert v A).card ≤ l + 2 := by have := Finset.card_insert_le v A; omega
+    simp [value,h,indicator,Finset.insert_subset_iff]
+  unfold score
+  simp_rw [coord]
+  by_cases incl : A ⊆ J
+  · have e : L ∩ J = L.filter (· ∈ J) := by ext; simp
+    rw [if_pos incl,e,mass,Finset.sum_filter,Nat.cast_sum]
+    apply Finset.sum_congr rfl
+    intro v _
+    by_cases a : v ∈ J <;> simp [incl,a]
+  · simp [incl]
+
+theorem pairs_indicator (L A J : SetOfVertices n) (ha : A.card ≤ l) :
+    pairs G w L A (indicator l J) =
+      if A ⊆ J then (sumPairs G w (L ∩ J) : ℝ) else 0 := by
+  have coord (u v : Fin n) : value (indicator l J) (insert u (insert v A)) =
+      if u ∈ J ∧ v ∈ J ∧ A ⊆ J then 1 else 0 := by
+    have h : (insert u (insert v A)).card ≤ l+2 := by
+      have := Finset.card_insert_le v A
+      have := Finset.card_insert_le u (insert v A)
+      omega
+    simp [value,h,indicator,Finset.insert_subset_iff]
+  unfold pairs
+  simp_rw [coord]
+  by_cases incl : A ⊆ J
+  · have e : L ∩ J = L.filter (· ∈ J) := by ext; simp
+    rw [if_pos incl,e,sumPairs]
+    push_cast
+    rw [Finset.sum_filter]
+    refine Finset.sum_congr rfl ?_
+    intro v _
+    by_cases hv : v ∈ J
+    · rw [if_pos hv,Finset.sum_filter]
+      refine Finset.sum_congr rfl ?_
+      intro u _
+      split_ifs <;> simp_all
+    · simp [hv]
+  · simp [incl]
+
+end Lax633021Proofs.WeightedSparsity
+import Lax633021.WeightedTrace
+import Mathlib.Tactic
+
+namespace Lax633021Proofs.WeightedTrace
+
+open Lax633021.WeightedTrace Lax633021.ComponentTable Lax633021.WeightedCuts
+open Lax633021.TargetSearch Lax633021.LinearRelaxation
+
+variable {n : ℕ} {w : Fin n → ℕ} {δ : ℚ} {h : ℕ} {P : Family n} {run : Execution n}
+
+theorem table_result
+    (ih : ∀ P S u, run P S u → Summary w δ h P S u)
+    (down : Downward P) {T W S : SetOfVertices n} {u : ℕ}
+    (built : Built run P T W S u) :
+    P S ∧ (mass w T : ℚ) + (1 - δ) ^ h * u ≤ (mass w S : ℚ) ∧
+      ∀ J, P J → T ⊆ J → mass w (J ∩ W) ≤ u := by
+  obtain ⟨m, Q, inst, fin, B, X, b, a, sub, heavy, winner, rfl, rfl, rfl, rfl⟩ := built
+  obtain ⟨f, rows, _⟩ := winner.2
+  have best := (Lax633021.TableRows.recover B b f rows heavy).2 a winner
+  exact combine B w _ down X b (fun i q hq => ih _ _ _ (sub i q hq)) a best
+
+private theorem rejected
+    (ih : ∀ P S u, run P S u → Summary w δ h P S u)
+    (down : Downward P) {k : ℕ} (miss : Miss w run P k) :
+    ∀ J, P J → mass w J ≠ k := by
+  intro J hj he
+  obtain ⟨l, region, safe, cuts⟩ := miss
+  have mem : indicator l J ∈ hull w P k l :=
+    subset_convexHull ℝ _ ⟨J, hj, he, rfl⟩
+  obtain ⟨T, W, S, u, A, built, incl, size, vio⟩ := cuts _ (safe mem)
+  have bound := (table_result ih down built).2.2
+  exact (not_lt_of_ge (valid w P k l T W A u incl size bound _ mem)) vio
+
+private theorem rounded (hδ : 0 ≤ δ) (hδ' : δ ≤ 1)
+    (ih : ∀ P S u, run P S u → Summary w δ h P S u)
+    (down : Downward P) {k : ℕ} {S : SetOfVertices n} (hit : Hit w δ run P k S) :
+    P S ∧ (1 - δ) ^ (h + 1) * (k : ℚ) ≤ mass w S := by
+  have hn : 0 ≤ 1 - δ := by linarith
+  have hl : 1 - δ ≤ 1 := by linarith
+  rcases hit with early | ⟨T, W, u, l, A, y, built, pos, test,
+    β, U, L, Z, query, sat, sub, inside, size, incl, rfl, price⟩
+  · refine ⟨early.1, le_trans ?_ early.2⟩
+    exact mul_le_mul_of_nonneg_right
+      (pow_le_of_le_one hn hl (Nat.succ_ne_zero _)) (Nat.cast_nonneg k)
+  obtain ⟨feasible, lower, _⟩ := table_result ih down built
+  have ratio : (1 - δ) * ((k : ℚ) - mass w T) ≤ u := by
+    have total := (Lax633021.HeavyVertices.residual w k β U L y query).2.2
+      T sat A sub inside size
+    have split : score w (L \ Z) A y + score w Z A y = score w L A y :=
+      Finset.sum_sdiff incl
+    have retained : (1 - (δ : ℝ)) * ((k : ℝ) - mass w T) * value y A ≤
+        (u : ℝ) * value y A := by linarith
+    exact_mod_cast le_of_mul_le_mul_right retained pos
+  refine ⟨feasible, le_trans ?_ lower⟩
+  have first := mul_le_mul_of_nonneg_left ratio (pow_nonneg hn h)
+  have second := mul_le_mul_of_nonneg_right (pow_le_one₀ hn hl (n := h + 1))
+    (Nat.cast_nonneg (α := ℚ) (mass w T))
+  rw [pow_succ] at second ⊢
+  linarith
+
+/-- Only equality with the rejected target is ruled out at each step. -/
+private theorem descending (attempt : ℕ → Option (SetOfVertices n))
+    (P : Family n) (w : Fin n → ℕ) (loss : ℚ) (empty : P ∅) (b : ℕ)
+    (valid : ∀ k, 0 < k → k ≤ b →
+      match attempt k with
+      | some S => P S ∧ loss * (k : ℚ) ≤ mass w S
+      | none => ∀ J, P J → mass w J ≠ k)
+    (upper : ∀ J, P J → mass w J ≤ b) :
+    let R := search attempt b
+    P R.1 ∧ (∀ J, P J → mass w J ≤ R.2) ∧ loss * (R.2 : ℚ) ≤ mass w R.1 := by
+  induction b with
+  | zero => exact ⟨empty, upper, by simp [search, mass]⟩
+  | succ b ih =>
+    have ht := valid (b+1) (by omega) le_rfl
+    dsimp only
+    rw [search]
+    cases htest : attempt (b+1) with
+    | some X =>
+      rw [htest] at ht
+      exact ⟨ht.1, upper, ht.2⟩
+    | none =>
+      rw [htest] at ht
+      apply ih (fun k hk hb => valid k hk (by omega))
+      intro J hj
+      have := upper J hj
+      have ne : mass w J ≠ b+1 := ht J hj
+      omega
+
+/--
+---
+conclusion: Lax633021.WeightedTrace.correct
+---
+Induct on the available depth. A successful table test retains at least
+$1-\delta$ of the residual target before the child loss. Add the heavy
+weight once. If the target is rejected, an indicator of that exact
+weight would survive the preliminary constraints and violate a valid
+component cut. This excludes equality with the rejected target, enough
+to lower the current integer upper bound by 1. The fallback at 0 is
+feasible because every subproblem admits the empty interior.
+-/
+theorem correct (w : Fin n → ℕ) (δ : ℚ) (hδ : 0 ≤ δ) (hδ' : δ ≤ 1)
+    (h : ℕ) (P : Family n) (S : SetOfVertices n) (u : ℕ) (trace : Run w δ h P S u) :
+    Summary w δ h P S u := by
+  induction h generalizing P S u with
+  | zero =>
+    rw [Run] at trace
+    obtain ⟨hs, rfl, upper⟩ := trace
+    exact ⟨hs, upper, by simp⟩
+  | succ h ih =>
+    rw [Run] at trace
+    obtain ⟨down, empty, attempt, cases, result⟩ := trace
+    have upper (J : SetOfVertices n) (_ : P J) : mass w J ≤ mass w Finset.univ :=
+      Finset.sum_le_sum_of_subset (Finset.subset_univ _)
+    have ht := descending attempt P w ((1 - δ) ^ (h+1)) empty _ (by
+      intro k hk hb
+      have hv := cases k hk hb
+      cases he : attempt k with
+      | some X =>
+        rw [he] at hv
+        exact rounded hδ hδ' ih down hv
+      | none =>
+        rw [he] at hv
+        exact rejected ih down hv) upper
+    rw [result] at ht
+    exact ht
+
+end Lax633021Proofs.WeightedTrace
+import Lax633021.WidthCheck
+import Lax633021Proofs.WidthOrder
+
+namespace Lax633021Proofs.WidthCheck
+
+open SimpleGraph Lax228581.Treewidth Lax633021.WidthCheck
+open RootBags WidthOrder
+open scoped Classical
+
+variable {V : Type} [Finite V] {r : ℕ} {G : SimpleGraph V}
+
+theorem reroot {A B : Set V} (h : Realizes G r ∅ A) (sub : B ⊆ A)
+    (clique : ∀ x ∈ B, ∀ y ∈ B, x ≠ y → G.Adj x y) : Realizes G r B A := by
+  obtain ⟨N,fin,T,tree,o,_,_,conn,edge,size⟩ := h
+  let _ := Fintype.ofFinite N
+  let _ := Fintype.ofFinite ↥B
+  have touch (x y : ↥B) : (o x.val ∩ o y.val).Nonempty := by
+    by_cases eq : x.val = y.val
+    · obtain ⟨u⟩ := (conn _ (sub x.property)).nonempty
+      rw [← eq]
+      exact ⟨u.val,u.property,u.property⟩
+    exact edge _ (sub x.property) _ (sub y.property) (clique _ x.property _ y.property eq)
+  obtain ⟨i,ok⟩ := Separators.finiteSubtreeHelly_card _ T (fun x : ↥B => o x.val)
+    rfl tree (fun x => conn _ (sub x.property)) touch
+  exact ⟨N,fin,T,tree,o,i,fun v hv => ok ⟨v,hv⟩,conn,edge,size⟩
+
+theorem build {P : Set (V × V)} (ok : Fits G r P) (A : Set V) :
+    Realizes (SimpleGraph.fromRel (fun u v => (u,v) ∈ P)) (r+1) ∅ A := by
+  let H := SimpleGraph.fromRel (fun u v => (u,v) ∈ P)
+  induction he : A.ncard using Nat.strong_induction_on generalizing A with
+  | h m rec' =>
+    rcases Set.eq_empty_or_nonempty A with rfl|ne
+    · exact single _ (by simp)
+    obtain ⟨v,hv,no⟩ := ok.2.2.2 A ne
+    let U := A \ {v}
+    have lt : U.ncard < m := by
+      have := (Set.ncard_pos A.toFinite).mpr ne
+      rw [show U.ncard = _ from Set.ncard_sdiff_singleton_of_mem hv]
+      omega
+    have ih : Realizes H (r+1) ∅ U := rec' _ lt _ rfl
+    let B := {u | u ∈ U ∧ (v,u) ∈ P}
+    have sub : B ⊆ U := fun _ h => h.1
+    have size : B.ncard ≤ r :=
+      (Set.ncard_le_ncard (show B ⊆ {u | (v,u) ∈ P} from fun _ h => h.2)).trans (ok.1 v)
+    have clique : ∀ x ∈ B, ∀ y ∈ B, x ≠ y → H.Adj x y := fun x hx y hy ne =>
+      (fromRel_adj _ _ _).mpr ⟨ne,ok.2.2.1 v _ _ hx.2 hy.2 ne⟩
+    have root := reroot ih sub clique
+    have leaf : Realizes H (r+1) (insert v B) (insert v B) :=
+      single H ((Set.ncard_insert_le _ _).trans (Nat.succ_le_succ size))
+    have overlap : U ∩ insert v B ⊆ B ∩ insert v B := by
+      rintro x ⟨hx,g⟩
+      exact ⟨(Set.mem_insert_iff.mp g).resolve_left hx.2,g⟩
+    have sep : ∀ x ∈ U, ∀ y ∈ insert v B, H.Adj x y → x ∈ insert v B ∨ y ∈ U := by
+      rintro x hx y (rfl|hy) adj
+      · exact .inl (Set.mem_insert_of_mem _ ⟨hx,((fromRel_adj _ _ _).mp adj).2.resolve_left
+          (no _ hx.1)⟩)
+      exact .inr (sub hy)
+    apply Realizes.mono (glue root leaf sub overlap sep) (Set.empty_subset _)
+    intro u hu
+    by_cases eq : u = v
+    · exact .inr (Set.mem_insert_iff.mpr (.inl eq))
+    exact .inl ⟨hu,eq⟩
+
+/--
+---
+conclusion: Lax633021.WidthCheck.test
+---
+A root bag order gives the relation, and a vertex of largest rank
+witnesses the subset test. Conversely, take the undirected completion
+and delete a vertex with no incoming arc. Its remaining neighbors form
+a clique. The subtrees of their occurrences have a common node by
+tree Helly. Attach one bag containing the neighbors and the deleted
+vertex, then restrict to the original edges.
+-/
+theorem test (G : SimpleGraph V) (r : ℕ) :
+    HasTreewidthAtMost G r ↔ ∃ P, Fits G r P := by
+  rw [← root_iff]
+  constructor
+  · intro h
+    obtain ⟨P,d,size,down,_,edge,clique⟩ := order _ _ h (by simp)
+    simp only [Set.notMem_empty,false_and,false_or,Set.mem_univ,true_and,forall_const] at *
+    refine ⟨{p | p.2 ∈ P p.1},size,edge,?_,?_⟩
+    · exact fun x y z a b e => clique x y a z b e
+    intro S ne
+    let _ := Fintype.ofFinite ↥S
+    obtain ⟨v,hv,top⟩ := Finset.exists_max_image S.toFinset d (by simpa using ne)
+    exact ⟨v,Set.mem_toFinset.mp hv,fun x hx arc =>
+      (down x v arc).not_ge (top x (Set.mem_toFinset.mpr hx))⟩
+  · rintro ⟨P,ok⟩
+    obtain ⟨N,fin,T,tree,o,i,g,conn,edge,size⟩ := build ok Set.univ
+    rw [Win,Set.empty_union]
+    exact ⟨N,fin,T,tree,o,i,g,conn,fun x a y b e =>
+      edge _ a _ b ((fromRel_adj _ _ _).mpr ⟨e.ne,ok.2.1 _ _ e⟩),size⟩
+
+end Lax633021Proofs.WidthCheck
+import Lax633021Proofs.WidthSteps
+
+namespace Lax633021Proofs.WidthCut
+open SimpleGraph RootBags Lax633021.BoundaryPieces CapacityPath
+variable {b : ℕ} {P Q : Piece b} {V : Type} [Finite V] {G : SimpleGraph V} {k n : ℕ}
+    {S U : Set V} {F : St b → St b → Prop}
+
+namespace Cut
+variable (c : Cut P Q G)
+
+private theorem trail (ih : c.Correct k n F) (d : Disjoint S U) (low : c.rank S U ≤ n)
+    (ok : Win G k S U) : c.Trail k F S U := by
+  induction hm : S.ncard + 2*U.ncard using Nat.strong_induction_on generalizing S U with
+  | h m rec' =>
+    have size := ok.small
+    by_cases last : c.names U = ∅
+    · apply c.stop size
+      exact .inl (.inl ⟨⟨last,pull_win c.l ok⟩, (c.traces U).trans last,pull_win c.r ok⟩)
+    have nonempty : U.Nonempty := by
+      obtain ⟨i,hi⟩ := Set.nonempty_iff_ne_empty.mpr last
+      exact ⟨_,hi⟩
+    rcases next_move ok nonempty with ⟨v,hv,w⟩ | ⟨v,hv,none,w⟩ | ⟨X,Y,sep,hx,hy,wx,wy⟩
+    · have g : Disjoint (insert v S) (U \ {v}) := by
+        rw [Set.disjoint_left] at d ⊢
+        grind
+      have lt : (insert v S).ncard + 2*(U \ {v}).ncard < m := by
+        rw [Set.ncard_insert_of_notMem (Set.disjoint_left.mp d.symm hv),
+          Set.ncard_sdiff_singleton_of_mem hv]
+        have := (Set.ncard_pos (Set.toFinite _)).mpr nonempty
+        omega
+      have next (h : c.rank (insert v S) (U \ {v}) ≤ n) := rec' _ lt g h w rfl
+      rcases c.pick v with ⟨i,rfl⟩ | ⟨x,free,rfl⟩ | ⟨y,free,rfl⟩
+      · have a := c.ranks_add S U (i := i) d hv
+        have e := (ih g (a.trans_le low)).mp w
+        rw [c.pull_add] at e
+        apply c.stop size
+        exact .inl (.inr ⟨i,⟨hv,show c.r (Q.label i) ∈ U by rwa [← c.same]⟩,e⟩)
+      · exact c.shift d size low (c.left_add k S free hv) next
+      · exact c.shift d size low (c.turn (c.flip.left_add k S free hv)) next
+    · have g := d.mono_left (Set.sdiff_subset (t := {v}))
+      have lt : (S \ {v}).ncard + 2*U.ncard < m := by
+        rw [Set.ncard_sdiff_singleton_of_mem hv]
+        have := (Set.ncard_pos (Set.toFinite _)).mpr (show S.Nonempty from ⟨v,hv⟩)
+        omega
+      have next (h : c.rank (S \ {v}) U ≤ n) := rec' _ lt g h w rfl
+      rcases c.pick v with ⟨i,rfl⟩ | ⟨x,free,rfl⟩ | ⟨y,free,rfl⟩
+      · have a := c.ranks_del S U (i := i) hv
+        have e := (ih g (a.trans_le low)).mp w
+        rw [c.pull_del] at e
+        apply c.stop size
+        exact .inr (.inl ⟨i,(c.pull_ready S U i).mpr ⟨hv,none⟩,e⟩)
+      · exact c.shift d size low (c.left_del k free hv none) next
+      · exact c.shift d size low (c.turn (c.flip.left_del k free hv none)) next
+    · have smaller (A B : Set V) (split : Apart G U A B) (ne : A.Nonempty) (w : Win G k S B)
+          (h : c.rank S B ≤ n) : c.Trail k F S B := by
+        have lt : S.ncard + 2*B.ncard < m := by
+          have card := congrArg Set.ncard split.1
+          rw [Set.ncard_union_eq split.2.1] at card
+          have := (Set.ncard_pos (Set.toFinite _)).mpr ne
+          omega
+        exact rec' _ lt (d.mono_right (split.1 ▸ Set.subset_union_right)) h w rfl
+      rcases Set.eq_empty_or_nonempty (c.names X) with x | x
+      · exact c.peel size low sep x wx (smaller X Y sep hx wy)
+      rcases Set.eq_empty_or_nonempty (c.names Y) with y | y
+      · exact c.peel size low sep.swap y wy (smaller Y X sep.swap hy wx)
+      exact c.both ih d low size sep x y wx wy
+
+theorem advance (ih : c.Correct k n F) : c.Correct k (n+1) (Stage k F) := by
+  intro S U d lt
+  have le : c.rank S U ≤ n := Nat.lt_succ_iff.mp lt
+  exact ⟨fun h => ⟨c.names S,⟨rfl,c.traces S⟩,c.trail ih d le h⟩,c.sound ih d le⟩
+
+end Cut
+
+theorem stages (b k n : ℕ) :
+    ∃ F : St b → St b → Prop, Rect F ∧
+      ∀ {P Q : Piece b} {V : Type} [Finite V] {G : SimpleGraph V} (c : Cut P Q G),
+        c.Correct k n F := by
+  induction n with
+  | zero =>
+    refine ⟨_,Rect.basic (fun _ => True) (fun _ => True),?_⟩
+    intro P Q V fin G c S U d lt
+    omega
+  | succ n ih =>
+    obtain ⟨F,h,ok⟩ := ih
+    exact ⟨Stage k F,stage_rect k h,fun c => c.advance (ok c)⟩
+
+def initial (P : Piece b) : St b := ⟨P,∅,Set.univ⟩
+
+theorem finite_cut (b r : ℕ) :
+    ∃ F : Piece b → Piece b → Prop, Rect F ∧
+      ∀ {P Q : Piece b} {V : Type} [Finite V] {G : SimpleGraph V} (_ : Cut P Q G),
+        Lax228581.Treewidth.HasTreewidthAtMost G r ↔ F P Q := by
+  obtain ⟨F,h,ok⟩ := stages b (r+1) (2*b+1)
+  refine ⟨_,h.pull initial initial,?_⟩
+  intro P Q V fin G c
+  rw [← root_iff]
+  exact ok c (S := ∅) (U := Set.univ) (by simp) (by simp [Cut.rank, Cut.names])
+
+end Lax633021Proofs.WidthCut
+import Lax633021Proofs.WidthMoves
+import Lax633021.BoundaryPieces
+import Lax633021Proofs.Rectangles
+
+namespace Lax633021Proofs.WidthCut
+
+open SimpleGraph RootBags Lax633021.BoundaryPieces
+variable {b : ℕ} {P Q : Piece b} {V : Type} {G : SimpleGraph V}
+
+/-- An edge-covering pair of induced embeddings meeting exactly in the
+two copies of the labels. -/
+structure Cut (P Q : Piece b) {V : Type} (G : SimpleGraph V) where
+  l : P.graph ↪g G
+  r : Q.graph ↪g G
+  same : ∀ i, l (P.label i) = r (Q.label i)
+  overlap : ∀ x y, l x = r y → ∃ i, P.label i = x
+  cover : ∀ v, v ∈ Set.range l ∨ v ∈ Set.range r
+  edge : ∀ v w, G.Adj v w →
+    (v ∈ Set.range l ∧ w ∈ Set.range l) ∨ (v ∈ Set.range r ∧ w ∈ Set.range r)
+
+abbrev St (b : ℕ) := Σ P : Piece b, Set P.V × Set P.V
+
+def project (P : Piece b) (e : P.graph ↪g G) (S U : Set V) : St b :=
+  ⟨P,e ⁻¹' S,e ⁻¹' U⟩
+
+noncomputable def load (s : St b) := s.2.1.ncard
+def here (s : St b) := s.1.label ⁻¹' s.2.1
+def todo (s : St b) := s.1.label ⁻¹' s.2.2
+def localWin (k : ℕ) (s : St b) := Win s.1.graph k s.2.1 s.2.2
+
+theorem pull_apart (e : P.graph ↪g G) {U X Y : Set V} (h : Apart G U X Y) :
+    Apart P.graph (e ⁻¹' U) (e ⁻¹' X) (e ⁻¹' Y) :=
+  ⟨by rw [h.1]; rfl,h.2.1.preimage _,fun _ a _ c d => h.2.2 _ a _ c (e.map_adj_iff.mpr d)⟩
+
+theorem pull_win [Finite V] (e : P.graph ↪g G) {S U : Set V} {k : ℕ} (h : Win G k S U) :
+    Win P.graph k (e ⁻¹' S) (e ⁻¹' U) :=
+  Realizes.pull e h
+
+namespace Cut
+
+variable (c : Cut P Q G) (S U : Set V)
+
+def flip : Cut Q P G where
+  l := c.r
+  r := c.l
+  same i := (c.same i).symm
+  overlap x y eq := by
+    obtain ⟨i,rfl⟩ := c.overlap _ _ eq.symm
+    exact ⟨i,c.r.injective ((c.same i).symm.trans eq.symm)⟩
+  cover v := (c.cover v).symm
+  edge _ _ e := (c.edge _ _ e).symm
+
+def names (A : Set V) : Set (Fin b) := {i | c.l (P.label i) ∈ A}
+def pair : St b × St b := (project P c.l S U,project Q c.r S U)
+
+theorem other (A : Set V) : c.flip.names A = c.names A := by
+  ext i
+  change c.r (Q.label i) ∈ A ↔ c.l (P.label i) ∈ A
+  rw [c.same]
+
+theorem traces (A : Set V) : Q.label ⁻¹' (c.r ⁻¹' A) = c.names A := c.other A
+
+theorem off {x : P.V} (free : x ∉ Set.range P.label) : c.l x ∉ Set.range c.r :=
+  fun ⟨y,h⟩ => free (c.overlap x y h.symm)
+
+theorem neighbor {x : P.V} (free : x ∉ Set.range P.label) {w : V}
+    (e : G.Adj (c.l x) w) : w ∈ Set.range c.l :=
+  (c.edge _ _ e).elim And.right (fun a => (c.off free a.1).elim)
+
+theorem restore {A : Set P.V} {B : Set Q.V} (eq : P.label ⁻¹' A = Q.label ⁻¹' B) :
+    ∃ X, c.l ⁻¹' X = A ∧ c.r ⁻¹' X = B := by
+  refine ⟨c.l '' A ∪ c.r '' B,?_,?_⟩
+  · ext x
+    constructor
+    · rintro (⟨z,hz,h⟩ | ⟨y,hy,h⟩)
+      · exact c.l.injective h ▸ hz
+      obtain ⟨i,rfl⟩ := c.overlap x y h.symm
+      have he := c.r.injective (h.trans (c.same i))
+      change i ∈ P.label ⁻¹' A
+      rw [eq]
+      change Q.label i ∈ B
+      exact he ▸ hy
+    · exact fun a => .inl ⟨x,a,rfl⟩
+  · ext y
+    constructor
+    · rintro (⟨x,hx,h⟩ | ⟨z,hz,h⟩)
+      · obtain ⟨i,rfl⟩ := c.overlap x y h
+        have he := c.r.injective ((c.same i).symm.trans h)
+        rw [← he]
+        change i ∈ Q.label ⁻¹' B
+        rw [← eq]
+        exact hx
+      · exact c.r.injective h ▸ hz
+    · exact fun a => .inr ⟨y,a,rfl⟩
+
+theorem ext {A B : Set V} (h : c.l ⁻¹' A = c.l ⁻¹' B) (g : c.r ⁻¹' A = c.r ⁻¹' B) :
+    A = B := by
+  apply Set.ext
+  intro v
+  rcases c.cover v with ⟨x,rfl⟩ | ⟨y,rfl⟩
+  · exact Set.ext_iff.mp h x
+  · exact Set.ext_iff.mp g y
+
+theorem apart {X Y : Set V}
+    (l : Apart P.graph (c.l ⁻¹' U) (c.l ⁻¹' X) (c.l ⁻¹' Y))
+    (r : Apart Q.graph (c.r ⁻¹' U) (c.r ⁻¹' X) (c.r ⁻¹' Y)) : Apart G U X Y := by
+  refine ⟨c.ext l.1 r.1,Set.disjoint_left.mpr ?_,?_⟩
+  · intro v a d
+    rcases c.cover v with ⟨x,rfl⟩ | ⟨y,rfl⟩
+    · exact Set.disjoint_left.mp l.2.1 (show x ∈ c.l ⁻¹' X from a) d
+    · exact Set.disjoint_left.mp r.2.1 (show y ∈ c.r ⁻¹' X from a) d
+  · intro v a w d e
+    rcases c.edge _ _ e with ⟨⟨x,rfl⟩,⟨z,rfl⟩⟩ | ⟨⟨y,rfl⟩,⟨z,rfl⟩⟩
+    · exact l.2.2 x a z d (c.l.map_adj_iff.mp e)
+    · exact r.2.2 y a z d (c.r.map_adj_iff.mp e)
+
+theorem traces_size [Finite V] (A : Set V) :
+    (c.l ⁻¹' A).ncard + (c.r ⁻¹' A).ncard = A.ncard + (c.names A).ncard := by
+  let L := c.l '' (c.l ⁻¹' A)
+  let R := c.r '' (c.r ⁻¹' A)
+  have un : L ∪ R = A := by
+    apply Set.ext
+    intro v
+    constructor
+    · rintro (⟨x,hx,rfl⟩ | ⟨y,hy,rfl⟩) <;> assumption
+    · intro h
+      rcases c.cover v with ⟨x,rfl⟩ | ⟨y,rfl⟩
+      · exact .inl ⟨x,h,rfl⟩
+      · exact .inr ⟨y,h,rfl⟩
+  have inter : L ∩ R = (c.l ∘ P.label) '' c.names A := by
+    apply Set.ext
+    intro v
+    constructor
+    · rintro ⟨⟨x,hx,rfl⟩,⟨y,hy,eq⟩⟩
+      obtain ⟨i,rfl⟩ := c.overlap _ _ eq.symm
+      exact ⟨i,hx,rfl⟩
+    · rintro ⟨i,hi,rfl⟩
+      refine ⟨⟨_,hi,rfl⟩,Q.label i,?_,(c.same i).symm⟩
+      change c.r (Q.label i) ∈ A
+      rw [← c.same]
+      exact hi
+  have h := Set.ncard_union_add_ncard_inter L R
+  rw [un,inter,Set.ncard_image_of_injective _ (c.l.injective.comp P.label.injective)] at h
+  unfold L R at h
+  rw [Set.ncard_image_of_injective _ c.l.injective,Set.ncard_image_of_injective _ c.r.injective] at h
+  exact h.symm
+
+end Cut
+end Lax633021Proofs.WidthCut
+import Lax633021Proofs.WidthLocal
+
+namespace Lax633021Proofs.WidthCut
+open SimpleGraph RootBags Lax633021.BoundaryPieces CapacityPath
+variable {b : ℕ} {P Q : Piece b} {V : Type} {G : SimpleGraph V} {k : ℕ}
+
+def add (i : Fin b) (x : St b) : St b :=
+  ⟨x.1,insert (x.1.label i) x.2.1,x.2.2 \ {x.1.label i}⟩
+
+def del (i : Fin b) (x : St b) : St b :=
+  ⟨x.1,x.2.1 \ {x.1.label i},x.2.2⟩
+
+def ready (i : Fin b) (x : St b) :=
+  i ∈ here x ∧ ∀ v ∈ x.2.2, ¬ x.1.graph.Adj (x.1.label i) v
+
+def fork (J : Set (Fin b)) (x : St b) (p : St b × St b) :=
+  ∃ X Y, Apart x.1.graph x.2.2 X Y ∧ x.1.label ⁻¹' X = J ∧ J.Nonempty ∧
+    (x.1.label ⁻¹' Y).Nonempty ∧ p = (⟨x.1,x.2.1,X⟩,⟨x.1,x.2.1,Y⟩)
+
+def done (k : ℕ) (x : St b) := todo x = ∅ ∧ localWin k x
+
+def Finish (k : ℕ) (F : St b → St b → Prop) (x y : St b) :=
+  ((done k x ∧ done k y) ∨
+   (∃ i, (i ∈ todo x ∧ i ∈ todo y) ∧ F (add i x) (add i y))) ∨
+  ((∃ i, (ready i x ∧ ready i y) ∧ F (del i x) (del i y)) ∨
+   (∃ J p q, fork J x p ∧ fork J y q ∧ F p.1 q.1 ∧ F p.2 q.2))
+
+def Active (k d : ℕ) (F : St b → St b → Prop) (x y : St b) :=
+  ∃ z : St b × St b, Way (fits load load (k+d)) (edge (Local k) (Local k)) (x,y) z ∧
+    Finish k F z.1 z.2
+
+def Stage (k : ℕ) (F : St b → St b → Prop) (x y : St b) :=
+  ∃ D : Set (Fin b), (here x = D ∧ here y = D) ∧ Active k D.ncard F x y
+
+theorem stage_rect {F : St b → St b → Prop} (k : ℕ) (h : Rect F) : Rect (Stage k F) := by
+  have f : Rect (Finish k F) := by
+    have a := Rect.any fun i : Fin b =>
+      (Rect.basic (fun x : St b => i ∈ todo x) (fun y : St b => i ∈ todo y)).conj
+        (h.pull (add i) (add i))
+    have d := Rect.any fun i : Fin b =>
+      (Rect.basic (ready i) (ready i)).conj (h.pull (del i) (del i))
+    have g := Rect.any fun J : Set (Fin b) =>
+      ((h.pull Prod.fst Prod.fst).conj (h.pull Prod.snd Prod.snd)).pre (fork J) (fork J)
+    exact ((Rect.basic (done k) (done k)).disj a).disj (d.disj g)
+  exact Rect.any fun D : Set (Fin b) =>
+    (Rect.basic (fun x => here x = D) (fun y => here y = D)).conj
+      (Rect.reach load load (Local k) (Local k) (k+D.ncard) f)
+
+namespace Cut
+variable (c : Cut P Q G) (S U : Set V)
+
+noncomputable def rank := (c.names S).ncard + 2*(c.names U).ncard
+
+theorem pull_add (i : Fin b) :
+    c.pair (insert (c.l (P.label i)) S) (U \ {c.l (P.label i)}) =
+    (add i (c.pair S U).1,add i (c.pair S U).2) := by
+  change (project P c.l _ _,project Q c.r _ _) = _
+  apply Prod.ext
+  · simp [project,add,pair,c.own_insert,Set.preimage_sdiff,c.own_single]; exact ⟨rfl,rfl⟩
+  · change project Q c.r _ _ = _
+    rw [c.same]
+    have a := c.flip.own_insert (Q.label i) S
+    have d := c.flip.own_single (Q.label i)
+    simp [flip] at a d
+    simp [project,add,pair,a,Set.preimage_sdiff,d]; exact ⟨rfl,rfl⟩
+
+theorem pull_del (i : Fin b) :
+    c.pair (S \ {c.l (P.label i)}) U = (del i (c.pair S U).1,del i (c.pair S U).2) := by
+  apply Prod.ext
+  · simp [project,del,pair,Set.preimage_sdiff,c.own_single]; rfl
+  · change project Q c.r _ _ = _
+    rw [c.same]
+    have d := c.flip.own_single (Q.label i)
+    simp [flip] at d
+    simp [project,del,pair,Set.preimage_sdiff,d]; rfl
+
+theorem pull_ready (i : Fin b) :
+    ready i (c.pair S U).1 ∧ ready i (c.pair S U).2 ↔
+      c.l (P.label i) ∈ S ∧ ∀ v ∈ U, ¬ G.Adj (c.l (P.label i)) v := by
+  constructor
+  · rintro ⟨⟨h,l⟩,_,r⟩
+    refine ⟨h,?_⟩
+    intro v hv e
+    rcases c.edge _ _ e with ⟨_,⟨x,rfl⟩⟩ | ⟨_,⟨y,rfl⟩⟩
+    · exact l x hv (c.l.map_adj_iff.mp e)
+    · rw [c.same] at e
+      exact r y hv (c.r.map_adj_iff.mp e)
+  · rintro ⟨h,none⟩
+    refine ⟨⟨h,fun _ hv a => none _ hv (c.l.map_adj_iff.mpr a)⟩,?_,?_⟩
+    · change c.r (Q.label i) ∈ S
+      rwa [← c.same]
+    · intro v hv a
+      apply none _ hv
+      rw [c.same]
+      exact c.r.map_adj_iff.mpr a
+
+theorem name_insert (i : Fin b) : c.names (insert (c.l (P.label i)) S) = insert i (c.names S) := by
+  ext; simp [names,c.l.injective.eq_iff,P.label.injective.eq_iff]
+
+theorem name_drop (i : Fin b) : c.names (S \ {c.l (P.label i)}) = c.names S \ {i} := by
+  ext; simp [names,c.l.injective.eq_iff,P.label.injective.eq_iff]
+
+theorem name_part {X Y : Set V} (sep : Apart G U X Y) :
+    c.names U = c.names X ∪ c.names Y ∧ Disjoint (c.names X) (c.names Y) := by
+  rw [sep.1]
+  exact ⟨rfl,sep.2.1.preimage (c.l ∘ P.label)⟩
+
+theorem ranks_add {i : Fin b} (dis : Disjoint S U) (h : i ∈ c.names U) :
+    c.rank (insert (c.l (P.label i)) S) (U \ {c.l (P.label i)}) < c.rank S U := by
+  have out : i ∉ c.names S := fun g => Set.disjoint_left.mp dis g h
+  unfold rank
+  rw [name_insert,name_drop,Set.ncard_insert_of_notMem out,Set.ncard_sdiff_singleton_of_mem h]
+  have := (Set.ncard_pos (Set.toFinite _)).mpr (show (c.names U).Nonempty from ⟨i,h⟩)
+  omega
+
+theorem ranks_del {i : Fin b} (h : i ∈ c.names S) :
+    c.rank (S \ {c.l (P.label i)}) U < c.rank S U := by
+  unfold rank
+  rw [name_drop,Set.ncard_sdiff_singleton_of_mem h]
+  have := (Set.ncard_pos (Set.toFinite _)).mpr (show (c.names S).Nonempty from ⟨i,h⟩)
+  omega
+
+theorem ranks_cut {X Y : Set V} (sep : Apart G U X Y)
+    (x : (c.names X).Nonempty) (y : (c.names Y).Nonempty) :
+    c.rank S X < c.rank S U ∧ c.rank S Y < c.rank S U := by
+  obtain ⟨e,d⟩ := c.name_part U sep
+  unfold rank
+  rw [e,Set.ncard_union_eq d]
+  have := (Set.ncard_pos (Set.toFinite _)).mpr x
+  have := (Set.ncard_pos (Set.toFinite _)).mpr y
+  omega
+
+end Cut
+end Lax633021Proofs.WidthCut
+import Lax633021.WidthGrowth
+import Mathlib.Tactic
+
+namespace Lax633021Proofs.WidthGrowth
+
+open Lax633021.WidthGrowth
+
+/--
+---
+conclusion: Lax633021.WidthGrowth.order_bound
+---
+Cancel positive ell from the removed-edge bound. Combine it with the
+linear source width inequality to bound t by 12c times W. Raise this to
+the a-th power, substitute the class power bound and the host edge bound,
+then cancel the positive factor t^(a-1).
+-/
+theorem order_bound (a A c ℓ t m q : ℕ) (a_positive : 0 < a) (ℓ_positive : 0 < ℓ)
+    (t_positive : 0 < t) (W : ℕ → ℕ)
+    (W_positive : ∀ M, 1 ≤ W M) (W_power : ∀ M, (W M) ^ a ≤ A * (M + 1) ^ (a - 1))
+    (edges : m ≤ 2 * t) (discarded : (24 * c * ℓ) * q ≤ 4 * m * ℓ)
+    (width : t ≤ c * (max 1 (6 * W (3 * m * (24 * c * ℓ) ^ 2)) + q)) :
+    t ≤ threshold a A c * ℓ ^ (2 * (a - 1)) := by
+  let M := 3 * m * (24 * c * ℓ) ^ 2
+  have hq : 24 * c * q ≤ 4 * m := by
+    apply Nat.le_of_mul_le_mul_right (c := ℓ) _ ℓ_positive
+    convert discarded using 1; ring
+  have hq' : 3 * c * q ≤ t := by nlinarith
+  have hmax : max 1 (6 * W M) = 6 * W M := max_eq_right (by have h := W_positive M; omega)
+  have ht : t ≤ 12 * c * W M := by
+    change t ≤ c * (max 1 (6 * W M) + q) at width
+    rw [hmax] at width
+    nlinarith
+  have hm : M ≤ 6 * (24 * c) ^ 2 * t * ℓ ^ 2 := by
+    calc
+      M = (3 * (24 * c) ^ 2 * ℓ ^ 2) * m := by dsimp [M]; ring
+      _ ≤ (3 * (24 * c) ^ 2 * ℓ ^ 2) * (2 * t) := Nat.mul_le_mul_left _ edges
+      _ = _ := by ring
+  have hone : 1 ≤ t * ℓ ^ 2 := Nat.succ_le_of_lt (Nat.mul_pos t_positive (Nat.pow_pos ℓ_positive))
+  have hM : M + 1 ≤ (6 * (24 * c) ^ 2 + 1) * t * ℓ ^ 2 := by
+    calc
+      M + 1 ≤ 6 * (24 * c) ^ 2 * t * ℓ ^ 2 + t * ℓ ^ 2 := Nat.add_le_add hm hone
+      _ = _ := by ring
+  have hpow : t ^ a ≤ threshold a A c * t ^ (a - 1) * ℓ ^ (2 * (a - 1)) := by
+    calc
+      t ^ a ≤ (12 * c * W M) ^ a := Nat.pow_le_pow_left ht _
+      _ = (12 * c) ^ a * (W M) ^ a := by rw [mul_pow]
+      _ ≤ (12 * c) ^ a * (A * (M + 1) ^ (a - 1)) := Nat.mul_le_mul_left _ (W_power M)
+      _ ≤ (12 * c) ^ a * (A * ((6 * (24 * c) ^ 2 + 1) * t * ℓ ^ 2) ^ (a - 1)) :=
+        Nat.mul_le_mul_left _ (Nat.mul_le_mul_left A (Nat.pow_le_pow_left hM _))
+      _ = _ := by simp only [mul_pow, ← pow_mul, threshold]; ring
+  have heq : t ^ a = t * t ^ (a - 1) := by
+    have ha : (a - 1) + 1 = a := Nat.sub_add_cancel (Nat.succ_le_of_lt a_positive)
+    calc
+      t ^ a = t ^ ((a - 1) + 1) := congrArg (t ^ ·) ha.symm
+      _ = _ := by rw [pow_succ, mul_comm]
+  have hfinal : t * t ^ (a - 1) ≤ (threshold a A c * ℓ ^ (2 * (a - 1))) * t ^ (a - 1) := by
+    calc
+      _ = t ^ a := heq.symm
+      _ ≤ threshold a A c * t ^ (a - 1) * ℓ ^ (2 * (a - 1)) := hpow
+      _ = _ := by ring
+  exact Nat.le_of_mul_le_mul_right hfinal (Nat.pow_pos t_positive)
+
+
+end Lax633021Proofs.WidthGrowth
+import Lax633021Proofs.WidthCut
+
+namespace Lax633021Proofs.WidthCut
+open SimpleGraph RootBags Lax633021.BoundaryPieces
+variable {b : ℕ} {P Q : Piece b} {V : Type} {G : SimpleGraph V} {k : ℕ}
+  {S U : Set V}
+
+inductive Local (k : ℕ) : St b → St b → Prop
+ | add (P : Piece b) (A B : Set P.V) (x : P.V) (free : x ∉ Set.range P.label) (hx : x ∈ B) :
+    Local k ⟨P,A,B⟩ ⟨P,insert x A,B \ {x}⟩
+ | del (P : Piece b) (A B : Set P.V) (x : P.V) (free : x ∉ Set.range P.label) (hx : x ∈ A)
+    (none : ∀ y ∈ B, ¬ P.graph.Adj x y) : Local k ⟨P,A,B⟩ ⟨P,A \ {x},B⟩
+ | cut (P : Piece b) (A B X Y : Set P.V) (sep : Apart P.graph B X Y)
+    (free : P.label ⁻¹' X = ∅) (ok : Win P.graph k A X) :
+    Local k ⟨P,A,B⟩ ⟨P,A,Y⟩
+
+namespace Cut
+variable (c : Cut P Q G)
+
+theorem own_insert (x : P.V) (A : Set V) :
+    c.l ⁻¹' insert (c.l x) A = insert x (c.l ⁻¹' A) := by
+  ext; simp [c.l.injective.eq_iff]
+
+theorem own_single (x : P.V) : c.l ⁻¹' {c.l x} = {x} := by
+  ext; simp [c.l.injective.eq_iff]
+
+theorem external {x : P.V} (free : x ∉ Set.range P.label) (A : Set V) :
+    c.r ⁻¹' (A \ {c.l x}) = c.r ⁻¹' A ∧ c.r ⁻¹' insert (c.l x) A = c.r ⁻¹' A := by
+  have h (y) : c.r y ≠ c.l x := fun e => c.off free ⟨y,e⟩
+  constructor <;> ext <;> simp [h]
+
+theorem away {x : P.V} (free : x ∉ Set.range P.label) (A : Set V) :
+    c.names (A \ {c.l x}) = c.names A ∧ c.names (insert (c.l x) A) = c.names A := by
+  rw [← c.traces,← c.traces,← c.traces]
+  rw [(c.external free A).1,(c.external free A).2]
+  simp
+
+variable [Finite V]
+
+theorem part (size : S.ncard ≤ k) (empty : c.r ⁻¹' U = ∅)
+    (ok : Win P.graph k (c.l ⁻¹' S) (c.l ⁻¹' U)) : Win G k S U := by
+  let A := c.l '' (c.l ⁻¹' S)
+  let B := c.l '' (c.l ⁻¹' S ∪ c.l ⁻¹' U)
+  have full (v : V) (a : v ∈ U) : v ∈ Set.range c.l := by
+    rcases c.cover v with h | ⟨y,rfl⟩
+    · exact h
+    · exact (Set.notMem_empty y (empty ▸ (show y ∈ c.r ⁻¹' U from a))).elim
+  have p : Realizes G k A B := Realizes.push c.l ok
+  apply Realizes.mono (glue (single G size) p (Set.Subset.refl _) ?_ ?_) (Set.Subset.refl _)
+  · rintro v (s | a)
+    · exact .inl s
+    · obtain ⟨x,rfl⟩ := full v a
+      exact .inr ⟨_,.inr a,rfl⟩
+  · rintro v ⟨s,x,hx,rfl⟩
+    exact ⟨s,x,s,rfl⟩
+  · rintro v s w ⟨x,hx,rfl⟩ e
+    rcases hx with a | a
+    · exact .inr a
+    · rcases c.edge _ _ e with ⟨⟨u,rfl⟩,_⟩ | ⟨_,⟨y,eq⟩⟩
+      · exact .inl ⟨_,.inl s,rfl⟩
+      · have hy : y ∈ c.r ⁻¹' U := show c.r y ∈ U from eq.symm ▸ (show c.l x ∈ U from a)
+        exact (Set.notMem_empty y (empty ▸ hy)).elim
+
+theorem independent (size : S.ncard ≤ k) (done : c.names U = ∅)
+    (l : Win P.graph k (c.l ⁻¹' S) (c.l ⁻¹' U))
+    (r : Win Q.graph k (c.r ⁻¹' S) (c.r ⁻¹' U)) : Win G k S U := by
+  obtain ⟨X,lx,rx⟩ := c.restore (A := c.l ⁻¹' U) (B := ∅) (by rw [Set.preimage_empty]; exact done)
+  obtain ⟨Y,ly,ry⟩ := c.restore (A := ∅) (B := c.r ⁻¹' U)
+    (by rw [Set.preimage_empty,c.traces,done])
+  have a : Apart G U X Y := by
+    apply c.apart
+    · rw [lx,ly]
+      simp [Apart]
+    · rw [rx,ry]
+      simp [Apart]
+  apply split_move a
+  · exact c.part size rx (lx ▸ l)
+  · exact c.flip.part size ly (ry ▸ r)
+
+theorem discard (size : S.ncard ≤ k) (dis : Disjoint S U) {X Y : Set P.V}
+    (sep : Apart P.graph (c.l ⁻¹' U) X Y) (free : P.label ⁻¹' X = ∅)
+    (ok : Win P.graph k (c.l ⁻¹' S) X) :
+    ∃ W, c.l ⁻¹' W = Y ∧ c.r ⁻¹' W = c.r ⁻¹' U ∧ Disjoint S W ∧
+      c.names W = c.names U ∧ (Win G k S W → Win G k S U) := by
+  obtain ⟨A,la,ra⟩ := c.restore (A := X) (B := ∅) (by rw [Set.preimage_empty,free])
+  have eq : P.label ⁻¹' Y = Q.label ⁻¹' (c.r ⁻¹' U) := by
+    rw [c.traces]
+    change _ = P.label ⁻¹' (c.l ⁻¹' U)
+    rw [sep.1,Set.preimage_union,free,Set.empty_union]
+  obtain ⟨W,lw,rw'⟩ := c.restore eq
+  have a : Apart G U A W := by
+    apply c.apart
+    · rwa [la,lw]
+    · rw [ra,rw']
+      simp [Apart]
+  refine ⟨W,lw,rw',dis.mono_right (a.1 ▸ Set.subset_union_right),?_,?_⟩
+  · rw [← c.traces W,← c.traces U,rw']
+  · exact split_move a (c.part size ra (la ▸ ok))
+
+theorem apply_local (size : S.ncard ≤ k) (dis : Disjoint S U)
+    {z : St b} (move : Local k (project P c.l S U) z) :
+    ∃ A B, Disjoint A B ∧ c.names A = c.names S ∧ c.names B = c.names U ∧
+      c.pair A B = (z,project Q c.r S U) ∧ (Win G k A B → Win G k S U) := by
+  unfold project at move
+  cases move with
+  | add _ _ _ x free hx =>
+    have h : c.l x ∈ U := hx
+    refine ⟨insert (c.l x) S,U \ {c.l x},?_,(c.away free S).2,(c.away free U).1,?_,
+      insert_move⟩
+    · rw [Set.disjoint_left] at dis ⊢
+      grind
+    · simp [pair,project,(c.external free S).2,(c.external free U).1,
+        c.own_insert, Set.preimage_sdiff, c.own_single]
+  | del _ _ _ x free hx none =>
+    have h : c.l x ∈ S := hx
+    refine ⟨S \ {c.l x},U,dis.mono_left Set.sdiff_subset,(c.away free S).1,rfl,?_,
+      forget_move (Set.disjoint_left.mp dis h) size ?_⟩
+    · simp [pair,project,(c.external free S).1,Set.preimage_sdiff,c.own_single]
+    · intro w hw e
+      obtain ⟨y,rfl⟩ := c.neighbor free e
+      exact none _ hw (c.l.map_adj_iff.mp e)
+  | cut _ _ _ X Y sep free ok =>
+    obtain ⟨W,lw,rw',d,eq,imp⟩ := c.discard size dis sep free ok
+    exact ⟨S,W,d,rfl,eq,by simp [pair,project,lw,rw'],imp⟩
+
+end Cut
+end Lax633021Proofs.WidthCut
+import Lax633021Proofs.RootBags
+import Lax633021Proofs.Separators
+
+namespace Lax633021Proofs.RootBags
+
+open SimpleGraph
+open scoped Classical
+
+variable {V : Type} [Finite V] {G : SimpleGraph V} {k : ℕ} {S U X Y : Set V} {v : V}
+
+def Apart (G : SimpleGraph V) (U X Y : Set V) :=
+  U = X ∪ Y ∧ Disjoint X Y ∧ ∀ x ∈ X, ∀ y ∈ Y, ¬ G.Adj x y
+
+omit [Finite V] in
+theorem Apart.swap (h : Apart G U X Y) : Apart G U Y X :=
+  ⟨h.1.trans (Set.union_comm _ _),h.2.1.symm,fun _ a _ b e => h.2.2 _ b _ a e.symm⟩
+
+theorem Win.restrict (h : Win G k S U) (sub : X ⊆ U) : Win G k S X :=
+  Realizes.mono h (Set.Subset.refl S) (Set.union_subset_union_right S sub)
+
+theorem insert_move (h : Win G k (insert v S) (U \ {v})) : Win G k S U :=
+  Realizes.mono h (by grind) (by grind)
+
+theorem forget_move (out : v ∉ U) (size : S.ncard ≤ k) (none : ∀ w ∈ U, ¬ G.Adj v w)
+    (h : Win G k (S \ {v}) U) : Win G k S U := by
+  apply Realizes.mono (glue (single G size) h (Set.Subset.refl _) ?_ ?_)
+    (Set.Subset.refl _) (by grind)
+  · -- the forgotten vertex need not occur in the child
+    intro x hx
+    rcases hx with ⟨s,t | u⟩
+    · exact ⟨s,t⟩
+    · exact ⟨s,s,by grind⟩
+  · intro x hx y hy e
+    by_cases eq : x = v
+    · subst x
+      rcases hy with hy | hy
+      · exact .inr hy.1
+      · exact (none _ hy e).elim
+    · exact .inl (.inl ⟨hx,eq⟩)
+
+theorem split_move (sep : Apart G U X Y) (h : Win G k S X) (g : Win G k S Y) :
+    Win G k S U := by
+  obtain ⟨rfl,disj,ant⟩ := sep
+  apply Realizes.mono (glue h g Set.subset_union_left ?_ ?_) (Set.Subset.refl _) (by grind)
+  · rw [Set.disjoint_left] at disj
+    grind
+  · rintro x (s | a) y (t | b) e
+    · exact .inl (.inl s)
+    · exact .inl (.inl s)
+    · exact .inr (.inl t)
+    · exact (ant _ a _ b e).elim
+
+omit [Finite V] in
+/-- A nontrivial cut of the nodes touched by U gives an anticomplete
+partition of U. Otherwise all touched nodes form one subtree. -/
+private theorem touched {N : Type} (T : SimpleGraph N) (o : V → Set N)
+    (conn : ∀ v ∈ U, (T.induce (o v)).Connected)
+    (edge : ∀ v ∈ U, ∀ w ∈ U, G.Adj v w → (o v ∩ o w).Nonempty)
+    (ne : U.Nonempty) (nosplit : ¬ ∃ X Y, Apart G U X Y ∧ X.Nonempty ∧ Y.Nonempty) :
+    (T.induce {i | ∃ v ∈ U, i ∈ o v}).Connected := by
+  let A := {i | ∃ v ∈ U, i ∈ o v}
+  let H := T.induce A
+  obtain ⟨w,hw⟩ := ne
+  obtain ⟨i⟩ := (conn _ hw).nonempty
+  refine { nonempty := ⟨⟨i.val,w,hw,i.property⟩⟩, preconnected := ?_ }
+  intro p q
+  by_contra bad
+  let f (v : V) := ∃ z : A, z.val ∈ o v ∧ H.Reachable p z
+  have spread {v : V} (a : v ∈ U) (fv : f v) (z : A) (b : z.val ∈ o v) :
+      H.Reachable p z := by
+    obtain ⟨u,hu,reach⟩ := fv
+    let e := T.induceHomOfLE (show o v ⊆ A from fun _ h => ⟨v,a,h⟩)
+    exact reach.trans (((conn _ a) ⟨_,hu⟩ ⟨_,b⟩).map e.toHom)
+  obtain ⟨x,hx,px⟩ := p.property
+  obtain ⟨y,hy,qy⟩ := q.property
+  apply nosplit
+  refine ⟨{v | v ∈ U ∧ f v},{v | v ∈ U ∧ ¬ f v},⟨?_,?_,?_⟩,
+    ⟨x,hx,p,px,.rfl⟩,y,hy,fun hy' => bad (spread hy hy' q qy)⟩
+  · ext
+    simp only [Set.mem_union,Set.mem_ofPred_eq]
+    grind
+  · exact Set.disjoint_left.mpr fun _ a b => b.2 a.2
+  · intro u hu z hz adj
+    obtain ⟨j,a,b⟩ := edge _ hu.1 _ hz.1 adj
+    exact hz.2 ⟨⟨j,u,hu.1,a⟩,b,spread hu.1 hu.2 ⟨j,u,hu.1,a⟩ a⟩
+
+/-- Completeness of the 3 moves. If neither a split nor a deletion
+is possible, the subtree touched by U intersects each root subtree. -/
+theorem next_move (h : Win G k S U) (ne : U.Nonempty) :
+    (∃ v ∈ U, Win G k (insert v S) (U \ {v})) ∨
+    (∃ v ∈ S, (∀ w ∈ U, ¬ G.Adj v w) ∧ Win G k (S \ {v}) U) ∨
+    (∃ X Y, Apart G U X Y ∧ X.Nonempty ∧ Y.Nonempty ∧ Win G k S X ∧ Win G k S Y) := by
+  by_cases cut : ∃ X Y, Apart G U X Y ∧ X.Nonempty ∧ Y.Nonempty
+  · obtain ⟨X,Y,a,x,y⟩ := cut
+    exact .inr (.inr ⟨X,Y,a,x,y,h.restrict (a.1 ▸ Set.subset_union_left),
+      h.restrict (a.1 ▸ Set.subset_union_right)⟩)
+  by_cases drop : ∃ v ∈ S, ∀ w ∈ U, ¬ G.Adj v w
+  · obtain ⟨v,hv,none⟩ := drop
+    exact .inr (.inl ⟨v,hv,none,Realizes.mono h Set.sdiff_subset
+      (Set.union_subset_union_left U Set.sdiff_subset)⟩)
+  push Not at drop
+  obtain ⟨N,fin,T,tree,o,i,root,conn,edge,size⟩ := h
+  let _ := Fintype.ofFinite N
+  let _ := Fintype.ofFinite (Option ↥S)
+  let M := {j | ∃ v ∈ U, j ∈ o v}
+  let f : Option ↥S → Set N := fun p => p.elim M fun v => o v.val
+  have c (p : Option ↥S) : (T.induce (f p)).Connected := by
+    cases p with
+    | some v => exact conn _ (.inl v.property)
+    | none =>
+      exact touched T o (fun _ a => conn _ (.inr a))
+        (fun _ a _ b => edge _ (.inr a) _ (.inr b)) ne cut
+  have meet (v : S) : (M ∩ o v.val).Nonempty := by
+    obtain ⟨w,hw,adj⟩ := drop _ v.property
+    obtain ⟨j,a,b⟩ := edge _ (.inl v.property) _ (.inr hw) adj
+    exact ⟨j,⟨w,hw,b⟩,a⟩
+  have all (p q : Option ↥S) : (f p ∩ f q).Nonempty := by
+    cases p with
+    | none =>
+      cases q with
+      | some v => exact meet v
+      | none =>
+        obtain ⟨j⟩ := (c none).nonempty
+        exact ⟨_,j.property,j.property⟩
+    | some v =>
+      cases q with
+      | none => rw [Set.inter_comm]; exact meet v
+      | some w => exact ⟨i,root _ v.property,root _ w.property⟩
+  obtain ⟨j,hj⟩ := Separators.finiteSubtreeHelly_card _ T f rfl tree c all
+  obtain ⟨v,hv,hjv⟩ := hj none
+  have root' : Realizes G k (insert v S) (S ∪ U) := by
+    refine ⟨N,fin,T,tree,o,j,?_,conn,edge,size⟩
+    rintro x (rfl | a)
+    · exact hjv
+    · exact hj (some ⟨x,a⟩)
+  exact .inl ⟨v,hv,root'.mono (Set.Subset.refl _) (by grind)⟩
+
+end Lax633021Proofs.RootBags
+import Lax633021.ShallowSets
+import Lax633021Proofs.WidthMoves
+
+namespace Lax633021Proofs.WidthOrder
+
+open SimpleGraph Lax228581.Treewidth RootBags Lax633021.ShallowSets
+open scoped Classical
+
+variable {V : Type} [Finite V] {G : SimpleGraph V} {r : ℕ}
+
+structure Plan (G : SimpleGraph V) (r : ℕ) (S U : Set V)
+    (P : V → Set V) (d : V → ℕ) : Prop where
+  size : ∀ v ∈ U, (P v).ncard ≤ r
+  down : ∀ v ∈ U, ∀ u ∈ P v, u ∈ S ∨ (u ∈ U ∧ d u < d v)
+  link : ∀ v ∈ U, ∀ u ∈ S, G.Adj v u → u ∈ P v
+  edge : ∀ v ∈ U, ∀ u ∈ U, G.Adj v u → u ∈ P v ∨ v ∈ P u
+  pair : ∀ v ∈ U, ∀ u ∈ P v, ∀ z ∈ P v, u ≠ z →
+    (u ∈ S ∧ z ∈ S) ∨ (u ∈ U ∧ z ∈ P u) ∨ (z ∈ U ∧ u ∈ P z)
+
+set_option maxHeartbeats 1000000 in
+theorem order (S U : Set V) (ok : Win G (r+1) S U) (d : Disjoint S U) :
+    ∃ P h, Plan G r S U P h := by
+  induction hm : S.ncard + 2*U.ncard using Nat.strong_induction_on generalizing S U with
+  | h m rec' =>
+    rcases Set.eq_empty_or_nonempty U with rfl | ne
+    · exact ⟨fun _ => ∅,fun _ => 0,by constructor <;> simp⟩
+    rcases next_move ok ne with ⟨v,hv,w⟩ | ⟨v,hv,none,w⟩ | ⟨X,Y,sep,hx,hy,wx,wy⟩
+    · have out := Set.disjoint_left.mp d.symm hv
+      have lt : (insert v S).ncard + 2*(U \ {v}).ncard < m := by
+        rw [Set.ncard_insert_of_notMem out,Set.ncard_sdiff_singleton_of_mem hv]
+        have := (Set.ncard_pos U.toFinite).mpr ne
+        omega
+      have dis : Disjoint (insert v S) (U \ {v}) := by
+        rw [Set.disjoint_left] at d ⊢
+        grind
+      obtain ⟨P,h,a,b,c,e,f⟩ := rec' _ lt _ _ w dis rfl
+      clear rec'
+      have size := w.small
+      rw [Set.ncard_insert_of_notMem out] at size
+      refine ⟨fun x => if x = v then S else P x,fun x => if x = v then 0 else h x + 1,
+        ?_,?_,?_,?_,?_⟩
+      · intro x hx
+        split
+        · omega
+        · exact a _ ⟨hx,by assumption⟩
+      · intro x hx y hy
+        by_cases eq : x = v
+        · grind
+        rcases b x ⟨hx,eq⟩ y (by simpa [eq] using hy) with g|g <;> grind
+      · grind
+      · intro x hx y hy adj
+        have := adj.symm
+        have := adj.ne
+        grind
+      · intro x hx y hy z hz dif
+        by_cases eq : x = v
+        · grind
+        have := f x ⟨hx,eq⟩ y (by simpa [eq] using hy) z (by simpa [eq] using hz) dif
+        grind
+    · have lt : (S \ {v}).ncard + 2*U.ncard < m := by
+        rw [Set.ncard_sdiff_singleton_of_mem hv]
+        have := (Set.ncard_pos S.toFinite).mpr (show S.Nonempty from ⟨v,hv⟩)
+        omega
+      obtain ⟨P,h,a,b,c,e,f⟩ := rec' _ lt _ _ w (d.mono_left Set.sdiff_subset) rfl
+      clear rec'
+      refine ⟨P,h,a,?_,?_,e,?_⟩
+      · grind
+      · intro x hx y hy adj
+        have := adj.symm
+        grind
+      · grind
+    · obtain ⟨rfl,d',ant⟩ := sep
+      rw [Set.ncard_union_eq d'] at hm
+      have xp := (Set.ncard_pos X.toFinite).mpr hx
+      have yp := (Set.ncard_pos Y.toFinite).mpr hy
+      obtain ⟨P,h,a,b,c,e,f⟩ := rec' _ (by show S.ncard + 2*X.ncard < m; omega)
+        _ _ wx (d.mono_right Set.subset_union_left) rfl
+      obtain ⟨Q,l,A,B,C,E,F⟩ := rec' _ (by show S.ncard + 2*Y.ncard < m; omega)
+        _ _ wy (d.mono_right Set.subset_union_right) rfl
+      clear rec'
+      rw [Set.disjoint_left] at d' d
+      refine ⟨fun x => if x ∈ X then P x else Q x,fun x => if x ∈ X then h x else l x,
+        ?_,?_,?_,?_,?_⟩
+      · grind
+      · grind
+      · grind
+      · intro x hx y hy adj
+        have := adj.symm
+        grind
+      · grind
+
+theorem exists_rank {n : ℕ} (G : SimpleGraph (Fin n)) (S : Finset (Fin n))
+    (ok : HasTreewidthAtMost (G.induce (S : Set (Fin n))) r) :
+    ∃ h, Shallow G S r h := by
+  let e : G.induce (S : Set (Fin n)) ↪g G := Embedding.induce _
+  rw [← root_iff,Win,Set.empty_union] at ok
+  have g := Realizes.push e ok
+  have eq : e '' Set.univ = (S : Set (Fin n)) := by
+    ext v
+    exact ⟨fun ⟨x,_,h⟩ => (show x.val = v from h) ▸ x.property,
+      fun h => ⟨⟨v,h⟩,trivial,rfl⟩⟩
+  rw [Set.image_empty,eq] at g
+  have w : Win G (r+1) ∅ (S : Set (Fin n)) := by rwa [Win,Set.empty_union]
+  obtain ⟨P,d,a,b,_,e',f⟩ := order _ _ w (by simp)
+  simp only [Set.notMem_empty, false_or, false_and, Finset.mem_coe] at b f
+  refine ⟨S.sup d + 1,fun v => (P v).toFinset,d,?_,?_,?_,?_,?_,?_⟩
+  · intro v hv u hu
+    exact (b _ hv _ (by simpa using hu)).1
+  · intro v hv
+    rw [← Set.ncard_coe_finset,Set.coe_toFinset]
+    exact a _ hv
+  · simpa only [Set.mem_toFinset,Finset.mem_coe] using e'
+  · simp only [Set.mem_toFinset]
+    exact fun v hv u hu z hz dif => (f v hv u hu z hz dif).imp And.right And.right
+  · intro v hv u hu
+    exact (b _ hv _ (by simpa using hu)).2
+  · exact fun _ hv => Nat.lt_succ_of_le (Finset.le_sup hv)
+
+end Lax633021Proofs.WidthOrder
+import Lax633021Proofs.FinitePairs
+import Lax633021.WidthCheck
+
+namespace Lax633021Proofs.BitEnvironment
+
+open Lax633021.WidthCheck Lax228581.Treewidth
+open scoped Classical
+
+structure GraphAt {I : Type} (E : Env I) {V : I → Type}
+    (D : ∀ i, Indexing (V i)) (G : ∀ i, SimpleGraph (V i)) : Prop where
+  domain : EnumAt E D
+  adj : ∀ {J : Type} {H : Env J} {f : J → I} (x y : ∀ i, V (f i)), Access E H f →
+    Known H (fun i => D (f i)) x → Known H (fun i => D (f i)) y →
+    Test H (fun i => (G (f i)).Adj (x i) (y i))
+
+variable {I J : Type} {E : Env I} {H : Env J} {f : J → I}
+    {V : I → Type} {D : ∀ i, Indexing (V i)} {G : ∀ i, SimpleGraph (V i)}
+
+theorem GraphAt.via (a : GraphAt E D G) (b : Access E H f) :
+    GraphAt H (fun i => D (f i)) (fun i => G (f i)) :=
+  ⟨a.domain.via b,fun x y c => a.adj x y (b.trans c)⟩
+
+theorem GraphAt.width [∀ i, Finite (V i)] (a : GraphAt E D G)
+    (t : Tiny E (fun i => (D i).size)) (r : ℕ) :
+    Test E (fun i => HasTreewidthAtMost (G i) r) := by
+  have d := a.domain
+  simp_rw [Lax633021.WidthCheck.test]
+  apply (d.pair d).someSet (t.mul t) (fun i p => Fits (G i) r p)
+  intro J H f P b p
+  have e := d.via b
+  unfold Fits
+  refine Test.and ?_ (Test.and ?_ (Test.and ?_ ?_))
+  · apply e.all (fun i v => {u | (v,u) ∈ P i}.ncard ≤ r)
+    intro K U g v c hv
+    have s : SetAt U (fun i => D (f (g i))) (fun i => {u | (v i,u) ∈ P (g i)}) := by
+      intro R W j u k hu
+      exact p (fun i => (v (j i),u i)) (c.trans k)
+        (Known.pair (e.via (c.trans k)) (x := fun i => v (j i)) (hv.via k) hu)
+    exact (s.card (e.via c)).atMost (Count.fixed _ _)
+  · apply e.all (fun i x => ∀ y, (G (f i)).Adj x y → (x,y) ∈ P i ∨ (y,x) ∈ P i)
+    intro K U g x c hx
+    apply (e.via c).all (fun i y =>
+      (G (f (g i))).Adj (x i) y → (x i,y) ∈ P (g i) ∨ (y,x i) ∈ P (g i))
+    intro R W j y k hy
+    have u := c.trans k
+    have l := e.via u
+    have px := p (fun i => (x (j i),y i)) u (Known.pair l (x := fun i => x (j i)) (hx.via k) hy)
+    have py := p (fun i => (y i,x (j i))) u (Known.pair l (y := fun i => x (j i)) hy (hx.via k))
+    exact (a.adj (fun i => x (j i)) y (b.trans u) (hx.via k) hy).implies (px.or py)
+  · apply e.all (fun i x => ∀ y z, (x,y) ∈ P i → (x,z) ∈ P i → y ≠ z → (y,z) ∈ P i ∨ (z,y) ∈ P i)
+    intro K U g x c hx
+    apply (e.via c).all (fun i y => ∀ z, (x i,y) ∈ P (g i) → (x i,z) ∈ P (g i) →
+      y ≠ z → (y,z) ∈ P (g i) ∨ (z,y) ∈ P (g i))
+    intro R W j y k hy
+    have l := e.via (c.trans k)
+    have px := p (fun i => (x (j i),y i)) (c.trans k)
+      (Known.pair l (x := fun i => x (j i)) (hx.via k) hy)
+    apply l.all (fun i z => (x (j i),y i) ∈ P (g (j i)) → (x (j i),z) ∈ P (g (j i)) →
+      y i ≠ z → (y i,z) ∈ P (g (j i)) ∨ (z,y i) ∈ P (g (j i)))
+    intro T M q z m hz
+    have u := (c.trans k).trans m
+    have s := e.via u
+    have pz := p (fun i => (x (j (q i)),z i)) u
+      (Known.pair s (x := fun i => x (j (q i))) (hx.via (k.trans m)) hz)
+    have yz := p (fun i => (y (q i),z i)) u (Known.pair s (x := fun i => y (q i)) (hy.via m) hz)
+    have zy := p (fun i => (z i,y (q i))) u (Known.pair s (y := fun i => y (q i)) hz (hy.via m))
+    have ne := (Known.same (x := fun i => y (q i)) (hy.via m) hz).not
+    exact (px.via m).implies (pz.implies (ne.implies (yz.or zy)))
+  · apply e.allSets (t.via b) (fun i S => S.Nonempty → ∃ v ∈ S, ∀ x ∈ S, (x,v) ∉ P i)
+    intro K U g S c hs
+    have l := e.via c
+    apply (hs.nonempty l).implies
+    apply l.some (fun i v => v ∈ S i ∧ ∀ x ∈ S i, (x,v) ∉ P (g i))
+    intro R W j v k hv
+    apply (hs v k hv).and
+    apply (l.via k).all (fun i x => x ∈ S (j i) → (x,v i) ∉ P (g (j i)))
+    intro T M q x m hx
+    have u := (c.trans k).trans m
+    exact (hs x (k.trans m) hx).implies (p (fun i => (x i,v (q i))) u
+      (Known.pair (e.via u) (y := fun i => v (q i)) hx (hv.via m))).not
+
+end Lax633021Proofs.BitEnvironment
+import Lax633021Proofs.WidthEvents
+
+namespace Lax633021Proofs.WidthCut
+open SimpleGraph RootBags Lax633021.BoundaryPieces CapacityPath
+
+variable {b : ℕ} {P Q : Piece b} {V : Type} [Finite V] {G : SimpleGraph V} {k n : ℕ}
+    {S U : Set V} {F : St b → St b → Prop}
+
+def Reads (F : St b → St b → Prop) (p : St b × St b) := F p.1 p.2
+
+namespace Cut
+variable (c : Cut P Q G)
+
+def Correct (k n : ℕ) (F : St b → St b → Prop) :=
+  ∀ {S U}, Disjoint S U → c.rank S U < n → (Win G k S U ↔ Reads F (c.pair S U))
+
+omit [Finite V] in
+theorem restore_fork {J : Set (Fin b)} {p q : St b × St b}
+    (l : fork J (c.pair S U).1 p) (r : fork J (c.pair S U).2 q) :
+    ∃ X Y, Apart G U X Y ∧ (c.names X).Nonempty ∧ (c.names Y).Nonempty ∧
+      c.pair S X = (p.1,q.1) ∧ c.pair S Y = (p.2,q.2) := by
+  change fork J ⟨P,c.l ⁻¹' S,c.l ⁻¹' U⟩ p at l
+  change fork J ⟨Q,c.r ⁻¹' S,c.r ⁻¹' U⟩ q at r
+  rcases l with ⟨A,B,ab,ja,ne,nb,rfl⟩
+  rcases r with ⟨C,D,cd,jc,_,_,rfl⟩
+  change Apart P.graph (c.l ⁻¹' U) A B at ab
+  change Apart Q.graph (c.r ⁻¹' U) C D at cd
+  change P.label ⁻¹' A = J at ja
+  change Q.label ⁻¹' C = J at jc
+  have sub : P.label ⁻¹' B = Q.label ⁻¹' D := by
+    have lb : B = c.l ⁻¹' U \ A := by
+      obtain ⟨e,d,_⟩ := ab
+      rw [Set.disjoint_left] at d
+      grind
+    have rd : D = c.r ⁻¹' U \ C := by
+      obtain ⟨e,d,_⟩ := cd
+      rw [Set.disjoint_left] at d
+      grind
+    rw [lb,rd,Set.preimage_sdiff,Set.preimage_sdiff,ja,jc,c.traces]
+    rfl
+  obtain ⟨X,hx,gx⟩ := c.restore (ja.trans jc.symm)
+  obtain ⟨Y,hy,gy⟩ := c.restore sub
+  refine ⟨X,Y,c.apart U ?_ ?_,?_,?_,?_,?_⟩
+  · rwa [hx,hy]
+  · rwa [gx,gy]
+  · change (P.label ⁻¹' (c.l ⁻¹' X)).Nonempty
+    rwa [hx,ja]
+  · change (P.label ⁻¹' (c.l ⁻¹' Y)).Nonempty
+    rw [hy]
+    exact nb
+  · simp [pair,project,hx,gx]
+  · simp [pair,project,hy,gy]
+
+theorem finish_sound (ih : c.Correct k n F) (d : Disjoint S U)
+    (low : c.rank S U ≤ n) (size : S.ncard ≤ k)
+    (h : Reads (Finish k F) (c.pair S U)) : Win G k S U := by
+  rcases h with ((⟨⟨last,l⟩,_,r⟩ | ⟨i,⟨a,_⟩,next⟩) | (⟨i,g,next⟩ | ⟨J,p,q,l,r,next,other⟩))
+  · exact c.independent size last l r
+  · have lt := c.ranks_add S U (i := i) d a
+    apply insert_move (v := c.l (P.label i))
+    apply (ih _ (lt.trans_le low)).mpr
+    · rw [c.pull_add]
+      exact next
+    · rw [Set.disjoint_left] at d ⊢
+      grind
+  · obtain ⟨a,none⟩ := (c.pull_ready S U i).mp g
+    have lt := c.ranks_del S U (i := i) a
+    apply forget_move (Set.disjoint_left.mp d a) size none
+    apply (ih (d.mono_left Set.sdiff_subset) (lt.trans_le low)).mpr
+    rw [c.pull_del]
+    exact next
+  · obtain ⟨X,Y,sep,x,y,hx,hy⟩ := c.restore_fork l r
+    obtain ⟨u,v⟩ := c.ranks_cut S U sep x y
+    apply split_move sep
+    · apply (ih (d.mono_right (sep.1 ▸ Set.subset_union_left)) (u.trans_le low)).mpr
+      rw [hx]
+      exact next
+    · apply (ih (d.mono_right (sep.1 ▸ Set.subset_union_right)) (v.trans_le low)).mpr
+      rw [hy]
+      exact other
+
+theorem space : fits load load (k+(c.names S).ncard) (c.pair S U) ↔ S.ncard ≤ k := by
+  change (c.l ⁻¹' S).ncard + (c.r ⁻¹' S).ncard ≤ _ ↔ _
+  rw [c.traces_size]
+  omega
+
+theorem step_sound (d : Disjoint S U) (size : S.ncard ≤ k) {z : St b × St b}
+    (e : CapacityPath.edge (Local k) (Local k) (c.pair S U) z) :
+    ∃ A B, Disjoint A B ∧ c.names A = c.names S ∧ c.names B = c.names U ∧
+      c.pair A B = z ∧ (Win G k A B → Win G k S U) := by
+  rcases e with ⟨h,eq⟩ | ⟨h,eq⟩
+  · obtain ⟨A,B,g,a,b',he,imp⟩ := c.apply_local size d h
+    exact ⟨A,B,g,a,b',he.trans (Prod.ext rfl eq),imp⟩
+  · obtain ⟨A,B,g,a,b',he,imp⟩ := c.flip.apply_local size d h
+    rw [c.other,c.other] at a b'
+    have m := congrArg Prod.swap he
+    exact ⟨A,B,g,a,b',m.trans (Prod.ext eq rfl),imp⟩
+
+theorem sound (ih : c.Correct k n F) (d : Disjoint S U) (low : c.rank S U ≤ n)
+    (h : Reads (Stage k F) (c.pair S U)) : Win G k S U := by
+  obtain ⟨D,⟨hd,_⟩,z,w,e⟩ := h
+  change c.names S = D at hd
+  suffices ∀ p, Way (fits load load (k+D.ncard)) (CapacityPath.edge (Local k) (Local k)) p z →
+      ∀ {A B}, Disjoint A B → c.rank A B ≤ n → c.names A = D →
+        c.pair A B = p → Win G k A B by
+    exact this _ w d low hd rfl
+  clear w
+  intro p path
+  induction path with
+  | stop ok =>
+    intro A B dis lt labels eq
+    apply c.finish_sound ih dis lt
+    · apply (c.space (U := B)).mp
+      rwa [eq,labels]
+    · rwa [eq]
+  | step ok move _ rec' =>
+    intro A B dis lt labels eq
+    rw [← eq] at ok move
+    rw [← labels] at ok
+    obtain ⟨X,Y,g,x,y,eq',imp⟩ := c.step_sound dis (c.space.mp ok) move
+    apply imp
+    apply rec' e g _ (x.trans labels) eq'
+    unfold rank at lt ⊢
+    rwa [x,y]
+
+end Cut
+end Lax633021Proofs.WidthCut
+import Lax633021Proofs.WidthMoves
+
+namespace Lax633021Proofs.WidthSparse
+
+open RootBags SimpleGraph Lax228581.Treewidth
+open scoped Classical
+
+variable {V : Type} [Finite V] {G : SimpleGraph V} {S U : Set V} {r : ℕ}
+
+/-- Follow one nonempty child until introducing the last remaining
+vertex. All its neighbors in the initial position must be in the bag. -/
+theorem low (ok : Win G (r+1) S U) (d : Disjoint S U) (ne : U.Nonempty) :
+    ∃ v ∈ U, {w | w ∈ S ∪ U ∧ G.Adj v w}.ncard ≤ r := by
+  induction hm : S.ncard + 2*U.ncard using Nat.strong_induction_on generalizing S U with
+  | h m rec' =>
+    rcases next_move ok ne with ⟨v,hv,w⟩ | ⟨v,hv,none,w⟩ | ⟨X,Y,sep,hx,hy,wx,_⟩
+    · have out := Set.disjoint_left.mp d.symm hv
+      rcases Set.eq_empty_or_nonempty (U \ {v}) with last | more
+      · have size := w.small
+        rw [Set.ncard_insert_of_notMem out] at size
+        refine ⟨v,hv,le_trans (Set.ncard_le_ncard (t := S) ?_) (by omega)⟩
+        rintro z ⟨a | b,e⟩
+        · exact a
+        · have h : z ∈ U \ {v} := ⟨b,e.ne.symm⟩
+          simp [last] at h
+      have lt : (insert v S).ncard + 2*(U \ {v}).ncard < m := by
+        rw [Set.ncard_insert_of_notMem out,Set.ncard_sdiff_singleton_of_mem hv]
+        have := (Set.ncard_pos U.toFinite).mpr ne
+        omega
+      have dis : Disjoint (insert v S) (U \ {v}) := by
+        rw [Set.disjoint_left] at d ⊢
+        grind
+      obtain ⟨x,a,h⟩ := rec' _ lt w dis more rfl
+      have eq : insert v S ∪ (U \ {v}) = S ∪ U := by
+        clear * - hv S
+        ext z
+        by_cases e : z = v <;> simp [e,hv]
+      rw [eq] at h
+      exact ⟨x,a.1,h⟩
+    · have lt : (S \ {v}).ncard + 2*U.ncard < m := by
+        rw [Set.ncard_sdiff_singleton_of_mem hv]
+        have := (Set.ncard_pos S.toFinite).mpr (show S.Nonempty from ⟨v,hv⟩)
+        omega
+      obtain ⟨x,a,h⟩ := rec' _ lt w (d.mono_left Set.sdiff_subset) ne rfl
+      refine ⟨x,a,?_⟩
+      apply le_trans _ h
+      refine Set.ncard_le_ncard ?_
+      rintro z ⟨s|u,adj⟩
+      · exact ⟨.inl ⟨s,fun eq => none x a ((show z = v from eq) ▸ adj.symm)⟩,adj⟩
+      · exact ⟨.inr u,adj⟩
+    · obtain ⟨rfl,d',ant⟩ := sep
+      have lt : S.ncard + 2*X.ncard < m := by
+        rw [Set.ncard_union_eq d'] at hm
+        have := (Set.ncard_pos Y.toFinite).mpr hy
+        omega
+      obtain ⟨x,a,h⟩ := rec' _ lt wx (d.mono_right Set.subset_union_left) hx rfl
+      refine ⟨x,.inl a,?_⟩
+      apply le_trans _ h
+      refine Set.ncard_le_ncard ?_
+      rintro z ⟨s | u | b,adj⟩
+      · exact ⟨.inl s,adj⟩
+      · exact ⟨.inr u,adj⟩
+      · exact (ant x a z b adj).elim
+
+theorem low_degree (G : SimpleGraph V) (X : Finset V) [DecidableRel G.Adj]
+    (ok : HasTreewidthAtMost (G.induce (X : Set V)) r) (ne : X.Nonempty) :
+    ∃ v ∈ X, (X.filter (G.Adj v)).card ≤ r := by
+  let e : G.induce (X : Set V) ↪g G := Embedding.induce _
+  rw [← root_iff,Win,Set.empty_union] at ok
+  have g := Realizes.push e ok
+  have eq : e '' Set.univ = (X : Set V) := by
+    ext v
+    exact ⟨fun ⟨x,_,h⟩ => (show x.val = v from h) ▸ x.property,
+      fun h => ⟨⟨v,h⟩,trivial,rfl⟩⟩
+  rw [Set.image_empty,eq] at g
+  have w : Win G (r+1) ∅ (X : Set V) := by rwa [Win,Set.empty_union]
+  obtain ⟨v,hv,h⟩ := low w (by simp) ne
+  refine ⟨v,hv,?_⟩
+  rw [← Set.ncard_coe_finset]
+  rw [Set.empty_union] at h
+  exact le_trans (Set.ncard_le_ncard (show (↑(X.filter (G.Adj v)) : Set V) ⊆
+    {w | w ∈ (X : Set V) ∧ G.Adj v w} from fun _ a => Finset.mem_filter.mp a)) h
+
+end Lax633021Proofs.WidthSparse
+import Lax633021Proofs.WidthSound
+
+namespace Lax633021Proofs.WidthCut
+open SimpleGraph RootBags Lax633021.BoundaryPieces CapacityPath
+
+variable {b : ℕ} {P Q : Piece b} {V : Type} {G : SimpleGraph V} {k n : ℕ}
+    {S U A B : Set V} {F : St b → St b → Prop}
+
+namespace Cut
+variable (c : Cut P Q G)
+
+theorem pick (v : V) : (∃ i, c.l (P.label i) = v) ∨
+    (∃ x, x ∉ Set.range P.label ∧ c.l x = v) ∨
+    (∃ y, y ∉ Set.range Q.label ∧ c.r y = v) := by
+  rcases c.cover v with ⟨x,rfl⟩ | ⟨y,rfl⟩
+  · by_cases h : x ∈ Set.range P.label
+    · obtain ⟨i,rfl⟩ := h
+      exact .inl ⟨i,rfl⟩
+    · exact .inr (.inl ⟨x,h,rfl⟩)
+  · by_cases h : y ∈ Set.range Q.label
+    · obtain ⟨i,rfl⟩ := h
+      exact .inl ⟨i,c.same i⟩
+    · exact .inr (.inr ⟨y,h,rfl⟩)
+
+theorem left_add (k : ℕ) (S : Set V) {x : P.V} (free : x ∉ Set.range P.label)
+    (hx : c.l x ∈ U) :
+    CapacityPath.edge (Local k) (Local k) (c.pair S U)
+      (c.pair (insert (c.l x) S) (U \ {c.l x})) := by
+  left
+  simp only [pair,project,c.own_insert,Set.preimage_sdiff,c.own_single]
+  constructor
+  · exact .add _ _ _ _ free hx
+  · rw [(c.external free S).2]
+    have g := (c.external free U).1
+    rw [Set.preimage_sdiff] at g
+    rw [g]
+
+theorem left_del (k : ℕ) {x : P.V} (free : x ∉ Set.range P.label)
+    (hx : c.l x ∈ S) (none : ∀ y ∈ U, ¬ G.Adj (c.l x) y) :
+    CapacityPath.edge (Local k) (Local k) (c.pair S U) (c.pair (S \ {c.l x}) U) := by
+  left
+  simp only [pair,project,Set.preimage_sdiff,c.own_single]
+  constructor
+  · exact .del _ _ _ _ free hx (fun _ hy a => none _ hy (c.l.map_adj_iff.mpr a))
+  · have g := (c.external free S).1
+    rw [Set.preimage_sdiff] at g
+    rw [g]
+
+theorem turn (h : CapacityPath.edge (Local k) (Local k) (c.flip.pair S U) (c.flip.pair A B)) :
+    CapacityPath.edge (Local k) (Local k) (c.pair S U) (c.pair A B) := h.symm
+
+variable [Finite V]
+
+def Trail (k : ℕ) (F : St b → St b → Prop) (S U : Set V) :=
+  Reads (Active k (c.names S).ncard F) (c.pair S U)
+
+theorem stop (size : S.ncard ≤ k) (e : Reads (Finish k F) (c.pair S U)) :
+    c.Trail k F S U := ⟨_,.stop (c.space.mpr size),e⟩
+
+theorem shift (d : Disjoint S U) (size : S.ncard ≤ k) (low : c.rank S U ≤ n)
+    (e : CapacityPath.edge (Local k) (Local k) (c.pair S U) (c.pair A B))
+    (rec' : c.rank A B ≤ n → c.Trail k F A B) : c.Trail k F S U := by
+  obtain ⟨X,Y,_,x,y,eq,_⟩ := c.step_sound d size e
+  have ha : c.names A = c.names S := (congrArg (fun z : St b × St b => here z.1) eq).symm.trans x
+  have hb : c.names B = c.names U := (congrArg (fun z : St b × St b => todo z.1) eq).symm.trans y
+  obtain ⟨z,w,end'⟩ := rec' (by unfold rank at low ⊢; rwa [ha,hb])
+  rw [ha] at w
+  exact ⟨z,.step (c.space.mpr size) e w,end'⟩
+
+theorem peel {X Y : Set V} (size : S.ncard ≤ k) (low : c.rank S U ≤ n)
+    (sep : Apart G U X Y) (free : c.names X = ∅) (ok : Win G k S X)
+    (rec' : c.rank S Y ≤ n → c.Trail k F S Y) : c.Trail k F S U := by
+  have eq := (c.name_part U sep).1
+  rw [free,Set.empty_union] at eq
+  obtain ⟨z,w,end'⟩ := rec' (by unfold rank at low ⊢; rwa [← eq])
+  have l : Local k (c.pair S U).1 (c.pair S Y).1 :=
+    .cut P _ _ _ _ (pull_apart c.l sep) free (pull_win c.l ok)
+  have r : Local k (c.pair S U).2 (c.pair S Y).2 :=
+    .cut Q _ _ _ _ (pull_apart c.r sep) ((c.traces X).trans free) (pull_win c.r ok)
+  let m := ((c.pair S Y).1,(c.pair S U).2)
+  have a : fits load load (k+(c.names S).ncard) m := (c.space (U := U)).mpr size
+  exact ⟨z,.step (y := m) (c.space.mpr size) (.inl ⟨l,rfl⟩) (.step (y := c.pair S Y) a (.inr ⟨r,rfl⟩) w),end'⟩
+
+theorem both {X Y : Set V} (ih : c.Correct k n F) (d : Disjoint S U)
+    (low : c.rank S U ≤ n) (size : S.ncard ≤ k) (sep : Apart G U X Y)
+    (x : (c.names X).Nonempty) (y : (c.names Y).Nonempty)
+    (wx : Win G k S X) (wy : Win G k S Y) : c.Trail k F S U := by
+  obtain ⟨a,g⟩ := c.ranks_cut S U sep x y
+  have lx := (ih (d.mono_right (sep.1 ▸ Set.subset_union_left)) (a.trans_le low)).mp wx
+  have ly := (ih (d.mono_right (sep.1 ▸ Set.subset_union_right)) (g.trans_le low)).mp wy
+  apply c.stop size
+  exact .inr (.inr ⟨c.names X,((c.pair S X).1,(c.pair S Y).1),
+    ((c.pair S X).2,(c.pair S Y).2),
+    ⟨_,_,pull_apart c.l sep,rfl,x,y,rfl⟩,
+    ⟨_,_,pull_apart c.r sep,c.traces X,x,(c.traces Y).symm ▸ y,rfl⟩,lx,ly⟩)
+
+end Cut
+end Lax633021Proofs.WidthCut
+import Lax633021.RamHistory
+import Lax633021Proofs.BinaryDivision
+
+namespace Lax633021Proofs.BitEnvironment
+
+open Lax633021.StackMachine Lax633021.BitComputations Lax633021.RamHistory
+open Lax633021.BinaryArithmetic
+
+@[simp] theorem stream_len (w : ℕ) (l : List ℕ) : (stream w l).length = l.length*w := by
+  induction l with
+  | nil => simp [stream]
+  | cons a l ih =>
+    rw [show stream w (a :: l) = bits w a ++ stream w l from rfl,List.length_append,ih]
+    simp [add_mul,add_comm]
+
+@[simp] theorem stream_append (w : ℕ) (l m : List ℕ) :
+    stream w (l ++ m) = stream w l ++ stream w m := List.flatMap_append
+
+theorem slice (w : ℕ) (l : List ℕ) (i : ℕ) (hi : i < l.length) :
+    ((stream w l).drop (i*w)).take w = bits w l[i] := by
+  have len : (stream w (l.take i)).length = i*w := by simp [hi.le]
+  conv_lhs => arg 2; arg 2; arg 2; rw [← List.take_append_drop i l]
+  rw [stream_append,← len,List.drop_left,List.drop_eq_getElem_cons hi,
+    show stream w (l[i] :: l.drop (i+1)) = bits w l[i] ++ stream w (l.drop (i+1)) from rfl]
+  simp
+
+variable {I J : Type} {E : Env I} {G : Env J} {f : J → I} {w n x y : I → ℕ} {l : I → List ℕ}
+
+structure ArrayAt (E : Env I) (w : I → ℕ) (l : I → List ℕ) : Prop where
+  width : Count E w
+  length : Count E (fun i => (l i).length)
+  raw : Has E (fun i => stream (w i) (l i))
+
+theorem ArrayAt.via (a : ArrayAt E w l) (g : Access E G f) :
+    ArrayAt G (fun j => w (f j)) (fun j => l (f j)) :=
+  ⟨a.width.via g,a.length.via g,a.raw.via g⟩
+
+theorem ArrayAt.get (a : ArrayAt E w l) (k : Count E n) (h : ∀ i, n i < (l i).length) :
+    Bus E w (fun i => (l i)[n i]'(h i)) :=
+  ((a.raw.drop (k.mul a.width)).take a.width).change (fun i => slice _ _ _ (h i))
+
+theorem ArrayAt.atIndex (a : ArrayAt E w l) (k : Count E n) :
+    Bus E w (fun i => ((l i)[n i]?).getD 0) := by
+  have h := k.lt a.length
+  let F := fun i => ((stream (w i) (l i)).drop (n i*w i)).take (w i)
+  have p : Has E F := (a.raw.drop (k.mul a.width)).take a.width
+  apply (h.ite p (Bus.zero a.width)).change
+  intro i
+  by_cases lt : n i < (l i).length
+  · simp [lt,F,slice _ _ _ lt]
+  · simp [lt]
+
+theorem ArrayAt.indexed (a : ArrayAt E w l) (k : Bus E w n) (hn : ∀ i, n i < 2^w i) :
+    Bus E w (fun i => ((l i)[n i]?).getD 0) := by
+  have c := k.resize (a.width.add a.length) hn
+  have t := c.bounded (fun i => (hn i).trans_le (Nat.pow_le_pow_right (by decide)
+    (Nat.le_add_right _ _))) a.length (fun _ => Nat.lt_two_pow_self.trans_le
+      (Nat.pow_le_pow_right (by decide) (Nat.le_add_left _ _)))
+  apply (a.atIndex t).change
+  intro i
+  by_cases le : n i ≤ (l i).length
+  · rw [min_eq_left le]
+  · simp [min_eq_right (le_of_not_ge le),show ¬ n i < (l i).length by omega]
+
+theorem ArrayAt.append (a : ArrayAt E w l) (h : Bus E w x) :
+    ArrayAt E w (fun i => l i ++ [x i]) := by
+  refine ⟨a.width,a.length.succ.change (fun _ => by simp),?_⟩
+  exact (a.raw.append h).change (fun i => by simp [stream])
+
+theorem Bus.eq (a : Bus E w x) (b : Bus E w y) (hx : ∀ i, x i < 2^w i)
+    (hy : ∀ i, y i < 2^w i) : BoolAt E (fun i => decide (x i = y i)) := by
+  apply ((a.lt b hx hy).not.both (b.lt a hy hx).not).change
+  intro i
+  apply Bool.eq_iff_iff.mpr
+  simp only [Bool.and_eq_true,Bool.not_eq_true',decide_eq_false_iff_not,decide_eq_true_eq]
+  omega
+
+theorem Bus.modEq (a : Bus E w x) (b : Bus E w y) :
+    BoolAt E (fun i => decide (x i % 2^w i = y i % 2^w i)) :=
+  a.wrap.eq b.wrap (fun _ => Nat.mod_lt _ (by positivity)) (fun _ => Nat.mod_lt _ (by positivity))
+
+end Lax633021Proofs.BitEnvironment

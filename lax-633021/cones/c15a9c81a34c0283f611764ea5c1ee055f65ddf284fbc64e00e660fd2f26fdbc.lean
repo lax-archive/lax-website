@@ -1,0 +1,76 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Combinatorics.SimpleGraph.Basic
+import Mathlib.Combinatorics.SimpleGraph.Clique
+import Mathlib.Combinatorics.SimpleGraph.Maps
+import Mathlib.Computability.TuringMachine.Computable
+import Mathlib.Data.Fin.Basic
+import Mathlib.Data.Fin.Tuple.Basic
+import Mathlib.Data.Fintype.Prod
+import Mathlib.Data.List.Basic
+import Mathlib.Data.Nat.Factorial.Basic
+import Mathlib.Data.Nat.Lattice
+import Mathlib.Data.Set.Card
+import Mathlib.LinearAlgebra.Lagrange
+import Mathlib.Logic.Equiv.Defs
+import Mathlib.Logic.Equiv.Fin.Basic
+
+-- Lax489179.Satisfiability
+section
+namespace Lax489179.Satisfiability
+end Lax489179.Satisfiability
+end
+
+-- Lax633021.ClauseTriangles
+section
+namespace Lax633021.ClauseTriangles
+end Lax633021.ClauseTriangles
+end
+
+-- Lax633021.ClauseLayout
+section
+namespace Lax633021.ClauseLayout
+end Lax633021.ClauseLayout
+end
+
+-- Lax633021.TensorTest
+section
+namespace Lax633021.TensorTest
+end Lax633021.TensorTest
+end
+
+-- Lax633021.GridIdentities
+section
+namespace Lax633021.GridIdentities
+end Lax633021.GridIdentities
+end
+
+-- Lax633021.GridGap
+section
+namespace Lax633021.GridGap
+end Lax633021.GridGap
+end
+
+-- Lax633021.GridSwitch
+section
+namespace Lax633021.GridSwitch
+end Lax633021.GridSwitch
+end
+
+-- Lax633021.FormulaGrid
+section
+namespace Lax633021.FormulaGrid
+
+open GridSwitch ClauseLayout GridGap GridIdentities TensorTest
+
+open Lax489179.Satisfiability ClauseTriangles
+
+variable {X K : Type} [Field K] {H : Finset X} {d : ℕ}
+
+def bit (b : Bool) : K := if b then 1 else 0
+
+end Lax633021.FormulaGrid
+end

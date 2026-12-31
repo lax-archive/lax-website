@@ -1,0 +1,40 @@
+-- Lax dependency cone
+-- Lean: v4.33.0
+-- Mathlib: db584cd6d46c92f209a44c0f1c829460d327499d
+
+import Mathlib.Combinatorics.SimpleGraph.Clique
+import Mathlib.Combinatorics.SimpleGraph.Maps
+import Mathlib.Data.Finset.Sigma
+import Mathlib.Data.Fintype.BigOperators
+import Mathlib.Data.Rat.Floor
+
+-- Lax633021.GraphClasses
+section
+namespace Lax633021.GraphClasses
+
+/-- A class of finite simple graphs, represented on numbered vertex sets. -/
+abbrev GraphClass := (n : ℕ) → Set (SimpleGraph (Fin n))
+
+end Lax633021.GraphClasses
+end
+
+-- Lax633021.IndependentBlowUp
+section
+namespace Lax633021.IndependentBlowUp
+end Lax633021.IndependentBlowUp
+end
+
+-- Lax633021.BlowUpClasses
+section
+namespace Lax633021.BlowUpClasses
+
+open GraphClasses IndependentBlowUp
+
+/-- Graphs obtained by independent blow-ups of members, allowing empty fibres. -/
+def blowUpClass (C : GraphClass) : GraphClass :=
+  fun m => {H | ∃ (n : ℕ) (G : SimpleGraph (Fin n)), G ∈ C n ∧
+    ∃ projection : Fin m → Fin n,
+      ∀ u v, H.Adj u v ↔ G.Adj (projection u) (projection v)}
+
+end Lax633021.BlowUpClasses
+end
