@@ -25802,8 +25802,13 @@
       "id": "lax-715214",
       "state": "draft",
       "environment": "v4.33.0",
-      "title": "Recognizing twin-width at most two given a tree decomposition",
+      "title": "Computing twin-width under structural parameterizations",
       "concepts": [
+        {
+          "id": "Lax715214.BandwidthHardness",
+          "title": "NP-hardness of computing twin-width at constant bandwidth",
+          "type": "theorem"
+        },
         {
           "id": "Lax715214.Recognition",
           "title": "Recognizing twin-width at most 2 in FPT time parameterized by tree-width",
@@ -25811,6 +25816,7 @@
         }
       ],
       "proofs": [
+        "Lax715214Proofs.bandwidth_np_complete",
         "Lax715214Proofs.recognition_fpt"
       ]
     },
